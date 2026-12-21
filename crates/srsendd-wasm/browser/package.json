@@ -1,0 +1,9 @@
+{
+  "name": "srsendd-browser-test",
+  "private": true,
+  "type": "module",
+  "description": "Runs the browser receiver against the srsendd program in Chromium.",
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

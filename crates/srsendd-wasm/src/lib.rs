@@ -1,27 +1,322 @@
 //! The srsendd engine for browsers.
 //!
 //! A browser has no UDP socket, no threads and no filesystem, so everything
-//! here goes through a relay over WebSocket. This first step only proves the
-//! build: it binds a relay-only endpoint and reports its id.
+//! here goes through a relay over WebSocket and the page decides where the
+//! bytes go. [`Receiver`] speaks the receiving half of `srsendd/1`: it dials
+//! the sender named in a ticket, reads the offer, and after the user accepts
+//! hands every verified chunk to a JavaScript sink.
 
-use iroh::endpoint::presets;
-use iroh::{Endpoint, RelayMode, RelayUrl};
+use std::time::Duration;
+
+use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
+use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
+use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+use js_sys::{Array, Object, Reflect, Uint8Array};
+use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
+use srsendd_proto::limits::{ALPN, VERSION};
+use srsendd_proto::msg::{self, Control, DataHeader, Ext, Item};
+use srsendd_proto::state::{Offer, OfferAssembler};
+use srsendd_proto::ticket::{TicketError, unwrap};
 use wasm_bindgen::prelude::*;
 
-/// Binds an endpoint that talks to `relay` only, and returns its id.
-///
-/// # Errors
-///
-/// When the relay address is not a URL or the endpoint cannot start.
+/// How long the sender gets to answer the dial.
+const CONNECT: Duration = Duration::from_secs(30);
+
+/// Where the page puts what arrives. Each method may return a promise; the
+/// receiver waits for it, so a slow disk slows the transfer down instead of
+/// filling the memory of the tab.
 #[wasm_bindgen]
-pub async fn probe(relay: String) -> Result<String, JsError> {
-    let url: RelayUrl = relay.parse().map_err(|e| JsError::new(&format!("{e}")))?;
-    let endpoint = Endpoint::builder(presets::Minimal)
-        .relay_mode(RelayMode::Custom(std::iter::once(url).collect()))
-        .bind()
+extern "C" {
+    /// The page's side of a transfer.
+    pub type Sink;
+
+    /// A file starts. Nothing for it has been verified yet.
+    #[wasm_bindgen(method, catch)]
+    async fn begin(this: &Sink, index: u32, path: &str, size: f64) -> Result<JsValue, JsValue>;
+
+    /// The next bytes of the file. Each chunk was checked against its hash.
+    #[wasm_bindgen(method, catch)]
+    async fn chunk(this: &Sink, index: u32, data: Uint8Array) -> Result<JsValue, JsValue>;
+
+    /// The file is complete and its root hash matched (hex).
+    #[wasm_bindgen(method, catch)]
+    async fn end(this: &Sink, index: u32, root: &str) -> Result<JsValue, JsValue>;
+}
+
+fn fail(message: impl std::fmt::Display) -> JsError {
+    JsError::new(&message.to_string())
+}
+
+/// A ticket's sender address with only its relays kept: a browser cannot send
+/// UDP, so the direct addresses would only slow the dial down.
+fn relay_only(ticket: &str) -> Result<EndpointAddr, JsError> {
+    let body = unwrap(ticket.trim()).map_err(|e| {
+        fail(match e {
+            TicketError::NotATicket => "that is not a srsendd ticket".to_string(),
+            TicketError::Older => {
+                "that ticket is from an older srsendd: ask the sender to update srsendd".to_string()
+            }
+            TicketError::Newer(v) => {
+                format!("that ticket is from a newer srsendd (protocol {v}): update srsendd")
+            }
+        })
+    })?;
+    let ticket: EndpointTicket =
+        Ticket::decode_string(body).map_err(|_| fail("that is not a srsendd ticket"))?;
+    let addr = ticket.endpoint_addr().clone();
+    let relays: Vec<TransportAddr> = addr
+        .addrs
+        .iter()
+        .filter(|a| a.is_relay())
+        .cloned()
+        .collect();
+    if relays.is_empty() {
+        return Err(fail(
+            "that ticket names no relay, and a browser can only use a relay",
+        ));
+    }
+    Ok(EndpointAddr::from_parts(addr.id, relays))
+}
+
+async fn write(tx: &mut SendStream, message: &Control) -> Result<(), JsError> {
+    let frame = msg::encode_frame(message).map_err(|e| fail(format!("cannot encode: {e}")))?;
+    tx.write_all(&frame)
         .await
-        .map_err(|e| JsError::new(&format!("{e}")))?;
-    let id = endpoint.id().to_string();
-    endpoint.close().await;
-    Ok(id)
+        .map_err(|e| fail(format!("connection lost: {e}")))
+}
+
+async fn read(rx: &mut RecvStream) -> Result<(Control, usize), JsError> {
+    let lost = |e| fail(format!("connection lost: {e}"));
+    let mut header = [0; 4];
+    rx.read_exact(&mut header).await.map_err(lost)?;
+    let len = msg::frame_len(header).map_err(|e| fail(format!("bad peer: {e:?}")))?;
+    let mut payload = vec![0; len];
+    rx.read_exact(&mut payload).await.map_err(lost)?;
+    let message = msg::decode(&payload).map_err(|e| fail(format!("bad peer: {e:?}")))?;
+    Ok((message, len))
+}
+
+async fn read_offer(rx: &mut RecvStream) -> Result<Offer, JsError> {
+    let refused = |e| fail(format!("bad peer: {e:?}"));
+    let Control::Offer {
+        count, total_bytes, ..
+    } = read(rx).await?.0
+    else {
+        return Err(fail("the sender made no offer"));
+    };
+    let mut offer = OfferAssembler::new(count, total_bytes).map_err(refused)?;
+    loop {
+        let (message, len) = read(rx).await?;
+        let Control::Items { items, .. } = message else {
+            return Err(fail("the offer was cut short"));
+        };
+        if offer.push(items, len).map_err(refused)? {
+            return offer.finish().map_err(refused);
+        }
+    }
+}
+
+async fn read_exact(rx: &mut RecvStream, buf: &mut [u8]) -> Result<(), JsError> {
+    rx.read_exact(buf)
+        .await
+        .map_err(|e| fail(format!("connection lost: {e}")))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// One transfer, from the dial to the end.
+#[wasm_bindgen]
+pub struct Receiver {
+    endpoint: Endpoint,
+    conn: Connection,
+    tx: SendStream,
+    offer: Offer,
+}
+
+#[wasm_bindgen]
+impl Receiver {
+    /// Dials the sender in `ticket` through its relay, greets it and reads the
+    /// offer. Nothing is accepted yet.
+    ///
+    /// # Errors
+    ///
+    /// When the ticket is not one, the sender does not answer, or it does not
+    /// speak this version of the protocol.
+    pub async fn connect(ticket: String) -> Result<Receiver, JsError> {
+        let addr = relay_only(&ticket)?;
+        let expected = addr.id;
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Custom(addr.relay_urls().cloned().collect()))
+            .bind()
+            .await
+            .map_err(|e| fail(format!("cannot start: {e}")))?;
+        let conn = n0_future::time::timeout(CONNECT, endpoint.connect(addr, ALPN))
+            .await
+            .map_err(|_| fail("the sender did not answer"))?
+            .map_err(|e| fail(format!("cannot reach the sender: {e}")))?;
+        if conn.remote_id() != expected {
+            return Err(fail("the peer is not the one in the ticket"));
+        }
+        let (mut tx, mut rx) = conn
+            .open_bi()
+            .await
+            .map_err(|e| fail(format!("connection lost: {e}")))?;
+        write(
+            &mut tx,
+            &Control::Hello {
+                version: VERSION,
+                ext: Ext::new(),
+            },
+        )
+        .await?;
+        match read(&mut rx).await?.0 {
+            Control::Hello { version, .. } if version == VERSION => {}
+            Control::Hello { version, .. } => {
+                return Err(fail(format!(
+                    "the sender runs another srsendd (protocol {version}, this page {VERSION})"
+                )));
+            }
+            _ => return Err(fail("the sender did not greet us")),
+        }
+        let offer = read_offer(&mut rx).await?;
+        Ok(Receiver {
+            endpoint,
+            conn,
+            tx,
+            offer,
+        })
+    }
+
+    /// What is offered: an array of `{kind, path, size}` for files,
+    /// `{kind: "folder", path}` and `{kind: "text", body}`.
+    pub fn offer(&self) -> Array {
+        let list = Array::new();
+        for item in &self.offer.items {
+            let o = Object::new();
+            let set = |k: &str, v: JsValue| {
+                let _ = Reflect::set(&o, &JsValue::from_str(k), &v);
+            };
+            match item {
+                Item::File { path, size, .. } => {
+                    set("kind", "file".into());
+                    set("path", path.as_str().into());
+                    set("size", (*size as f64).into());
+                }
+                Item::Folder { path, .. } => {
+                    set("kind", "folder".into());
+                    set("path", path.as_str().into());
+                }
+                Item::Text { body, .. } => {
+                    set("kind", "text".into());
+                    set("body", body.as_str().into());
+                }
+            }
+            list.push(&o);
+        }
+        list
+    }
+
+    /// The sum of the file sizes.
+    pub fn total_bytes(&self) -> f64 {
+        self.offer.total_bytes as f64
+    }
+
+    /// Tells the sender no and closes.
+    pub async fn decline(mut self) -> Result<(), JsError> {
+        write(
+            &mut self.tx,
+            &Control::Cancel {
+                reason: msg::reason::DECLINED,
+                ext: Ext::new(),
+            },
+        )
+        .await?;
+        let _ = self.tx.finish();
+        let _ = n0_future::time::timeout(Duration::from_secs(3), self.conn.closed()).await;
+        self.endpoint.close().await;
+        Ok(())
+    }
+
+    /// Accepts the offer and hands every file to `sink`, chunk by chunk, after
+    /// checking each chunk and, at the end of a file, its root hash. Returns
+    /// the number of bytes received.
+    ///
+    /// # Errors
+    ///
+    /// When the connection breaks, the sender breaks the protocol, or any hash
+    /// does not match. A file whose `end` was not called is not verified.
+    pub async fn receive(mut self, sink: Sink) -> Result<f64, JsError> {
+        write(&mut self.tx, &Control::Accept { ext: Ext::new() }).await?;
+        let mut stream = self
+            .conn
+            .accept_uni()
+            .await
+            .map_err(|e| fail(format!("connection lost: {e}")))?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut moved: u64 = 0;
+        loop {
+            let mut header = [0; DataHeader::LEN];
+            read_exact(&mut stream, &mut header).await?;
+            let header = DataHeader::decode(header);
+            if header.item == DataHeader::END {
+                break;
+            }
+            let index = header.item as usize;
+            let Some(Item::File { path, size, .. }) = self.offer.items.get(index) else {
+                return Err(fail("data for something not offered"));
+            };
+            if header.start_chunk != 0 || !seen.insert(index) {
+                return Err(fail("data out of order"));
+            }
+            sink.begin(header.item, path, *size as f64)
+                .await
+                .map_err(|e| fail(format!("cannot store the file: {e:?}")))?;
+            let mut root = Root::new();
+            for n in 0..chunk_count(*size) {
+                let mut data = vec![0; chunk_len(*size, n)];
+                read_exact(&mut stream, &mut data).await?;
+                let mut sent = [0; 32];
+                read_exact(&mut stream, &mut sent).await?;
+                let actual = hash::chunk(&data);
+                if actual != sent {
+                    return Err(fail(format!(
+                        "{path} arrived damaged (a chunk hash differs)"
+                    )));
+                }
+                root.push(&actual);
+                moved += data.len() as u64;
+                sink.chunk(header.item, Uint8Array::from(data.as_slice()))
+                    .await
+                    .map_err(|e| fail(format!("cannot store the file: {e:?}")))?;
+            }
+            let mut claimed = [0; 32];
+            read_exact(&mut stream, &mut claimed).await?;
+            let actual = root.finish();
+            if actual != claimed {
+                return Err(fail(format!(
+                    "{path} arrived damaged (the root hash differs)"
+                )));
+            }
+            sink.end(header.item, &hex(&actual))
+                .await
+                .map_err(|e| fail(format!("cannot store the file: {e:?}")))?;
+        }
+        let files = self
+            .offer
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| matches!(i, Item::File { .. }))
+            .all(|(n, _)| seen.contains(&n));
+        if !files {
+            return Err(fail("the sender left files out"));
+        }
+        write(&mut self.tx, &Control::Complete { ext: Ext::new() }).await?;
+        let _ = self.tx.finish();
+        let _ = n0_future::time::timeout(Duration::from_secs(3), self.conn.closed()).await;
+        self.endpoint.close().await;
+        Ok(moved as f64)
+    }
 }

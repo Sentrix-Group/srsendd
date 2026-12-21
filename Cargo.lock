@@ -3519,6 +3519,10 @@ name = "srsendd-wasm"
 version = "0.0.0"
 dependencies = [
  "iroh",
+ "iroh-tickets",
+ "js-sys",
+ "n0-future",
+ "srsendd-proto",
  "wasm-bindgen",
  "wasm-bindgen-futures",
 ]
