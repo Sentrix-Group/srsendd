@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both, so it keeps working when one of them goes down.
 - `--relay n0` also allows n0's public relays when neither of ours answers.
   Without it only direct connections work then, and `send` says so.
-- `recv` tries again for about 90 seconds while the sender does not answer, and
-  goes through the relay alone if a direct attempt stays silent. A sender that
-  can receive UDP and not send it is reached this way.
+- `recv` tries again for about 90 seconds while the sender does not answer. A
+  dial not through after 5 seconds is joined by one over the relay alone, which
+  reaches a sender that can receive UDP and not send it.
 - `deploy/relay/`: how to run your own relay.
