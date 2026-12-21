@@ -65,6 +65,13 @@ pub(crate) async fn wait_stop(stop: &mut watch::Receiver<bool>) {
 
 const HANDSHAKE: Duration = Duration::from_secs(15);
 
+/// How far one receiver got.
+#[derive(Default)]
+struct Reached {
+    connected: bool,
+    accepted: bool,
+}
+
 /// Offers the content, waits for a receiver and serves it. Returns after one
 /// complete transfer, a refusal, or when `stop` turns true.
 pub async fn send(
@@ -113,7 +120,7 @@ async fn serve_until_done(
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
     let flag = stop.clone();
-    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(bool, Result<Done, Error>)>();
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(Reached, Result<Done, Error>)>();
     let wait = resume_wait();
     // Set while an accepted transfer has lost its receiver.
     let mut deadline = None::<Instant>;
@@ -134,22 +141,29 @@ async fn serve_until_done(
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
                 tokio::spawn(async move {
-                    let mut accepted = false;
-                    let result = session(incoming, entries, events, stop, &mut accepted).await;
-                    let _ = done.send((accepted, result));
+                    let mut reached = Reached::default();
+                    let result = session(incoming, entries, events, stop, &mut reached).await;
+                    let _ = done.send((reached, result));
                 });
             }
-            Some((accepted, result)) = done_rx.recv() => {
+            Some((reached, result)) = done_rx.recv() => {
                 gate.release();
                 match result {
                     Ok(done) => return Ok(done),
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
                     // The receiver may come back.
                     Err(e) => {
-                        if accepted {
+                        if reached.accepted {
                             deadline = Some(Instant::now() + wait);
                         }
-                        let _ = events.send(Event::Warning(format!("{e}; still waiting")));
+                        let line = format!("{e}; still waiting");
+                        // A receiver dials two ways and drops the slower one,
+                        // which never gets past the handshake here.
+                        let _ = events.send(if reached.connected {
+                            Event::Warning(line)
+                        } else {
+                            Event::Debug(line)
+                        });
                     }
                 }
             }
@@ -177,16 +191,17 @@ async fn session(
     entries: Arc<Vec<Entry>>,
     events: Sink,
     mut stop: watch::Receiver<bool>,
-    accepted: &mut bool,
+    reached: &mut Reached,
 ) -> Result<Done, Error> {
     let conn = tokio::time::timeout(HANDSHAKE, async { incoming.await })
         .await
         .map_err(|_| Error::Lost("handshake timed out".to_string()))?
         .map_err(lost)?;
+    reached.connected = true;
     let _ = events.send(Event::Connected);
     let watcher = endpoint::watch_path(&conn, events.clone());
     let result = tokio::select! {
-        r = serve(&conn, entries, &events, accepted) => r.map_err(|e| wire::explain(&conn, e)),
+        r = serve(&conn, entries, &events, &mut reached.accepted) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
     watcher.abort();

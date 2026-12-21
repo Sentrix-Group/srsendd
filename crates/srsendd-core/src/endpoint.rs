@@ -499,6 +499,22 @@ mod tests {
         relays
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sender_that_answers_is_not_dialled_a_second_way() {
+        let (_up, url) = relay_server().await;
+        let sender = sending(relay_only(&[&url])).await;
+        let mut receiver = receiving(relay_only(&[&url]), sender.ticket.clone());
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::ViaRelay | Event::Waiting { .. } => panic!("{event:?}"),
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                _ => {}
+            }
+        }
+        receiver.done.await.unwrap().unwrap();
+        sender.done.await.unwrap().unwrap();
+    }
+
     /// `recv` starts right after the sender's relay died, before the sender has
     /// moved. One command must be enough.
     #[tokio::test(flavor = "multi_thread")]
@@ -633,13 +649,18 @@ mod tests {
             .with_relay_url(url.parse().unwrap())
             .with_ip_addr(forwarder);
         let ticket = Ticket::encode_string(&EndpointTicket::new(addr));
+        let start = Instant::now();
         let mut receiver = receiving(relays(), ticket);
         let (mut waited, mut via_relay) = (0, 0);
+        let mut offered = None;
         while let Some(event) = receiver.events.recv().await {
             match event {
                 Event::Waiting { .. } => waited += 1,
                 Event::ViaRelay => via_relay += 1,
-                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                Event::Offer { reply, .. } => {
+                    offered = Some(start.elapsed());
+                    reply.send(true).unwrap();
+                }
                 _ => {}
             }
         }
@@ -650,7 +671,11 @@ mod tests {
             carried.load(std::sync::atomic::Ordering::Relaxed) > 0,
             "the direct path was never used: nothing was tested"
         );
-        assert_eq!((waited, via_relay), (1, 1));
+        // Without the second dial this takes the 30 s timeout of the first.
+        let offered = offered.unwrap();
+        println!("offer after {offered:?}");
+        assert!(offered < Duration::from_secs(15), "{offered:?}");
+        assert_eq!((waited, via_relay), (0, 1));
     }
 
     /// The ticket names one identity and another answers at its address.

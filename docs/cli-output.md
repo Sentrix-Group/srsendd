@@ -63,13 +63,14 @@ sender waits 5 minutes for that, then fails. Data resumes in steps of 4 MiB.
 
 Ctrl+C on the sender, or `n` at the question, cancels for both sides.
 
-A `recv` that gets no answer from the sender tries again for about 90 seconds,
+When a `recv` is not through after 5 seconds it prints `Trying through the
+relay.` once and also dials the sender's relay alone. Whichever connects first is
+used; if it is the relay one, the transfer stays on the relay. This reaches a
+sender whose network lets UDP in and not out.
+
+A `recv` that gets no answer either way tries again for about 90 seconds,
 printing `Still trying to reach the sender.` each time, until Ctrl+C. A failed
 handshake or a wrong identity is not tried again.
-
-After the first silent attempt `recv` prints `Trying through the relay.` once and
-dials the sender's relay alone, taking turns with the direct addresses. This
-reaches a sender whose network lets UDP in and not out.
 
 ### Relays
 
@@ -99,7 +100,7 @@ Warnings go to stderr as plain text.
 |---|---|
 | `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` |
 | `waiting` | `attempt`: the sender has not answered yet |
-| `via_relay` | none: the sender did not answer directly |
+| `via_relay` | none: a second dial over the relay alone has started |
 | `accepted` | `resumed_bytes` |
 | `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
 | `file_done` | `path`, `size` |
