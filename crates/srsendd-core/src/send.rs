@@ -261,7 +261,13 @@ async fn serve(conn: &Connection, entries: Arc<Vec<Entry>>, events: &Sink) -> Re
     }
 
     match wire::read(&mut rx).await?.0 {
-        Control::Complete { .. } => {}
+        // The transfer ends when the receiver has verified it.
+        Control::Complete { .. } => {
+            let _ = events.send(Event::Progress {
+                done: total_bytes,
+                total: total_bytes,
+            });
+        }
         Control::Cancel { .. } => {
             return Err(Error::Verify("the receiver rejected the data".to_string()));
         }

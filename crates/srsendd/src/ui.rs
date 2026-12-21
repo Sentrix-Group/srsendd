@@ -33,6 +33,8 @@ pub struct Ui {
     width: usize,
     path: Option<Path>,
     started: Option<Instant>,
+    /// When all bytes were done: closing the connection is not transfer time.
+    ended: Option<Instant>,
     /// Whether a live line is on screen and must be ended before other output.
     live: bool,
     printed: Instant,
@@ -68,6 +70,7 @@ impl Ui {
             width,
             path: None,
             started: None,
+            ended: None,
             live: false,
             printed: Instant::now(),
             complete: false,
@@ -288,6 +291,9 @@ impl Ui {
             0.0
         };
         let finished = done >= total;
+        if finished {
+            self.ended = Some(now);
+        }
         let due = now.duration_since(self.printed) >= PLAIN_EVERY;
         if self.json {
             // Five a second is for a screen; a program gets two.
@@ -378,7 +384,9 @@ impl Ui {
     }
 
     fn success(&mut self, done: &Done) {
-        let elapsed = self.started.map_or(Duration::ZERO, |t| t.elapsed());
+        let elapsed = self.started.map_or(Duration::ZERO, |t| {
+            self.ended.unwrap_or_else(Instant::now).duration_since(t)
+        });
         let status = match self.role {
             Role::Send => "sent",
             Role::Receive => "received",
