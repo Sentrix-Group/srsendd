@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--no-mdns` and `--no-port-mapping` turn off local network discovery and the
   request to the router.
 - Fuzzing of tickets, and a weekly longer run of every fuzz target.
+- `release` workflow, by hand only: static Linux, macOS, Windows and Android
+  binaries with `SHA256SUMS` and build attestations. Nothing is published.
 - `deploy/relay/`: how to run your own relay.
 
 ### Fixed
