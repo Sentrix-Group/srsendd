@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use color::{ColorChoice, Palette};
-use srsendd_core::{Content, Done, Error, Event, ReceiveConfig, Relay, SendConfig};
+use srsendd_core::{Content, Done, Error, Event, Network, ReceiveConfig, Relay, SendConfig};
 use srsendd_proto::limits::MAX_TEXT;
 use tokio::sync::{mpsc, watch};
 use ui::{Role, Ui};
@@ -29,6 +29,12 @@ struct Cli {
     /// When to use color
     #[arg(long, global = true, value_enum, default_value_t)]
     color: ColorChoice,
+    /// Do not announce or look up devices on the local network (mDNS)
+    #[arg(long, global = true)]
+    no_mdns: bool,
+    /// Do not ask the router to open a port (UPnP, NAT-PMP, PCP)
+    #[arg(long, global = true)]
+    no_port_mapping: bool,
     /// Print one JSON event per line
     #[arg(long, global = true)]
     json: bool,
@@ -128,6 +134,10 @@ async fn run(cli: Cli, command: Command) -> u8 {
         Some("n0") => Relay::N0,
         Some(url) => Relay::Url(url.to_string()),
     };
+    let network = Network {
+        mdns: !cli.no_mdns,
+        port_mapping: !cli.no_port_mapping,
+    };
     let (events, mut inbox) = mpsc::unbounded_channel();
     let (stop, stopped) = watch::channel(false);
     tokio::spawn(async move {
@@ -151,6 +161,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 content,
                 relay,
                 port,
+                network,
             };
             tokio::spawn(srsendd_core::send(config, events, stopped.clone()))
         }
@@ -169,6 +180,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 out,
                 data,
                 relay,
+                network,
             };
             tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
         }

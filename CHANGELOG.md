@@ -24,4 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The protocol version is in the ticket (`srs1...`) and checked in the handshake.
   A ticket or a peer of another version stops with a message that says to
   update srsendd. Tickets made by earlier builds no longer work.
+- `--no-mdns` and `--no-port-mapping` turn off local network discovery and the
+  request to the router.
 - `deploy/relay/`: how to run your own relay.

@@ -51,6 +51,30 @@ impl TapYes for Running {
 }
 
 #[test]
+fn a_transfer_works_with_discovery_and_port_mapping_off() {
+    let s = Sandbox::new("quiet");
+    let src = s.file("src/a.bin", 3 * 1024 * 1024 + 7);
+    let (send, ticket) = sender(
+        &s,
+        &[
+            "--no-mdns".as_ref(),
+            "--no-port-mapping".as_ref(),
+            src.as_os_str(),
+        ],
+    );
+    let (code, out) = receiver(&s, &ticket, &["--no-mdns", "--no-port-mapping"])
+        .tap_yes()
+        .finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("VERIFIED"), "{out}");
+    assert_eq!(send.finish().0, 0);
+    assert_eq!(
+        std::fs::read(s.path("out/a.bin")).unwrap(),
+        std::fs::read(&src).unwrap()
+    );
+}
+
+#[test]
 fn an_existing_file_is_not_overwritten() {
     let s = Sandbox::new("keep");
     let src = s.file("src/a.txt", 100);

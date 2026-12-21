@@ -15,7 +15,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::endpoint::{self, Relay, Relays};
+use crate::endpoint::{self, Network, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
 use crate::inbound::{Gate, plausible};
@@ -41,6 +41,8 @@ pub struct SendConfig {
     pub relay: Relay,
     /// Fixed UDP port to listen on, so that a firewall can allow it.
     pub port: Option<u16>,
+    /// Local discovery and port mapping.
+    pub network: Network,
 }
 
 /// How long a sender waits for a receiver that went away mid transfer.
@@ -78,7 +80,7 @@ pub async fn send(
     events: Sink,
     stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
-    let relays = Relays::of(&config.relay)?;
+    let relays = Relays::of(&config.relay, config.network)?;
     send_on(relays, config, events, stop).await
 }
 

@@ -17,7 +17,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use srsendd_proto::state::{Offer, OfferAssembler};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::endpoint::{self, Relay, Relays};
+use crate::endpoint::{self, Network, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
 use crate::resume::{Store, file_key};
@@ -37,6 +37,8 @@ pub struct ReceiveConfig {
     pub data: PathBuf,
     /// Relays.
     pub relay: Relay,
+    /// Local discovery and port mapping.
+    pub network: Network,
 }
 
 const CONNECT: Duration = Duration::from_secs(30);
@@ -69,7 +71,7 @@ pub async fn receive(
     events: Sink,
     stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
-    let relays = Relays::of(&config.relay)?;
+    let relays = Relays::of(&config.relay, config.network)?;
     receive_on(relays, config, events, stop).await
 }
 

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iroh::endpoint::PortmapperConfig;
 use iroh::endpoint::{BindOpts, Connection, PathEvent, QuicTransportConfig, VarInt, presets};
 use iroh::{Endpoint, EndpointAddr, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
@@ -28,6 +29,24 @@ pub enum Relay {
     Url(String),
 }
 
+/// Ways to find the other side that need no relay and no ticket address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Network {
+    /// Announce and look up devices on the local network (mDNS).
+    pub mdns: bool,
+    /// Ask the router to open a port (UPnP, NAT-PMP, PCP).
+    pub port_mapping: bool,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Self {
+            mdns: true,
+            port_mapping: true,
+        }
+    }
+}
+
 /// Per-stream receive window. The QUIC default limits throughput as soon as the
 /// round trip is long.
 const STREAM_WINDOW: u32 = 8_000_000;
@@ -50,6 +69,7 @@ pub(crate) struct Relays {
     fallback: Option<RelayMap>,
     /// Our own relays, all of which go into a ticket.
     ours: Vec<RelayUrl>,
+    network: Network,
     /// No direct paths: only a relay can carry anything.
     pub(crate) relay_only: bool,
     /// Tests switch LAN discovery off, so that only the ticket's addresses
@@ -81,6 +101,7 @@ impl Relays {
             mode,
             fallback,
             ours,
+            network: Network::default(),
             relay_only: false,
             #[cfg(test)]
             no_lookup: false,
@@ -96,8 +117,10 @@ impl Relays {
         })
     }
 
-    pub(crate) fn of(relay: &Relay) -> Result<Self, Error> {
-        Self::choose(relay, &OUR_RELAYS, RelayMode::Default.relay_map())
+    pub(crate) fn of(relay: &Relay, network: Network) -> Result<Self, Error> {
+        let mut relays = Self::choose(relay, &OUR_RELAYS, RelayMode::Default.relay_map())?;
+        relays.network = network;
+        Ok(relays)
     }
 }
 
@@ -117,12 +140,17 @@ pub(crate) async fn bind(
         .build();
     let mut builder = Endpoint::builder(presets::Minimal)
         .relay_mode(relays.mode.clone())
-        .transport_config(transport)
-        .address_lookup(
+        .transport_config(transport);
+    if relays.network.mdns && !relays.relay_only {
+        builder = builder.address_lookup(
             MdnsAddressLookup::builder()
                 .service_name("srsendd")
                 .advertise(sender),
         );
+    }
+    if !relays.network.port_mapping {
+        builder = builder.portmapper_config(PortmapperConfig::Disabled);
+    }
     if sender {
         builder = builder.alpns(vec![ALPN.to_vec()]);
     }
@@ -223,6 +251,7 @@ pub(crate) async fn listen(
                 mode: RelayMode::Custom(others.clone()),
                 fallback: None,
                 ours: Vec::new(),
+                network: relays.network,
                 relay_only: relays.relay_only,
                 #[cfg(test)]
                 no_lookup: relays.no_lookup,
@@ -440,6 +469,7 @@ mod tests {
             out: dir.join("out"),
             data: dir.join("data"),
             relay: Relay::Default,
+            network: Network::default(),
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -466,6 +496,7 @@ mod tests {
             content: Content::Text("hello".to_string()),
             relay: Relay::Default,
             port,
+            network: Network::default(),
         };
         let (sink, mut events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -724,11 +755,11 @@ mod tests {
             .iter()
             .map(|url| url.parse::<RelayUrl>().unwrap())
             .collect();
-        let relays = Relays::of(&Relay::Default).unwrap();
+        let relays = Relays::of(&Relay::Default, Network::default()).unwrap();
         assert!(relays.mode == RelayMode::Custom(ours.clone()));
         assert_eq!(relays.ours.len(), 2);
         assert!(relays.fallback.is_none());
-        let relays = Relays::of(&Relay::N0).unwrap();
+        let relays = Relays::of(&Relay::N0, Network::default()).unwrap();
         assert!(relays.mode == RelayMode::Custom(ours));
         assert!(!relays.fallback.unwrap().is_empty());
     }
