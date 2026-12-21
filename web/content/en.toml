@@ -22,6 +22,11 @@ how = "How it works"
 status = "Not released yet. See where it stands"
 strip = "Pixel parcels on the ground, a few flying to the right"
 
+[motion]
+pause = "Pause"
+play = "Play"
+what = "animation"
+
 [card]
 label = "Example of a transfer on the receiving device"
 incoming = "Incoming"

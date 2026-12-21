@@ -1,5 +1,5 @@
-//! The interactive parts of the website: theme switch, install tabs and the
-//! example card in the hero. Without this module the page is complete, follows
+//! The interactive parts of the website: theme switch, install tabs, the
+//! example card in the hero and the button that pauses the animations. Without this module the page is complete, follows
 //! the system theme and shows the card in its first state.
 
 use std::cell::Cell;
@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use web_sys::{Document, Element, Event, EventTarget, HtmlElement, KeyboardEvent, Window};
+use web_sys::{Document, Element, Event, EventTarget, HtmlElement, KeyboardEvent, Storage, Window};
 
 /// Runs once when the module is loaded.
 #[wasm_bindgen(start)]
@@ -16,7 +16,7 @@ pub fn start() -> Result<(), JsValue> {
     let document = window.document().ok_or("no document")?;
     theme_switch(&document)?;
     install_tabs(&document)?;
-    cycle_card(&window, &document)
+    motion(&window, &document)
 }
 
 fn all(document: &Document, selector: &str) -> Result<Vec<Element>, JsValue> {
@@ -204,41 +204,114 @@ impl Card {
     }
 }
 
-/// Runs the card while motion is welcome, and follows changes of that setting.
-fn cycle_card(window: &Window, document: &Document) -> Result<(), JsValue> {
-    let Some(card) = Card::find(document)? else {
+fn root_element(document: &Document) -> Result<Element, JsValue> {
+    Ok(document.document_element().ok_or("no root element")?)
+}
+
+/// Storage can be blocked; the choice then lasts for this visit only.
+fn storage() -> Option<Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+struct Motion {
+    window: Window,
+    root: Element,
+    button: Element,
+    card: Option<Rc<Card>>,
+    tick: Rc<Cell<u32>>,
+    timer: Cell<Option<i32>>,
+    step: Closure<dyn FnMut()>,
+}
+
+impl Motion {
+    fn playing(&self) -> bool {
+        self.button.get_attribute("data-playing").as_deref() == Some("true")
+    }
+
+    /// `state` is "play", "pause" (frozen where it is) or "off" (at rest).
+    fn set(&self, state: &str) {
+        let play = state == "play";
+        let _ = self.root.set_attribute("data-motion", state);
+        let _ = self
+            .button
+            .set_attribute("data-playing", if play { "true" } else { "false" });
+        if let Some(id) = self.timer.take() {
+            self.window.clear_interval_with_handle(id);
+        }
+        if state == "off" {
+            self.tick.set(0);
+            if let Some(card) = &self.card {
+                card.show(0);
+            }
+        }
+        if play && self.card.is_some() {
+            let id = self
+                .window
+                .set_interval_with_callback_and_timeout_and_arguments_0(
+                    self.step.as_ref().unchecked_ref(),
+                    TICK_MS,
+                );
+            self.timer.set(id.ok());
+        }
+    }
+}
+
+/// Plays the parcels and the card unless the visitor paused them or asked for
+/// reduced motion, and lets the button change that.
+fn motion(window: &Window, document: &Document) -> Result<(), JsValue> {
+    let Some(button) = document.query_selector("[data-motion-button]")? else {
         return Ok(());
     };
     let Some(reduce) = window.match_media("(prefers-reduced-motion: reduce)")? else {
         return Ok(());
     };
-    let card = Rc::new(card);
+    let card = Card::find(document)?.map(Rc::new);
     let tick = Rc::new(Cell::new(0));
     let step = {
         let (card, tick) = (card.clone(), tick.clone());
         Closure::<dyn FnMut()>::new(move || {
             tick.set(tick.get() + 1);
-            card.show(tick.get());
+            if let Some(card) = &card {
+                card.show(tick.get());
+            }
         })
     };
-    let timer = Cell::new(None);
-    let apply = {
-        let (window, reduce) = (window.clone(), reduce.clone());
+    let motion = Rc::new(Motion {
+        window: window.clone(),
+        root: root_element(document)?,
+        button: button.clone(),
+        card,
+        tick,
+        timer: Cell::new(None),
+        step,
+    });
+
+    let start = {
+        let (motion, reduce) = (motion.clone(), reduce.clone());
         move || {
-            if let Some(id) = timer.take() {
-                window.clear_interval_with_handle(id);
-            }
-            tick.set(0);
-            card.show(0);
-            if !reduce.matches() {
-                let id = window.set_interval_with_callback_and_timeout_and_arguments_0(
-                    step.as_ref().unchecked_ref(),
-                    TICK_MS,
-                );
-                timer.set(id.ok());
-            }
+            let paused = storage()
+                .and_then(|s| s.get_item("motion").ok()?)
+                .is_some_and(|v| v == "paused");
+            motion.set(if reduce.matches() || paused {
+                "off"
+            } else {
+                "play"
+            });
         }
     };
-    apply();
-    listen(&reduce, "change", move |_| apply())
+    start();
+    listen(&reduce, "change", move |_| start())?;
+
+    listen(&button, "click", move |_| {
+        let pause = motion.playing();
+        if let Some(storage) = storage() {
+            let _ = if pause {
+                storage.set_item("motion", "paused")
+            } else {
+                storage.remove_item("motion")
+            };
+        }
+        motion.set(if pause { "pause" } else { "play" });
+    })?;
+    button.remove_attribute("hidden")
 }

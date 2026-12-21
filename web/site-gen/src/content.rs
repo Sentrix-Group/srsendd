@@ -14,7 +14,7 @@ macro_rules! tables {
 
 tables! {
     Content {
-        meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
+        meta: Meta, nav: Nav, hero: Hero, motion: Motion, card: Card, stats: Vec<Stat>, how: How, why: Why,
         cli: Cli, status: Status, faq: Faq, cta: Cta, footer: Footer,
     }
     Meta { title: String, description: String }
@@ -26,6 +26,7 @@ tables! {
         title_before: String, title_after: String, lead: String, soon: String, how: String,
         status: String, strip: String,
     }
+    Motion { pause: String, play: String, what: String }
     Card {
         label: String, incoming: String, receiving: String, received: String, path: String,
         folder: String, folder_size: String, file: String, file_size: String, pattern: String,

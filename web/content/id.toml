@@ -22,6 +22,11 @@ how = "Cara kerja"
 status = "Belum dirilis. Lihat perkembangannya"
 strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 
+[motion]
+pause = "Jeda"
+play = "Putar"
+what = "animasi"
+
 [card]
 label = "Contoh pengiriman di perangkat penerima"
 incoming = "Kiriman masuk"

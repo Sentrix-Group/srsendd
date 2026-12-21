@@ -3,6 +3,8 @@
 use crate::pixels::{Canvas, Color, hash};
 
 const OUTLINE: Color = "#141414";
+/// The parcel outline on a black page, where the dark one would disappear.
+const OUTLINE_ON_DARK: Color = "#b9b3a8";
 const GOLD: Color = "#d4b483";
 const GOLD_LIGHT: Color = "#ecdcc0";
 const GOLD_DARK: Color = "#a88a5a";
@@ -72,6 +74,7 @@ struct Parcel {
     h: i32,
     d: i32,
     tone: Tone,
+    outline: Color,
     tape: bool,
     label: bool,
 }
@@ -85,17 +88,18 @@ impl Parcel {
             h,
             d,
             tone,
+            outline,
             ..
         } = *self;
         let edge = bottom - h - 1;
         let right = x + w + 1;
         let tape = x + w / 2;
-        c.row(edge - d - 1, x + d + 1, right + d, OUTLINE);
+        c.row(edge - d - 1, x + d + 1, right + d, outline);
         for k in 1..=d {
             let y = edge - k;
-            c.set(x + k, y, OUTLINE);
+            c.set(x + k, y, outline);
             c.row(y, x + k + 1, x + k + w, tone.top);
-            c.set(right + k, y, OUTLINE);
+            c.set(right + k, y, outline);
             if self.tape {
                 c.row(y, tape + k, tape + k + 1, tone.tape);
             }
@@ -107,17 +111,17 @@ impl Parcel {
             }
         }
         for k in 1..=d {
-            c.set(right + k, bottom - k, OUTLINE);
+            c.set(right + k, bottom - k, outline);
         }
         for y in edge - d..bottom - d {
-            c.set(right + d, y, OUTLINE);
+            c.set(right + d, y, outline);
         }
-        c.row(edge, x, right, OUTLINE);
-        c.row(bottom, x, right, OUTLINE);
+        c.row(edge, x, right, outline);
+        c.row(bottom, x, right, outline);
         for y in edge + 1..bottom {
-            c.set(x, y, OUTLINE);
+            c.set(x, y, outline);
             c.row(y, x + 1, x + w, tone.front);
-            c.set(right, y, OUTLINE);
+            c.set(right, y, outline);
             if self.tape {
                 c.row(y, tape, tape + 1, tone.tape);
             }
@@ -160,13 +164,17 @@ const FRONT: [Spec; 14] = [
     (233, 43, 13, 8, 3, BROWN, true),
 ];
 
+fn outline(dark: bool) -> Color {
+    if dark { OUTLINE_ON_DARK } else { OUTLINE }
+}
+
 /// Size of one tile of the parcel strip, in cells of [`STRIP_SCALE`] pixels.
 pub const STRIP: (i32, i32) = (240, 44);
 /// Pixels per cell of the strip and everything that flies over it.
 pub const STRIP_SCALE: i32 = 6;
 
 /// The two rows of parcels on the ground. It repeats sideways.
-pub fn ground() -> Canvas {
+pub fn ground(dark: bool) -> Canvas {
     let mut c = Canvas::new(STRIP.0, STRIP.1);
     for (x, bottom, w, h, d, tone, label) in BACK.into_iter().chain(FRONT) {
         Parcel {
@@ -176,6 +184,7 @@ pub fn ground() -> Canvas {
             h,
             d,
             tone,
+            outline: outline(dark),
             tape: true,
             label,
         }
@@ -185,7 +194,7 @@ pub fn ground() -> Canvas {
 }
 
 /// A parcel in the air.
-pub fn flying_box() -> Canvas {
+pub fn flying_box(dark: bool) -> Canvas {
     let mut c = Canvas::new(8, 7);
     Parcel {
         x: 0,
@@ -194,6 +203,7 @@ pub fn flying_box() -> Canvas {
         h: 3,
         d: 1,
         tone: BROWN,
+        outline: outline(dark),
         tape: false,
         label: false,
     }
@@ -349,8 +359,22 @@ pub fn wordmark() -> Canvas {
 pub fn files() -> Result<Vec<(&'static str, Vec<u8>)>, png::EncodingError> {
     let logo = logo();
     Ok(vec![
-        ("ground.svg", ground().svg_file(STRIP_SCALE).into_bytes()),
-        ("box.svg", flying_box().svg_file(STRIP_SCALE).into_bytes()),
+        (
+            "ground.svg",
+            ground(false).svg_file(STRIP_SCALE).into_bytes(),
+        ),
+        (
+            "ground-dark.svg",
+            ground(true).svg_file(STRIP_SCALE).into_bytes(),
+        ),
+        (
+            "box.svg",
+            flying_box(false).svg_file(STRIP_SCALE).into_bytes(),
+        ),
+        (
+            "box-dark.svg",
+            flying_box(true).svg_file(STRIP_SCALE).into_bytes(),
+        ),
         ("trail.svg", trail().svg_file(STRIP_SCALE).into_bytes()),
         ("band.svg", band().svg_file(6).into_bytes()),
         ("favicon.svg", logo.svg_file(6).into_bytes()),

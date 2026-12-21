@@ -193,6 +193,34 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   .ask-text { flex-basis: 100%; }
 }
 
+/* A lighter parcel outline on the black page. */
+[data-theme="dark"] .ground { background-image: url("ground-dark.svg"); }
+[data-theme="dark"] .fly b { background-image: url("box-dark.svg"); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .ground { background-image: url("ground-dark.svg"); }
+  html:not([data-theme="light"]) .fly b { background-image: url("box-dark.svg"); }
+}
+
+/* Pause and play */
+.stage { position: relative; }
+.motion {
+  position: absolute;
+  top: 0;
+  right: var(--sx-space-4);
+  z-index: 2;
+  height: var(--sx-space-8);
+  padding: 0 var(--sx-space-3);
+  border: 1px solid var(--sx-mute);
+  border-radius: var(--sx-radius-pill);
+  background: var(--sx-surface-raised);
+  color: var(--sx-ink);
+  font: var(--sx-weight-semibold) var(--sx-text-xs) var(--sx-font-body);
+  cursor: pointer;
+}
+.motion > span { display: inline-flex; align-items: center; gap: var(--sx-space-1); }
+.motion[data-playing="true"] .when-paused, .motion[data-playing="false"] .when-playing { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* Numbers */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sx-space-6); padding-block: var(--sx-space-12); border-bottom: 1px solid var(--sx-line); }
 .number { font-size: calc(var(--sx-text-base) * 2.875); line-height: 1; letter-spacing: -0.03em; }
@@ -245,14 +273,21 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .switch button { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--sx-radius-pill); background: transparent; color: #8e8e93; cursor: pointer; }
 .switch button[aria-pressed="true"] { background: #333336; color: #f5f5f5; }
 
-/* Motion. Without it every parcel stays at its resting place. */
+/* Motion. data-motion on <html> holds the visitor's choice: "play", "pause"
+   (frozen where it is) or "off" (never started, everything at rest). */
+.fly-1 { animation: fly 11s steps(110) -2.4s infinite; }
+.fly-2 { animation: fly 8s steps(96) -3.7s infinite; }
+.fly-3 { animation: fly 14s steps(126) -9.5s infinite; }
+.drop { animation: drop 9s infinite; }
+.drop i { animation: drop-trail 9s step-end infinite; }
+[data-motion="pause"] .fly, [data-motion="pause"] .fly i { animation-play-state: paused; }
+[data-motion="off"] .fly, [data-motion="off"] .fly i { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="play"], [data-motion="pause"]) .fly,
+  html:not([data-motion="play"], [data-motion="pause"]) .fly i { animation: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
-  .fly-1 { animation: fly 11s steps(110) -2.4s infinite; }
-  .fly-2 { animation: fly 8s steps(96) -3.7s infinite; }
-  .fly-3 { animation: fly 14s steps(126) -9.5s infinite; }
-  .drop { animation: drop 9s infinite; }
-  .drop i { animation: drop-trail 9s step-end infinite; }
 }
 @keyframes fly {
   from { left: -132px; }

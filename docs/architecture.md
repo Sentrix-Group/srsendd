@@ -6,14 +6,14 @@
 |---|---|
 | `srsendd-proto` | Messages, limits, name validation, hashing, state machines. No I/O. |
 | `srsendd-core` | Transfer engine: endpoint, inbound filtering, send, receive, resume. |
-| `srsendd-cli` | The `srsendd` binary. |
+| `srsendd` | The command line tool, binary `srsendd`. |
 | `srsendd-e2e` | End-to-end tests, not published. |
 | `xtask` | Project automation (`cargo xtask dist`). |
 | `fuzz/` | cargo-fuzz targets, outside the workspace. |
 
 ## Dependency rules
 
-- `srsendd-cli` -> `srsendd-core` -> `srsendd-proto`. Never the other way.
+- `srsendd` -> `srsendd-core` -> `srsendd-proto`. Never the other way.
 - `srsendd-proto` has no async runtime, networking or filesystem access. CI
   enforces this in three ways: the crate is `no_std`, its dependency tree is
   checked for runtime and networking crates, and it is built for

@@ -198,6 +198,20 @@ fn card(c: &Content) -> String {
     )
 }
 
+/// Pauses the parcels and the card. Hidden until the module can run it.
+fn motion_button(c: &Content) -> String {
+    let m = &c.motion;
+    let what = esc(&m.what);
+    format!(
+        r#"<button type="button" class="motion" data-motion-button data-playing="true" hidden><span class="when-playing">{}{} <span class="sr-only">{what}</span></span><span class="when-paused">{}{} <span class="sr-only">{what}</span></span></button>
+"#,
+        line_icon(14, r#"<path d="M9 5v14M15 5v14"/>"#),
+        esc(&m.pause),
+        line_icon(14, r#"<path d="M8 5l11 7-11 7z"/>"#),
+        esc(&m.play),
+    )
+}
+
 fn hero(c: &Content) -> String {
     let h = &c.hero;
     let flyers: String = (1..=3)
@@ -212,7 +226,9 @@ fn hero(c: &Content) -> String {
 <p class="hero-links"><a class="accent" href="#how">{how} <span aria-hidden="true">→</span></a><a href="#status">{status}</a></p>
 </div>
 {card}</section>
+<div class="stage">
 <div class="strip" role="img" aria-label="{strip}">{flyers}<span class="fly drop"><i></i><b></b></span><span class="ground"></span></div>
+{toggle}</div>
 "##,
         before = esc(&h.title_before),
         logo = art::logo().svg_inline(r#"class="h1-logo" aria-hidden="true""#),
@@ -223,6 +239,7 @@ fn hero(c: &Content) -> String {
         status = esc(&h.status),
         card = card(c),
         strip = esc(&h.strip),
+        toggle = motion_button(c),
     )
 }
 

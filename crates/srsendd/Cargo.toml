@@ -1,5 +1,5 @@
 [package]
-name = "srsendd-cli"
+name = "srsendd"
 description = "Command line P2P file transfer: LAN, offline, and long distance"
 version.workspace = true
 edition.workspace = true

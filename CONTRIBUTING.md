@@ -32,7 +32,7 @@ The copy is in `web/content/`, one file per language with the same keys.
 
 ## Rules
 
-- Dependencies point one way: `srsendd-cli` -> `srsendd-core` -> `srsendd-proto`.
+- Dependencies point one way: `srsendd` -> `srsendd-core` -> `srsendd-proto`.
 - `srsendd-proto` does no I/O.
 - Versions go in `[workspace.dependencies]`. Add a dependency only with the code
   that uses it.
