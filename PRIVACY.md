@@ -85,7 +85,7 @@ interest.
 
 ## Outside Indonesia
 
-DigitalOcean (Singapore), GitHub, Google and, when the fallback is used, Number
+DigitalOcean (Singapore), Cloudflare, GitHub, Google and, when the fallback is used, Number
 Zero may process data outside Indonesia.
 
 ## Your rights

@@ -78,7 +78,7 @@ items = [
 [[sections]]
 title = "Outside Indonesia"
 text = [
-  "DigitalOcean (Singapore), GitHub, Google and, when the fallback is used, Number Zero may process data outside Indonesia.",
+  "DigitalOcean (Singapore), Cloudflare, GitHub, Google and, when the fallback is used, Number Zero may process data outside Indonesia.",
 ]
 items = [
 ]

@@ -78,7 +78,7 @@ items = [
 [[sections]]
 title = "Di luar Indonesia"
 text = [
-  "DigitalOcean (Singapura), GitHub, Google, dan, saat relay cadangan dipakai, Number Zero dapat memproses data di luar Indonesia.",
+  "DigitalOcean (Singapura), Cloudflare, GitHub, Google, dan, saat relay cadangan dipakai, Number Zero dapat memproses data di luar Indonesia.",
 ]
 items = [
 ]
