@@ -1,0 +1,102 @@
+title = "Privasi"
+description = "Apa yang dilihat dan disimpan oleh srsendd, relay-nya, dan situs web ini."
+updated = "Terakhir diperbarui: 22 Desember 2026"
+back = "Kembali ke srsendd"
+intro = "PT Sentrix Teknologi Digital (\"kami\") adalah pengendali data pribadi untuk srsendd, relay-nya, dan situs web ini. Kontak:"
+contact = "hello@sentrixgroup.id"
+
+[[sections]]
+title = "Ringkasnya"
+text = [
+]
+items = [
+  "Tanpa akun, iklan, analitik, laporan crash, atau pemeriksaan pembaruan.",
+  "File dan pesan dikirim ke orang yang Anda tuju, terenkripsi dari ujung ke ujung. Kami tidak menyimpannya.",
+  "Relay membantu dua perangkat terhubung. Relay melihat alamat IP dan rincian koneksi, bukan isi file Anda.",
+]
+
+[[sections]]
+title = "Alat baris perintah"
+text = [
+  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing.",
+  "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
+  "Saat mengirim, srsendd mengumumkan diri di jaringan lokal (mDNS). srsendd juga dapat meminta router membuka port (UPnP, NAT-PMP, PCP). --relay off tidak mematikan keduanya.",
+  "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
+  "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
+]
+items = [
+]
+
+[[sections]]
+title = "Relay"
+text = [
+  "Secara bawaan srsendd memakai relay kami di Jakarta (server dari VPSHosting.ID) dan Singapura (DigitalOcean). Relay meneruskan data saat dua perangkat tidak bisa saling menjangkau langsung, dan membantu mencari jalur langsung.",
+  "Relay melihat alamat IP dan port Anda, ID Anda untuk sekali jalan itu, ID mana yang bertukar data dengan Anda, kapan, dan berapa byte. Relay tidak bisa membaca datanya.",
+  "VPSHosting.ID dan DigitalOcean dapat melihat lalu lintas jaringan ke server kami, menurut kebijakan privasi mereka masing-masing.",
+  "Yang kami simpan:",
+]
+items = [
+  "Perangkat lunak relay mencatat peringatan dan kesalahan, tanpa alamat IP atau ID.",
+  "Log firewall server dapat memuat alamat IP dari koneksi yang diblokir dan dari alamat yang melampaui batas kami.",
+  "Total byte untuk seluruh server, bukan per orang.",
+  "Jurnal sistem disimpan 30 hari, dan berkas log teks sekitar lima minggu.",
+]
+
+[[sections]]
+title = "Relay lain"
+text = [
+  "Jika kedua relay kami tidak menjawab dalam 5 detik, srsendd memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya.",
+  "--relay <URL> hanya memakai relay yang Anda sebut. --relay off tidak memakai relay. Tiket yang Anda terima dapat menyebut relay apa pun, dan srsendd akan menghubunginya.",
+]
+items = [
+]
+
+[[sections]]
+title = "Situs web ini"
+text = [
+  "Situs ini statis dan di-hosting di GitHub Pages. Situs tidak memasang cookie, tidak memakai analitik, dan tidak memuat apa pun dari situs lain. Jika Anda memilih tema terang atau gelap, browser Anda mengingatnya (local storage). GitHub mencatat alamat IP pengunjung untuk keamanan; tidak disebutkan berapa lama.",
+]
+items = [
+]
+
+[[sections]]
+title = "Email"
+text = [
+  "Jika Anda menulis ke hello@sentrixgroup.id, kami menerima alamat dan isi pesan Anda. Cloudflare Email Routing meneruskan email itu ke akun Gmail. Kami menyimpannya selama diperlukan untuk membalas dan menindaklanjuti, lalu menghapusnya saat sudah tidak diperlukan atau saat Anda minta.",
+]
+items = [
+]
+
+[[sections]]
+title = "Dasar pemrosesan"
+text = [
+  "Kami menjalankan relay dan menyimpan log keamanan berdasarkan kepentingan kami yang sah.",
+]
+items = [
+]
+
+[[sections]]
+title = "Di luar Indonesia"
+text = [
+  "DigitalOcean (Singapura), Cloudflare, GitHub, Google, dan, saat relay cadangan dipakai, Number Zero dapat memproses data di luar Indonesia.",
+]
+items = [
+]
+
+[[sections]]
+title = "Hak Anda"
+text = [
+  "Menurut UU Pelindungan Data Pribadi (UU 27/2022), Anda bisa meminta akses dan salinan data Anda, memperbaikinya, menghapusnya, menghentikan atau membatasi pemrosesannya, menarik persetujuan, dan memindahkannya ke pihak lain. Sebagian hak punya pengecualian menurut undang-undang.",
+  "Kirim permintaan ke alamat di atas. Kami membalas lewat email dalam batas waktu undang-undang, yaitu 3 × 24 jam untuk akses, perbaikan, penghentian, dan pembatasan.",
+  "Log kami tidak dikaitkan dengan nama atau akun, sehingga kami mungkin tidak bisa mengetahui entri mana milik Anda.",
+]
+items = [
+]
+
+[[sections]]
+title = "Perubahan"
+text = [
+  "Kami akan memperbarui halaman ini beserta tanggalnya jika ada perubahan.",
+]
+items = [
+]

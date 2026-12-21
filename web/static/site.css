@@ -343,3 +343,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   .outro .strip { height: 132px; }
   .outro .ground { background-size: 720px 132px; background-position: -210px bottom; }
 }
+
+/* Long text, such as the privacy page. */
+.prose { max-width: 46rem; padding-block: var(--sx-space-6) var(--sx-space-10); line-height: 1.6; overflow-wrap: break-word; }
+.prose h1 { font-family: var(--sx-font-display); font-size: var(--title); }
+.prose h2 { font-size: var(--sx-text-2xl); margin-top: var(--sx-space-10); }
+.prose p, .prose ul { margin-top: var(--sx-space-3); }
+.prose ul { padding-left: 1.25rem; list-style: disc; }

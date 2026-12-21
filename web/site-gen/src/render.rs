@@ -1,7 +1,7 @@
 //! The page template, shared by every language.
 
 use crate::art::{self, Icon};
-use crate::content::Content;
+use crate::content::{Content, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 
@@ -87,13 +87,13 @@ fn heading(title: &str, lead: &str) -> String {
     )
 }
 
-fn head(lang: Lang, c: &Content) -> String {
-    let root = lang.root();
+/// `root` leads back to the site root, `sub` is the page below a language directory.
+fn head(root: &str, sub: &str, title: &str, description: &str) -> String {
     let alternates: String = Lang::ALL
         .iter()
         .map(|l| {
             format!(
-                "<link rel=\"alternate\" hreflang=\"{}\" href=\"{root}{}\">\n",
+                "<link rel=\"alternate\" hreflang=\"{}\" href=\"{root}{}{sub}\">\n",
                 l.code(),
                 l.dir()
             )
@@ -109,14 +109,14 @@ fn head(lang: Lang, c: &Content) -> String {
 <link rel="icon" href="{root}assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
-{alternates}<link rel="alternate" hreflang="x-default" href="{root}">
+{alternates}<link rel="alternate" hreflang="x-default" href="{root}{sub}">
 <script src="{root}assets/theme-init.js"></script>
 <link rel="stylesheet" href="{root}assets/tokens.css">
 <link rel="stylesheet" href="{root}assets/site.css">
 <script type="module" src="{root}assets/boot.js"></script>
 </head>"#,
-        title = esc(&c.meta.title),
-        description = esc(&c.meta.description),
+        title = esc(title),
+        description = esc(description),
     )
 }
 
@@ -433,7 +433,7 @@ fn faq(c: &Content) -> String {
     )
 }
 
-fn footer(lang: Lang, c: &Content) -> String {
+fn footer(root: &str, lang: Lang, c: &Content) -> String {
     let f = &c.footer;
     let themes: String = [
         ("system", &f.system, r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>"#),
@@ -460,6 +460,7 @@ fn footer(lang: Lang, c: &Content) -> String {
 <p>{line}</p>
 <a href="{REPO}">{github}</a>
 <span class="bright">{license}</span>
+<a href="{root}{dir}privacy/">{privacy}</a>
 <div class="switch" role="group" aria-label="{theme}" data-theme-switch hidden>{themes}</div>
 </div>
 </footer>
@@ -467,7 +468,9 @@ fn footer(lang: Lang, c: &Content) -> String {
 "#,
         wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
         group = esc(&f.group),
-        root = lang.root(),
+        root = root,
+        dir = lang.dir(),
+        privacy = esc(&f.privacy),
         line = esc(&f.line),
         github = esc(&f.github),
         license = esc(&f.license),
@@ -491,7 +494,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
 </html>
 "##,
         code = lang.code(),
-        head = head(lang, c),
+        head = head(lang.root(), "", &c.meta.title, &c.meta.description),
         skip = esc(&c.nav.skip),
         header = header(lang, c),
         hero = hero(c),
@@ -501,6 +504,74 @@ pub fn page(lang: Lang, c: &Content) -> String {
         cli = cli(c),
         status = status(c),
         faq = faq(c),
-        footer = footer(lang, c),
+        footer = footer(lang.root(), lang, c),
+    )
+}
+
+/// Renders the privacy page of one language, one level below its home page.
+pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
+    let root = format!("../{}", lang.root());
+    let other = lang.other();
+    let sections: String = p
+        .sections
+        .iter()
+        .map(|s| {
+            let text: String = s
+                .text
+                .iter()
+                .map(|t| format!("<p>{}</p>\n", esc(t)))
+                .collect();
+            let items: String = s
+                .items
+                .iter()
+                .map(|i| format!("<li>{}</li>\n", esc(i)))
+                .collect();
+            let list = if items.is_empty() {
+                items
+            } else {
+                format!("<ul>\n{items}</ul>\n")
+            };
+            format!("<h2>{}</h2>\n{text}{list}", esc(&s.title))
+        })
+        .collect();
+    format!(
+        r##"<!doctype html>
+<html lang="{code}">
+{head}
+<body>
+<a class="skip" href="#main">{skip}</a>
+<header class="header wide">
+<a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
+<a class="pill pill-line pill-lang" href="{root}{other_dir}privacy/" hreflang="{other_code}" aria-label="{upper}, {language}">{upper}</a>
+</header>
+<main id="main" class="wide prose">
+<h1>{title}</h1>
+<p class="mute">{updated}</p>
+<p>{intro} <a href="mailto:{contact}">{contact}</a></p>
+{sections}<p><a href="{root}{dir}">{back}</a></p>
+</main>
+{footer}</body>
+</html>
+"##,
+        code = lang.code(),
+        head = head(
+            &root,
+            "privacy/",
+            &format!("{} · srsendd", p.title),
+            &p.description
+        ),
+        skip = esc(&c.nav.skip),
+        dir = lang.dir(),
+        logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
+        other_dir = other.dir(),
+        other_code = other.code(),
+        upper = lang.code().to_uppercase(),
+        language = esc(&c.nav.language),
+        title = esc(&p.title),
+        updated = esc(&p.updated),
+        intro = esc(&p.intro),
+        contact = esc(&p.contact),
+        back = esc(&p.back),
+        footer = footer(&root, lang, c),
     )
 }

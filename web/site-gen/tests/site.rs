@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use site_gen::render::{Lang, page};
-use site_gen::{ASSETS, art, generate, load, web_dir};
+use site_gen::render::{Lang, page, privacy};
+use site_gen::{ASSETS, art, generate, load, load_privacy, web_dir};
 
 fn keys(value: &toml::Value, prefix: &str, out: &mut BTreeSet<String>) {
     match value {
@@ -35,6 +35,10 @@ fn output() -> Vec<(String, String)> {
         .iter()
         .map(|&l| (format!("{}index.html", l.dir()), page(l, &load(l).unwrap())))
         .collect();
+    for l in Lang::ALL {
+        let html = privacy(l, &load(l).unwrap(), &load_privacy(l).unwrap());
+        files.push((format!("{}privacy/index.html", l.dir()), html));
+    }
     for (from, to) in ASSETS {
         if !to.ends_with(".woff2") && !to.ends_with(".txt") {
             files.push((
@@ -140,7 +144,15 @@ fn two_builds_are_byte_identical() {
         .unwrap()
         .into_iter()
         .map(|(name, _)| format!("assets/{name}"))
-        .chain(["index.html".to_string(), "id/index.html".to_string()]);
+        .chain(
+            [
+                "index.html",
+                "id/index.html",
+                "privacy/index.html",
+                "id/privacy/index.html",
+            ]
+            .map(String::from),
+        );
     for name in names {
         assert_eq!(
             fs::read(one.join(&name)).unwrap(),
@@ -148,4 +160,20 @@ fn two_builds_are_byte_identical() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn privacy_pages_name_the_controller_and_match_in_shape() {
+    let shape = |l: Lang| -> Vec<(usize, usize)> {
+        let p = load_privacy(l).unwrap();
+        assert_eq!(p.contact, "hello@sentrixgroup.id");
+        assert!(p.intro.contains("PT Sentrix Teknologi Digital"));
+        let page = privacy(l, &load(l).unwrap(), &p);
+        assert!(!page.contains("TODO"), "unfinished text");
+        p.sections
+            .iter()
+            .map(|s| (s.text.len(), s.items.len()))
+            .collect()
+    };
+    assert_eq!(shape(Lang::En), shape(Lang::Id));
 }
