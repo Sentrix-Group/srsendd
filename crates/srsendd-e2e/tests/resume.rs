@@ -19,10 +19,12 @@ fn kill_at(s: &Sandbox, ticket: &str, at: u64) -> bool {
         .args(["recv", ticket, "--yes", "--out"])
         .arg(s.path("out"));
     let mut recv = Running::start(c);
-    let part = s.path("out/a.bin.srsendd.part");
     let start = Instant::now();
     loop {
-        if part.metadata().is_ok_and(|m| m.len() >= at) {
+        if s.part("out", "a.bin")
+            .metadata()
+            .is_ok_and(|m| m.len() >= at)
+        {
             break;
         }
         if recv.child.try_wait().unwrap().is_some() {
@@ -36,7 +38,7 @@ fn kill_at(s: &Sandbox, ticket: &str, at: u64) -> bool {
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(recv);
-    part.exists()
+    s.part("out", "a.bin").exists()
 }
 
 fn resume(s: &Sandbox, ticket: &str) -> u64 {
@@ -98,7 +100,7 @@ fn a_damaged_partial_file_is_caught_on_resume() {
     let (send, ticket) = sender(&s, &[src.as_os_str()]);
     assert!(kill_at(&s, &ticket, 48 * 1024 * 1024), "finished too fast");
     drop(send);
-    let part = s.path("out/a.bin.srsendd.part");
+    let part = s.part("out", "a.bin");
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

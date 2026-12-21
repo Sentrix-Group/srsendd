@@ -124,7 +124,8 @@ Warnings go to stderr as plain text.
 Received files land in `--out` (default: the current folder). An existing file
 is never replaced: the new one gets ` (1)`, ` (2)` and so on. A folder with an
 existing name is merged into. While a file is incomplete it is called
-`<name>.srsendd.part`.
+`<name>.<six hex digits>.srsendd.part`; the digits come from the exact name, so
+names that differ only in case never share one.
 
 Resume records are kept in `SRSENDD_DATA_DIR`, else `~/.local/share/srsendd`
 (Linux, Termux), `~/Library/Application Support/srsendd` (macOS) or

@@ -55,6 +55,23 @@ impl Sandbox {
         Self(dir)
     }
 
+    /// The partial file of `name` below `dir`: its name carries a hash, so it is
+    /// looked up. Without one, the path a partial file would never have.
+    pub fn part(&self, dir: &str, name: &str) -> PathBuf {
+        let prefix = format!("{name}.");
+        std::fs::read_dir(self.path(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".srsendd.part"))
+            })
+            .unwrap_or_else(|| self.path(&format!("{dir}/{name}.srsendd.part")))
+    }
+
     pub fn path(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
