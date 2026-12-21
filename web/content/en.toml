@@ -1,0 +1,171 @@
+[meta]
+title = "srsendd: send files straight to another device"
+description = "P2P file transfer on the same network, with no internet, or across cities. No cloud, no account. Not released yet."
+
+[nav]
+label = "Main"
+skip = "Skip to content"
+how = "How it works"
+security = "Security"
+status = "Status"
+faq = "FAQ"
+language = "Bahasa Indonesia"
+star = "Star"
+github = "View on GitHub"
+
+[hero]
+title_before = "Send files"
+title_after = "straight to another device."
+lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a short code."
+soon = "soon"
+how = "How it works"
+status = "Not released yet. See where it stands"
+strip = "Pixel parcels on the ground, a few flying to the right"
+
+[card]
+label = "Example of a transfer on the receiving device"
+incoming = "Incoming"
+receiving = "Receiving"
+received = "Received"
+path = "direct · same Wi-Fi"
+folder = "photos, 3 files"
+folder_size = "412 MB"
+file = "report.pdf"
+file_size = "2.1 MB"
+pattern = "Security pattern"
+compare = "Both devices show this pattern. If it differs, decline."
+nothing = "Nothing is saved until you accept."
+decline = "Decline"
+accept = "Accept"
+saved = "Verified, saved to Downloads"
+
+[[stats]]
+value = "0"
+unit = ""
+text = "accounts, ads or trackers"
+
+[[stats]]
+value = "1"
+unit = ""
+text = "binary, nothing else to install"
+
+[[stats]]
+value = "11.5"
+unit = "MB/s"
+text = "tested over a hotspot, no internet"
+
+[[stats]]
+value = "MIT"
+unit = ""
+text = "license, read every line"
+
+[how]
+title = "Three ways to send"
+lead = "srsendd picks the fastest path by itself."
+
+[[how.cards]]
+title = "No internet needed"
+text = "Same Wi-Fi, or a mobile hotspot with data off. Devices find each other and talk directly."
+tag = "nearby"
+
+[[how.cards]]
+title = "A short code, any distance"
+text = "Different city, different network. Share a short code and the file goes direct, through a relay only when it has to."
+tag = "7-apple-river-stone"
+
+[[how.cards]]
+title = "Nothing to install"
+text = "The receiver has no app? Send a link, they open it in the browser and press Receive."
+tag = "browser"
+
+[why]
+title = "Why srsendd"
+lead = "Built for files that matter, and for networks that drop."
+
+[[why.items]]
+title = "Encrypted end to end"
+text = "QUIC with TLS 1.3. A relay only forwards bytes it cannot read, and keeps nothing."
+
+[[why.items]]
+title = "Short codes that hold up"
+text = "Codes go through a PAKE handshake, so a stranger gets one guess, not millions."
+
+[[why.items]]
+title = "You accept first"
+text = "Not one byte is written to your disk until you see what is coming and press Accept."
+
+[[why.items]]
+title = "Picks up where it stopped"
+text = "Files move in chunks, each checked with BLAKE3. A dropped connection continues from the last good chunk."
+
+[[why.items]]
+title = "Safe file names"
+text = "Path tricks, hidden characters and look-alike extensions are refused before anything is saved."
+
+[[why.items]]
+title = "Run your own relay"
+text = "Host the relay on your own server when you want no third party in the path."
+
+[cli]
+title = "Or do it from a terminal."
+lead = "One binary for any computer, server or VPS. No scp, no SSH keys, no upload to a drive and back."
+tabs_label = "Install method"
+cargo = "Cargo"
+download = "Download"
+termux = "Termux"
+download_platforms = "# Windows, macOS, Linux"
+download_from = "# download from GitHub Releases"
+termux_comment = "# Android, in Termux"
+note = "Not released yet. Shown as it will work."
+terminal_label = "Example session"
+sender = "# sender"
+receiver = "# receiver, on another network"
+
+[status]
+title = "Where it stands"
+lead = "The fuller the band, the further along it is."
+
+[[status.cards]]
+label = "Tested"
+text = "1 GB between two devices over a mobile hotspot with no internet: direct path, 11.5 MB/s, 26 MB of memory on the receiver."
+
+[[status.cards]]
+label = "In development"
+text = "The command line tool: files, folders and text over the local network and the internet, with resume."
+
+[[status.cards]]
+label = "Planned"
+text = "Short codes in English and Indonesian, apps for Android, Windows, macOS and Linux, the browser, then iOS."
+
+[faq]
+title = "Questions"
+
+[[faq.items]]
+q = "Can I use it today?"
+a = "Not yet. Star or watch the repo on GitHub to hear when the first build is out."
+
+[[faq.items]]
+q = "Does it need internet?"
+a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Internet is only needed to send across networks."
+
+[[faq.items]]
+q = "Is it free?"
+a = "Yes. MIT licensed, with no account and no ads."
+
+[[faq.items]]
+q = "Where do my files go?"
+a = "Only to the device you send to. When a relay is needed it forwards encrypted bytes and stores nothing."
+
+[cta]
+title = "Free, open source, built in the open."
+text = "MIT licensed. A star helps others find it."
+button = "Star on GitHub"
+
+[footer]
+line = "© 2026 Sentrix Group. srsendd is built by Sentrix Group, operated by PT Sentrix Teknologi Digital."
+github = "GitHub"
+license = "MIT license"
+theme = "Theme"
+system = "System"
+light = "Light"
+dark = "Dark"

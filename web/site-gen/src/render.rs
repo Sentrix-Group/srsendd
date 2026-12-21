@@ -1,0 +1,471 @@
+//! The page template, shared by every language.
+
+use crate::art::{self, Icon};
+use crate::content::Content;
+
+const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
+
+/// Segments of the progress bar in the hero card.
+const SEGMENTS: usize = 24;
+
+/// A language the site is published in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    /// English, at `/`.
+    En,
+    /// Indonesian, at `/id/`.
+    Id,
+}
+
+impl Lang {
+    /// All languages.
+    pub const ALL: [Lang; 2] = [Lang::En, Lang::Id];
+
+    /// The `lang` attribute value.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Id => "id",
+        }
+    }
+
+    /// Directory of the page below the site root.
+    pub fn dir(self) -> &'static str {
+        match self {
+            Lang::En => "",
+            Lang::Id => "id/",
+        }
+    }
+
+    /// Relative path from this page back to the site root. The site may be
+    /// served below a path, so no link starts with `/`.
+    fn root(self) -> &'static str {
+        match self {
+            Lang::En => "./",
+            Lang::Id => "../",
+        }
+    }
+
+    fn other(self) -> Lang {
+        match self {
+            Lang::En => Lang::Id,
+            Lang::Id => Lang::En,
+        }
+    }
+}
+
+fn esc(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// A line icon on a 24 by 24 grid.
+fn line_icon(size: u8, path: &str) -> String {
+    format!(
+        r#"<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>"#
+    )
+}
+
+const BAND: &str = r#"<div class="band" aria-hidden="true"></div>"#;
+
+fn heading(title: &str, lead: &str) -> String {
+    format!(
+        "<h2>{}</h2>\n<p class=\"section-lead mute\">{}</p>\n",
+        esc(title),
+        esc(lead)
+    )
+}
+
+fn head(lang: Lang, c: &Content) -> String {
+    let root = lang.root();
+    let alternates: String = Lang::ALL
+        .iter()
+        .map(|l| {
+            format!(
+                "<link rel=\"alternate\" hreflang=\"{}\" href=\"{root}{}\">\n",
+                l.code(),
+                l.dir()
+            )
+        })
+        .collect();
+    format!(
+        r#"<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>{title}</title>
+<meta name="description" content="{description}">
+<link rel="icon" href="{root}assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
+{alternates}<link rel="alternate" hreflang="x-default" href="{root}">
+<script src="{root}assets/theme-init.js"></script>
+<link rel="stylesheet" href="{root}assets/tokens.css">
+<link rel="stylesheet" href="{root}assets/site.css">
+<script type="module" src="{root}assets/boot.js"></script>
+</head>"#,
+        title = esc(&c.meta.title),
+        description = esc(&c.meta.description),
+    )
+}
+
+fn header(lang: Lang, c: &Content) -> String {
+    let n = &c.nav;
+    let other = lang.other();
+    let upper = lang.code().to_uppercase();
+    let star = line_icon(
+        16,
+        r#"<path d="M12 2l3 6.5 7 .8-5.2 4.7 1.5 7L12 17.5 5.7 21l1.5-7L2 9.3l7-.8z"/>"#,
+    );
+    format!(
+        r##"<header class="header wide">
+<a class="brand" href="#top">{logo}<span>srsendd</span></a>
+<nav class="nav" aria-label="{label}">
+<a href="#how">{how}</a>
+<a href="#why">{security}</a>
+<a href="#status">{status}</a>
+<a href="#faq">{faq}</a>
+<a class="pill pill-line pill-lang" href="{root}{dir}" hreflang="{code}" aria-label="{upper}, {language}">{upper}</a>
+<a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
+<a class="pill pill-solid" href="{REPO}">{github}</a>
+</nav>
+</header>
+"##,
+        logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
+        label = esc(&n.label),
+        how = esc(&n.how),
+        security = esc(&n.security),
+        status = esc(&n.status),
+        faq = esc(&n.faq),
+        root = lang.root(),
+        dir = other.dir(),
+        code = other.code(),
+        language = esc(&n.language),
+        star_icon = star,
+        star_text = esc(&n.star),
+        github = esc(&n.github),
+    )
+}
+
+fn card(c: &Content) -> String {
+    let k = &c.card;
+    let segments = "<i></i>".repeat(SEGMENTS);
+    let states = |a: &str, b: &str, d: &str| {
+        format!(
+            r#"<span class="on-incoming">{}</span><span class="on-receiving">{}</span><span class="on-received">{}</span>"#,
+            esc(a),
+            esc(b),
+            esc(d)
+        )
+    };
+    format!(
+        r#"<div class="card hero-card" data-card data-state="incoming" data-total-mb="414" role="group" aria-label="{label}">
+{BAND}
+<div class="card-head"><strong class="stack">{titles}</strong><span class="path">{path}</span></div>
+<ul class="files">
+<li><span>{folder}</span><span class="size">{folder_size}</span></li>
+<li><span>{file}</span><span class="size">{file_size}</span></li>
+</ul>
+<div class="compare">{pattern}<span>{compare}</span></div>
+<div class="card-foot stack">
+<div class="on-incoming ask"><span class="ask-text">{nothing}</span><span class="fake-button">{decline}</span><span class="fake-button fake-solid">{accept}</span></div>
+<div class="progress">
+<div class="bar" aria-hidden="true">{segments}</div>
+<p class="on-receiving count"><span data-mb>0 MB / 414 MB</span><span data-percent>0%</span></p>
+<p class="on-received saved">{saved}</p>
+</div>
+</div>
+</div>
+"#,
+        label = esc(&k.label),
+        titles = states(&k.incoming, &k.receiving, &k.received),
+        path = esc(&k.path),
+        folder = esc(&k.folder),
+        folder_size = esc(&k.folder_size),
+        file = esc(&k.file),
+        file_size = esc(&k.file_size),
+        pattern = art::security_pattern().svg_inline(&format!(
+            r#"class="pattern" role="img" aria-label="{}""#,
+            esc(&k.pattern)
+        )),
+        compare = esc(&k.compare),
+        nothing = esc(&k.nothing),
+        decline = esc(&k.decline),
+        accept = esc(&k.accept),
+        saved = esc(&k.saved),
+    )
+}
+
+fn hero(c: &Content) -> String {
+    let h = &c.hero;
+    let flyers: String = (1..=3)
+        .map(|i| format!(r#"<span class="fly fly-{i}"><i></i><b></b></span>"#))
+        .collect();
+    format!(
+        r##"<section id="top" class="hero wide">
+<div class="hero-copy">
+<h1>{before} {logo} {after}</h1>
+<p class="lead">{lead}</p>
+<div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
+<p class="hero-links"><a class="accent" href="#how">{how} <span aria-hidden="true">→</span></a><a href="#status">{status}</a></p>
+</div>
+{card}</section>
+<div class="strip" role="img" aria-label="{strip}">{flyers}<span class="fly drop"><i></i><b></b></span><span class="ground"></span></div>
+"##,
+        before = esc(&h.title_before),
+        logo = art::logo().svg_inline(r#"class="h1-logo" aria-hidden="true""#),
+        after = esc(&h.title_after),
+        lead = esc(&h.lead),
+        soon = esc(&h.soon),
+        how = esc(&h.how),
+        status = esc(&h.status),
+        card = card(c),
+        strip = esc(&h.strip),
+    )
+}
+
+fn stats(c: &Content) -> String {
+    let items: String = c
+        .stats
+        .iter()
+        .map(|s| {
+            let unit = if s.unit.is_empty() {
+                String::new()
+            } else {
+                format!(" <span class=\"unit\">{}</span>", esc(&s.unit))
+            };
+            format!(
+                "<li><p class=\"number\">{}{unit}</p><p class=\"mute\">{}</p></li>\n",
+                esc(&s.value),
+                esc(&s.text)
+            )
+        })
+        .collect();
+    format!("<ul class=\"stats wide\">\n{items}</ul>\n")
+}
+
+fn how(c: &Content) -> String {
+    let cards: String = c
+        .how
+        .cards
+        .iter()
+        .map(|k| {
+            format!(
+                "<li class=\"card\">{BAND}<div class=\"card-body\"><h3>{}</h3><p class=\"mute\">{}</p><p class=\"tag\">{}</p></div></li>\n",
+                esc(&k.title),
+                esc(&k.text),
+                esc(&k.tag)
+            )
+        })
+        .collect();
+    format!(
+        "<section id=\"how\" class=\"section wide\">\n{}<ul class=\"cards\">\n{cards}</ul>\n</section>\n",
+        heading(&c.how.title, &c.how.lead)
+    )
+}
+
+fn why(c: &Content) -> String {
+    let items: String = c
+        .why
+        .items
+        .iter()
+        .zip(Icon::ALL)
+        .map(|(item, icon)| {
+            format!(
+                "<li><span class=\"tile\">{}</span><div><h3>{}</h3><p class=\"mute\">{}</p></div></li>\n",
+                icon.canvas("currentColor").svg_inline(r#"aria-hidden="true""#),
+                esc(&item.title),
+                esc(&item.text)
+            )
+        })
+        .collect();
+    format!(
+        "<section id=\"why\" class=\"section wide\">\n{}<ul class=\"features\">\n{items}</ul>\n</section>\n",
+        heading(&c.why.title, &c.why.lead)
+    )
+}
+
+fn cli(c: &Content) -> String {
+    let t = &c.cli;
+    let panels = [
+        ("cargo", &t.cargo, "$ cargo install srsendd".to_string()),
+        (
+            "download",
+            &t.download,
+            format!("{}\n{}", t.download_platforms, t.download_from),
+        ),
+        (
+            "termux",
+            &t.termux,
+            format!(
+                "{}\n$ srsendd recv <code> --out ~/storage/downloads",
+                t.termux_comment
+            ),
+        ),
+    ];
+    let tabs: String = panels
+        .iter()
+        .enumerate()
+        .map(|(i, (id, label, _))| {
+            format!(
+                r#"<button type="button" role="tab" id="tab-{id}" aria-controls="panel-{id}" aria-selected="{}">{}</button>"#,
+                i == 0,
+                esc(label)
+            )
+        })
+        .collect();
+    let panels: String = panels
+        .iter()
+        .map(|(id, label, code)| {
+            format!(
+                "<div class=\"panel\" id=\"panel-{id}\"><p class=\"panel-label\">{}</p><pre class=\"code\" tabindex=\"0\"><code>{}</code></pre></div>\n",
+                esc(label),
+                esc(code)
+            )
+        })
+        .collect();
+    format!(
+        r#"<section id="cli" class="section wide split">
+<div class="split-copy">
+<h2>{title}</h2>
+<p class="section-lead mute">{lead}</p>
+<div data-tabs>
+<div class="tablist" role="tablist" aria-label="{tabs_label}" hidden>{tabs}</div>
+{panels}</div>
+<p class="note mute">{note}</p>
+</div>
+<div class="terminal">
+{BAND}
+<pre tabindex="0" aria-label="{terminal_label}"><span class="dim">{sender}</span>
+<span class="dim">$</span> srsendd send ./photos
+  3 files · 412 MB
+  code   <span class="gold">7-apple-river-stone</span>
+
+<span class="dim">{receiver}</span>
+<span class="dim">$</span> srsendd recv 7-apple-river-stone
+  path   direct
+  <span class="ok">✓</span> 3 files received and verified</pre>
+</div>
+</section>
+"#,
+        title = esc(&t.title),
+        lead = esc(&t.lead),
+        tabs_label = esc(&t.tabs_label),
+        note = esc(&t.note),
+        terminal_label = esc(&t.terminal_label),
+        sender = esc(&t.sender),
+        receiver = esc(&t.receiver),
+    )
+}
+
+fn status(c: &Content) -> String {
+    let cards: String = c
+        .status
+        .cards
+        .iter()
+        .map(|k| {
+            format!(
+                "<li class=\"card flat\">{BAND}<div class=\"card-body\"><h3>{}</h3><p class=\"mute\">{}</p></div></li>\n",
+                esc(&k.label),
+                esc(&k.text)
+            )
+        })
+        .collect();
+    format!(
+        "<section id=\"status\" class=\"section wide\">\n{}<ul class=\"cards status\">\n{cards}</ul>\n</section>\n",
+        heading(&c.status.title, &c.status.lead)
+    )
+}
+
+fn faq(c: &Content) -> String {
+    let items: String = c
+        .faq
+        .items
+        .iter()
+        .map(|i| {
+            format!(
+                "<details><summary>{}<span class=\"chev\" aria-hidden=\"true\">+</span></summary><p class=\"mute\">{}</p></details>\n",
+                esc(&i.q),
+                esc(&i.a)
+            )
+        })
+        .collect();
+    format!(
+        "<section id=\"faq\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"faq\">\n{items}</div>\n</section>\n<section class=\"section wide cta\">\n<h2>{}</h2>\n<p class=\"section-lead mute\">{}</p>\n<a class=\"pill pill-solid pill-large\" href=\"{REPO}\">{}</a>\n</section>\n",
+        esc(&c.faq.title),
+        esc(&c.cta.title),
+        esc(&c.cta.text),
+        esc(&c.cta.button)
+    )
+}
+
+fn footer(c: &Content) -> String {
+    let f = &c.footer;
+    let themes: String = [
+        ("system", &f.system, r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>"#),
+        ("light", &f.light, r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>"#),
+        ("dark", &f.dark, r#"<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>"#),
+    ]
+    .iter()
+    .map(|(value, label, path)| {
+        format!(
+            r#"<button type="button" data-theme-value="{value}" aria-label="{l}" title="{l}" aria-pressed="{}">{}</button>"#,
+            *value == "system",
+            line_icon(14, path),
+            l = esc(label)
+        )
+    })
+    .collect();
+    format!(
+        r#"<div class="outro">
+<div class="wide">{wordmark}</div>
+<div class="strip" aria-hidden="true"><span class="ground shifted"></span></div>
+<footer class="footer">
+<div class="footer-inner wide">
+<p>{line}</p>
+<a href="{REPO}">{github}</a>
+<span class="bright">{license}</span>
+<div class="switch" role="group" aria-label="{theme}" data-theme-switch hidden>{themes}</div>
+</div>
+</footer>
+</div>
+"#,
+        wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
+        line = esc(&f.line),
+        github = esc(&f.github),
+        license = esc(&f.license),
+        theme = esc(&f.theme),
+    )
+}
+
+/// Renders the whole page for one language.
+pub fn page(lang: Lang, c: &Content) -> String {
+    format!(
+        r##"<!doctype html>
+<html lang="{code}">
+{head}
+<body>
+<a class="skip" href="#main">{skip}</a>
+<div class="intro">
+{header}{hero}</div>
+<main id="main">
+{stats}{how}{why}{cli}{status}{faq}</main>
+{footer}</body>
+</html>
+"##,
+        code = lang.code(),
+        head = head(lang, c),
+        skip = esc(&c.nav.skip),
+        header = header(lang, c),
+        hero = hero(c),
+        stats = stats(c),
+        how = how(c),
+        why = why(c),
+        cli = cli(c),
+        status = status(c),
+        faq = faq(c),
+        footer = footer(c),
+    )
+}

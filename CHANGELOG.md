@@ -10,3 +10,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Project skeleton: workspace, crate stubs, documentation and CI.
+- Website in `web/`, in English and Indonesian.

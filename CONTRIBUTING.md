@@ -17,6 +17,19 @@ cargo test --workspace --locked
 cargo deny check
 ```
 
+## Website
+
+`cargo xtask site` builds it into `web/dist/`. It needs the wasm target and the
+matching CLI:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+python3 -m http.server -d web/dist --bind 127.0.0.1 8000
+```
+
+The copy is in `web/content/`, one file per language with the same keys.
+
 ## Rules
 
 - Dependencies point one way: `srsendd-cli` -> `srsendd-core` -> `srsendd-proto`.

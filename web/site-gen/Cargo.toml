@@ -1,0 +1,17 @@
+[package]
+name = "site-gen"
+description = "Static site generator for the srsendd website"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+png.workspace = true
+serde.workspace = true
+toml.workspace = true
