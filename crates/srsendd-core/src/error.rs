@@ -26,7 +26,14 @@ impl std::fmt::Display for Error {
             Self::Stopped => f.write_str("stopped"),
             Self::Verify(m) => write!(f, "verification failed: {m}"),
             Self::Failed(m) => f.write_str(m),
-            Self::Lost(m) => write!(f, "connection lost: {m}"),
+            Self::Lost(m) => {
+                // The network library's own message often starts the same way.
+                let detail = m.strip_prefix("connection lost").unwrap_or(m);
+                match detail.trim_start_matches([':', ' ']) {
+                    "" => f.write_str("connection lost"),
+                    detail => write!(f, "connection lost: {detail}"),
+                }
+            }
         }
     }
 }
@@ -41,4 +48,20 @@ pub(crate) fn failed(context: &str, e: impl std::fmt::Display) -> Error {
 /// A connection problem.
 pub(crate) fn lost(e: impl std::fmt::Display) -> Error {
     Error::Lost(e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_connection_is_named_once() {
+        let text = |m: &str| Error::Lost(m.to_string()).to_string();
+        assert_eq!(text("connection lost"), "connection lost");
+        assert_eq!(text("timed out"), "connection lost: timed out");
+        assert_eq!(
+            text("connection lost: timed out"),
+            "connection lost: timed out"
+        );
+    }
 }
