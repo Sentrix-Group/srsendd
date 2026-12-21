@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use iroh::endpoint::Incoming;
 use reliakit_bulkhead::Bulkhead;
 use reliakit_ratelimit::RateLimiter;
-use srsendd_proto::limits::ALPN;
+/// What the ALPN of every version of the protocol starts with.
+const FAMILY: &[u8] = b"srsendd/";
 
 /// Handshakes and sessions that may run at the same time.
 const CONCURRENT: usize = 8;
@@ -25,7 +26,9 @@ pub(crate) fn plausible(incoming: &Incoming) -> bool {
         None => false,
         Some(initial) => match initial.alpns() {
             None => true,
-            Some(mut alpns) => alpns.any(|a| a.is_ok_and(|a| a.as_ref() == ALPN)),
+            // Any version of ours: the handshake refuses one this build does
+            // not speak with a reply that tells the other side to update.
+            Some(mut alpns) => alpns.any(|a| a.is_ok_and(|a| a.as_ref().starts_with(FAMILY))),
         },
     }
 }

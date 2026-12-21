@@ -9,7 +9,6 @@ use std::time::Duration;
 use bytes::Bytes;
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, Incoming};
-use iroh_tickets::{Ticket, endpoint::EndpointTicket};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
 use srsendd_proto::limits::{CHUNK, MAX_FRAME, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
@@ -104,7 +103,7 @@ pub(crate) async fn send_on(
     let entries = Arc::new(entries);
 
     let ep = endpoint::listen(&relays, config.port, &events).await?;
-    let ticket = Ticket::encode_string(&EndpointTicket::new(endpoint::address(&ep, &relays)));
+    let ticket = crate::ticket::encode(endpoint::address(&ep, &relays));
     let _ = events.send(Event::Ticket { ticket, summary });
 
     let result = serve_until_done(&ep, &entries, &events, &mut stop).await;
@@ -227,11 +226,8 @@ async fn serve(
         .map_err(lost)?;
     match wire::read(&mut rx).await?.0 {
         Control::Hello { version, .. } if version == VERSION => {}
-        _ => {
-            return Err(Error::Failed(
-                "the receiver speaks another version".to_string(),
-            ));
-        }
+        Control::Hello { version, .. } => return Err(wire::other_version(version, "receiver")),
+        _ => return Err(Error::Failed("the receiver did not greet us".to_string())),
     }
     wire::write(
         &mut tx,

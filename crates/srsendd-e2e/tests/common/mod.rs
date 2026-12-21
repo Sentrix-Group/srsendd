@@ -188,7 +188,7 @@ pub fn sender(sandbox: &Sandbox, args: &[&std::ffi::OsStr]) -> (Running, String)
     c.arg("-v").arg("send").args(args);
     let running = Running::start(c);
     let out = running.wait_for("Waiting for a receiver.");
-    let ticket = out.lines().find(|l| l.starts_with("endpoint")).unwrap();
+    let ticket = out.lines().find(|l| l.starts_with("srs1endpoint")).unwrap();
     (running, ticket.to_string())
 }
 
@@ -229,28 +229,50 @@ pub struct Session {
 
 impl Peer {
     pub async fn new() -> Self {
+        Self::speaking(ALPN).await
+    }
+
+    /// A peer that only speaks this ALPN.
+    pub async fn speaking(alpn: &[u8]) -> Self {
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Disabled)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![alpn.to_vec()])
             .bind()
             .await
             .unwrap();
         while endpoint.addr().ip_addrs().next().is_none() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let ticket = Ticket::encode_string(&EndpointTicket::new(endpoint.addr()));
+        let ticket = srsendd_proto::ticket::wrap(&Ticket::encode_string(&EndpointTicket::new(
+            endpoint.addr(),
+        )));
         Self { endpoint, ticket }
+    }
+
+    /// Handles every incoming handshake in the background and keeps none.
+    pub fn handshakes_only(&self) {
+        let endpoint = self.endpoint.clone();
+        tokio::spawn(async move {
+            while let Some(incoming) = endpoint.accept().await {
+                let _ = incoming.await;
+            }
+        });
     }
 
     /// Accepts a receiver and exchanges `Hello`.
     pub async fn accept(&self) -> Session {
+        self.accept_as(VERSION).await
+    }
+
+    /// Accepts a receiver and greets it with this protocol version.
+    pub async fn accept_as(&self, version: u32) -> Session {
         let conn = self.endpoint.accept().await.unwrap().await.unwrap();
         let (tx, rx) = conn.accept_bi().await.unwrap();
         let mut session = Session { conn, tx, rx };
         assert!(matches!(session.read().await, Some(Control::Hello { .. })));
         session
             .send(&Control::Hello {
-                version: VERSION,
+                version,
                 ext: Ext::new(),
             })
             .await;

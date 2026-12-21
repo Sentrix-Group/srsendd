@@ -14,6 +14,23 @@ Streams:
 - one unidirectional data stream, opened by the sender after `Accept`, carrying
   all files in offer order
 
+## Versions
+
+The protocol version is 1. It appears in three places:
+
+- the ticket: `srs1` in front of the endpoint ticket, so `srs1endpoint...`. A
+  receiver that reads another number, or a ticket of the first builds with no
+  number, stops before dialling and says to update srsendd.
+- the ALPN `srsendd/1`. A sender refuses a handshake for any ALPN it does not
+  speak with the TLS alert `no_application_protocol`, after checking that the
+  name starts with `srsendd/`; a receiver reports that as "update srsendd"
+  instead of waiting. Packets that are not ours are still dropped without a reply.
+- `Hello { version }`. A different number ends the session with a message that
+  says which side is newer.
+
+A change of any of the three that older builds cannot read raises the number in
+all of them.
+
 ## Control frames
 
 A `u32` little-endian length followed by at most 64 KiB of payload, encoded with
