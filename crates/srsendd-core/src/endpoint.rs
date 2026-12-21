@@ -526,12 +526,55 @@ mod tests {
         assert!(matches!(done.await.unwrap().unwrap(), Err(Error::Stopped)));
     }
 
+    /// A relay that is further away than the direct path, as real ones are: a
+    /// TCP forwarder that holds everything for a while.
+    async fn distant(url: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        const DELAY: Duration = Duration::from_millis(100);
+        let target = url
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (client, _) = listener.accept().await.unwrap();
+                let server = tokio::net::TcpStream::connect(&target).await.unwrap();
+                let (client, server) = (client.into_split(), server.into_split());
+                for (mut from, mut to) in [(client.0, server.1), (server.0, client.1)] {
+                    let (held, mut due) = tokio::sync::mpsc::unbounded_channel();
+                    tokio::spawn(async move {
+                        let mut bytes = vec![0u8; 65536];
+                        while let Ok(n @ 1..) = from.read(&mut bytes).await {
+                            let at = tokio::time::Instant::now() + DELAY;
+                            if held.send((at, bytes[..n].to_vec())).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    tokio::spawn(async move {
+                        while let Some((at, bytes)) = due.recv().await {
+                            tokio::time::sleep_until(at).await;
+                            if to.write_all(&bytes).await.is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        format!("http://{address}")
+    }
+
     /// A sender that receives UDP and cannot send it, as far as the direct path
     /// goes: a forwarder that carries packets towards the sender and drops the
     /// replies. The relay works.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_sender_that_cannot_send_udp_is_reached_through_the_relay() {
         let (_up, url) = relay_server().await;
+        // Were the relay copy to arrive first, the handshake would take it.
+        let url = distant(&url).await;
         let port = std::net::UdpSocket::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -551,7 +594,10 @@ mod tests {
         let forward = tokio::spawn(async move {
             let mut packet = vec![0u8; 65536];
             loop {
-                let (n, from) = inward.recv_from(&mut packet).await.unwrap();
+                // Windows reports an ICMP refusal here; carry on.
+                let Ok((n, from)) = inward.recv_from(&mut packet).await else {
+                    continue;
+                };
                 // What the sender answers ends here.
                 if from.port() != port {
                     count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
