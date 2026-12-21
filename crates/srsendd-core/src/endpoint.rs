@@ -33,8 +33,9 @@ const STREAM_WINDOW: u32 = 8_000_000;
 const OUR_RELAY: &str = "https://relay.sentrixgroup.id/";
 /// How long to wait for a relay before falling back, and how long a sender
 /// waits before showing the ticket anyway, so that it also works without
-/// internet.
-const RELAY_WAIT: Duration = Duration::from_secs(3);
+/// internet. Where UDP is blocked, iroh needs just over 3 s to settle on a
+/// relay that works, so this has to be longer than that.
+const RELAY_WAIT: Duration = Duration::from_secs(5);
 
 /// The relays to start with, and those to add if they do not answer.
 pub(crate) struct Relays {
@@ -248,7 +249,8 @@ mod tests {
 
     use super::*;
 
-    /// A relay on loopback, over plain HTTP.
+    /// A relay on loopback, over plain HTTP and without QUIC, which to the
+    /// endpoint looks like a network that blocks UDP.
     async fn relay_server() -> (Server, String) {
         let mut config = ServerConfig::default();
         config.relay = Some(ServerRelay::new((Ipv4Addr::LOCALHOST, 0)));
