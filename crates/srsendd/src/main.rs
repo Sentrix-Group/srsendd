@@ -47,6 +47,9 @@ enum Command {
         /// Send a text message; without a value it is read from stdin
         #[arg(long, num_args = 0..=1, conflicts_with = "paths")]
         text: Option<Option<String>>,
+        /// Listen on this UDP port, to allow it through a firewall
+        #[arg(long, value_name = "UDP", value_parser = clap::value_parser!(u16).range(1..))]
+        port: Option<u16>,
     },
     /// Receive what a ticket offers
     Recv {
@@ -138,12 +141,16 @@ async fn run(cli: Cli, command: Command) -> u8 {
 
     let mut yes = false;
     let transfer: tokio::task::JoinHandle<Result<Done, Error>> = match command {
-        Command::Send { paths, text } => {
+        Command::Send { paths, text, port } => {
             let content = match content(paths, text) {
                 Ok(c) => c,
                 Err(e) => return ui.result(Err(e)),
             };
-            let config = SendConfig { content, relay };
+            let config = SendConfig {
+                content,
+                relay,
+                port,
+            };
             tokio::spawn(srsendd_core::send(config, events, stopped.clone()))
         }
         Command::Recv {
@@ -188,7 +195,9 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 tokio::select! {
                     a = answer => { let _ = reply.send(a.unwrap_or(false)); }
                     () = reply.closed() => {}
-                    () = wait_stop(&mut stopped) => {}
+                    // Dropping the answer would decline: leave it open
+                    // until the transfer has stopped.
+                    () = wait_stop(&mut stopped) => reply.closed().await,
                 }
             }
             other => ui.event(other),

@@ -6,8 +6,10 @@
 pub enum Error {
     /// The receiver said no.
     Declined,
-    /// One of the two sides stopped it.
+    /// The sender stopped it.
     Cancelled,
+    /// This receiver was stopped; what it has is kept for a resume.
+    Stopped,
     /// Data did not match its hash.
     Verify(String),
     /// Anything else that will not get better by trying again.
@@ -21,6 +23,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::Declined => f.write_str("the receiver declined"),
             Self::Cancelled => f.write_str("cancelled"),
+            Self::Stopped => f.write_str("stopped"),
             Self::Verify(m) => write!(f, "verification failed: {m}"),
             Self::Failed(m) => f.write_str(m),
             Self::Lost(m) => write!(f, "connection lost: {m}"),

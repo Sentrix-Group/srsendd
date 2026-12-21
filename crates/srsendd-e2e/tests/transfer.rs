@@ -201,25 +201,120 @@ fn symlinks_are_not_sent() {
 }
 
 #[cfg(unix)]
+fn ctrl_c(running: &Running) {
+    let pid = running.child.id().to_string();
+    let kill = std::process::Command::new("kill")
+        .args(["-INT", &pid])
+        .status();
+    assert!(kill.unwrap().success());
+}
+
+/// Starts a receiver, accepts, and presses Ctrl+C once data is on disk.
+#[cfg(unix)]
+fn stop_mid_transfer(s: &Sandbox, ticket: &str) -> String {
+    let mut c = s.command();
+    c.env("SRSENDD_CHECKPOINT_BYTES", "4194304")
+        .args(["recv", ticket, "--yes", "--out"])
+        .arg(s.path("out"));
+    let recv = Running::start(c);
+    let part = s.path("out/a.bin.srsendd.part");
+    let start = std::time::Instant::now();
+    while !part.metadata().is_ok_and(|m| m.len() >= 16 << 20) {
+        assert!(start.elapsed().as_secs() < 60, "{}", recv.output());
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    ctrl_c(&recv);
+    let (code, out) = recv.finish();
+    assert_eq!(code, 3, "finished before Ctrl+C landed?\n{out}");
+    assert!(part.exists(), "{out}");
+    out
+}
+
+#[cfg(unix)]
 #[test]
-fn ctrl_c_on_the_receiver_cancels_the_sender() {
-    let s = Sandbox::new("ctrlc");
+fn ctrl_c_on_the_receiver_keeps_the_transfer_for_a_resume() {
+    let s = Sandbox::new("ctrlc-recv");
+    let src = s.file("src/a.bin", 96 << 20);
+    let (send, ticket) = sender(&s, &[src.as_os_str()]);
+    let out = stop_mid_transfer(&s, &ticket);
+    assert!(out.contains("within 5 min"), "{out}");
+    send.wait_for("still waiting");
+
+    let (code, out) = receiver(&s, &ticket, &["-v"]).tap_yes().finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Resumed"), "{out}");
+    assert!(std::fs::read(s.path("out/a.bin")).unwrap() == std::fs::read(&src).unwrap());
+    assert!(!s.path("out/a (1).bin").exists());
+    // Ten percent steps aside, the last line is printed once.
+    assert_eq!(out.matches("100%").count(), 1, "{out}");
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sender_stops_waiting_for_a_receiver_that_does_not_return() {
+    let s = Sandbox::new("noreturn");
+    let src = s.file("src/a.bin", 96 << 20);
+    let mut c = s.command();
+    c.env("SRSENDD_RESUME_WAIT_SECS", "2").arg("send").arg(&src);
+    let send = Running::start(c);
+    let out = send.wait_for("Waiting for a receiver.");
+    let ticket = out.lines().find(|l| l.starts_with("endpoint")).unwrap();
+    stop_mid_transfer(&s, ticket);
+    let (code, out) = send.finish();
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("did not come back"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_on_the_sender_cancels_the_receiver() {
+    let s = Sandbox::new("ctrlc-send");
     let src = s.file("src/a.bin", 1000);
     let (send, ticket) = sender(&s, &[src.as_os_str()]);
     let recv = receiver(&s, &ticket, &[]);
     recv.wait_for("Accept? [y/N]");
-    let pid = recv.child.id().to_string();
-    assert!(
-        std::process::Command::new("kill")
-            .args(["-INT", &pid])
-            .status()
-            .unwrap()
-            .success()
-    );
-    let (code, out) = recv.finish();
-    assert_eq!(code, 3, "{out}");
+    ctrl_c(&send);
     let (code, out) = send.finish();
     assert_eq!(code, 3, "{out}");
+    let (code, out) = recv.finish();
+    assert_eq!(code, 3, "{out}");
+    assert!(!s.path("out").exists());
+}
+
+#[test]
+fn a_fixed_port_is_used_and_a_taken_one_is_reported() {
+    let s = Sandbox::new("port");
+    let src = s.file("src/a.bin", 1000);
+    let free = || {
+        let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        socket.local_addr().unwrap().port()
+    };
+
+    let taken = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    let mut c = s.command();
+    c.args(["send", "--port", &port]).arg(&src);
+    let (code, out) = Running::start(c).finish();
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains(&format!("cannot use UDP port {port}")),
+        "{out}"
+    );
+
+    let port = free();
+    let args = [
+        "--port".into(),
+        port.to_string().into(),
+        src.into_os_string(),
+    ];
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsString::as_os_str).collect();
+    let (send, ticket) = sender(&s, &args);
+    assert!(std::net::UdpSocket::bind(("0.0.0.0", port)).is_err());
+    let (code, out) = receiver(&s, &ticket, &[]).tap_yes().finish();
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(send.finish().0, 0);
 }
 
 #[cfg(any(windows, target_os = "macos"))]

@@ -1,6 +1,5 @@
 //! Turns events into human text or JSON lines.
 
-use std::collections::VecDeque;
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
@@ -8,15 +7,13 @@ use srsendd_core::{Done, Error, Event, Path, Summary};
 use srsendd_proto::name::escape;
 
 use crate::color::Palette;
-use crate::format::{clock, count, progress, shorten, size};
+use crate::format::{Meter, clock, count, progress, shorten, size, status};
 use crate::json::{self, Value};
 
 /// Top-level entries shown before the rest is only counted.
 const TOP_SHOWN: usize = 8;
 /// Time between progress lines when the output is not a terminal.
 const PLAIN_EVERY: Duration = Duration::from_secs(5);
-/// How far back the speed is averaged.
-const RATE_WINDOW: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -38,9 +35,11 @@ pub struct Ui {
     /// Whether a live line is on screen and must be ended before other output.
     live: bool,
     printed: Instant,
-    /// Whether the final progress line of a plain capture was printed.
+    /// Whether the final progress line was printed.
     complete: bool,
-    samples: VecDeque<(Instant, u64)>,
+    meter: Meter,
+    /// The longest silence of the stall that is going on.
+    stalled: Option<Duration>,
     text: Option<String>,
 }
 
@@ -74,7 +73,8 @@ impl Ui {
             live: false,
             printed: Instant::now(),
             complete: false,
-            samples: VecDeque::new(),
+            meter: Meter::default(),
+            stalled: None,
             text: None,
         }
     }
@@ -210,7 +210,9 @@ impl Ui {
             }
             Event::Accepted { resumed } => {
                 self.started = Some(Instant::now());
-                self.samples.clear();
+                self.meter = Meter::default();
+                self.stalled = None;
+                self.complete = false;
                 if self.json {
                     self.json("accepted", vec![("resumed_bytes", resumed.into())]);
                     return;
@@ -228,12 +230,6 @@ impl Ui {
                 }
             }
             Event::Progress { done, total } => self.progress(done, total),
-            Event::Stalled => {
-                if !self.json {
-                    let line = self.palette.warn("Stalled: no data for 10 s.");
-                    self.out(&line);
-                }
-            }
             Event::Reconnecting { attempt } => {
                 if !self.json {
                     let line = self
@@ -278,21 +274,16 @@ impl Ui {
     }
 
     fn progress(&mut self, done: u64, total: u64) {
-        let now = Instant::now();
-        self.samples.push_back((now, done));
-        while self.samples.len() > 2 && now.duration_since(self.samples[0].0) > RATE_WINDOW {
-            self.samples.pop_front();
+        // One final line, whatever is reported after it.
+        if self.complete {
+            return;
         }
-        let (since, from) = self.samples[0];
-        let seconds = now.duration_since(since).as_secs_f64();
-        let rate = if seconds > 0.0 {
-            done.saturating_sub(from) as f64 / seconds
-        } else {
-            0.0
-        };
+        let now = Instant::now();
+        let (rate, quiet) = self.meter.update(now, done);
         let finished = done >= total;
         if finished {
             self.ended = Some(now);
+            self.complete = true;
         }
         let due = now.duration_since(self.printed) >= PLAIN_EVERY;
         if self.json {
@@ -312,26 +303,45 @@ impl Ui {
                     ],
                 );
             }
-        } else if self.tty {
-            // At the end show the average, not the last instant.
-            let rate = match self.started {
-                Some(t) if finished => done as f64 / t.elapsed().as_secs_f64().max(0.001),
-                _ => rate,
-            };
-            let line = progress(done, total, rate, path_word(self.path), self.width - 1);
+            return;
+        }
+        // The sender holds one byte back until the receiver has confirmed.
+        let waiting = self.role == Role::Send && !finished && done + 1 >= total;
+        let quiet = quiet.filter(|_| !finished && !waiting);
+        // At the end show the average, not the last instant.
+        let rate = match self.started {
+            Some(t) if finished => done as f64 / t.elapsed().as_secs_f64().max(0.001),
+            _ => rate,
+        };
+        let width = if self.tty { self.width - 1 } else { self.width };
+        let path = path_word(self.path);
+        let state = match quiet {
+            Some(q) => Some(format!("stalled {} s", q.as_secs())),
+            None if waiting => Some("waiting".to_string()),
+            None => None,
+        };
+        let line = match state {
+            Some(state) => status(done, total, &state, path, width),
+            None => progress(done, total, rate, path, width),
+        };
+        let was = self.stalled;
+        self.stalled = quiet;
+        if self.tty {
             let mut stdout = std::io::stdout().lock();
             let _ = write!(stdout, "\r\x1b[2K{line}");
+            // The final line is finished with; nothing may draw it again.
+            if finished {
+                let _ = writeln!(stdout);
+            }
             let _ = stdout.flush();
-            self.live = true;
-        } else if (finished && !self.complete) || (due && !finished) {
+            self.live = !finished;
+        } else if let (Some(before), None, false) = (was, quiet, finished) {
             self.printed = now;
-            self.complete = finished;
-            // At the end show the average, not the last instant.
-            let rate = match self.started {
-                Some(t) if finished => done as f64 / t.elapsed().as_secs_f64().max(0.001),
-                _ => rate,
-            };
-            let line = progress(done, total, rate, path_word(self.path), self.width);
+            let state = format!("moving after {} s", before.as_secs());
+            let line = status(done, total, &state, path, width);
+            self.out(&line);
+        } else if finished || (quiet.is_some() && was.is_none()) || (quiet.is_none() && due) {
+            self.printed = now;
             self.out(&line);
         }
     }
@@ -345,7 +355,7 @@ impl Ui {
             }
             Err(error) => {
                 let (word, code) = match &error {
-                    Error::Declined | Error::Cancelled => ("CANCELLED", 3),
+                    Error::Declined | Error::Cancelled | Error::Stopped => ("CANCELLED", 3),
                     Error::Verify(_) => ("FAILED", 4),
                     Error::Failed(_) | Error::Lost(_) => ("FAILED", 1),
                 };
@@ -370,7 +380,10 @@ impl Ui {
                 self.out(&format!("{paint} {}", escape(&message, false)));
                 let tip = match (&error, self.role) {
                     (Error::Lost(_), Role::Receive) => Some("Tip: run it again to resume."),
-                    (Error::Cancelled, Role::Receive) => Some("Tip: run it again to resume."),
+                    (Error::Stopped, _) if self.started.is_some() => {
+                        Some("Tip: run it again within 5 min to resume")
+                    }
+                    (Error::Stopped, _) => Some("Tip: run it again while it waits."),
                     (Error::Failed(_), _) => Some("Tip: run with -v to see more."),
                     _ => None,
                 };

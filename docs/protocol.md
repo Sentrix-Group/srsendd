@@ -83,5 +83,7 @@ steps. It refuses an offer that differs from the one the user accepted.
 
 ## Ending a connection
 
-Application close codes: 0 done or nothing to report, 1 cancelled by the user,
-2 failed.
+Application close codes: 0 done or nothing to report, 1 cancelled by the sender,
+2 failed. A receiver that is stopped closes with 0, so that the sender treats it
+like a lost connection. After an accepted transfer loses its receiver, the sender
+waits 5 minutes.

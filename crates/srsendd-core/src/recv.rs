@@ -68,7 +68,7 @@ pub async fn receive(
     let ticket: EndpointTicket = Ticket::decode_string(config.ticket.trim())
         .map_err(|_| Error::Failed("that is not a srsendd ticket".to_string()))?;
     let addr = ticket.endpoint_addr().clone();
-    let ep = endpoint::bind(&config.relay, false).await?;
+    let ep = endpoint::bind(&config.relay, false, None).await?;
 
     let backoff =
         Backoff::exponential(Duration::from_secs(1), 2).with_max_delay(Duration::from_secs(15));
@@ -79,31 +79,26 @@ pub async fn receive(
     let result = loop {
         let before = moved.load(Relaxed);
         let mut cancel = stop.clone();
-        let attempt = async {
-            let conn = connect(&ep, addr.clone()).await?;
+        let outcome = async {
+            let conn = tokio::select! {
+                c = connect(&ep, addr.clone()) => c?,
+                () = wait_stop(&mut cancel) => return Err(Error::Stopped),
+            };
             let _ = events.send(Event::Connected);
             let watcher = endpoint::watch_path(&conn, events.clone());
-            let result = tokio::select! {
-                r = session(&conn, &config, &events, &mut accepted, &moved) => {
-                    r.map_err(|e| wire::explain(&conn, e))
-                }
-                () = wait_stop(&mut cancel) => Err(Error::Cancelled),
-            };
+            let result = session(&conn, &config, &events, &mut accepted, &moved, &mut cancel)
+                .await
+                .map_err(|e| wire::explain(&conn, e));
             watcher.abort();
+            // Stopping is not cancelling: the sender keeps waiting.
             let code = match &result {
-                Err(Error::Cancelled) => close::CANCELLED,
                 Err(Error::Verify(_) | Error::Failed(_)) => close::FAILED,
                 _ => close::DONE,
             };
             conn.close(code.into(), b"");
             result
-        };
-        // In this order, so that an open connection is closed with its reason.
-        let outcome = tokio::select! {
-            biased;
-            r = attempt => r,
-            () = wait_stop(&mut stop) => Err(Error::Cancelled),
-        };
+        }
+        .await;
         match outcome {
             // Only an accepted transfer is worth dialling again on its own.
             Err(Error::Lost(why)) if accepted.is_some() => {
@@ -118,7 +113,7 @@ pub async fn receive(
                 let _ = events.send(Event::Reconnecting { attempt: failures });
                 tokio::select! {
                     () = tokio::time::sleep(policy.delay_before_retry(failures)) => {}
-                    () = wait_stop(&mut stop) => break Err(Error::Cancelled),
+                    () = wait_stop(&mut stop) => break Err(Error::Stopped),
                 }
             }
             other => break other,
@@ -156,7 +151,23 @@ async fn session(
     events: &Sink,
     accepted: &mut Option<Hash>,
     moved: &AtomicU64,
+    stop: &mut watch::Receiver<bool>,
 ) -> Result<Done, Error> {
+    // Nothing is written to disk before this returns, so it can be dropped.
+    let (mut tx, offer) = tokio::select! {
+        biased;
+        () = wait_stop(stop) => return Err(Error::Stopped),
+        r = agree(conn, events, accepted) => r?,
+    };
+    receive_accepted(conn, &mut tx, offer, config, events, moved, stop).await
+}
+
+/// Greets the sender, reads the offer and gets the user's answer.
+async fn agree(
+    conn: &Connection,
+    events: &Sink,
+    accepted: &mut Option<Hash>,
+) -> Result<(iroh::endpoint::SendStream, Offer), Error> {
     let (mut tx, mut rx) = conn.open_bi().await.map_err(lost)?;
     wire::write(
         &mut tx,
@@ -209,10 +220,22 @@ async fn session(
             *accepted = Some(id);
         }
     }
+    Ok((tx, offer))
+}
 
+/// The accepted part, which may write to disk.
+async fn receive_accepted(
+    conn: &Connection,
+    tx: &mut iroh::endpoint::SendStream,
+    offer: Offer,
+    config: &ReceiveConfig,
+    events: &Sink,
+    moved: &AtomicU64,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<Done, Error> {
     // Accepted: from here on the disk may be written.
     let done = if let Some(Item::Text { body, .. }) = offer.items.first() {
-        wire::write(&mut tx, &Control::Accept { ext: Ext::new() }).await?;
+        wire::write(tx, &Control::Accept { ext: Ext::new() }).await?;
         let _ = events.send(Event::Accepted { resumed: 0 });
         let _ = events.send(Event::Text(body.clone()));
         moved.fetch_add(offer.total_bytes, Relaxed);
@@ -222,14 +245,14 @@ async fn session(
             moved: offer.total_bytes,
         }
     } else {
-        match receive_files(conn, &mut tx, config, events, Arc::new(offer), moved).await {
+        match receive_files(conn, tx, config, events, Arc::new(offer), moved, stop).await {
             Ok(done) => done,
             Err(e @ (Error::Verify(_) | Error::Failed(_))) => {
                 let cancel = Control::Cancel {
                     reason: msg::reason::FAILED,
                     ext: Ext::new(),
                 };
-                let _ = wire::write(&mut tx, &cancel).await;
+                let _ = wire::write(tx, &cancel).await;
                 let _ = tx.finish();
                 let _ = tokio::time::timeout(Duration::from_secs(3), conn.closed()).await;
                 return Err(e);
@@ -239,7 +262,7 @@ async fn session(
     };
     // The data is safe; telling the sender is best effort.
     let complete = Control::Complete { ext: Ext::new() };
-    if wire::write(&mut tx, &complete).await.is_ok() && tx.finish().is_ok() {
+    if wire::write(tx, &complete).await.is_ok() && tx.finish().is_ok() {
         let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
     }
     Ok(done)
@@ -360,6 +383,7 @@ async fn receive_files(
     events: &Sink,
     offer: Arc<Offer>,
     moved: &AtomicU64,
+    stop: &mut watch::Receiver<bool>,
 ) -> Result<Done, Error> {
     let (out, data, list) = (config.out.clone(), config.data.clone(), offer.clone());
     let (out, store, plan) = tokio::task::spawn_blocking(move || {
@@ -387,9 +411,15 @@ async fn receive_files(
     let mut stream = tokio::select! {
         s = conn.accept_uni() => s.map_err(lost)?,
         e = conn.closed() => return Err(lost(e)),
+        () = wait_stop(stop) => return Err(Error::Stopped),
     };
     let done = Arc::new(AtomicU64::new(plan.resumed));
-    let ticker = progress(done.clone(), offer.total_bytes, events.clone());
+    let ticker = progress(
+        done.clone(),
+        offer.total_bytes,
+        offer.total_bytes,
+        events.clone(),
+    );
     let (work, queue) = mpsc::channel::<Work>(8);
     let writer = Writer {
         offer: offer.clone(),
@@ -412,7 +442,7 @@ async fn receive_files(
     let network = async {
         loop {
             let mut header = [0; DataHeader::LEN];
-            stall::read_exact(&mut stream, &mut header, stall::GIVE_UP, events, |_| {}).await?;
+            stall::read_exact(&mut stream, &mut header, stall::GIVE_UP, |_| {}).await?;
             let header = DataHeader::decode(header);
             if header.item == DataHeader::END {
                 return Ok::<_, Error>(());
@@ -438,7 +468,7 @@ async fn receive_files(
             let mut patience = stall::GIVE_UP + Duration::from_secs(skipped / 20_000_000);
             for chunk in start..chunk_count(*size) {
                 let mut data = vec![0; chunk_len(*size, chunk)];
-                stall::read_exact(&mut stream, &mut data, patience, events, |n| {
+                stall::read_exact(&mut stream, &mut data, patience, |n| {
                     done.fetch_add(n as u64, Relaxed);
                     moved.fetch_add(n as u64, Relaxed);
                     session_bytes += n as u64;
@@ -446,23 +476,28 @@ async fn receive_files(
                 .await?;
                 patience = stall::GIVE_UP;
                 let mut hash = [0; 32];
-                stall::read_exact(&mut stream, &mut hash, patience, events, |_| {}).await?;
+                stall::read_exact(&mut stream, &mut hash, patience, |_| {}).await?;
                 if work.send(Work::Chunk { data, hash }).await.is_err() {
                     return Ok(());
                 }
             }
             let mut root = [0; 32];
-            stall::read_exact(&mut stream, &mut root, patience, events, |_| {}).await?;
+            stall::read_exact(&mut stream, &mut root, patience, |_| {}).await?;
             if work.send(Work::End { root }).await.is_err() {
                 return Ok(());
             }
         }
     };
-    let network = network.await;
+    let network = tokio::select! {
+        biased;
+        () = wait_stop(stop) => Err(Error::Stopped),
+        r = network => r,
+    };
     drop(work);
-    // The writer finishes what arrived even if the network failed.
+    // The writer finishes what arrived even if the network failed or the
+    // receiver was stopped, so that the next run resumes from it.
     let written = writer.await.map_err(|e| failed("writing stopped", e))?;
-    ticker.abort();
+    drop(ticker);
     let (out, store, keys) = written?;
     network?;
 

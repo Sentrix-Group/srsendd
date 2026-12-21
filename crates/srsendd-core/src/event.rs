@@ -129,8 +129,6 @@ pub enum Event {
         /// Total.
         total: u64,
     },
-    /// No data has arrived for a while.
-    Stalled,
     /// The connection dropped and another attempt follows.
     Reconnecting {
         /// Attempt number, from 1.

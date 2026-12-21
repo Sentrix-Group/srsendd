@@ -23,7 +23,15 @@ An offer of at most 10 files lists them all. A larger one shows the count, the
 total size and the top-level names.
 
 On a terminal the progress line redraws in place. Otherwise a line is printed
-every 5 seconds.
+every 5 seconds. The speed is averaged over the last 5 seconds.
+
+After 10 seconds without data the speed is replaced by the length of the
+silence, as in `38%  stalled 10 s  relay`. When the output is not a terminal,
+that is printed once, and `moving after 42 s` once when data flows again.
+
+A sender counts bytes as it hands them to the connection, so its bar runs a few
+megabytes ahead of the receiver. It stops at `99%  waiting` until the receiver
+has verified everything.
 
 `-v` adds the route (direct or relay), each finished file and notes about
 ignored packets.
@@ -41,11 +49,25 @@ amber and red for status.
 |---|---|---|
 | `SENT`, `RECEIVED` | The transfer finished | 0 |
 | `VERIFIED` | BLAKE3 matched on the receiver | 0 |
-| `CANCELLED` | Declined, or stopped with Ctrl+C on either side | 3 |
+| `CANCELLED` | Declined, or stopped with Ctrl+C | 3 |
 | `FAILED` | It could not finish | 1 |
 | `FAILED` | Data did not match its hash | 4 |
 
 Wrong command line usage exits with 2.
+
+### Stopping and resuming
+
+Ctrl+C on the receiver does not cancel the transfer. It keeps the partial files
+and resume records, and the same `recv` command continues where it stopped. The
+sender waits 5 minutes for that, then fails. Data resumes in steps of 4 MiB.
+
+Ctrl+C on the sender, or `n` at the question, cancels for both sides.
+
+### Port
+
+`send --port <udp>` listens on that port for IPv4 and IPv6, and fails if it is
+taken. Without it the port is random. Allow the port in the sender's firewall
+when receivers should connect to it directly; the receiver needs no open port.
 
 ### Questions
 

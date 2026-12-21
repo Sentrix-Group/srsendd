@@ -19,7 +19,14 @@ srsendd send --text "hello"          # or: echo hello | srsendd send
 `recv --yes` skips the question. `--json` prints one event per line. `--relay
 <url>` uses another relay, `--relay off` none. An interrupted transfer resumes
 when the same `recv` command runs again, also after the sender was restarted
-and gave a new ticket. Details and more screenshots:
+and gave a new ticket. Ctrl+C on the receiver keeps what it has, and the sender
+waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
+
+`send --port <udp>` listens on a fixed UDP port. On a server behind a firewall,
+allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
+receivers can connect directly instead of through a relay.
+
+Details and more screenshots:
 [docs/cli-output.md](docs/cli-output.md).
 
 | Exit code | Meaning |

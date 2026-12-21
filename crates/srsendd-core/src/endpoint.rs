@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use iroh::endpoint::{Connection, PathEvent, QuicTransportConfig, VarInt, presets};
+use iroh::endpoint::{BindOpts, Connection, PathEvent, QuicTransportConfig, VarInt, presets};
 use iroh::{Endpoint, RelayMap, RelayMode, RelayUrl, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
 use srsendd_proto::limits::ALPN;
@@ -32,8 +32,12 @@ const STREAM_WINDOW: u32 = 8_000_000;
 const ONLINE_WAIT: Duration = Duration::from_secs(3);
 
 /// Binds an endpoint. A sender listens and announces itself on the LAN; a
-/// receiver only looks.
-pub(crate) async fn bind(relay: &Relay, sender: bool) -> Result<Endpoint, Error> {
+/// receiver only looks. `port` fixes the UDP port instead of a random one.
+pub(crate) async fn bind(
+    relay: &Relay,
+    sender: bool,
+    port: Option<u16>,
+) -> Result<Endpoint, Error> {
     let relay_mode = match relay {
         Relay::Default => RelayMode::Default,
         Relay::Off => RelayMode::Disabled,
@@ -60,10 +64,27 @@ pub(crate) async fn bind(relay: &Relay, sender: bool) -> Result<Endpoint, Error>
     if sender {
         builder = builder.alpns(vec![ALPN.to_vec()]);
     }
-    builder
-        .bind()
-        .await
-        .map_err(|e| failed("cannot open the network", e))
+    if let Some(port) = port {
+        let bad = |e| failed("bad port", e);
+        // Without IPv6 on this machine only the IPv4 socket has to work.
+        let has_ipv6 = std::net::UdpSocket::bind("[::]:0").is_ok();
+        builder = builder
+            .clear_ip_transports()
+            .bind_addr(format!("0.0.0.0:{port}"))
+            .map_err(bad)?
+            .bind_addr_with_opts(
+                format!("[::]:{port}"),
+                BindOpts::default().set_is_required(has_ipv6),
+            )
+            .map_err(bad)?;
+    }
+    builder.bind().await.map_err(|e| match port {
+        Some(port) => failed(
+            &format!("cannot use UDP port {port} (is it already in use?)"),
+            e,
+        ),
+        None => failed("cannot open the network", e),
+    })
 }
 
 /// Waits until the endpoint has addresses worth putting in a ticket.

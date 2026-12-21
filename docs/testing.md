@@ -27,7 +27,11 @@ points and compares the result byte for byte. A kill keeps the page cache, so
 this does not test what survives a power loss.
 
 `SRSENDD_CHECKPOINT_BYTES` lowers the 64 MiB checkpoint so that small test
-files show resume. It is a test setting.
+files show resume. `SRSENDD_RESUME_WAIT_SECS` shortens the 5 minutes a sender waits.
+Both are test settings.
+
+`ctrl_c_on_the_receiver_keeps_the_transfer_for_a_resume` covers a stopped
+receiver (not on Windows, where the test cannot send Ctrl+C).
 
 ## Fuzzing
 

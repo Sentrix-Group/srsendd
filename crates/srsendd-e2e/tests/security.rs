@@ -144,7 +144,7 @@ async fn a_stalled_transfer_reconnects_and_resumes() {
         .unwrap();
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("Stalled") && out.contains("Reconnecting"),
+        out.matches("stalled").count() == 1 && out.contains("Reconnecting"),
         "{out}"
     );
     assert_eq!(std::fs::read(s.path("out/a")).unwrap(), data);

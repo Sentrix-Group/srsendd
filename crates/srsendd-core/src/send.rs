@@ -14,6 +14,7 @@ use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
 use srsendd_proto::limits::{CHUNK, MAX_FRAME, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 use crate::endpoint::{self, Relay};
 use crate::error::{Error, failed, lost};
@@ -39,6 +40,21 @@ pub struct SendConfig {
     pub content: Content,
     /// Relays.
     pub relay: Relay,
+    /// Fixed UDP port to listen on, so that a firewall can allow it.
+    pub port: Option<u16>,
+}
+
+/// How long a sender waits for a receiver that went away mid transfer.
+const RESUME_WAIT: Duration = Duration::from_secs(5 * 60);
+/// Data is handed to QUIC in pieces this size, so that progress moves evenly.
+const SLICE: usize = 64 * 1024;
+
+/// Test setting: a shorter wait makes its end observable.
+fn resume_wait() -> Duration {
+    std::env::var("SRSENDD_RESUME_WAIT_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(RESUME_WAIT, Duration::from_secs)
 }
 
 /// Resolves when the caller asks to stop. Unlike `wait_for` itself it holds no
@@ -70,7 +86,7 @@ pub async fn send(
     let Source { entries, .. } = source;
     let entries = Arc::new(entries);
 
-    let ep = endpoint::bind(&config.relay, true).await?;
+    let ep = endpoint::bind(&config.relay, true, config.port).await?;
     endpoint::ready(&ep, &config.relay).await;
     let ticket = Ticket::encode_string(&EndpointTicket::new(ep.addr()));
     let _ = events.send(Event::Ticket { ticket, summary });
@@ -88,7 +104,10 @@ async fn serve_until_done(
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
     let flag = stop.clone();
-    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Result<Done, Error>>();
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(bool, Result<Done, Error>)>();
+    let wait = resume_wait();
+    // Set while an accepted transfer has lost its receiver.
+    let mut deadline = None::<Instant>;
     loop {
         tokio::select! {
             incoming = ep.accept() => {
@@ -106,19 +125,29 @@ async fn serve_until_done(
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
                 tokio::spawn(async move {
-                    let _ = done.send(session(incoming, entries, events, stop).await);
+                    let mut accepted = false;
+                    let result = session(incoming, entries, events, stop, &mut accepted).await;
+                    let _ = done.send((accepted, result));
                 });
             }
-            Some(result) = done_rx.recv() => {
+            Some((accepted, result)) = done_rx.recv() => {
                 gate.release();
                 match result {
                     Ok(done) => return Ok(done),
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
                     // The receiver may come back.
                     Err(e) => {
+                        if accepted {
+                            deadline = Some(Instant::now() + wait);
+                        }
                         let _ = events.send(Event::Warning(format!("{e}; still waiting")));
                     }
                 }
+            }
+            () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
+                if deadline.is_some() && !gate.in_use() =>
+            {
+                return Err(Error::Lost("the receiver did not come back".to_string()));
             }
             () = wait_stop(stop) => {
                 // Sessions watch the same flag and close their connections.
@@ -139,6 +168,7 @@ async fn session(
     entries: Arc<Vec<Entry>>,
     events: Sink,
     mut stop: watch::Receiver<bool>,
+    accepted: &mut bool,
 ) -> Result<Done, Error> {
     let conn = tokio::time::timeout(HANDSHAKE, async { incoming.await })
         .await
@@ -147,7 +177,7 @@ async fn session(
     let _ = events.send(Event::Connected);
     let watcher = endpoint::watch_path(&conn, events.clone());
     let result = tokio::select! {
-        r = serve(&conn, entries, &events) => r.map_err(|e| wire::explain(&conn, e)),
+        r = serve(&conn, entries, &events, accepted) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
     watcher.abort();
@@ -161,7 +191,12 @@ async fn session(
     result
 }
 
-async fn serve(conn: &Connection, entries: Arc<Vec<Entry>>, events: &Sink) -> Result<Done, Error> {
+async fn serve(
+    conn: &Connection,
+    entries: Arc<Vec<Entry>>,
+    events: &Sink,
+    accepted: &mut bool,
+) -> Result<Done, Error> {
     let (mut tx, mut rx) = tokio::time::timeout(HANDSHAKE, conn.accept_bi())
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
@@ -241,6 +276,7 @@ async fn serve(conn: &Connection, entries: Arc<Vec<Entry>>, events: &Sink) -> Re
             None => 0,
         })
         .sum();
+    *accepted = true;
     let _ = events.send(Event::Accepted { resumed });
     let files = entries
         .iter()
@@ -248,19 +284,18 @@ async fn serve(conn: &Connection, entries: Arc<Vec<Entry>>, events: &Sink) -> Re
         .count() as u64;
 
     let mut moved = 0;
+    // Short of the total until the receiver confirms: queued is not received.
+    let mut ticker = None;
     if !text {
         let done = Arc::new(AtomicU64::new(resumed));
-        let ticker = progress(done.clone(), total_bytes, events.clone());
-        let sent = send_data(conn, entries.clone(), have, events, &done).await;
-        ticker.abort();
-        moved = sent?;
-        let _ = events.send(Event::Progress {
-            done: total_bytes,
-            total: total_bytes,
-        });
+        let held = total_bytes.saturating_sub(1);
+        ticker = Some(progress(done.clone(), held, total_bytes, events.clone()));
+        moved = send_data(conn, entries.clone(), have, events, &done).await?;
     }
 
-    match wire::read(&mut rx).await?.0 {
+    let answer = wire::read(&mut rx).await?.0;
+    drop(ticker);
+    match answer {
         // The transfer ends when the receiver has verified it.
         Control::Complete { .. } => {
             let _ = events.send(Event::Progress {
@@ -301,22 +336,27 @@ fn frames(entries: &[Entry]) -> impl Iterator<Item = Vec<Item>> + '_ {
     })
 }
 
-/// Reports progress five times a second.
-pub(crate) fn progress(
-    done: Arc<AtomicU64>,
-    total: u64,
-    events: Sink,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+/// Stops the reporting when the transfer ends, however it ends.
+pub(crate) struct Ticker(tokio::task::JoinHandle<()>);
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Reports progress five times a second, never more than `most`.
+pub(crate) fn progress(done: Arc<AtomicU64>, most: u64, total: u64, events: Sink) -> Ticker {
+    Ticker(tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(200));
         loop {
             tick.tick().await;
             let _ = events.send(Event::Progress {
-                done: done.load(Relaxed),
+                done: done.load(Relaxed).min(most),
                 total,
             });
         }
-    })
+    }))
 }
 
 enum Piece {
@@ -342,11 +382,15 @@ async fn send_data(
         match piece {
             Piece::Frame(bytes) => stream.write_all(&bytes).await.map_err(lost)?,
             Piece::Data(bytes) => {
-                let len = bytes.len() as u64;
                 // Hands the buffer to QUIC without copying it.
-                stream.write_chunk(Bytes::from(bytes)).await.map_err(lost)?;
-                done.fetch_add(len, Relaxed);
-                moved += len;
+                let mut rest = Bytes::from(bytes);
+                while !rest.is_empty() {
+                    let slice = rest.split_to(rest.len().min(SLICE));
+                    let len = slice.len() as u64;
+                    stream.write_chunk(slice).await.map_err(lost)?;
+                    done.fetch_add(len, Relaxed);
+                    moved += len;
+                }
             }
             Piece::FileEnd(item, root) => {
                 stream.write_all(&root).await.map_err(lost)?;

@@ -1,4 +1,43 @@
-//! Units, truncation and the progress line.
+//! Units, truncation, speed and the progress line.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+/// How far back the speed is averaged.
+const RATE_WINDOW: Duration = Duration::from_secs(5);
+/// Silence after which the progress line says so.
+const STALL: Duration = Duration::from_secs(10);
+
+/// Speed and silence, worked out from the bytes done at each tick.
+#[derive(Debug, Default)]
+pub struct Meter {
+    samples: VecDeque<(Instant, u64)>,
+    /// When the byte count last grew.
+    moved: Option<Instant>,
+}
+
+impl Meter {
+    /// Returns bytes per second and, once it is long enough to say, for how
+    /// long nothing has arrived.
+    pub fn update(&mut self, now: Instant, done: u64) -> (f64, Option<Duration>) {
+        if self.samples.back().is_none_or(|(_, last)| done > *last) {
+            self.moved = Some(now);
+        }
+        self.samples.push_back((now, done));
+        while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= RATE_WINDOW {
+            self.samples.pop_front();
+        }
+        let (since, from) = self.samples[0];
+        let seconds = now.duration_since(since).as_secs_f64();
+        let rate = if seconds > 0.0 {
+            done.saturating_sub(from) as f64 / seconds
+        } else {
+            0.0
+        };
+        let quiet = now.duration_since(self.moved.unwrap_or(now));
+        (rate, (quiet >= STALL).then_some(quiet))
+    }
+}
 
 /// Decimal units, as file managers and network speeds use them.
 pub fn size(bytes: u64) -> String {
@@ -46,33 +85,43 @@ pub fn shorten(text: &str, width: usize) -> String {
 /// Terminals narrower than this get a short bar and no ETA.
 const NARROW: usize = 60;
 
-/// One progress line that never exceeds `width` columns.
-pub fn progress(done: u64, total: u64, rate: f64, path: &str, width: usize) -> String {
+/// The bar and the percentage, short on narrow terminals.
+fn bar(done: u64, total: u64, width: usize) -> String {
     let part = if total == 0 {
         1.0
     } else {
         done as f64 / total as f64
     };
-    let narrow = width < NARROW;
-    let cells = if narrow { 10 } else { 24 };
+    let cells = if width < NARROW { 10 } else { 24 };
     let full = (part * cells as f64) as usize;
     let bar: String = (0..cells)
         .map(|i| if i < full { '█' } else { '░' })
         .collect();
-    let mut line = format!(
-        "{bar} {:>3}%  {}/s",
-        (part * 100.0) as u64,
-        size(rate as u64)
-    );
-    if !narrow && rate >= 1.0 && done < total {
-        let left = (total - done) as f64 / rate;
-        line.push_str(&format!("  ETA {}", clock(left.ceil() as u64)));
-    }
+    format!("{bar} {:>3}%", (part * 100.0) as u64)
+}
+
+fn finish(mut line: String, path: &str, width: usize) -> String {
     if !path.is_empty() {
         line.push_str("  ");
         line.push_str(path);
     }
     line.chars().take(width).collect()
+}
+
+/// One progress line that never exceeds `width` columns.
+pub fn progress(done: u64, total: u64, rate: f64, path: &str, width: usize) -> String {
+    let mut line = format!("{}  {}/s", bar(done, total, width), size(rate as u64));
+    if width >= NARROW && rate >= 1.0 && done < total {
+        let left = (total - done) as f64 / rate;
+        line.push_str(&format!("  ETA {}", clock(left.ceil() as u64)));
+    }
+    finish(line, path, width)
+}
+
+/// The same line with a state in place of the speed, such as a stall.
+pub fn status(done: u64, total: u64, state: &str, path: &str, width: usize) -> String {
+    let line = format!("{}  {state}", bar(done, total, width));
+    finish(line, path, width)
 }
 
 #[cfg(test)]
@@ -97,6 +146,31 @@ mod tests {
         assert!(narrow.chars().count() <= 40, "{narrow}");
         assert!(narrow.ends_with("direct") && !narrow.contains("ETA"));
         assert!(progress(1, 100, 1.0, "relay", 80).contains("ETA 1:39"));
+    }
+
+    #[test]
+    fn a_stall_replaces_the_speed_on_the_same_line() {
+        let line = status(38, 100, "stalled 10 s", "relay", 40);
+        assert!(line.ends_with("38%  stalled 10 s  relay"), "{line}");
+        assert!(line.chars().count() <= 40);
+    }
+
+    #[test]
+    fn speed_is_averaged_over_a_window_and_silence_is_noticed() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut meter = Meter::default();
+        meter.update(at(0), 0);
+        // Bytes in bursts: the speed stays steady instead of dropping to zero.
+        for s in 1..=20 {
+            let (rate, stalled) = meter.update(at(s), (s / 2) * 2000);
+            assert!(s < 6 || (800.0..=1200.0).contains(&rate), "{s}: {rate}");
+            assert_eq!(stalled, None);
+        }
+        assert_eq!(meter.update(at(29), 20_000).1, None);
+        let (rate, stalled) = meter.update(at(30), 20_000);
+        assert_eq!((rate, stalled), (0.0, Some(Duration::from_secs(10))));
+        assert_eq!(meter.update(at(31), 21_000).1, None);
     }
 
     #[test]
