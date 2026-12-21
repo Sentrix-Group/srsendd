@@ -67,6 +67,10 @@ A `recv` that gets no answer from the sender tries again for about 90 seconds,
 printing `Still trying to reach the sender.` each time, until Ctrl+C. A failed
 handshake or a wrong identity is not tried again.
 
+After the first silent attempt `recv` prints `Trying through the relay.` once and
+dials the sender's relay alone, taking turns with the direct addresses. This
+reaches a sender whose network lets UDP in and not out.
+
 ### Port
 
 `send --port <udp>` listens on that port for IPv4 and IPv6, and fails if it is
@@ -89,6 +93,7 @@ Warnings go to stderr as plain text.
 |---|---|
 | `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` |
 | `waiting` | `attempt`: the sender has not answered yet |
+| `via_relay` | none: the sender did not answer directly |
 | `accepted` | `resumed_bytes` |
 | `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
 | `file_done` | `path`, `size` |

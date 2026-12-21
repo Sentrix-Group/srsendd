@@ -42,14 +42,18 @@ const OUR_RELAYS: [&str; 2] = [
 const RELAY_WAIT: Duration = Duration::from_secs(5);
 
 /// The relays to start with, and those to add if they do not answer.
+#[derive(Clone)]
 pub(crate) struct Relays {
     mode: RelayMode,
     fallback: Option<RelayMap>,
     /// Our own relays, all of which go into a ticket.
     ours: Vec<RelayUrl>,
-    /// Tests turn direct paths off, so that only a relay can carry anything.
+    /// No direct paths: only a relay can carry anything.
+    pub(crate) relay_only: bool,
+    /// Tests switch LAN discovery off, so that only the ticket's addresses
+    /// are dialled.
     #[cfg(test)]
-    relay_only: bool,
+    pub(crate) no_lookup: bool,
 }
 
 impl Relays {
@@ -74,12 +78,21 @@ impl Relays {
             mode,
             fallback,
             ours,
-            #[cfg(test)]
             relay_only: false,
+            #[cfg(test)]
+            no_lookup: false,
         })
     }
 
     /// The srsendd relays first for [`Relay::Default`], else what was asked.
+    /// The same relays without direct paths, or `None` with relays off.
+    pub(crate) fn relayed(&self) -> Option<Self> {
+        (self.mode != RelayMode::Disabled).then(|| Self {
+            relay_only: true,
+            ..self.clone()
+        })
+    }
+
     pub(crate) fn of(relay: &Relay) -> Result<Self, Error> {
         Self::choose(relay, &OUR_RELAYS, RelayMode::Default.relay_map())
     }
@@ -111,6 +124,9 @@ pub(crate) async fn bind(
         builder = builder.alpns(vec![ALPN.to_vec()]);
     }
     #[cfg(test)]
+    if relays.no_lookup {
+        builder = builder.clear_address_lookup();
+    }
     if relays.relay_only {
         builder = builder.clear_ip_transports();
     }
@@ -202,8 +218,9 @@ pub(crate) async fn listen(
             mode: RelayMode::Custom(others.clone()),
             fallback: None,
             ours: Vec::new(),
-            #[cfg(test)]
             relay_only: relays.relay_only,
+            #[cfg(test)]
+            no_lookup: relays.no_lookup,
         };
         ep = bind(&others, true, port).await?;
         online_within(&ep, RELAY_WAIT).await;
@@ -420,10 +437,14 @@ mod tests {
     }
 
     async fn sending(relays: Relays) -> Sending {
+        sending_on(relays, None).await
+    }
+
+    async fn sending_on(relays: Relays, port: Option<u16>) -> Sending {
         let config = SendConfig {
             content: Content::Text("hello".to_string()),
             relay: Relay::Default,
-            port: None,
+            port,
         };
         let (sink, mut events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -503,6 +524,111 @@ mod tests {
         }
         let done = tokio::time::timeout(Duration::from_secs(5), receiver.done);
         assert!(matches!(done.await.unwrap().unwrap(), Err(Error::Stopped)));
+    }
+
+    /// A relay that is further away than the direct path, as real ones are: a
+    /// TCP forwarder that holds everything for a while.
+    async fn distant(url: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        const DELAY: Duration = Duration::from_millis(100);
+        let target = url
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (client, _) = listener.accept().await.unwrap();
+                let server = tokio::net::TcpStream::connect(&target).await.unwrap();
+                let (client, server) = (client.into_split(), server.into_split());
+                for (mut from, mut to) in [(client.0, server.1), (server.0, client.1)] {
+                    let (held, mut due) = tokio::sync::mpsc::unbounded_channel();
+                    tokio::spawn(async move {
+                        let mut bytes = vec![0u8; 65536];
+                        while let Ok(n @ 1..) = from.read(&mut bytes).await {
+                            let at = tokio::time::Instant::now() + DELAY;
+                            if held.send((at, bytes[..n].to_vec())).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    tokio::spawn(async move {
+                        while let Some((at, bytes)) = due.recv().await {
+                            tokio::time::sleep_until(at).await;
+                            if to.write_all(&bytes).await.is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        format!("http://{address}")
+    }
+
+    /// A sender that receives UDP and cannot send it, as far as the direct path
+    /// goes: a forwarder that carries packets towards the sender and drops the
+    /// replies. The relay works.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sender_that_cannot_send_udp_is_reached_through_the_relay() {
+        let (_up, url) = relay_server().await;
+        // Were the relay copy to arrive first, the handshake would take it.
+        let url = distant(&url).await;
+        let port = std::net::UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let relays = || {
+            let mut relays = Relays::choose(&Relay::Default, &[&url], RelayMap::empty()).unwrap();
+            relays.no_lookup = true;
+            relays
+        };
+        let sender = sending_on(relays(), Some(port)).await;
+
+        let inward = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let forwarder = inward.local_addr().unwrap();
+        let carried = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let count = carried.clone();
+        let forward = tokio::spawn(async move {
+            let mut packet = vec![0u8; 65536];
+            loop {
+                // Windows reports an ICMP refusal here; carry on.
+                let Ok((n, from)) = inward.recv_from(&mut packet).await else {
+                    continue;
+                };
+                // What the sender answers ends here.
+                if from.port() != port {
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let _ = inward.send_to(&packet[..n], ("127.0.0.1", port)).await;
+                }
+            }
+        });
+
+        let real: EndpointTicket = Ticket::decode_string(&sender.ticket).unwrap();
+        let addr = EndpointAddr::new(real.endpoint_addr().id)
+            .with_relay_url(url.parse().unwrap())
+            .with_ip_addr(forwarder);
+        let ticket = Ticket::encode_string(&EndpointTicket::new(addr));
+        let mut receiver = receiving(relays(), ticket);
+        let (mut waited, mut via_relay) = (0, 0);
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Waiting { .. } => waited += 1,
+                Event::ViaRelay => via_relay += 1,
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                _ => {}
+            }
+        }
+        receiver.done.await.unwrap().unwrap();
+        sender.done.await.unwrap().unwrap();
+        forward.abort();
+        assert!(
+            carried.load(std::sync::atomic::Ordering::Relaxed) > 0,
+            "the direct path was never used: nothing was tested"
+        );
+        assert_eq!((waited, via_relay), (1, 1));
     }
 
     /// The ticket names one identity and another answers at its address.

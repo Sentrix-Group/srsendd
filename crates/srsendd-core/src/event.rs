@@ -134,6 +134,8 @@ pub enum Event {
         /// Attempts so far, from 1.
         attempt: u32,
     },
+    /// The sender did not answer directly: the relay alone is tried now.
+    ViaRelay,
     /// The connection dropped and another attempt follows.
     Reconnecting {
         /// Attempt number, from 1.

@@ -82,6 +82,7 @@ pub(crate) async fn receive_on(
         .map_err(|_| Error::Failed("that is not a srsendd ticket".to_string()))?;
     let addr = ticket.endpoint_addr().clone();
     let ep = endpoint::bind(&relays, false, None).await?;
+    let relayed = relays.relayed();
     // Beside the dialling: a receiver on a LAN without internet must not wait.
     let fallback = tokio::spawn({
         let (ep, events) = (ep.clone(), events.clone());
@@ -93,6 +94,7 @@ pub(crate) async fn receive_on(
     let backoff =
         Backoff::exponential(Duration::from_secs(1), 2).with_max_delay(Duration::from_secs(15));
     let policy = RetryPolicy::new(8, backoff).expect("at least one attempt");
+    let mut dialer = Dialer::new(ep.clone(), relayed, &addr);
     let mut accepted = None;
     let mut failures = 0;
     let moved = AtomicU64::new(0);
@@ -107,7 +109,7 @@ pub(crate) async fn receive_on(
         };
         let outcome = async {
             let conn = tokio::select! {
-                c = reach(&ep, &addr, patience, &policy, &events) => c?,
+                c = dialer.reach(&addr, patience, &policy, &events) => c?,
                 () = wait_stop(&mut cancel) => return Err(Error::Stopped),
             };
             let _ = events.send(Event::Connected);
@@ -146,29 +148,103 @@ pub(crate) async fn receive_on(
         }
     };
     fallback.abort();
+    dialer.close().await;
     ep.close().await;
     result
 }
 
-/// Dials until the sender answers or `patience` is over. Only silence is worth
-/// repeating: a failed handshake or a wrong identity stays wrong.
-async fn reach(
-    ep: &Endpoint,
-    addr: &EndpointAddr,
-    patience: Duration,
-    policy: &RetryPolicy,
-    events: &Sink,
-) -> Result<Connection, Error> {
-    let start = Instant::now();
-    let mut attempt = 0;
-    loop {
-        match connect(ep, addr.clone()).await {
-            Err((_, Silent(true))) if start.elapsed() < patience => {
-                attempt += 1;
-                let _ = events.send(Event::Waiting { attempt });
-                tokio::time::sleep(policy.delay_before_retry(attempt)).await;
+/// How the receiver reaches the sender.
+///
+/// A sender that receives UDP but cannot send it never completes a direct
+/// handshake: it takes the first packet's path for the connection, answers over
+/// it and drops the copy that came through the relay. So after a silent attempt
+/// an endpoint without direct paths dials the relay URL alone.
+struct Dialer {
+    direct: Endpoint,
+    /// What to build the relay-only endpoint from, if a relay can be used.
+    relayed: Option<Relays>,
+    relay_endpoint: Option<Endpoint>,
+    /// Whether the last connection went through the relay-only endpoint.
+    via_relay: bool,
+    told: bool,
+}
+
+impl Dialer {
+    fn new(direct: Endpoint, relayed: Option<Relays>, addr: &EndpointAddr) -> Self {
+        Self {
+            direct,
+            relayed: relayed.filter(|_| addr.relay_urls().next().is_some()),
+            relay_endpoint: None,
+            via_relay: false,
+            told: false,
+        }
+    }
+
+    /// Dials until the sender answers or `patience` is over. Only silence is
+    /// worth repeating: a failed handshake or a wrong identity stays wrong.
+    async fn reach(
+        &mut self,
+        addr: &EndpointAddr,
+        patience: Duration,
+        policy: &RetryPolicy,
+        events: &Sink,
+    ) -> Result<Connection, Error> {
+        let start = Instant::now();
+        let mut attempt = 0;
+        // Later connections take the way that worked before.
+        let mut via_relay = self.via_relay;
+        loop {
+            match self.dial(addr, via_relay, events).await {
+                Ok(conn) => {
+                    self.via_relay = via_relay;
+                    return Ok(conn);
+                }
+                Err((_, Silent(true))) if start.elapsed() < patience => {
+                    attempt += 1;
+                    let _ = events.send(Event::Waiting { attempt });
+                    tokio::time::sleep(policy.delay_before_retry(attempt)).await;
+                    // Take turns: a sender on a LAN without the relay is only
+                    // reachable directly.
+                    via_relay = !via_relay && self.relayed.is_some();
+                }
+                Err((e, _)) => return Err(e),
             }
-            other => return other.map_err(|(e, _)| e),
+        }
+    }
+
+    async fn dial(
+        &mut self,
+        addr: &EndpointAddr,
+        via_relay: bool,
+        events: &Sink,
+    ) -> Result<Connection, (Error, Silent)> {
+        let relays = self.relayed.as_ref().filter(|_| via_relay);
+        let Some(relays) = relays else {
+            return connect(&self.direct, addr.clone()).await;
+        };
+        if !self.told {
+            self.told = true;
+            let _ = events.send(Event::ViaRelay);
+        }
+        if self.relay_endpoint.is_none() {
+            // A new identity, so that nothing is left of the direct attempt.
+            let ep = endpoint::bind(relays, false, None)
+                .await
+                .map_err(|e| (e, Silent(false)))?;
+            self.relay_endpoint = Some(ep);
+        }
+        let mut relay_addr = EndpointAddr::new(addr.id);
+        for url in addr.relay_urls() {
+            relay_addr = relay_addr.with_relay_url(url.clone());
+        }
+        let ep = self.relay_endpoint.as_ref().unwrap_or(&self.direct);
+        connect(ep, relay_addr).await
+    }
+
+    /// Closes the endpoint this made itself.
+    async fn close(&self) {
+        if let Some(ep) = &self.relay_endpoint {
+            ep.close().await;
         }
     }
 }
