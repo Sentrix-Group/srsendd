@@ -20,7 +20,7 @@ tables! {
     Meta { title: String, description: String }
     Nav {
         label: String, skip: String, how: String, security: String, status: String, faq: String,
-        language: String, star: String, github: String,
+        language: String, star: String, github: String, menu: String,
     }
     Hero {
         title_before: String, title_after: String, lead: String, soon: String, how: String,
@@ -30,16 +30,24 @@ tables! {
         label: String, incoming: String, receiving: String, received: String, path: String,
         folder: String, folder_size: String, file: String, file_size: String, pattern: String,
         compare: String, nothing: String, decline: String, accept: String, saved: String,
+        preview: String,
     }
     Stat { value: String, text: String }
     How { title: String, lead: String, cards: Vec<HowCard> }
-    HowCard { title: String, text: String, tag: String }
+    HowCard {
+        title: String,
+        text: String,
+        tag: String,
+        // Not built yet.
+        soon: Option<bool>,
+    }
     Why { title: String, lead: String, items: Vec<WhyItem> }
     WhyItem {
         title: String,
         text: String,
         // A file in the repository that the item links to.
         doc: Option<String>,
+        soon: Option<bool>,
     }
     Cli {
         title: String, lead: String, tabs_label: String, cargo: String, download: String,

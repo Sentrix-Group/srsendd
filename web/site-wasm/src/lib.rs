@@ -15,6 +15,7 @@ pub fn start() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
     theme_switch(&document)?;
+    menu(&document)?;
     install_tabs(&document)?;
     card_cycle(&window, &document)
 }
@@ -85,6 +86,22 @@ fn theme_switch(document: &Document) -> Result<(), JsValue> {
     }
     for group in all(document, "[data-theme-switch]")? {
         group.remove_attribute("hidden")?;
+    }
+    Ok(())
+}
+
+/// A link within the page leaves the popover menu open over its target.
+fn menu(document: &Document) -> Result<(), JsValue> {
+    let Some(nav) = document.query_selector("#menu")? else {
+        return Ok(());
+    };
+    let nav: HtmlElement = nav.dyn_into()?;
+    for link in all(document, "#menu a[href^='#']")? {
+        let nav = nav.clone();
+        listen(&link, "click", move |_| {
+            // An error only means that the menu was not open.
+            let _ = nav.hide_popover();
+        })?;
     }
     Ok(())
 }
