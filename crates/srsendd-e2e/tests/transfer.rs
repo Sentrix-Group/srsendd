@@ -168,7 +168,7 @@ fn declining_cancels_both_sides() {
 #[test]
 fn a_bad_ticket_touches_nothing() {
     let s = Sandbox::new("ticket");
-    let (code, out) = receiver(&s, "endpointnotaticket", &[]).finish();
+    let (code, out) = receiver(&s, "srs1endpointnotaticket", &[]).finish();
     assert_eq!(code, 1, "{out}");
     assert!(!s.path("out").exists());
 }
@@ -260,7 +260,7 @@ fn a_sender_stops_waiting_for_a_receiver_that_does_not_return() {
     c.env("SRSENDD_RESUME_WAIT_SECS", "2").arg("send").arg(&src);
     let send = Running::start(c);
     let out = send.wait_for("Waiting for a receiver.");
-    let ticket = out.lines().find(|l| l.starts_with("endpoint")).unwrap();
+    let ticket = out.lines().find(|l| l.starts_with("srs1endpoint")).unwrap();
     stop_mid_transfer(&s, ticket);
     let (code, out) = send.finish();
     assert_eq!(code, 1, "{out}");
@@ -358,7 +358,7 @@ fn output_fits_40_columns() {
     c.env("COLUMNS", "40").arg("send").arg(&src);
     let send = Running::start(c);
     let out = send.wait_for("Waiting for a receiver.");
-    let ticket = out.lines().find(|l| l.starts_with("endpoint")).unwrap();
+    let ticket = out.lines().find(|l| l.starts_with("srs1endpoint")).unwrap();
     let mut c = s.command();
     c.env("COLUMNS", "40")
         .args(["recv", ticket, "--yes", "--out"])
@@ -370,7 +370,7 @@ fn output_fits_40_columns() {
     for line in sent.lines().chain(received.lines()) {
         // The ticket is copied whole, so it is the one exception.
         assert!(
-            line.starts_with("endpoint") || line.chars().count() <= 40,
+            line.starts_with("srs1endpoint") || line.chars().count() <= 40,
             "{line}"
         );
     }

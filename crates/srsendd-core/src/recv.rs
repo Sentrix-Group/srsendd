@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use iroh::endpoint::{ConnectError, ConnectingError, Connection, ConnectionError};
 use iroh::{Endpoint, EndpointAddr, EndpointId};
-use iroh_tickets::{Ticket, endpoint::EndpointTicket};
 use reliakit_backoff::Backoff;
 use reliakit_retry::RetryPolicy;
 use srsendd_proto::hash::{self, Hash, Root, chunk_count, chunk_len};
@@ -80,9 +79,7 @@ pub(crate) async fn receive_on(
     events: Sink,
     mut stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
-    let ticket: EndpointTicket = Ticket::decode_string(config.ticket.trim())
-        .map_err(|_| Error::Failed("that is not a srsendd ticket".to_string()))?;
-    let addr = ticket.endpoint_addr().clone();
+    let addr = crate::ticket::decode(&config.ticket)?;
     let ep = endpoint::bind(&relays, false, None).await?;
     let relayed = relays.relayed();
     // Beside the dialling: a receiver on a LAN without internet must not wait.
@@ -315,7 +312,7 @@ async fn connect(ep: &Endpoint, addr: EndpointAddr) -> Result<Connection, (Error
                     ..
                 }
             );
-            (lost(e), Silent(silent))
+            (wire::dial_error(&e), Silent(silent))
         })?;
     check_identity(expected, conn.remote_id()).map_err(|e| (e, Silent(false)))?;
     Ok(conn)
@@ -366,11 +363,8 @@ async fn agree(
     .await?;
     match wire::read(&mut rx).await?.0 {
         Control::Hello { version, .. } if version == VERSION => {}
-        _ => {
-            return Err(Error::Failed(
-                "the sender speaks another version".to_string(),
-            ));
-        }
+        Control::Hello { version, .. } => return Err(wire::other_version(version, "sender")),
+        _ => return Err(Error::Failed("the sender did not greet us".to_string())),
     }
     let offer = read_offer(&mut rx).await?;
     let id = offer.id();

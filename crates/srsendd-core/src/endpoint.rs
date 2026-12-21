@@ -313,7 +313,6 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use iroh_relay::server::{RelayConfig as ServerRelay, Server, ServerConfig};
-    use iroh_tickets::{Ticket, endpoint::EndpointTicket};
     use tokio::sync::{mpsc, watch};
 
     use super::*;
@@ -552,7 +551,7 @@ mod tests {
         let (_up, url) = relay_server().await;
         let nobody = EndpointAddr::new(iroh::SecretKey::generate().public())
             .with_relay_url(url.parse().unwrap());
-        let ticket = Ticket::encode_string(&EndpointTicket::new(nobody));
+        let ticket = crate::ticket::encode(nobody);
         let mut receiver = receiving(relay_only(&[&url]), ticket);
         while let Some(event) = receiver.events.recv().await {
             if matches!(event, Event::Waiting { .. }) {
@@ -644,11 +643,11 @@ mod tests {
             }
         });
 
-        let real: EndpointTicket = Ticket::decode_string(&sender.ticket).unwrap();
-        let addr = EndpointAddr::new(real.endpoint_addr().id)
+        let real = crate::ticket::decode(&sender.ticket).unwrap();
+        let addr = EndpointAddr::new(real.id)
             .with_relay_url(url.parse().unwrap())
             .with_ip_addr(forwarder);
-        let ticket = Ticket::encode_string(&EndpointTicket::new(addr));
+        let ticket = crate::ticket::encode(addr);
         let start = Instant::now();
         let mut receiver = receiving(relays(), ticket);
         let (mut waited, mut via_relay) = (0, 0);
@@ -683,10 +682,9 @@ mod tests {
     async fn a_wrong_identity_is_not_dialled_again() {
         let off = || Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
         let sender = sending(off()).await;
-        let real: EndpointTicket = Ticket::decode_string(&sender.ticket).unwrap();
-        let mut wrong = real.endpoint_addr().clone();
+        let mut wrong = crate::ticket::decode(&sender.ticket).unwrap();
         wrong.id = iroh::SecretKey::generate().public();
-        let ticket = Ticket::encode_string(&EndpointTicket::new(wrong));
+        let ticket = crate::ticket::encode(wrong);
         let mut receiver = receiving(off(), ticket);
         while let Some(event) = receiver.events.recv().await {
             assert!(!matches!(event, Event::Waiting { .. }), "dialled again");

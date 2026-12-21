@@ -15,6 +15,7 @@ mod send;
 mod sink;
 mod source;
 mod stall;
+mod ticket;
 mod wire;
 
 pub use endpoint::{Relay, data_dir};

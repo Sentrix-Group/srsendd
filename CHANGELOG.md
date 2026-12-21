@@ -21,4 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `recv` tries again for about 90 seconds while the sender does not answer. A
   dial not through after 5 seconds is joined by one over the relay alone, which
   reaches a sender that can receive UDP and not send it.
+- The protocol version is in the ticket (`srs1...`) and checked in the handshake.
+  A ticket or a peer of another version stops with a message that says to
+  update srsendd. Tickets made by earlier builds no longer work.
 - `deploy/relay/`: how to run your own relay.
