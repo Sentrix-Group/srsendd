@@ -47,6 +47,9 @@ pub(crate) struct Relays {
     fallback: Option<RelayMap>,
     /// Our own relays, all of which go into a ticket.
     ours: Vec<RelayUrl>,
+    /// Tests turn direct paths off, so that only a relay can carry anything.
+    #[cfg(test)]
+    relay_only: bool,
 }
 
 impl Relays {
@@ -71,6 +74,8 @@ impl Relays {
             mode,
             fallback,
             ours,
+            #[cfg(test)]
+            relay_only: false,
         })
     }
 
@@ -104,6 +109,10 @@ pub(crate) async fn bind(
         );
     if sender {
         builder = builder.alpns(vec![ALPN.to_vec()]);
+    }
+    #[cfg(test)]
+    if relays.relay_only {
+        builder = builder.clear_ip_transports();
     }
     if let Some(port) = port {
         let bad = |e| failed("bad port", e);
@@ -193,6 +202,8 @@ pub(crate) async fn listen(
             mode: RelayMode::Custom(others.clone()),
             fallback: None,
             ours: Vec::new(),
+            #[cfg(test)]
+            relay_only: relays.relay_only,
         };
         ep = bind(&others, true, port).await?;
         online_within(&ep, RELAY_WAIT).await;
@@ -276,9 +287,14 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use iroh_relay::server::{RelayConfig as ServerRelay, Server, ServerConfig};
-    use tokio::sync::mpsc;
+    use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+    use tokio::sync::{mpsc, watch};
 
     use super::*;
+    use crate::error::Error;
+    use crate::event::Done;
+    use crate::recv::{ReceiveConfig, receive_on};
+    use crate::send::{Content, SendConfig, send_on};
 
     /// A relay on loopback, over plain HTTP and without QUIC, which to the
     /// endpoint looks like a network that blocks UDP.
@@ -372,19 +388,83 @@ mod tests {
         ep.close().await;
     }
 
-    /// The sender's relay dies after the ticket was made. Direct paths are off,
-    /// so only the other relay can carry the connection.
+    /// A running receiver of a ticket, and what it reports.
+    struct Receiving {
+        done: tokio::task::JoinHandle<Result<Done, Error>>,
+        events: mpsc::UnboundedReceiver<Event>,
+        stop: watch::Sender<bool>,
+    }
+
+    fn receiving(relays: Relays, ticket: String) -> Receiving {
+        let dir = std::env::temp_dir().join(format!("srsendd-core-{}", std::process::id()));
+        let config = ReceiveConfig {
+            ticket,
+            out: dir.join("out"),
+            data: dir.join("data"),
+            relay: Relay::Default,
+        };
+        let (sink, events) = mpsc::unbounded_channel();
+        let (stop, stopped) = watch::channel(false);
+        let done = tokio::spawn(receive_on(relays, config, sink, stopped));
+        Receiving { done, events, stop }
+    }
+
+    /// A running sender of a text.
+    struct Sending {
+        done: tokio::task::JoinHandle<Result<Done, Error>>,
+        ticket: String,
+        /// The relay it listens on, empty without one.
+        home: String,
+        _events: mpsc::UnboundedReceiver<Event>,
+        stop: watch::Sender<bool>,
+    }
+
+    async fn sending(relays: Relays) -> Sending {
+        let config = SendConfig {
+            content: Content::Text("hello".to_string()),
+            relay: Relay::Default,
+            port: None,
+        };
+        let (sink, mut events) = mpsc::unbounded_channel();
+        let (stop, stopped) = watch::channel(false);
+        let done = tokio::spawn(send_on(relays, config, sink, stopped));
+        let mut home = String::new();
+        loop {
+            match events.recv().await.unwrap() {
+                Event::Debug(line) => {
+                    if let Some(url) = line.strip_prefix("relay: ") {
+                        home = url.to_string();
+                    }
+                }
+                Event::Ticket { ticket, .. } => {
+                    return Sending {
+                        done,
+                        ticket,
+                        home,
+                        _events: events,
+                        stop,
+                    };
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn relay_only(list: &[&str]) -> Relays {
+        let mut relays = Relays::choose(&Relay::Default, list, RelayMap::empty()).unwrap();
+        relays.relay_only = true;
+        relays
+    }
+
+    /// `recv` starts right after the sender's relay died, before the sender has
+    /// moved. One command must be enough.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_old_ticket_works_after_the_senders_relay_dies() {
+    async fn one_recv_follows_the_sender_to_the_other_relay() {
         let (first, first_url) = relay_server().await;
         let (second, second_url) = relay_server().await;
         let list = [first_url.as_str(), second_url.as_str()];
-        let relays = Relays::choose(&Relay::Default, &list, RelayMap::empty()).unwrap();
-        let (events, _inbox) = mpsc::unbounded_channel();
-        let sender = listen(&relays, None, &events).await.unwrap();
-        let ticket = address(&sender, &relays);
-        let home = sender.addr().relay_urls().next().unwrap().to_string();
-        let _survivor = if home == first_url {
+        let sender = sending(relay_only(&list)).await;
+        let _survivor = if sender.home == first_url {
             first.shutdown().await.unwrap();
             second
         } else {
@@ -392,46 +472,55 @@ mod tests {
             first
         };
 
-        let accept = tokio::spawn({
-            let sender = sender.clone();
-            async move {
-                while let Some(incoming) = sender.accept().await {
-                    if let Ok(conn) = incoming.await {
-                        conn.closed().await;
-                    }
-                }
-            }
-        });
-        let receiver = Endpoint::builder(presets::Minimal)
-            .relay_mode(relays.mode.clone())
-            .clear_ip_transports()
-            .bind()
-            .await
-            .unwrap();
-        let mut only_relays = EndpointAddr::new(ticket.id);
-        for url in ticket.relay_urls() {
-            only_relays = only_relays.with_relay_url(url.clone());
-        }
         let start = Instant::now();
-        let connected = loop {
-            let attempt = receiver.connect(only_relays.clone(), ALPN);
-            if let Ok(Ok(conn)) = tokio::time::timeout(Duration::from_secs(10), attempt).await {
-                break Some(conn);
+        let mut receiver = receiving(relay_only(&list), sender.ticket.clone());
+        let mut waited = 0;
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Waiting { .. } => waited += 1,
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                _ => {}
             }
-            if start.elapsed() > Duration::from_secs(90) {
-                break None;
+        }
+        println!("received after {:?}, {waited} repeats", start.elapsed());
+        receiver.done.await.unwrap().unwrap();
+        sender.done.await.unwrap().unwrap();
+        assert!(waited > 0, "the first dial was enough: nothing was tested");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_receiver_waiting_for_a_silent_sender_can_be_stopped() {
+        let (_up, url) = relay_server().await;
+        let nobody = EndpointAddr::new(iroh::SecretKey::generate().public())
+            .with_relay_url(url.parse().unwrap());
+        let ticket = Ticket::encode_string(&EndpointTicket::new(nobody));
+        let mut receiver = receiving(relay_only(&[&url]), ticket);
+        while let Some(event) = receiver.events.recv().await {
+            if matches!(event, Event::Waiting { .. }) {
+                receiver.stop.send(true).unwrap();
+                break;
             }
-        };
-        println!(
-            "connected {} after {:?}",
-            connected.is_some(),
-            start.elapsed()
-        );
-        assert!(connected.is_some(), "the old ticket stopped working");
-        drop(connected);
-        receiver.close().await;
-        accept.abort();
-        sender.close().await;
+        }
+        let done = tokio::time::timeout(Duration::from_secs(5), receiver.done);
+        assert!(matches!(done.await.unwrap().unwrap(), Err(Error::Stopped)));
+    }
+
+    /// The ticket names one identity and another answers at its address.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_wrong_identity_is_not_dialled_again() {
+        let off = || Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
+        let sender = sending(off()).await;
+        let real: EndpointTicket = Ticket::decode_string(&sender.ticket).unwrap();
+        let mut wrong = real.endpoint_addr().clone();
+        wrong.id = iroh::SecretKey::generate().public();
+        let ticket = Ticket::encode_string(&EndpointTicket::new(wrong));
+        let mut receiver = receiving(off(), ticket);
+        while let Some(event) = receiver.events.recv().await {
+            assert!(!matches!(event, Event::Waiting { .. }), "dialled again");
+        }
+        assert!(receiver.done.await.unwrap().is_err());
+        sender.stop.send(true).unwrap();
+        let _ = sender.done.await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

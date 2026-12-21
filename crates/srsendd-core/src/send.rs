@@ -70,6 +70,16 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 pub async fn send(
     config: SendConfig,
     events: Sink,
+    stop: watch::Receiver<bool>,
+) -> Result<Done, Error> {
+    let relays = Relays::of(&config.relay)?;
+    send_on(relays, config, events, stop).await
+}
+
+pub(crate) async fn send_on(
+    relays: Relays,
+    config: SendConfig,
+    events: Sink,
     mut stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
     let content = config.content;
@@ -86,7 +96,6 @@ pub async fn send(
     let Source { entries, .. } = source;
     let entries = Arc::new(entries);
 
-    let relays = Relays::of(&config.relay)?;
     let ep = endpoint::listen(&relays, config.port, &events).await?;
     let ticket = Ticket::encode_string(&EndpointTicket::new(endpoint::address(&ep, &relays)));
     let _ = events.send(Event::Ticket { ticket, summary });

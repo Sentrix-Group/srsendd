@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use iroh::endpoint::Connection;
+use iroh::endpoint::{ConnectError, ConnectingError, Connection, ConnectionError};
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use iroh_tickets::{Ticket, endpoint::EndpointTicket};
 use reliakit_backoff::Backoff;
@@ -41,6 +41,9 @@ pub struct ReceiveConfig {
 }
 
 const CONNECT: Duration = Duration::from_secs(30);
+/// An unanswered dial is repeated for this long before the offer is accepted. A
+/// sender whose relay died takes up to about a minute to move to another one.
+const REACH: Duration = Duration::from_secs(90);
 /// Entries per resume frame, well under the frame limit.
 const HAVE_PER_FRAME: usize = 1000;
 /// Data is made durable and recorded at least this often.
@@ -63,12 +66,21 @@ fn checkpoint_bytes() -> u64 {
 pub async fn receive(
     config: ReceiveConfig,
     events: Sink,
+    stop: watch::Receiver<bool>,
+) -> Result<Done, Error> {
+    let relays = Relays::of(&config.relay)?;
+    receive_on(relays, config, events, stop).await
+}
+
+pub(crate) async fn receive_on(
+    relays: Relays,
+    config: ReceiveConfig,
+    events: Sink,
     mut stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
     let ticket: EndpointTicket = Ticket::decode_string(config.ticket.trim())
         .map_err(|_| Error::Failed("that is not a srsendd ticket".to_string()))?;
     let addr = ticket.endpoint_addr().clone();
-    let relays = Relays::of(&config.relay)?;
     let ep = endpoint::bind(&relays, false, None).await?;
     // Beside the dialling: a receiver on a LAN without internet must not wait.
     let fallback = tokio::spawn({
@@ -87,9 +99,15 @@ pub async fn receive(
     let result = loop {
         let before = moved.load(Relaxed);
         let mut cancel = stop.clone();
+        // After accepting, the loop below does the repeating.
+        let patience = if accepted.is_some() {
+            Duration::ZERO
+        } else {
+            REACH
+        };
         let outcome = async {
             let conn = tokio::select! {
-                c = connect(&ep, addr.clone()) => c?,
+                c = reach(&ep, &addr, patience, &policy, &events) => c?,
                 () = wait_stop(&mut cancel) => return Err(Error::Stopped),
             };
             let _ = events.send(Event::Connected);
@@ -132,14 +150,58 @@ pub async fn receive(
     result
 }
 
-async fn connect(ep: &Endpoint, addr: EndpointAddr) -> Result<Connection, Error> {
+/// Dials until the sender answers or `patience` is over. Only silence is worth
+/// repeating: a failed handshake or a wrong identity stays wrong.
+async fn reach(
+    ep: &Endpoint,
+    addr: &EndpointAddr,
+    patience: Duration,
+    policy: &RetryPolicy,
+    events: &Sink,
+) -> Result<Connection, Error> {
+    let start = Instant::now();
+    let mut attempt = 0;
+    loop {
+        match connect(ep, addr.clone()).await {
+            Err((_, Silent(true))) if start.elapsed() < patience => {
+                attempt += 1;
+                let _ = events.send(Event::Waiting { attempt });
+                tokio::time::sleep(policy.delay_before_retry(attempt)).await;
+            }
+            other => return other.map_err(|(e, _)| e),
+        }
+    }
+}
+
+/// Whether a dial failed because nothing came back.
+struct Silent(bool);
+
+async fn connect(ep: &Endpoint, addr: EndpointAddr) -> Result<Connection, (Error, Silent)> {
     let expected = addr.id;
     // A full handshake every time: 0-RTT data could be replayed.
     let conn = tokio::time::timeout(CONNECT, ep.connect(addr, ALPN))
         .await
-        .map_err(|_| Error::Lost("the sender did not answer".to_string()))?
-        .map_err(lost)?;
-    check_identity(expected, conn.remote_id())?;
+        .map_err(|_| {
+            let e = Error::Lost("the sender did not answer".to_string());
+            (e, Silent(true))
+        })?
+        .map_err(|e| {
+            let silent = matches!(
+                e,
+                ConnectError::Connecting {
+                    source: ConnectingError::ConnectionError {
+                        source: ConnectionError::TimedOut,
+                        ..
+                    },
+                    ..
+                } | ConnectError::Connection {
+                    source: ConnectionError::TimedOut,
+                    ..
+                }
+            );
+            (lost(e), Silent(silent))
+        })?;
+    check_identity(expected, conn.remote_id()).map_err(|e| (e, Silent(false)))?;
     Ok(conn)
 }
 

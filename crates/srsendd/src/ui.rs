@@ -230,6 +230,16 @@ impl Ui {
                 }
             }
             Event::Progress { done, total } => self.progress(done, total),
+            Event::Waiting { attempt } => {
+                if self.json {
+                    self.json("waiting", vec![("attempt", u64::from(attempt).into())]);
+                } else {
+                    let line = self
+                        .palette
+                        .warn("Still trying to reach the sender. Ctrl+C stops.");
+                    self.out(&line);
+                }
+            }
             Event::Reconnecting { attempt } => {
                 if !self.json {
                     let line = self
