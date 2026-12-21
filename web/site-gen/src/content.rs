@@ -60,7 +60,7 @@ tables! {
     FaqItem { q: String, a: String }
     Cta { title: String, text: String, button: String }
     Footer {
-        line: String, github: String, license: String, theme: String, system: String,
+        line: String, group: String, github: String, license: String, theme: String, system: String,
         light: String, dark: String,
     }
 }

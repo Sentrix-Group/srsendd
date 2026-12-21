@@ -260,7 +260,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .ok { color: #4cc27a; }
 
 /* Questions and the last call */
-.faq { max-width: 820px; margin-top: var(--sx-space-6); border-top: 1px solid var(--sx-line); }
+.faq { margin-top: var(--sx-space-6); border-top: 1px solid var(--sx-line); }
 .faq details { padding-block: var(--sx-space-4); border-bottom: 1px solid var(--sx-line); }
 .faq summary { display: flex; justify-content: space-between; gap: var(--sx-space-4); font-size: var(--sx-text-lg); font-weight: var(--sx-weight-semibold); cursor: pointer; list-style: none; }
 .faq summary::-webkit-details-marker { display: none; }
@@ -276,6 +276,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .footer { background: #141414; color: #b0b0b5; font-size: var(--sx-text-sm); }
 .footer-inner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sx-space-3) var(--sx-space-6); padding-block: var(--sx-space-6); }
 .footer a, .bright { color: #f5f5f5; }
+.footer .group { display: flex; }
 .switch { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid #333336; border-radius: var(--sx-radius-pill); }
 .switch button { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--sx-radius-pill); background: transparent; color: #8e8e93; cursor: pointer; }
 .switch button[aria-pressed="true"] { background: #333336; color: #f5f5f5; }
@@ -338,6 +339,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   .cta { padding-bottom: var(--sx-space-6); }
   .outro { padding-top: var(--sx-space-6); }
   .giant { width: 50%; margin-inline: auto; }
+  .footer-inner { column-gap: var(--sx-space-4); }
   .outro .strip { height: 132px; }
   .outro .ground { background-size: 720px 132px; background-position: -210px bottom; }
 }

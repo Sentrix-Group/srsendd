@@ -21,6 +21,11 @@ pub fn web_dir() -> PathBuf {
 pub const ASSETS: &[(&str, &str)] = &[
     ("vendor/sentrix-ui/tokens.css", "assets/tokens.css"),
     ("static/site.css", "assets/site.css"),
+    ("static/brand/sentrix-group.svg", "assets/sentrix-group.svg"),
+    (
+        "static/brand/sentrix-group-dark.svg",
+        "assets/sentrix-group-dark.svg",
+    ),
     ("static/theme-init.js", "assets/theme-init.js"),
     ("static/boot.js", "assets/boot.js"),
     (

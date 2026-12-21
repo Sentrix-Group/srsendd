@@ -433,7 +433,7 @@ fn faq(c: &Content) -> String {
     )
 }
 
-fn footer(c: &Content) -> String {
+fn footer(lang: Lang, c: &Content) -> String {
     let f = &c.footer;
     let themes: String = [
         ("system", &f.system, r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>"#),
@@ -456,6 +456,7 @@ fn footer(c: &Content) -> String {
 <div class="strip" aria-hidden="true"><span class="ground shifted"></span></div>
 <footer class="footer">
 <div class="footer-inner wide">
+<a class="group" href="https://sentrixgroup.id/" aria-label="{group}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>
 <p>{line}</p>
 <a href="{REPO}">{github}</a>
 <span class="bright">{license}</span>
@@ -465,6 +466,8 @@ fn footer(c: &Content) -> String {
 </div>
 "#,
         wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
+        group = esc(&f.group),
+        root = lang.root(),
         line = esc(&f.line),
         github = esc(&f.github),
         license = esc(&f.license),
@@ -498,6 +501,6 @@ pub fn page(lang: Lang, c: &Content) -> String {
         cli = cli(c),
         status = status(c),
         faq = faq(c),
-        footer = footer(c),
+        footer = footer(lang, c),
     )
 }

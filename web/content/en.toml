@@ -159,7 +159,8 @@ text = "MIT licensed. A star helps others find it."
 button = "Star on GitHub"
 
 [footer]
-line = "© 2026 Sentrix Group. srsendd is built by Sentrix Group, operated by PT Sentrix Teknologi Digital."
+line = "© 2026 Sentrix Group"
+group = "Sentrix Group, operated by PT Sentrix Teknologi Digital"
 github = "GitHub"
 license = "MIT license"
 theme = "Theme"
