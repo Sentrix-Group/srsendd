@@ -4,7 +4,7 @@
 
 | Crate | Role |
 |---|---|
-| `srsendd-proto` | Messages, limits, name validation, hashing, state machines. No I/O. |
+| `srsendd-proto` | Messages, limits, name validation, hashing, offer assembly. No I/O. |
 | `srsendd-core` | Transfer engine: endpoint, inbound filtering, send, receive, resume. |
 | `srsendd` | The command line tool, binary `srsendd`. |
 | `srsendd-e2e` | End-to-end tests, not published. |
@@ -25,6 +25,8 @@
   - core: `reliakit-timeout`, `reliakit-retry`, `reliakit-backoff`,
     `reliakit-bulkhead`, `reliakit-ratelimit`
 - A dependency is added to `Cargo.toml` only when code uses it.
+- `srsendd-core` has no user interface: it reports `Event`s. The command line
+  tool is one consumer of them; a terminal or graphical front end can be another.
 
 ## Phases
 

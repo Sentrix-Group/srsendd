@@ -1,0 +1,83 @@
+# Command line output
+
+Human output is for people and may change between releases. Programs should use
+`--json`.
+
+## Human output
+
+Sections: a title (`srsendd · Send` or `srsendd · Receive`), `Offer`,
+`Transfer` and `Result`. A sender also shows the `Ticket`, a received text
+message has a `Text` section.
+
+![Sending](images/send.svg)
+
+![Receiving](images/receive.svg)
+
+In a narrow terminal, such as Termux on a phone, the bar is shorter and the
+time left is dropped. Everything fits 40 columns except the ticket, which is
+never wrapped or cut so that it can be copied.
+
+![Receiving in 40 columns](images/receive-40.svg)
+
+An offer of at most 10 files lists them all. A larger one shows the count, the
+total size and the top-level names.
+
+On a terminal the progress line redraws in place. Otherwise a line is printed
+every 5 seconds.
+
+`-v` adds the route (direct or relay), each finished file and notes about
+ignored packets.
+
+### Color
+
+`--color auto` (default) colors only a terminal, and not when `NO_COLOR` is set
+or `TERM=dumb`. `always` forces it, `never` turns it off. JSON is never
+colored. Color carries meaning: gold for the title, gray for labels, green,
+amber and red for status.
+
+### Status words and exit codes
+
+| Word | Meaning | Exit code |
+|---|---|---|
+| `SENT`, `RECEIVED` | The transfer finished | 0 |
+| `VERIFIED` | BLAKE3 matched on the receiver | 0 |
+| `CANCELLED` | Declined, or stopped with Ctrl+C on either side | 3 |
+| `FAILED` | It could not finish | 1 |
+| `FAILED` | Data did not match its hash | 4 |
+
+Wrong command line usage exits with 2.
+
+### Questions
+
+`recv` asks `Accept? [y/N]`. Only `y` or `yes` accepts; end of input declines.
+`--yes` does not ask. With `--json` the question goes to stderr.
+
+## JSON output
+
+`--json` prints one JSON object per line. Every object has `schema_version`
+(now 1, raised only on an incompatible change) and `event`. There are no ANSI
+codes, and control and text direction characters are escaped as `\uXXXX`.
+Warnings go to stderr as plain text.
+
+| Event | Fields |
+|---|---|
+| `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` |
+| `accepted` | `resumed_bytes` |
+| `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
+| `file_done` | `path`, `size` |
+| `verified` | `files`, `bytes` |
+| `done` | `status` (`sent`, `received`), `files`, `bytes`, `moved_bytes`, `elapsed_ms`, and for a received text `text` |
+| `error` | `status` (`cancelled`, `failed`), `exit_code`, `message` |
+
+`progress` comes at most twice a second.
+
+## Where files go
+
+Received files land in `--out` (default: the current folder). An existing file
+is never replaced: the new one gets ` (1)`, ` (2)` and so on. A folder with an
+existing name is merged into. While a file is incomplete it is called
+`<name>.srsendd.part`.
+
+Resume records are kept in `SRSENDD_DATA_DIR`, else `~/.local/share/srsendd`
+(Linux, Termux), `~/Library/Application Support/srsendd` (macOS) or
+`%LOCALAPPDATA%\srsendd` (Windows).

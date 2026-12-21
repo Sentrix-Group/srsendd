@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="477" height="424" viewBox="0 0 477 424" font-family="monospace" font-size="14">
+<rect width="100%" height="100%" rx="8" fill="#141414"/>
+<g fill="#e6e6e6">
+<text x="16" y="28" xml:space="preserve"><tspan font-weight="bold" fill="rgb(212,180,131)">srsendd · Send</tspan></text>
+<text x="16" y="46" xml:space="preserve"></text>
+<text x="16" y="64" xml:space="preserve"><tspan font-weight="bold">Offer</tspan></text>
+<text x="16" y="82" xml:space="preserve"><tspan fill="rgb(139,148,158)">Files   </tspan><tspan> 3</tspan></text>
+<text x="16" y="100" xml:space="preserve"><tspan fill="rgb(139,148,158)">Size    </tspan><tspan> 322 MB</tspan></text>
+<text x="16" y="118" xml:space="preserve"><tspan>  photos/holiday-1.jpg 180 MB</tspan></text>
+<text x="16" y="136" xml:space="preserve"><tspan>  photos/holiday-2.jpg 140 MB</tspan></text>
+<text x="16" y="154" xml:space="preserve"><tspan>  report.pdf           2.1 MB</tspan></text>
+<text x="16" y="172" xml:space="preserve"></text>
+<text x="16" y="190" xml:space="preserve"><tspan font-weight="bold">Ticket</tspan></text>
+<text x="16" y="208" xml:space="preserve"><tspan>endpoint…  (one long line, shortened in this picture)</tspan></text>
+<text x="16" y="226" xml:space="preserve"></text>
+<text x="16" y="244" xml:space="preserve"><tspan>Waiting for a receiver.</tspan></text>
+<text x="16" y="262" xml:space="preserve"><tspan fill="rgb(139,148,158)">Tip: run srsendd recv &lt;ticket&gt; there</tspan></text>
+<text x="16" y="280" xml:space="preserve"></text>
+<text x="16" y="298" xml:space="preserve"><tspan font-weight="bold">Transfer</tspan></text>
+<text x="16" y="316" xml:space="preserve"><tspan>████████████████████████ 100%  287 MB/s  direct</tspan></text>
+<text x="16" y="334" xml:space="preserve"></text>
+<text x="16" y="352" xml:space="preserve"><tspan font-weight="bold">Result</tspan></text>
+<text x="16" y="370" xml:space="preserve"><tspan font-weight="bold" fill="rgb(63,185,80)">SENT     </tspan><tspan> 3 files, 322 MB</tspan></text>
+<text x="16" y="388" xml:space="preserve"><tspan>          1.3 s, 240 MB/s</tspan></text>
+<text x="16" y="406" xml:space="preserve"><tspan font-weight="bold" fill="rgb(63,185,80)">VERIFIED </tspan><tspan> by the receiver</tspan></text>
+</g>
+</svg>

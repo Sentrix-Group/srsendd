@@ -12,4 +12,4 @@ Do not open a public issue or pull request for a suspected vulnerability.
 None yet. srsendd has no release.
 
 The intended protections are described in
-[docs/threat-model.md](docs/threat-model.md). They are not implemented yet.
+[docs/threat-model.md](docs/threat-model.md). The same file says which test covers each one and where the protection ends.

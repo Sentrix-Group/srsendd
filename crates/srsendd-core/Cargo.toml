@@ -16,4 +16,21 @@ default = ["native"]
 native = []
 
 [dependencies]
-srsendd-proto.workspace = true
+srsendd-proto = { workspace = true, features = ["std"] }
+bytes.workspace = true
+cap-fs-ext.workspace = true
+cap-std.workspace = true
+iroh.workspace = true
+iroh-mdns-address-lookup.workspace = true
+iroh-tickets.workspace = true
+redb.workspace = true
+reliakit-backoff.workspace = true
+reliakit-bulkhead.workspace = true
+reliakit-ratelimit.workspace = true
+reliakit-retry.workspace = true
+reliakit-timeout.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+xattr.workspace = true

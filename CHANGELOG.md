@@ -11,3 +11,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Project skeleton: workspace, crate stubs, documentation and CI.
 - Website in `web/`, in English and Indonesian.
+- `srsendd send` and `srsendd recv`: files, folders and text over LAN and
+  internet, resume after interruptions, BLAKE3 verification, JSON output.

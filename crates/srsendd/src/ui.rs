@@ -1,0 +1,452 @@
+//! Turns events into human text or JSON lines.
+
+use std::collections::VecDeque;
+use std::io::{IsTerminal, Write};
+use std::time::{Duration, Instant};
+
+use srsendd_core::{Done, Error, Event, Path, Summary};
+use srsendd_proto::name::escape;
+
+use crate::color::Palette;
+use crate::format::{clock, count, progress, shorten, size};
+use crate::json::{self, Value};
+
+/// Top-level entries shown before the rest is only counted.
+const TOP_SHOWN: usize = 8;
+/// Time between progress lines when the output is not a terminal.
+const PLAIN_EVERY: Duration = Duration::from_secs(5);
+/// How far back the speed is averaged.
+const RATE_WINDOW: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Send,
+    Receive,
+}
+
+pub struct Ui {
+    role: Role,
+    palette: Palette,
+    json: bool,
+    verbose: bool,
+    tty: bool,
+    width: usize,
+    path: Option<Path>,
+    started: Option<Instant>,
+    /// Whether a live line is on screen and must be ended before other output.
+    live: bool,
+    printed: Instant,
+    /// Whether the final progress line of a plain capture was printed.
+    complete: bool,
+    samples: VecDeque<(Instant, u64)>,
+    text: Option<String>,
+}
+
+fn path_word(path: Option<Path>) -> &'static str {
+    match path {
+        Some(Path::Direct) => "direct",
+        Some(Path::Relay) => "relay",
+        None => "",
+    }
+}
+
+impl Ui {
+    pub fn new(role: Role, palette: Palette, json: bool, verbose: bool) -> Self {
+        let tty = std::io::stdout().is_terminal();
+        // `COLUMNS` covers captures where there is no terminal to ask.
+        let width = terminal_size::terminal_size()
+            .map(|(w, _)| usize::from(w.0))
+            .or_else(|| std::env::var("COLUMNS").ok()?.parse().ok())
+            .unwrap_or(80)
+            .max(20);
+        Self {
+            role,
+            palette,
+            json,
+            verbose,
+            tty,
+            width,
+            path: None,
+            started: None,
+            live: false,
+            printed: Instant::now(),
+            complete: false,
+            samples: VecDeque::new(),
+            text: None,
+        }
+    }
+
+    fn out(&mut self, line: &str) {
+        let mut stdout = std::io::stdout().lock();
+        if self.live {
+            let _ = writeln!(stdout);
+            self.live = false;
+        }
+        // A closed pipe must not stop a transfer.
+        let _ = writeln!(stdout, "{line}");
+    }
+
+    fn json(&mut self, event: &str, fields: Vec<(&'static str, Value)>) {
+        let line = json::line(event, fields);
+        self.out(&line);
+    }
+
+    fn section(&mut self, name: &str) {
+        let name = self.palette.heading(name);
+        self.out("");
+        self.out(&name);
+    }
+
+    fn row(&mut self, label: &str, value: &str) {
+        let label = self.palette.label(&format!("{label:<8}"));
+        self.out(&format!("{label} {value}"));
+    }
+
+    pub fn title(&mut self) {
+        if !self.json {
+            let name = match self.role {
+                Role::Send => "srsendd · Send",
+                Role::Receive => "srsendd · Receive",
+            };
+            let name = self.palette.title(name);
+            self.out(&name);
+        }
+    }
+
+    pub fn offer(&mut self, summary: &Summary, ticket: Option<&str>) {
+        if self.json {
+            let entries = summary
+                .top
+                .iter()
+                .map(|e| {
+                    Value::Object(vec![
+                        ("name", Value::Str(e.name.clone())),
+                        ("folder", e.folder.into()),
+                        ("files", e.files.into()),
+                        ("bytes", e.bytes.into()),
+                    ])
+                })
+                .collect();
+            let role = match self.role {
+                Role::Send => "send",
+                Role::Receive => "receive",
+            };
+            let mut fields = vec![
+                ("role", role.into()),
+                ("files", summary.files.into()),
+                ("total_bytes", summary.bytes.into()),
+                ("text", summary.text.into()),
+                ("entries", Value::List(entries)),
+            ];
+            if let Some(ticket) = ticket {
+                fields.push(("ticket", ticket.into()));
+            }
+            self.json("offer", fields);
+            return;
+        }
+        self.section("Offer");
+        if summary.text {
+            self.row("Text", &size(summary.bytes));
+        } else {
+            self.row("Files", &summary.files.to_string());
+            self.row("Size", &size(summary.bytes));
+            self.names(summary);
+        }
+        if let Some(ticket) = ticket {
+            self.section("Ticket");
+            // Never wrapped or shortened: it is copied whole.
+            self.out(ticket);
+            self.out("");
+            let tip = self.palette.label("Tip: run srsendd recv <ticket> there");
+            self.out("Waiting for a receiver.");
+            self.out(&tip);
+        }
+    }
+
+    fn names(&mut self, summary: &Summary) {
+        // Names are cut to fit; the size column stays.
+        let longest = summary
+            .listing
+            .iter()
+            .map(|(name, _)| name.chars().count())
+            .chain(summary.top.iter().map(|e| e.name.chars().count() + 1))
+            .max()
+            .unwrap_or(0);
+        let room = self.width.min(72).saturating_sub(12).min(longest);
+        if !summary.listing.is_empty() {
+            for (name, bytes) in &summary.listing {
+                let name = shorten(&escape(name, false), room);
+                self.out(&format!("  {name:<room$} {}", size(*bytes)));
+            }
+            return;
+        }
+        for entry in summary.top.iter().take(TOP_SHOWN) {
+            let mark = if entry.folder { "/" } else { "" };
+            let name = shorten(&format!("{}{mark}", escape(&entry.name, false)), room);
+            self.out(&format!("  {name:<room$} {}", size(entry.bytes)));
+            if entry.folder {
+                let files = self.palette.label(&count(entry.files, "file"));
+                self.out(&format!("    {files}"));
+            }
+        }
+        if summary.top.len() > TOP_SHOWN {
+            let more = summary.top.len() - TOP_SHOWN;
+            self.out(&format!("  and {more} more at the top level"));
+        }
+    }
+
+    pub fn event(&mut self, event: Event) {
+        match event {
+            Event::Ticket { ticket, summary } => self.offer(&summary, Some(&ticket)),
+            // Answered by the caller, which shows it with [`Ui::offer`].
+            Event::Offer { .. } => {}
+            Event::Connected => {
+                if !self.json && self.verbose {
+                    self.out("Connected.");
+                }
+            }
+            Event::Accepted { resumed } => {
+                self.started = Some(Instant::now());
+                self.samples.clear();
+                if self.json {
+                    self.json("accepted", vec![("resumed_bytes", resumed.into())]);
+                    return;
+                }
+                self.section("Transfer");
+                if resumed > 0 {
+                    self.row("Resumed", &format!("{} already there", size(resumed)));
+                }
+                self.printed = Instant::now();
+            }
+            Event::Path(path) => {
+                self.path = Some(path);
+                if !self.json && self.verbose {
+                    self.out(&format!("Path: {}", path_word(Some(path))));
+                }
+            }
+            Event::Progress { done, total } => self.progress(done, total),
+            Event::Stalled => {
+                if !self.json {
+                    let line = self.palette.warn("Stalled: no data for 10 s.");
+                    self.out(&line);
+                }
+            }
+            Event::Reconnecting { attempt } => {
+                if !self.json {
+                    let line = self
+                        .palette
+                        .warn(&format!("Connection lost. Reconnecting ({attempt})."));
+                    self.out(&line);
+                }
+            }
+            Event::FileDone { path, size: bytes } => {
+                if self.json {
+                    self.json(
+                        "file_done",
+                        vec![("path", Value::Str(path)), ("size", bytes.into())],
+                    );
+                } else if self.verbose {
+                    let path = escape(&path, false);
+                    self.out(&format!("done {path} ({})", size(bytes)));
+                }
+            }
+            Event::Text(body) => self.text = Some(body),
+            Event::Warning(message) => {
+                let message = escape(&message, false);
+                if self.json {
+                    eprintln!("warning: {message}");
+                } else {
+                    let line = format!("{} {message}", self.palette.warn("Warning:"));
+                    self.out(&line);
+                }
+            }
+            Event::Debug(message) => {
+                if self.verbose {
+                    let message = escape(&message, false);
+                    if self.json {
+                        eprintln!("{message}");
+                    } else {
+                        let line = self.palette.label(&message);
+                        self.out(&line);
+                    }
+                }
+            }
+        }
+    }
+
+    fn progress(&mut self, done: u64, total: u64) {
+        let now = Instant::now();
+        self.samples.push_back((now, done));
+        while self.samples.len() > 2 && now.duration_since(self.samples[0].0) > RATE_WINDOW {
+            self.samples.pop_front();
+        }
+        let (since, from) = self.samples[0];
+        let seconds = now.duration_since(since).as_secs_f64();
+        let rate = if seconds > 0.0 {
+            done.saturating_sub(from) as f64 / seconds
+        } else {
+            0.0
+        };
+        let finished = done >= total;
+        let due = now.duration_since(self.printed) >= PLAIN_EVERY;
+        if self.json {
+            // Five a second is for a screen; a program gets two.
+            if finished || now.duration_since(self.printed) >= Duration::from_millis(500) {
+                self.printed = now;
+                let path = match self.path {
+                    Some(p) => path_word(Some(p)).into(),
+                    None => Value::Null,
+                };
+                self.json(
+                    "progress",
+                    vec![
+                        ("done_bytes", done.into()),
+                        ("total_bytes", total.into()),
+                        ("path", path),
+                    ],
+                );
+            }
+        } else if self.tty {
+            // At the end show the average, not the last instant.
+            let rate = match self.started {
+                Some(t) if finished => done as f64 / t.elapsed().as_secs_f64().max(0.001),
+                _ => rate,
+            };
+            let line = progress(done, total, rate, path_word(self.path), self.width - 1);
+            let mut stdout = std::io::stdout().lock();
+            let _ = write!(stdout, "\r\x1b[2K{line}");
+            let _ = stdout.flush();
+            self.live = true;
+        } else if (finished && !self.complete) || (due && !finished) {
+            self.printed = now;
+            self.complete = finished;
+            // At the end show the average, not the last instant.
+            let rate = match self.started {
+                Some(t) if finished => done as f64 / t.elapsed().as_secs_f64().max(0.001),
+                _ => rate,
+            };
+            let line = progress(done, total, rate, path_word(self.path), self.width);
+            self.out(&line);
+        }
+    }
+
+    /// Prints the outcome and returns the exit code.
+    pub fn result(&mut self, result: Result<Done, Error>) -> u8 {
+        match result {
+            Ok(done) => {
+                self.success(&done);
+                0
+            }
+            Err(error) => {
+                let (word, code) = match &error {
+                    Error::Declined | Error::Cancelled => ("CANCELLED", 3),
+                    Error::Verify(_) => ("FAILED", 4),
+                    Error::Failed(_) | Error::Lost(_) => ("FAILED", 1),
+                };
+                let message = error.to_string();
+                if self.json {
+                    self.json(
+                        "error",
+                        vec![
+                            ("status", word.to_lowercase().as_str().into()),
+                            ("exit_code", u64::from(code).into()),
+                            ("message", Value::Str(message)),
+                        ],
+                    );
+                    return code;
+                }
+                self.section("Result");
+                let paint = if code == 3 {
+                    self.palette.warn(&format!("{word:<9}"))
+                } else {
+                    self.palette.bad(&format!("{word:<9}"))
+                };
+                self.out(&format!("{paint} {}", escape(&message, false)));
+                let tip = match (&error, self.role) {
+                    (Error::Lost(_), Role::Receive) => Some("Tip: run it again to resume."),
+                    (Error::Cancelled, Role::Receive) => Some("Tip: run it again to resume."),
+                    (Error::Failed(_), _) => Some("Tip: run with -v to see more."),
+                    _ => None,
+                };
+                if let Some(tip) = tip {
+                    let tip = self.palette.label(tip);
+                    self.out(&tip);
+                }
+                code
+            }
+        }
+    }
+
+    fn success(&mut self, done: &Done) {
+        let elapsed = self.started.map_or(Duration::ZERO, |t| t.elapsed());
+        let status = match self.role {
+            Role::Send => "sent",
+            Role::Receive => "received",
+        };
+        let text = self.text.take();
+        if self.json {
+            self.json(
+                "verified",
+                vec![("files", done.files.into()), ("bytes", done.bytes.into())],
+            );
+            let mut fields = vec![
+                ("status", status.into()),
+                ("files", done.files.into()),
+                ("bytes", done.bytes.into()),
+                ("moved_bytes", done.moved.into()),
+                (
+                    "elapsed_ms",
+                    u64::try_from(elapsed.as_millis())
+                        .unwrap_or(u64::MAX)
+                        .into(),
+                ),
+            ];
+            if let Some(text) = text {
+                fields.push(("text", Value::Str(text)));
+            }
+            self.json("done", fields);
+            return;
+        }
+        if let Some(body) = text {
+            self.section("Text");
+            self.out(&escape(&body, true));
+        }
+        self.section("Result");
+        let what = if done.files == 0 && done.bytes > 0 {
+            "text".to_string()
+        } else {
+            count(done.files, "file")
+        };
+        let word = self.palette.good(&format!("{:<9}", status.to_uppercase()));
+        self.out(&format!("{word} {what}, {}", size(done.bytes)));
+        let seconds = elapsed.as_secs_f64();
+        if seconds >= 0.1 && done.files > 0 {
+            let rate = size((done.moved as f64 / seconds) as u64);
+            let took = if seconds < 60.0 {
+                format!("{seconds:.1} s")
+            } else {
+                clock(seconds as u64)
+            };
+            self.out(&format!("{:<9} {took}, {rate}/s", ""));
+        }
+        let word = self.palette.good(&format!("{:<9}", "VERIFIED"));
+        let by = match self.role {
+            Role::Send => "by the receiver",
+            Role::Receive => "BLAKE3 matches",
+        };
+        self.out(&format!("{word} {by}"));
+    }
+
+    /// Asks on the terminal. Anything but yes, including end of input, is no.
+    pub fn prompt(&mut self) {
+        let question = "Accept? [y/N] ";
+        if self.json {
+            eprint!("{question}");
+            let _ = std::io::stderr().flush();
+        } else {
+            self.out("");
+            print!("{question}");
+            let _ = std::io::stdout().flush();
+        }
+    }
+}

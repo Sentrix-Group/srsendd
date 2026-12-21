@@ -1,5 +1,149 @@
-//! Persistence of transfer progress.
+//! Persistence of transfer progress, in a redb file in the data directory.
 
-/// Records which chunks are safely stored, so a transfer can continue after an
-/// interruption. Methods are not defined yet.
-pub trait ResumeStore {}
+use std::path::Path;
+
+use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use srsendd_proto::hash::{Hash, chunk};
+
+use crate::error::{Error, failed};
+
+/// (file key, chunk index) to the chunk's hash, for data already on disk.
+const CHUNKS: TableDefinition<(&[u8], u64), &[u8]> = TableDefinition::new("chunks");
+/// File key to the final path it was given, written just before the rename.
+const DONE: TableDefinition<&[u8], &str> = TableDefinition::new("done");
+
+fn db<E: std::fmt::Display>(e: E) -> Error {
+    failed("resume state", e)
+}
+
+/// Identifies one incoming file in one output directory, across restarts.
+pub(crate) fn file_key(out: &Path, path: &str, size: u64, mtime: u64) -> Hash {
+    let mut id = out.as_os_str().as_encoded_bytes().to_vec();
+    id.push(0);
+    id.extend_from_slice(path.as_bytes());
+    id.push(0);
+    id.extend_from_slice(&size.to_le_bytes());
+    id.extend_from_slice(&mtime.to_le_bytes());
+    chunk(&id)
+}
+
+/// Resume records of one output directory.
+pub(crate) struct Store(Database);
+
+impl Store {
+    pub(crate) fn open(data: &Path, out: &Path) -> Result<Self, Error> {
+        let dir = data.join("resume");
+        std::fs::create_dir_all(&dir).map_err(db)?;
+        let id = chunk(out.as_os_str().as_encoded_bytes());
+        let name: String = id[..8].iter().map(|b| format!("{b:02x}")).collect();
+        let store = Database::create(dir.join(format!("{name}.redb")))
+            .map_err(|e| failed("resume state (is another srsendd receiving here?)", e))?;
+        let write = store.begin_write().map_err(db)?;
+        write.open_table(CHUNKS).map_err(db)?;
+        write.open_table(DONE).map_err(db)?;
+        write.commit().map_err(db)?;
+        Ok(Self(store))
+    }
+
+    /// Records chunks that are already durable in the partial file.
+    pub(crate) fn add_chunks(&self, key: &Hash, chunks: &[(u64, Hash)]) -> Result<(), Error> {
+        let write = self.0.begin_write().map_err(db)?;
+        {
+            let mut table = write.open_table(CHUNKS).map_err(db)?;
+            for (index, hash) in chunks {
+                table
+                    .insert((key.as_slice(), *index), hash.as_slice())
+                    .map_err(db)?;
+            }
+        }
+        write.commit().map_err(db)
+    }
+
+    /// Recorded hashes of the leading chunks, without gaps.
+    pub(crate) fn chunks(&self, key: &Hash) -> Result<Vec<Hash>, Error> {
+        let read = self.0.begin_read().map_err(db)?;
+        let table = read.open_table(CHUNKS).map_err(db)?;
+        let mut out = Vec::new();
+        for row in table
+            .range((key.as_slice(), 0)..=(key.as_slice(), u64::MAX))
+            .map_err(db)?
+        {
+            let (k, v) = row.map_err(db)?;
+            let Ok(hash) = Hash::try_from(v.value()) else {
+                break;
+            };
+            if k.value().1 != out.len() as u64 {
+                break;
+            }
+            out.push(hash);
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn done(&self, key: &Hash) -> Result<Option<String>, Error> {
+        let read = self.0.begin_read().map_err(db)?;
+        let table = read.open_table(DONE).map_err(db)?;
+        let row = table.get(key.as_slice()).map_err(db)?;
+        Ok(row.map(|v| v.value().to_string()))
+    }
+
+    /// Records the final names of files that are about to be renamed.
+    pub(crate) fn set_done<'a>(
+        &self,
+        files: impl Iterator<Item = (&'a Hash, &'a str)>,
+    ) -> Result<(), Error> {
+        let write = self.0.begin_write().map_err(db)?;
+        {
+            let mut table = write.open_table(DONE).map_err(db)?;
+            for (key, path) in files {
+                table.insert(key.as_slice(), path).map_err(db)?;
+            }
+        }
+        write.commit().map_err(db)
+    }
+
+    /// Drops everything known about these files.
+    pub(crate) fn forget(&self, keys: &[Hash]) -> Result<(), Error> {
+        let write = self.0.begin_write().map_err(db)?;
+        {
+            let mut chunks = write.open_table(CHUNKS).map_err(db)?;
+            let mut done = write.open_table(DONE).map_err(db)?;
+            for key in keys {
+                chunks
+                    .retain_in((key.as_slice(), 0)..=(key.as_slice(), u64::MAX), |_, _| {
+                        false
+                    })
+                    .map_err(db)?;
+                done.remove(key.as_slice()).map_err(db)?;
+            }
+        }
+        write.commit().map_err(db)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_survive_reopening_and_stop_at_a_gap() {
+        let data = std::env::temp_dir().join(format!("srsendd-resume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let key = file_key(Path::new("/o"), "a", 1, 2);
+        {
+            let store = Store::open(&data, Path::new("/o")).unwrap();
+            store
+                .add_chunks(&key, &[(0, [1; 32]), (1, [2; 32]), (3, [3; 32])])
+                .unwrap();
+            store.set_done([(&key, "a (1)")].into_iter()).unwrap();
+        }
+        let store = Store::open(&data, Path::new("/o")).unwrap();
+        assert_eq!(store.chunks(&key).unwrap(), [[1; 32], [2; 32]]);
+        assert_eq!(store.done(&key).unwrap().as_deref(), Some("a (1)"));
+        store.forget(&[key]).unwrap();
+        assert!(store.chunks(&key).unwrap().is_empty());
+        assert_eq!(store.done(&key).unwrap(), None);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}

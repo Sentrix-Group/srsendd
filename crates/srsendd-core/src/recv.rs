@@ -1,1 +1,704 @@
-//! Receiving side of a transfer. Not implemented yet.
+//! Receiving side of a transfer.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
+
+use iroh::endpoint::Connection;
+use iroh::{Endpoint, EndpointAddr, EndpointId};
+use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+use reliakit_backoff::Backoff;
+use reliakit_retry::RetryPolicy;
+use srsendd_proto::hash::{self, Hash, Root, chunk_count, chunk_len};
+use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
+use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
+use srsendd_proto::state::{Offer, OfferAssembler};
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::endpoint::{self, Relay};
+use crate::error::{Error, failed, lost};
+use crate::event::{Done, Event, Sink, Summary};
+use crate::resume::{Store, file_key};
+use crate::send::{progress, wait_stop};
+use crate::sink::{Output, Place, at, set_mtime};
+use crate::stall;
+use crate::wire::{self, close};
+
+/// Settings of a receiver.
+#[derive(Debug, Clone)]
+pub struct ReceiveConfig {
+    /// The sender's ticket.
+    pub ticket: String,
+    /// Output directory, created only after accepting.
+    pub out: PathBuf,
+    /// Directory for resume state, see [`crate::data_dir`].
+    pub data: PathBuf,
+    /// Relays.
+    pub relay: Relay,
+}
+
+const CONNECT: Duration = Duration::from_secs(30);
+/// Entries per resume frame, well under the frame limit.
+const HAVE_PER_FRAME: usize = 1000;
+/// Data is made durable and recorded at least this often.
+const CHECKPOINT_BYTES: u64 = 64 * 1024 * 1024;
+const CHECKPOINT_TIME: Duration = Duration::from_secs(5);
+/// Verified files are renamed into place at least this often.
+const BATCH_FILES: usize = 256;
+
+/// Test setting: a smaller checkpoint makes resume observable on small files.
+fn checkpoint_bytes() -> u64 {
+    std::env::var("SRSENDD_CHECKPOINT_BYTES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(CHECKPOINT_BYTES)
+}
+
+/// Connects to the sender, asks whether to accept, and stores what arrives.
+/// Lost connections are dialled again, resuming where the data stopped.
+pub async fn receive(
+    config: ReceiveConfig,
+    events: Sink,
+    mut stop: watch::Receiver<bool>,
+) -> Result<Done, Error> {
+    let ticket: EndpointTicket = Ticket::decode_string(config.ticket.trim())
+        .map_err(|_| Error::Failed("that is not a srsendd ticket".to_string()))?;
+    let addr = ticket.endpoint_addr().clone();
+    let ep = endpoint::bind(&config.relay, false).await?;
+
+    let backoff =
+        Backoff::exponential(Duration::from_secs(1), 2).with_max_delay(Duration::from_secs(15));
+    let policy = RetryPolicy::new(8, backoff).expect("at least one attempt");
+    let mut accepted = None;
+    let mut failures = 0;
+    let moved = AtomicU64::new(0);
+    let result = loop {
+        let before = moved.load(Relaxed);
+        let mut cancel = stop.clone();
+        let attempt = async {
+            let conn = connect(&ep, addr.clone()).await?;
+            let _ = events.send(Event::Connected);
+            let watcher = endpoint::watch_path(&conn, events.clone());
+            let result = tokio::select! {
+                r = session(&conn, &config, &events, &mut accepted, &moved) => {
+                    r.map_err(|e| wire::explain(&conn, e))
+                }
+                () = wait_stop(&mut cancel) => Err(Error::Cancelled),
+            };
+            watcher.abort();
+            let code = match &result {
+                Err(Error::Cancelled) => close::CANCELLED,
+                Err(Error::Verify(_) | Error::Failed(_)) => close::FAILED,
+                _ => close::DONE,
+            };
+            conn.close(code.into(), b"");
+            result
+        };
+        // In this order, so that an open connection is closed with its reason.
+        let outcome = tokio::select! {
+            biased;
+            r = attempt => r,
+            () = wait_stop(&mut stop) => Err(Error::Cancelled),
+        };
+        match outcome {
+            // Only an accepted transfer is worth dialling again on its own.
+            Err(Error::Lost(why)) if accepted.is_some() => {
+                if moved.load(Relaxed) > before {
+                    failures = 0;
+                }
+                failures += 1;
+                if failures >= policy.max_attempts() {
+                    break Err(Error::Lost(why));
+                }
+                let _ = events.send(Event::Debug(why));
+                let _ = events.send(Event::Reconnecting { attempt: failures });
+                tokio::select! {
+                    () = tokio::time::sleep(policy.delay_before_retry(failures)) => {}
+                    () = wait_stop(&mut stop) => break Err(Error::Cancelled),
+                }
+            }
+            other => break other,
+        }
+    };
+    ep.close().await;
+    result
+}
+
+async fn connect(ep: &Endpoint, addr: EndpointAddr) -> Result<Connection, Error> {
+    let expected = addr.id;
+    // A full handshake every time: 0-RTT data could be replayed.
+    let conn = tokio::time::timeout(CONNECT, ep.connect(addr, ALPN))
+        .await
+        .map_err(|_| Error::Lost("the sender did not answer".to_string()))?
+        .map_err(lost)?;
+    check_identity(expected, conn.remote_id())?;
+    Ok(conn)
+}
+
+/// The peer must be the one named in the ticket.
+fn check_identity(expected: EndpointId, actual: EndpointId) -> Result<(), Error> {
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(Error::Failed(
+            "the peer is not the one in the ticket".to_string(),
+        ))
+    }
+}
+
+async fn session(
+    conn: &Connection,
+    config: &ReceiveConfig,
+    events: &Sink,
+    accepted: &mut Option<Hash>,
+    moved: &AtomicU64,
+) -> Result<Done, Error> {
+    let (mut tx, mut rx) = conn.open_bi().await.map_err(lost)?;
+    wire::write(
+        &mut tx,
+        &Control::Hello {
+            version: VERSION,
+            ext: Ext::new(),
+        },
+    )
+    .await?;
+    match wire::read(&mut rx).await?.0 {
+        Control::Hello { version, .. } if version == VERSION => {}
+        _ => {
+            return Err(Error::Failed(
+                "the sender speaks another version".to_string(),
+            ));
+        }
+    }
+    let offer = read_offer(&mut rx).await?;
+    let id = offer.id();
+    match accepted {
+        Some(agreed) if *agreed != id => {
+            return Err(Error::Failed(
+                "the sender changed the offer; run recv again".to_string(),
+            ));
+        }
+        Some(_) => {}
+        None => {
+            let (reply, answer) = oneshot::channel();
+            let _ = events.send(Event::Offer {
+                summary: Summary::of(offer.items.iter()),
+                reply,
+            });
+            let yes = tokio::select! {
+                a = answer => a.unwrap_or(false),
+                e = conn.closed() => return Err(lost(e)),
+            };
+            if !yes {
+                wire::write(
+                    &mut tx,
+                    &Control::Cancel {
+                        reason: msg::reason::DECLINED,
+                        ext: Ext::new(),
+                    },
+                )
+                .await?;
+                let _ = tx.finish();
+                let _ = tokio::time::timeout(Duration::from_secs(3), conn.closed()).await;
+                return Err(Error::Declined);
+            }
+            *accepted = Some(id);
+        }
+    }
+
+    // Accepted: from here on the disk may be written.
+    let done = if let Some(Item::Text { body, .. }) = offer.items.first() {
+        wire::write(&mut tx, &Control::Accept { ext: Ext::new() }).await?;
+        let _ = events.send(Event::Accepted { resumed: 0 });
+        let _ = events.send(Event::Text(body.clone()));
+        moved.fetch_add(offer.total_bytes, Relaxed);
+        Done {
+            files: 0,
+            bytes: offer.total_bytes,
+            moved: offer.total_bytes,
+        }
+    } else {
+        match receive_files(conn, &mut tx, config, events, Arc::new(offer), moved).await {
+            Ok(done) => done,
+            Err(e @ (Error::Verify(_) | Error::Failed(_))) => {
+                let cancel = Control::Cancel {
+                    reason: msg::reason::FAILED,
+                    ext: Ext::new(),
+                };
+                let _ = wire::write(&mut tx, &cancel).await;
+                let _ = tx.finish();
+                let _ = tokio::time::timeout(Duration::from_secs(3), conn.closed()).await;
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    // The data is safe; telling the sender is best effort.
+    let complete = Control::Complete { ext: Ext::new() };
+    if wire::write(&mut tx, &complete).await.is_ok() && tx.finish().is_ok() {
+        let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
+    }
+    Ok(done)
+}
+
+async fn read_offer(rx: &mut iroh::endpoint::RecvStream) -> Result<Offer, Error> {
+    let refused = |e| failed("bad peer", e);
+    let Control::Offer {
+        count, total_bytes, ..
+    } = wire::read(rx).await?.0
+    else {
+        return Err(Error::Failed("the sender made no offer".to_string()));
+    };
+    let mut offer = OfferAssembler::new(count, total_bytes).map_err(refused)?;
+    loop {
+        let (message, len) = wire::read(rx).await?;
+        let Control::Items { items, .. } = message else {
+            return Err(Error::Failed("the offer was cut short".to_string()));
+        };
+        if offer.push(items, len).map_err(refused)? {
+            return offer.finish().map_err(refused);
+        }
+    }
+}
+
+/// What the receiver already holds, and the keys the records are filed under.
+struct Plan {
+    keys: Vec<Hash>,
+    have: Vec<Option<Have>>,
+    resumed: u64,
+}
+
+fn plan(offer: &Offer, out: &Output, store: &Store) -> Result<Plan, Error> {
+    let io = |e| failed("cannot use the output folder", e);
+    let mut plan = Plan {
+        keys: vec![[0; 32]; offer.items.len()],
+        have: vec![None; offer.items.len()],
+        resumed: 0,
+    };
+    for (i, item) in offer.items.iter().enumerate() {
+        let Item::File {
+            path, size, mtime, ..
+        } = item
+        else {
+            if let Item::Folder { path, .. } = item {
+                out.folder(path).map_err(io)?;
+            }
+            continue;
+        };
+        let key = file_key(out.path(), path, *size, *mtime);
+        plan.keys[i] = key;
+        let done = store.done(&key)?;
+        let chunks = store.chunks(&key)?;
+        if done.is_none() && chunks.is_empty() {
+            continue;
+        }
+        let place = out.place(path).map_err(io)?;
+        let part = place.part();
+        if let Some(done) = done {
+            let name = done.rsplit('/').next().unwrap_or_default();
+            let part_exists = place.file_len(&part).is_some();
+            if !part_exists && place.file_len(name) == Some(*size) {
+                plan.have[i] = Some(Have {
+                    item: i as u32,
+                    next_chunk: Have::ALL,
+                    last_hash: [0; 32],
+                });
+                plan.resumed += size;
+                continue;
+            }
+            // Stopped between reserving the name and renaming onto it.
+            if part_exists && place.file_len(name) == Some(0) {
+                let _ = place.dir.remove_file(name);
+            }
+        }
+        let good = verified_prefix(&place, &part, *size, &chunks);
+        if good > 0 {
+            plan.have[i] = Some(Have {
+                item: i as u32,
+                next_chunk: good as u64,
+                last_hash: chunks[good - 1],
+            });
+            plan.resumed += (*size).min(good as u64 * CHUNK as u64);
+        }
+    }
+    Ok(plan)
+}
+
+/// Leading chunks that are recorded and still hash to the record on disk.
+fn verified_prefix(place: &Place, part: &str, size: u64, hashes: &[Hash]) -> usize {
+    let Ok(file) = place.open(part, false) else {
+        return 0;
+    };
+    let mut buf = vec![0; CHUNK];
+    hashes
+        .iter()
+        .enumerate()
+        .take_while(|(i, hash)| {
+            let index = *i as u64;
+            let buf = &mut buf[..chunk_len(size, index)];
+            !buf.is_empty()
+                && at::read_exact(&file, buf, index * CHUNK as u64).is_ok()
+                && hash::chunk(buf) == **hash
+        })
+        .count()
+}
+
+enum Work {
+    Begin { item: usize, start: u64 },
+    Chunk { data: Vec<u8>, hash: Hash },
+    End { root: Hash },
+}
+
+async fn receive_files(
+    conn: &Connection,
+    tx: &mut iroh::endpoint::SendStream,
+    config: &ReceiveConfig,
+    events: &Sink,
+    offer: Arc<Offer>,
+    moved: &AtomicU64,
+) -> Result<Done, Error> {
+    let (out, data, list) = (config.out.clone(), config.data.clone(), offer.clone());
+    let (out, store, plan) = tokio::task::spawn_blocking(move || {
+        let out = Output::create(&out).map_err(|e| failed("cannot use the output folder", e))?;
+        let store = Store::open(&data, out.path())?;
+        let plan = plan(&list, &out, &store)?;
+        Ok::<_, Error>((out, store, plan))
+    })
+    .await
+    .map_err(|e| failed("preparing stopped", e))??;
+
+    let list: Vec<Have> = plan.have.iter().flatten().copied().collect();
+    for part in list.chunks(HAVE_PER_FRAME) {
+        let resume = Control::Resume {
+            have: part.to_vec(),
+            ext: Ext::new(),
+        };
+        wire::write(tx, &resume).await?;
+    }
+    wire::write(tx, &Control::Accept { ext: Ext::new() }).await?;
+    let _ = events.send(Event::Accepted {
+        resumed: plan.resumed,
+    });
+
+    let mut stream = tokio::select! {
+        s = conn.accept_uni() => s.map_err(lost)?,
+        e = conn.closed() => return Err(lost(e)),
+    };
+    let done = Arc::new(AtomicU64::new(plan.resumed));
+    let ticker = progress(done.clone(), offer.total_bytes, events.clone());
+    let (work, queue) = mpsc::channel::<Work>(8);
+    let writer = Writer {
+        offer: offer.clone(),
+        out,
+        store,
+        keys: plan.keys,
+        events: events.clone(),
+        checkpoint: checkpoint_bytes(),
+    };
+    let writer = tokio::task::spawn_blocking(move || writer.run(queue));
+
+    let mut finished: HashMap<usize, ()> = plan
+        .have
+        .iter()
+        .flatten()
+        .filter(|h| h.next_chunk == Have::ALL)
+        .map(|h| (h.item as usize, ()))
+        .collect();
+    let mut session_bytes = 0;
+    let network = async {
+        loop {
+            let mut header = [0; DataHeader::LEN];
+            stall::read_exact(&mut stream, &mut header, stall::GIVE_UP, events, |_| {}).await?;
+            let header = DataHeader::decode(header);
+            if header.item == DataHeader::END {
+                return Ok::<_, Error>(());
+            }
+            let index = header.item as usize;
+            let Some(Item::File { size, .. }) = offer.items.get(index) else {
+                return Err(Error::Failed("data for something not offered".to_string()));
+            };
+            let resume_at = plan.have[index].map_or(0, |h| h.next_chunk);
+            if finished.insert(index, ()).is_some()
+                || (header.start_chunk != 0 && header.start_chunk != resume_at)
+            {
+                return Err(Error::Failed("data out of order".to_string()));
+            }
+            let start = header.start_chunk;
+            let begin = Work::Begin { item: index, start };
+            if work.send(begin).await.is_err() {
+                return Ok(());
+            }
+            // Before the first byte of a resumed file the sender hashes what it
+            // skips, which takes a while for a large one.
+            let skipped = start.saturating_mul(CHUNK as u64);
+            let mut patience = stall::GIVE_UP + Duration::from_secs(skipped / 20_000_000);
+            for chunk in start..chunk_count(*size) {
+                let mut data = vec![0; chunk_len(*size, chunk)];
+                stall::read_exact(&mut stream, &mut data, patience, events, |n| {
+                    done.fetch_add(n as u64, Relaxed);
+                    moved.fetch_add(n as u64, Relaxed);
+                    session_bytes += n as u64;
+                })
+                .await?;
+                patience = stall::GIVE_UP;
+                let mut hash = [0; 32];
+                stall::read_exact(&mut stream, &mut hash, patience, events, |_| {}).await?;
+                if work.send(Work::Chunk { data, hash }).await.is_err() {
+                    return Ok(());
+                }
+            }
+            let mut root = [0; 32];
+            stall::read_exact(&mut stream, &mut root, patience, events, |_| {}).await?;
+            if work.send(Work::End { root }).await.is_err() {
+                return Ok(());
+            }
+        }
+    };
+    let network = network.await;
+    drop(work);
+    // The writer finishes what arrived even if the network failed.
+    let written = writer.await.map_err(|e| failed("writing stopped", e))?;
+    ticker.abort();
+    let (out, store, keys) = written?;
+    network?;
+
+    let files: Vec<usize> = offer
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| matches!(i, Item::File { .. }))
+        .map(|(n, _)| n)
+        .collect();
+    if files.iter().any(|i| !finished.contains_key(i)) {
+        return Err(Error::Failed("the sender left files out".to_string()));
+    }
+    tokio::task::spawn_blocking(move || {
+        drop(out);
+        store.forget(&keys)
+    })
+    .await
+    .map_err(|e| failed("cleaning up stopped", e))??;
+    let _ = events.send(Event::Progress {
+        done: offer.total_bytes,
+        total: offer.total_bytes,
+    });
+    Ok(Done {
+        files: files.len() as u64,
+        bytes: offer.total_bytes,
+        moved: session_bytes,
+    })
+}
+
+/// The disk side: verifies, writes, records and renames, on its own thread.
+struct Writer {
+    offer: Arc<Offer>,
+    out: Output,
+    store: Store,
+    keys: Vec<Hash>,
+    events: Sink,
+    checkpoint: u64,
+}
+
+/// The file being written.
+struct Open {
+    item: usize,
+    place: Place,
+    file: File,
+    next: u64,
+    records: Vec<(u64, Hash)>,
+}
+
+/// A verified file waiting to be renamed.
+struct Ready {
+    item: usize,
+    place: Place,
+}
+
+impl Writer {
+    fn run(self, mut queue: mpsc::Receiver<Work>) -> Result<(Output, Store, Vec<Hash>), Error> {
+        let mut open: Option<Open> = None;
+        let mut ready: Vec<Ready> = Vec::new();
+        let (mut unsynced, mut ready_bytes) = (0u64, 0u64);
+        let mut synced = Instant::now();
+        let mut placed = Instant::now();
+        let mut result = Ok(());
+        while let Some(work) = queue.blocking_recv() {
+            result = (|| {
+                match work {
+                    Work::Begin { item, start } => open = Some(self.begin(item, start)?),
+                    Work::Chunk { data, hash } => {
+                        let o = open.as_mut().ok_or_else(out_of_order)?;
+                        if hash::chunk(&data) != hash {
+                            return Err(Error::Verify(format!("{}: damaged chunk", o.place.name)));
+                        }
+                        at::write_all(&o.file, &data, o.next * CHUNK as u64).map_err(disk)?;
+                        o.records.push((o.next, hash));
+                        o.next += 1;
+                        unsynced += data.len() as u64;
+                        if unsynced >= self.checkpoint || synced.elapsed() >= CHECKPOINT_TIME {
+                            self.checkpoint(o)?;
+                            (unsynced, synced) = (0, Instant::now());
+                        }
+                    }
+                    Work::End { root } => {
+                        let o = open.take().ok_or_else(out_of_order)?;
+                        let size = self.offer.items[o.item].size();
+                        self.finish(o, root, &mut ready)?;
+                        ready_bytes += size;
+                        if ready.len() >= BATCH_FILES
+                            || ready_bytes >= self.checkpoint
+                            || placed.elapsed() >= CHECKPOINT_TIME
+                        {
+                            self.place(&mut ready)?;
+                            (ready_bytes, placed) = (0, Instant::now());
+                        }
+                    }
+                }
+                Ok(())
+            })();
+            if result.is_err() {
+                break;
+            }
+        }
+        // Keep what is already good, whatever ended the loop.
+        let kept = open.as_mut().map_or(Ok(()), |o| self.checkpoint(o));
+        let placed = self.place(&mut ready);
+        result.and(kept).and(placed)?;
+        Ok((self.out, self.store, self.keys))
+    }
+
+    fn begin(&self, item: usize, start: u64) -> Result<Open, Error> {
+        let Item::File { path, size, .. } = &self.offer.items[item] else {
+            return Err(out_of_order());
+        };
+        let place = self.out.place(path).map_err(disk)?;
+        let file = place.open(&place.part(), true).map_err(disk)?;
+        file.set_len((*size).min(start.saturating_mul(CHUNK as u64)))
+            .map_err(disk)?;
+        // Stale records must go; a commit costs a sync, so only when there are any.
+        if start == 0 && !self.store.chunks(&self.keys[item])?.is_empty() {
+            self.store.forget(&[self.keys[item]])?;
+        }
+        Ok(Open {
+            item,
+            place,
+            file,
+            next: start,
+            records: Vec::new(),
+        })
+    }
+
+    /// Data first, then the records that vouch for it.
+    fn checkpoint(&self, open: &mut Open) -> Result<(), Error> {
+        if open.records.is_empty() {
+            return Ok(());
+        }
+        open.file.sync_data().map_err(disk)?;
+        self.store
+            .add_chunks(&self.keys[open.item], &open.records)?;
+        open.records.clear();
+        Ok(())
+    }
+
+    /// Checks the root against the bytes on disk.
+    fn finish(&self, mut open: Open, root: Hash, ready: &mut Vec<Ready>) -> Result<(), Error> {
+        let Item::File { size, mtime, .. } = &self.offer.items[open.item] else {
+            return Err(out_of_order());
+        };
+        // No chunk records here: the file is renamed within one checkpoint
+        // interval, and a commit per small file would dominate the transfer.
+        open.records.clear();
+        open.file.sync_all().map_err(disk)?;
+        let mut actual = Root::new();
+        let mut buf = vec![0; CHUNK];
+        for index in 0..chunk_count(*size) {
+            let buf = &mut buf[..chunk_len(*size, index)];
+            at::read_exact(&open.file, buf, index * CHUNK as u64).map_err(disk)?;
+            actual.push(&hash::chunk(buf));
+        }
+        if actual.finish() != root {
+            self.store.forget(&[self.keys[open.item]])?;
+            return Err(Error::Verify(format!(
+                "{}: the file does not match its root hash",
+                open.place.name
+            )));
+        }
+        set_mtime(&open.file, *mtime);
+        ready.push(Ready {
+            item: open.item,
+            place: open.place,
+        });
+        Ok(())
+    }
+
+    /// Gives verified files their final names: reserve, record, rename.
+    fn place(&self, ready: &mut Vec<Ready>) -> Result<(), Error> {
+        if ready.is_empty() {
+            return Ok(());
+        }
+        let mut names = Vec::with_capacity(ready.len());
+        for r in ready.iter() {
+            let name = r.place.reserve().map_err(disk)?;
+            names.push((format!("{}{name}", r.place.folder), name));
+        }
+        self.store.set_done(
+            ready
+                .iter()
+                .zip(&names)
+                .map(|(r, (path, _))| (&self.keys[r.item], path.as_str())),
+        )?;
+        let mut folders = BTreeMap::new();
+        let mut done = Vec::with_capacity(names.len());
+        for (r, (path, name)) in ready.drain(..).zip(names) {
+            let part = r.place.part();
+            // Marked while still partial, so the final name is never unmarked.
+            if let Err(e) = self
+                .out
+                .mark_downloaded(&format!("{}{part}", r.place.folder))
+            {
+                let _ = self.events.send(Event::Warning(format!(
+                    "{path}: could not mark as downloaded: {e}"
+                )));
+            }
+            r.place.commit(&part, &name).map_err(disk)?;
+            let size = self.offer.items[r.item].size();
+            done.push((path, size));
+            folders.entry(r.place.folder.clone()).or_insert(r.place);
+        }
+        // Each folder once, then the files count as done.
+        for place in folders.values() {
+            place.sync().map_err(disk)?;
+        }
+        for (path, size) in done {
+            let _ = self.events.send(Event::FileDone { path, size });
+        }
+        Ok(())
+    }
+}
+
+fn out_of_order() -> Error {
+    Error::Failed("data out of order".to_string())
+}
+
+fn disk(e: std::io::Error) -> Error {
+    failed("cannot write", e)
+}
+
+#[cfg(test)]
+mod tests {
+    use iroh::SecretKey;
+
+    use super::*;
+
+    #[test]
+    fn peer_must_match_the_ticket() {
+        let a = SecretKey::from_bytes(&[1; 32]).public();
+        let b = SecretKey::from_bytes(&[2; 32]).public();
+        assert!(check_identity(a, a).is_ok());
+        assert!(matches!(check_identity(a, b), Err(Error::Failed(_))));
+    }
+}
