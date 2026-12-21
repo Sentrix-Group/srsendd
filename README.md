@@ -40,8 +40,9 @@ Details and more screenshots:
 ## Run your own relay
 
 When two devices cannot reach each other directly, the data goes through a
-relay. srsendd uses its own, `relay.sentrixgroup.id`, and the public n0 relays
-if that one does not answer. To run your own, follow
+relay. srsendd uses two of its own, `relay-jkt.sentrixgroup.id` (Jakarta) and
+`relay.sentrixgroup.id` (Singapore), and takes the nearest one that answers. The
+public n0 relays are used if neither does. To run your own, follow
 [deploy/relay/README.md](deploy/relay/README.md).
 
 ## What it is
