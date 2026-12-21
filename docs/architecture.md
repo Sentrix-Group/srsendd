@@ -31,9 +31,9 @@
 ## Phases
 
 **Phase 1.** CLI send and receive with tickets over LAN and internet; files,
-folders and text; resume and verification.
+folders and text; resume and verification; the srsendd relay.
 
-**Phase 2.** Short codes, PAKE, rendezvous server, self-hosted relay, Indonesian
+**Phase 2.** Short codes, PAKE, rendezvous server, Indonesian
 and English wordlists.
 
 **Later: app.** Flutter for Android, Windows, macOS, Linux, and iOS last.

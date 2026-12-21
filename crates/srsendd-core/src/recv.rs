@@ -18,7 +18,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use srsendd_proto::state::{Offer, OfferAssembler};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::endpoint::{self, Relay};
+use crate::endpoint::{self, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
 use crate::resume::{Store, file_key};
@@ -68,7 +68,15 @@ pub async fn receive(
     let ticket: EndpointTicket = Ticket::decode_string(config.ticket.trim())
         .map_err(|_| Error::Failed("that is not a srsendd ticket".to_string()))?;
     let addr = ticket.endpoint_addr().clone();
-    let ep = endpoint::bind(&config.relay, false, None).await?;
+    let relays = Relays::of(&config.relay)?;
+    let ep = endpoint::bind(&relays, false, None).await?;
+    // Beside the dialling: a receiver on a LAN without internet must not wait.
+    let fallback = tokio::spawn({
+        let (ep, events) = (ep.clone(), events.clone());
+        async move {
+            endpoint::fall_back(&ep, &relays, &events).await;
+        }
+    });
 
     let backoff =
         Backoff::exponential(Duration::from_secs(1), 2).with_max_delay(Duration::from_secs(15));
@@ -119,6 +127,7 @@ pub async fn receive(
             other => break other,
         }
     };
+    fallback.abort();
     ep.close().await;
     result
 }

@@ -31,3 +31,7 @@ receive what it offers, so a ticket is shared like a password.
 - The rate limit is shared by all sources: a flood from one address can delay
   another.
 - Tickets hold the sender's network addresses.
+- A relay cannot read what it carries, but it sees IP addresses, endpoint ids,
+  times and byte counts. By default that is the srsendd relay, or n0 if it does
+  not answer. The fallback is decided when the ticket is made: a relay that goes
+  down later takes the relayed path of that ticket with it.

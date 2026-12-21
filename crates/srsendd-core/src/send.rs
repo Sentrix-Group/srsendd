@@ -16,7 +16,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::endpoint::{self, Relay};
+use crate::endpoint::{self, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
 use crate::inbound::{Gate, plausible};
@@ -86,8 +86,8 @@ pub async fn send(
     let Source { entries, .. } = source;
     let entries = Arc::new(entries);
 
-    let ep = endpoint::bind(&config.relay, true, config.port).await?;
-    endpoint::ready(&ep, &config.relay).await;
+    let relays = Relays::of(&config.relay)?;
+    let ep = endpoint::listen(&relays, config.port, &events).await?;
     let ticket = Ticket::encode_string(&EndpointTicket::new(ep.addr()));
     let _ = events.send(Event::Ticket { ticket, summary });
 

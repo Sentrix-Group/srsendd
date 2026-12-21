@@ -1,0 +1,7 @@
+[Unit]
+Description=Enforce the monthly traffic budget of the relay
+
+[Service]
+Type=oneshot
+StateDirectory=iroh-relay-budget
+ExecStart=/usr/local/lib/iroh-relay/budget.sh

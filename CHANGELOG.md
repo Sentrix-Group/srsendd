@@ -14,3 +14,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `srsendd send` and `srsendd recv`: files, folders and text over LAN and
   internet, resume after interruptions, BLAKE3 verification, JSON output.
 - `send --port` for a fixed UDP port.
+- The srsendd relay is the default, with the n0 relays as fallback.
+- `deploy/relay/`: how to run your own relay.
