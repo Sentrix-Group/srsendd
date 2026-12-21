@@ -1,5 +1,239 @@
 //! The `srsendd` command line tool.
+#![forbid(unsafe_code)]
 
-fn main() {
-    println!("srsendd {}: not implemented yet", env!("CARGO_PKG_VERSION"));
+mod color;
+mod format;
+mod json;
+mod ui;
+
+use std::io::{IsTerminal, Read};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{CommandFactory, Parser, Subcommand};
+use color::{ColorChoice, Palette};
+use srsendd_core::{Content, Done, Error, Event, ReceiveConfig, Relay, SendConfig};
+use srsendd_proto::limits::MAX_TEXT;
+use tokio::sync::{mpsc, watch};
+use ui::{Role, Ui};
+
+/// Send files straight to another device.
+#[derive(Debug, Parser)]
+#[command(name = "srsendd", version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    /// Use this relay instead of the public ones, or "off" for none
+    #[arg(long, global = true, value_name = "URL")]
+    relay: Option<String>,
+    /// When to use color
+    #[arg(long, global = true, value_enum, default_value_t)]
+    color: ColorChoice,
+    /// Print one JSON event per line
+    #[arg(long, global = true)]
+    json: bool,
+    /// Show more detail
+    #[arg(short, long, global = true)]
+    verbose: bool,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Offer files, folders or text, and print a ticket
+    Send {
+        /// Files and folders
+        #[arg(value_name = "PATH")]
+        paths: Vec<PathBuf>,
+        /// Send a text message; without a value it is read from stdin
+        #[arg(long, num_args = 0..=1, conflicts_with = "paths")]
+        text: Option<Option<String>>,
+        /// Listen on this UDP port, to allow it through a firewall
+        #[arg(long, value_name = "UDP", value_parser = clap::value_parser!(u16).range(1..))]
+        port: Option<u16>,
+    },
+    /// Receive what a ticket offers
+    Recv {
+        /// The ticket the sender printed
+        ticket: String,
+        /// Where to save
+        #[arg(long, value_name = "DIR", default_value = ".")]
+        out: PathBuf,
+        /// Accept without asking
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// Android without a Java VM (Termux): `ndk-context` panics inside crates that
+/// catch it and fall back. Those lines are noise.
+#[cfg(target_os = "android")]
+fn quiet_ndk_context_panics() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let ndk = info
+            .location()
+            .is_some_and(|l| l.file().contains("ndk-context-"));
+        if !ndk {
+            previous(info);
+        }
+    }));
+}
+
+/// The text to send: the argument, or stdin.
+fn read_text(value: Option<String>) -> Result<String, Error> {
+    if let Some(text) = value {
+        return Ok(text);
+    }
+    let mut text = String::new();
+    std::io::stdin()
+        .take(MAX_TEXT as u64 + 1)
+        .read_to_string(&mut text)
+        .map_err(|e| Error::Failed(format!("cannot read the text: {e}")))?;
+    Ok(text)
+}
+
+fn content(paths: Vec<PathBuf>, text: Option<Option<String>>) -> Result<Content, Error> {
+    match text {
+        Some(value) => Ok(Content::Text(read_text(value)?)),
+        None if !paths.is_empty() => Ok(Content::Paths(paths)),
+        None if !std::io::stdin().is_terminal() => Ok(Content::Text(read_text(None)?)),
+        None => Err(Error::Failed(
+            "name a file or folder, or use --text".to_string(),
+        )),
+    }
+}
+
+async fn wait_stop(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|s| *s).await;
+}
+
+async fn run(cli: Cli, command: Command) -> u8 {
+    let role = match command {
+        Command::Send { .. } => Role::Send,
+        Command::Recv { .. } => Role::Receive,
+    };
+    let palette = Palette::resolve(
+        cli.color,
+        std::io::stdout().is_terminal(),
+        std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()),
+        std::env::var_os("TERM").is_some_and(|v| v == "dumb"),
+        cli.json,
+    );
+    let mut ui = Ui::new(role, palette, cli.json, cli.verbose);
+    ui.title();
+
+    let relay = match cli.relay.as_deref() {
+        None => Relay::Default,
+        Some("off") => Relay::Off,
+        Some(url) => Relay::Url(url.to_string()),
+    };
+    let (events, mut inbox) = mpsc::unbounded_channel();
+    let (stop, stopped) = watch::channel(false);
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = stop.send(true);
+        }
+        // A second Ctrl+C does not wait for a clean close.
+        if tokio::signal::ctrl_c().await.is_ok() {
+            std::process::exit(3);
+        }
+    });
+
+    let mut yes = false;
+    let transfer: tokio::task::JoinHandle<Result<Done, Error>> = match command {
+        Command::Send { paths, text, port } => {
+            let content = match content(paths, text) {
+                Ok(c) => c,
+                Err(e) => return ui.result(Err(e)),
+            };
+            let config = SendConfig {
+                content,
+                relay,
+                port,
+            };
+            tokio::spawn(srsendd_core::send(config, events, stopped.clone()))
+        }
+        Command::Recv {
+            ticket,
+            out,
+            yes: accept,
+        } => {
+            yes = accept;
+            let data = match srsendd_core::data_dir() {
+                Ok(d) => d,
+                Err(e) => return ui.result(Err(e)),
+            };
+            let config = ReceiveConfig {
+                ticket,
+                out,
+                data,
+                relay,
+            };
+            tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
+        }
+    };
+
+    let mut stopped = stopped;
+    while let Some(event) = inbox.recv().await {
+        match event {
+            Event::Offer { summary, reply } => {
+                ui.offer(&summary, None);
+                if yes {
+                    let _ = reply.send(true);
+                    continue;
+                }
+                ui.prompt();
+                // A plain thread: a blocked read must not keep the program alive.
+                let (answer_tx, answer) = tokio::sync::oneshot::channel();
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    let read = std::io::stdin().read_line(&mut line);
+                    let line = line.trim().to_ascii_lowercase();
+                    let _ = answer_tx.send(read.is_ok() && (line == "y" || line == "yes"));
+                });
+                let mut reply = reply;
+                tokio::select! {
+                    a = answer => { let _ = reply.send(a.unwrap_or(false)); }
+                    () = reply.closed() => {}
+                    // Dropping the answer would decline: leave it open
+                    // until the transfer has stopped.
+                    () = wait_stop(&mut stopped) => reply.closed().await,
+                }
+            }
+            other => ui.event(other),
+        }
+    }
+    let result = transfer
+        .await
+        .unwrap_or_else(|e| Err(Error::Failed(format!("internal error: {e}"))));
+    ui.result(result)
+}
+
+fn main() -> ExitCode {
+    #[cfg(target_os = "android")]
+    quiet_ndk_context_panics();
+    let mut cli = Cli::parse();
+    let Some(command) = cli.command.take() else {
+        let _ = Cli::command().print_help();
+        return ExitCode::SUCCESS;
+    };
+    // One worker: a single connection is driven by one task, and more workers
+    // mostly add wake-ups.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build();
+    let code = match runtime {
+        Ok(runtime) => {
+            let code = runtime.block_on(run(cli, command));
+            // Do not wait for a thread still blocked on stdin.
+            runtime.shutdown_background();
+            code
+        }
+        Err(e) => {
+            eprintln!("cannot start: {e}");
+            1
+        }
+    };
+    ExitCode::from(code)
 }

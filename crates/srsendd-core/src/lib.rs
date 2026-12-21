@@ -1,10 +1,24 @@
-//! Transfer engine for srsendd. Not implemented yet.
+//! Transfer engine for srsendd.
+//!
+//! No user interface lives here: both sides report what happens as
+//! [`Event`]s, so a command line and a later terminal or graphical front end can
+//! be built on the same stream.
+#![forbid(unsafe_code)]
 
-pub mod endpoint;
-pub mod inbound;
-pub mod recv;
-pub mod resume;
-pub mod send;
-pub mod sink;
-pub mod stall;
-pub mod ticket;
+mod endpoint;
+mod error;
+mod event;
+mod inbound;
+mod recv;
+mod resume;
+mod send;
+mod sink;
+mod source;
+mod stall;
+mod wire;
+
+pub use endpoint::{Relay, data_dir};
+pub use error::Error;
+pub use event::{Done, Event, LIST_MAX, Path, Summary, TopEntry};
+pub use recv::{ReceiveConfig, receive};
+pub use send::{Content, SendConfig, send};

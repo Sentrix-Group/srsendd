@@ -9,3 +9,14 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# Lets BLAKE3 pick SIMD instructions at run time. No I/O.
+std = ["blake3/std"]
+
+[dependencies]
+blake3.workspace = true
+reliakit-codec.workspace = true
+reliakit-derive.workspace = true
+reliakit-validate.workspace = true
+unicode-normalization.workspace = true

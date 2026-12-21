@@ -16,3 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 srsendd-core.workspace = true
+srsendd-proto.workspace = true
+clap.workspace = true
+terminal_size.workspace = true
+tokio.workspace = true

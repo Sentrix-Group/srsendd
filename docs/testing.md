@@ -1,14 +1,47 @@
 # Testing
 
-## Phase 1 end-to-end tests
+```sh
+cargo test --workspace
+```
 
-None exist yet. `crates/srsendd-e2e` holds a placeholder.
+The end-to-end tests in `crates/srsendd-e2e` build the `srsendd` binary and run
+it with relays off. They need a network interface with an address, and take a
+few minutes.
 
-1. No byte is written to disk before `Accept`.
-2. Path traversal, absolute paths, right-to-left override and control characters
-   in names are rejected.
-3. A corrupted chunk in the middle of a partial file is caught on resume.
-4. An `Offer` claiming 4 billion items is rejected before allocation.
-5. An unknown message variant is rejected cleanly.
-6. Relay QAD packets are ignored without log spam.
-7. Child processes are killed when a test ends.
+## The seven core cases
+
+| # | Case | Test |
+|---|---|---|
+| 1 | No byte is written before accept | `declining_cancels_both_sides` |
+| 2 | Unsafe names are rejected | `unsafe_names_are_refused` |
+| 3 | A damaged chunk in a partial file is caught on resume | `a_damaged_partial_file_is_caught_on_resume` |
+| 4 | An offer claiming 4 billion items is rejected before allocation | `an_offer_of_4_billion_items_is_refused` |
+| 5 | An unknown message is rejected | `an_unknown_message_is_refused` |
+| 6 | Junk packets, as relay address discovery produces them, are ignored without log spam | `junk_packets_are_ignored_without_log_spam` |
+| 7 | Child processes are killed when a test ends | `child_processes_die_with_the_test` |
+
+## Resume
+
+`twenty_kills_all_resume_to_an_identical_file` kills the receiver at twenty
+points and compares the result byte for byte. A kill keeps the page cache, so
+this does not test what survives a power loss.
+
+`SRSENDD_CHECKPOINT_BYTES` lowers the 64 MiB checkpoint so that small test
+files show resume. `SRSENDD_RESUME_WAIT_SECS` shortens the 5 minutes a sender waits.
+Both are test settings.
+
+`ctrl_c_on_the_receiver_keeps_the_transfer_for_a_resume` covers a stopped
+receiver (not on Windows, where the test cannot send Ctrl+C).
+
+## Fuzzing
+
+```sh
+cargo +nightly fuzz run decode_control   # also: offer, name, data_header
+```
+
+CI runs each target for 20 seconds.
+
+## Not covered by tests
+
+Two physical devices, real Wi-Fi, mDNS between machines, transfers through a
+relay, and Termux.

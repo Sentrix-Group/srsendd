@@ -10,10 +10,32 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+srsendd-proto = { path = "../crates/srsendd-proto" }
 
 [[bin]]
 name = "decode_control"
 path = "fuzz_targets/decode_control.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "offer"
+path = "fuzz_targets/offer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "name"
+path = "fuzz_targets/name.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "data_header"
+path = "fuzz_targets/data_header.rs"
 test = false
 doc = false
 bench = false

@@ -89,8 +89,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      - run: cargo check --manifest-path fuzz/Cargo.toml --locked
+      - run: rustup toolchain install nightly-2026-12-15 --profile minimal
+      - run: cargo +nightly-2026-12-15 install cargo-fuzz --version 0.13.2 --locked
+      - name: Run every fuzz target briefly
+        run: |
+          for target in $(cargo +nightly-2026-12-15 fuzz list); do
+            cargo +nightly-2026-12-15 fuzz run "$target" -- -max_total_time=20
+          done
 
   zizmor:
     runs-on: ubuntu-latest

@@ -2,8 +2,40 @@
 
 P2P file transfer: on a LAN, offline, and over long distances.
 
-**Status: pre-alpha, not usable yet.** The repository holds the project skeleton.
-The `srsendd` binary only prints that it is not implemented.
+**Status: pre-release.** `send` and `recv` work and are tested on one machine
+per platform in CI; nothing is released or published yet, and the protocol may
+still change.
+
+![srsendd receiving a folder](docs/images/receive.svg)
+
+## Use
+
+```sh
+srsendd send photos/ report.pdf      # prints a ticket and waits
+srsendd recv <ticket> --out inbox    # shows the offer, asks, receives
+srsendd send --text "hello"          # or: echo hello | srsendd send
+```
+
+`recv --yes` skips the question. `--json` prints one event per line. `--relay
+<url>` uses another relay, `--relay off` none. An interrupted transfer resumes
+when the same `recv` command runs again, also after the sender was restarted
+and gave a new ticket. Ctrl+C on the receiver keeps what it has, and the sender
+waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
+
+`send --port <udp>` listens on a fixed UDP port. On a server behind a firewall,
+allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
+receivers can connect directly instead of through a relay.
+
+Details and more screenshots:
+[docs/cli-output.md](docs/cli-output.md).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Failed |
+| 2 | Wrong usage |
+| 3 | Cancelled or declined |
+| 4 | Data failed verification |
 
 ## What it is
 
@@ -13,25 +45,16 @@ protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay.
 
 ## Planned features
 
-- Send and receive with a ticket, over a LAN or the internet
-- Files, folders and text
-- Resume after an interruption, with BLAKE3 verification
 - Short codes with a PAKE, a self-hostable rendezvous server and relay
 - Apps for Android, Windows, macOS, Linux and later iOS, and a web receiver
 
 The order is in [docs/architecture.md](docs/architecture.md).
 
-## Early measurements
+## Measurement
 
-These come from a throwaway prototype, not from the code in this repository.
-Each is a **spike measurement** on a single VPS over loopback, so it says nothing
-about a real LAN or the internet.
-
-| Spike measurement | Result |
-|---|---|
-| Throughput, 1 GB, loopback, median of 3 runs | 167.5 MB/s |
-| Time to first byte at the receiver, 10 GB, loopback, 1 run | 63 ms |
-| Resume after `kill -9` of the receiver, 1 GB | 20 of 20 files byte-identical |
+One machine, loopback, 1 GB of random data, release build, with verification and
+fsync on, five runs: 181 to 239 MB/s (median 209). This says nothing about a
+real LAN or the internet.
 
 ## Build
 

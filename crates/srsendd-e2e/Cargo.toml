@@ -10,3 +10,9 @@ publish = false
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+srsendd-proto = { workspace = true, features = ["std"] }
+iroh.workspace = true
+iroh-tickets.workspace = true
+tokio.workspace = true

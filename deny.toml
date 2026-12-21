@@ -19,6 +19,16 @@ allow = [
     "Unicode-3.0",
 ]
 unused-allowed-license = "allow"
+# Permissive licenses we do not allow in general, accepted for these crates only.
+# All are dependencies of iroh: root certificate data, and public domain code
+# that only the browser build of iroh uses.
+exceptions = [
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+    { crate = "ws_stream_wasm", allow = ["Unlicense"] },
+    { crate = "pharos", allow = ["Unlicense"] },
+    { crate = "async_io_stream", allow = ["Unlicense"] },
+]
 
 [bans]
 multiple-versions = "warn"
