@@ -22,11 +22,6 @@ how = "Cara kerja"
 status = "Belum dirilis. Lihat perkembangannya"
 strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 
-[motion]
-pause = "Jeda"
-play = "Putar"
-what = "animasi"
-
 [card]
 label = "Contoh pengiriman di perangkat penerima"
 incoming = "Kiriman masuk"
@@ -46,22 +41,14 @@ saved = "Sudah diperiksa, disimpan di Downloads"
 
 [[stats]]
 value = "0"
-unit = ""
 text = "akun, iklan, atau pelacak"
 
 [[stats]]
 value = "1"
-unit = ""
 text = "program, tidak perlu pasang yang lain"
 
 [[stats]]
-value = "11,5"
-unit = "MB/s"
-text = "diuji lewat hotspot, tanpa internet"
-
-[[stats]]
 value = "MIT"
-unit = ""
 text = "lisensinya, semua kode bisa dibaca"
 
 [how]
@@ -110,6 +97,7 @@ text = "Trik path, karakter tersembunyi, dan ekstensi yang menyamar ditolak sebe
 [[why.items]]
 title = "Bisa pakai relay sendiri"
 text = "Jalankan relay di server Anda sendiri kalau tidak ingin ada pihak ketiga di jalur pengiriman."
+doc = "deploy/relay/README.md"
 
 [cli]
 title = "Bisa juga lewat terminal."
@@ -132,11 +120,11 @@ lead = "Makin penuh garis pikselnya, makin jauh perkembangannya."
 
 [[status.cards]]
 label = "Sudah diuji"
-text = "1 GB antara dua perangkat lewat hotspot seluler tanpa internet: jalur langsung, 11,5 MB/s, memori 26 MB di sisi penerima."
+text = "Antara server dan ponsel: koneksi langsung maupun lewat relay, dan bisa dilanjutkan setelah Ctrl+C."
 
 [[status.cards]]
-label = "Sedang dikerjakan"
-text = "Alat command line: file, folder, dan teks lewat jaringan lokal maupun internet, bisa dilanjutkan kalau terputus."
+label = "Sudah jalan, belum dirilis"
+text = "Alat command line: kirim dan terima file, folder, dan teks, bisa dilanjutkan, dan port tetap lewat --port. Relay kami sendiri sudah berjalan, di Singapura dan Jakarta. Belum ada rilis, jadi belum ada perintah instal yang bisa dipakai."
 
 [[status.cards]]
 label = "Rencana"

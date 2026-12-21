@@ -189,6 +189,9 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .drop { --x: 1188px; --y: 54px; }
 
 /* Narrow cards: the note gets its own line and the two buttons stay together. */
+@media (max-width: 719.98px) {
+  .hero-card { flex-basis: 100%; max-width: none; }
+}
 @media (max-width: 480px) {
   .ask-text { flex-basis: 100%; }
 }
@@ -201,36 +204,24 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   html:not([data-theme="light"]) .fly b { background-image: url("box-dark.svg"); }
 }
 
-/* Pause and play */
 .stage { position: relative; }
-.motion {
-  position: absolute;
-  top: 0;
-  right: var(--sx-space-4);
-  z-index: 2;
-  height: var(--sx-space-8);
-  padding: 0 var(--sx-space-3);
-  border: 1px solid var(--sx-mute);
-  border-radius: var(--sx-radius-pill);
-  background: var(--sx-surface-raised);
-  color: var(--sx-ink);
-  font: var(--sx-weight-semibold) var(--sx-text-xs) var(--sx-font-body);
-  cursor: pointer;
-}
-.motion > span { display: inline-flex; align-items: center; gap: var(--sx-space-1); }
-.motion[data-playing="true"] .when-paused, .motion[data-playing="false"] .when-playing { display: none; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Numbers */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sx-space-6); padding-block: var(--sx-space-12); border-bottom: 1px solid var(--sx-line); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sx-space-6); padding-block: var(--sx-space-12); border-bottom: 1px solid var(--sx-line); }
 .number { font-size: calc(var(--sx-text-base) * 2.875); line-height: 1; letter-spacing: -0.03em; }
-.unit { font-size: var(--sx-text-2xl); }
 .stats .mute { margin-top: var(--sx-space-2); }
+/* One column, so that no number sits alone on a row. */
+@media (max-width: 719.98px) {
+  .stats { grid-template-columns: 1fr; }
+}
 
 /* Why */
 .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: var(--sx-space-8) var(--sx-space-10); margin-top: var(--sx-space-8); }
 .features li { display: flex; gap: var(--sx-space-4); }
 .features p { margin-top: var(--sx-space-1); }
+.features .linked { position: relative; }
+.linked a { text-decoration: underline; text-underline-offset: 3px; }
+.linked a::after { content: ""; position: absolute; inset: 0; }
 .tile { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: calc(var(--sx-radius-md) + 2px); background: rgba(212, 180, 131, 0.22); color: var(--sx-focus); }
 .tile svg { width: 21px; height: 21px; }
 
@@ -273,18 +264,14 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .switch button { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--sx-radius-pill); background: transparent; color: #8e8e93; cursor: pointer; }
 .switch button[aria-pressed="true"] { background: #333336; color: #f5f5f5; }
 
-/* Motion. data-motion on <html> holds the visitor's choice: "play", "pause"
-   (frozen where it is) or "off" (never started, everything at rest). */
+/* Motion, unless the visitor asked for less of it. */
 .fly-1 { animation: fly 11s steps(110) -2.4s infinite; }
 .fly-2 { animation: fly 8s steps(96) -3.7s infinite; }
 .fly-3 { animation: fly 14s steps(126) -9.5s infinite; }
 .drop { animation: drop 9s infinite; }
 .drop i { animation: drop-trail 9s step-end infinite; }
-[data-motion="pause"] .fly, [data-motion="pause"] .fly i { animation-play-state: paused; }
-[data-motion="off"] .fly, [data-motion="off"] .fly i { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-motion="play"], [data-motion="pause"]) .fly,
-  html:not([data-motion="play"], [data-motion="pause"]) .fly i { animation: none; }
+  .fly, .fly i { animation: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }

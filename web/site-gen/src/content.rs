@@ -14,7 +14,7 @@ macro_rules! tables {
 
 tables! {
     Content {
-        meta: Meta, nav: Nav, hero: Hero, motion: Motion, card: Card, stats: Vec<Stat>, how: How, why: Why,
+        meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
         cli: Cli, status: Status, faq: Faq, cta: Cta, footer: Footer,
     }
     Meta { title: String, description: String }
@@ -26,17 +26,21 @@ tables! {
         title_before: String, title_after: String, lead: String, soon: String, how: String,
         status: String, strip: String,
     }
-    Motion { pause: String, play: String, what: String }
     Card {
         label: String, incoming: String, receiving: String, received: String, path: String,
         folder: String, folder_size: String, file: String, file_size: String, pattern: String,
         compare: String, nothing: String, decline: String, accept: String, saved: String,
     }
-    Stat { value: String, unit: String, text: String }
+    Stat { value: String, text: String }
     How { title: String, lead: String, cards: Vec<HowCard> }
     HowCard { title: String, text: String, tag: String }
     Why { title: String, lead: String, items: Vec<WhyItem> }
-    WhyItem { title: String, text: String }
+    WhyItem {
+        title: String,
+        text: String,
+        // A file in the repository that the item links to.
+        doc: Option<String>,
+    }
     Cli {
         title: String, lead: String, tabs_label: String, cargo: String, download: String,
         termux: String, download_platforms: String, download_from: String, termux_comment: String,

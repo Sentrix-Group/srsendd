@@ -22,11 +22,6 @@ how = "How it works"
 status = "Not released yet. See where it stands"
 strip = "Pixel parcels on the ground, a few flying to the right"
 
-[motion]
-pause = "Pause"
-play = "Play"
-what = "animation"
-
 [card]
 label = "Example of a transfer on the receiving device"
 incoming = "Incoming"
@@ -46,22 +41,14 @@ saved = "Verified, saved to Downloads"
 
 [[stats]]
 value = "0"
-unit = ""
 text = "accounts, ads or trackers"
 
 [[stats]]
 value = "1"
-unit = ""
 text = "binary, nothing else to install"
 
 [[stats]]
-value = "11.5"
-unit = "MB/s"
-text = "tested over a hotspot, no internet"
-
-[[stats]]
 value = "MIT"
-unit = ""
 text = "license, read every line"
 
 [how]
@@ -110,6 +97,7 @@ text = "Path tricks, hidden characters and look-alike extensions are refused bef
 [[why.items]]
 title = "Run your own relay"
 text = "Host the relay on your own server when you want no third party in the path."
+doc = "deploy/relay/README.md"
 
 [cli]
 title = "Or do it from a terminal."
@@ -132,11 +120,11 @@ lead = "The fuller the band, the further along it is."
 
 [[status.cards]]
 label = "Tested"
-text = "1 GB between two devices over a mobile hotspot with no internet: direct path, 11.5 MB/s, 26 MB of memory on the receiver."
+text = "Between a server and a phone: a direct connection and one through a relay, with resume after Ctrl+C."
 
 [[status.cards]]
-label = "In development"
-text = "The command line tool: files, folders and text over the local network and the internet, with resume."
+label = "Works, not released"
+text = "The command line tool: send and receive files, folders and text, resume, and a fixed port with --port. Our own relays are running, in Singapore and Jakarta. There is no release yet, so no install command works."
 
 [[status.cards]]
 label = "Planned"

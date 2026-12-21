@@ -198,20 +198,6 @@ fn card(c: &Content) -> String {
     )
 }
 
-/// Pauses the parcels and the card. Hidden until the module can run it.
-fn motion_button(c: &Content) -> String {
-    let m = &c.motion;
-    let what = esc(&m.what);
-    format!(
-        r#"<button type="button" class="motion" data-motion-button data-playing="true" hidden><span class="when-playing">{}{} <span class="sr-only">{what}</span></span><span class="when-paused">{}{} <span class="sr-only">{what}</span></span></button>
-"#,
-        line_icon(14, r#"<path d="M9 5v14M15 5v14"/>"#),
-        esc(&m.pause),
-        line_icon(14, r#"<path d="M8 5l11 7-11 7z"/>"#),
-        esc(&m.play),
-    )
-}
-
 fn hero(c: &Content) -> String {
     let h = &c.hero;
     let flyers: String = (1..=3)
@@ -228,7 +214,7 @@ fn hero(c: &Content) -> String {
 {card}</section>
 <div class="stage">
 <div class="strip" role="img" aria-label="{strip}">{flyers}<span class="fly drop"><i></i><b></b></span><span class="ground"></span></div>
-{toggle}</div>
+</div>
 "##,
         before = esc(&h.title_before),
         logo = art::logo().svg_inline(r#"class="h1-logo" aria-hidden="true""#),
@@ -239,7 +225,6 @@ fn hero(c: &Content) -> String {
         status = esc(&h.status),
         card = card(c),
         strip = esc(&h.strip),
-        toggle = motion_button(c),
     )
 }
 
@@ -248,13 +233,8 @@ fn stats(c: &Content) -> String {
         .stats
         .iter()
         .map(|s| {
-            let unit = if s.unit.is_empty() {
-                String::new()
-            } else {
-                format!(" <span class=\"unit\">{}</span>", esc(&s.unit))
-            };
             format!(
-                "<li><p class=\"number\">{}{unit}</p><p class=\"mute\">{}</p></li>\n",
+                "<li><p class=\"number\">{}</p><p class=\"mute\">{}</p></li>\n",
                 esc(&s.value),
                 esc(&s.text)
             )
@@ -290,10 +270,21 @@ fn why(c: &Content) -> String {
         .iter()
         .zip(Icon::ALL)
         .map(|(item, icon)| {
+            // A linked title stretches its link over the whole item.
+            let (class, title) = match &item.doc {
+                Some(doc) => (
+                    " class=\"linked\"",
+                    format!(
+                        "<a href=\"{REPO}/blob/main/{}\">{}</a>",
+                        esc(doc),
+                        esc(&item.title)
+                    ),
+                ),
+                None => ("", esc(&item.title)),
+            };
             format!(
-                "<li><span class=\"tile\">{}</span><div><h3>{}</h3><p class=\"mute\">{}</p></div></li>\n",
+                "<li{class}><span class=\"tile\">{}</span><div><h3>{title}</h3><p class=\"mute\">{}</p></div></li>\n",
                 icon.canvas("currentColor").svg_inline(r#"aria-hidden="true""#),
-                esc(&item.title),
                 esc(&item.text)
             )
         })
