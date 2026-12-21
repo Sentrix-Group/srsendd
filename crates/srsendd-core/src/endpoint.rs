@@ -17,9 +17,11 @@ use crate::event::{Event, Path, Sink};
 /// Which relays to use.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Relay {
-    /// The srsendd relays, with the public n0 relays if neither answers.
+    /// The srsendd relays only.
     #[default]
     Default,
+    /// The srsendd relays, with n0's public relays if neither answers.
+    N0,
     /// No relay: only direct connections.
     Off,
     /// One relay at this URL.
@@ -64,12 +66,13 @@ impl Relays {
         };
         let custom = |urls: &[RelayUrl]| RelayMode::Custom(urls.iter().cloned().collect());
         let (mode, fallback, ours) = match relay {
-            Relay::Default => {
+            Relay::Default | Relay::N0 => {
                 let ours = ours
                     .iter()
                     .map(|url| parse(url))
                     .collect::<Result<Vec<_>, _>>()?;
-                (custom(&ours), Some(n0), ours)
+                let fallback = (*relay == Relay::N0).then_some(n0);
+                (custom(&ours), fallback, ours)
             }
             Relay::Off => (RelayMode::Disabled, None, Vec::new()),
             Relay::Url(url) => (custom(&[parse(url)?]), None, Vec::new()),
@@ -170,6 +173,9 @@ async fn online_within(ep: &Endpoint, patience: Duration) -> bool {
     }
 }
 
+const NO_RELAY: &str = "the srsendd relays did not answer: only direct connections \
+                        work (--relay n0 also allows n0's public relays)";
+
 fn silent(events: &Sink) {
     let _ = events.send(Event::Debug(
         "the srsendd relays did not answer: using the n0 relays".to_string(),
@@ -207,23 +213,25 @@ pub(crate) async fn listen(
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    } else if !online_within(&ep, RELAY_WAIT).await
-        && let Some(others) = &relays.fallback
-    {
-        silent(events);
-        // A new endpoint with the whole n0 set lets iroh choose among them as it
-        // does by itself. Added one by one, the first to connect would win.
-        ep.close().await;
-        let others = Relays {
-            mode: RelayMode::Custom(others.clone()),
-            fallback: None,
-            ours: Vec::new(),
-            relay_only: relays.relay_only,
-            #[cfg(test)]
-            no_lookup: relays.no_lookup,
-        };
-        ep = bind(&others, true, port).await?;
-        online_within(&ep, RELAY_WAIT).await;
+    } else if !online_within(&ep, RELAY_WAIT).await {
+        if let Some(others) = &relays.fallback {
+            silent(events);
+            // A new endpoint with the whole n0 set lets iroh choose among them as it
+            // does by itself. Added one by one, the first to connect would win.
+            ep.close().await;
+            let others = Relays {
+                mode: RelayMode::Custom(others.clone()),
+                fallback: None,
+                ours: Vec::new(),
+                relay_only: relays.relay_only,
+                #[cfg(test)]
+                no_lookup: relays.no_lookup,
+            };
+            ep = bind(&others, true, port).await?;
+            online_within(&ep, RELAY_WAIT).await;
+        } else if !relays.ours.is_empty() {
+            let _ = events.send(Event::Warning(NO_RELAY.to_string()));
+        }
     }
     for url in ep.addr().relay_urls() {
         let _ = events.send(Event::Debug(format!("relay: {url}")));
@@ -236,8 +244,9 @@ pub(crate) async fn listen(
 /// receiver finds it on either.
 pub(crate) fn address(ep: &Endpoint, relays: &Relays) -> EndpointAddr {
     let addr = ep.addr();
-    // After the fallback to n0 ours are not in use.
-    if !addr.relay_urls().any(|url| relays.ours.contains(url)) {
+    // After the fallback to n0 ours are not in use. Without a fallback they are
+    // named even when none answered yet: one may still come up.
+    if relays.fallback.is_some() && !addr.relay_urls().any(|url| relays.ours.contains(url)) {
         return addr;
     }
     relays
@@ -342,7 +351,7 @@ mod tests {
         ep.close().await;
         drop(events);
         let mut said = String::new();
-        while let Some(Event::Debug(line)) = inbox.recv().await {
+        while let Some(Event::Debug(line) | Event::Warning(line)) = inbox.recv().await {
             said.push_str(&line);
         }
         (urls, ticket, said)
@@ -364,7 +373,7 @@ mod tests {
         let mut ours = [up.clone(), up.clone()];
         ours[down] = dead();
         let list = [ours[0].as_str(), ours[1].as_str()];
-        let relays = Relays::choose(&Relay::Default, &list, map(&n0)).unwrap();
+        let relays = Relays::choose(&Relay::N0, &list, map(&n0)).unwrap();
         let (urls, ticket, said) = settle(relays).await;
         assert_eq!(urls, [up]);
         assert!(!said.contains("did not answer"), "{said}");
@@ -383,11 +392,24 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn both_of_ours_down_falls_back_to_n0() {
+    async fn by_default_n0_is_not_used_when_both_of_ours_are_down() {
         let (_n0, n0) = relay_server().await;
         let list = [dead(), dead()];
         let list = [list[0].as_str(), list[1].as_str()];
         let relays = Relays::choose(&Relay::Default, &list, map(&n0)).unwrap();
+        let (urls, ticket, said) = settle(relays).await;
+        assert_eq!(urls, Vec::<String>::new());
+        // Ours stay in the ticket, in case one comes up.
+        assert_eq!(sorted(ticket), sorted(list.map(String::from).to_vec()));
+        assert!(said.contains("--relay n0"), "{said}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn both_of_ours_down_falls_back_to_n0_when_asked() {
+        let (_n0, n0) = relay_server().await;
+        let list = [dead(), dead()];
+        let list = [list[0].as_str(), list[1].as_str()];
+        let relays = Relays::choose(&Relay::N0, &list, map(&n0)).unwrap();
         let (urls, ticket, said) = settle(relays).await;
         assert_eq!(urls, std::slice::from_ref(&n0));
         assert_eq!(ticket, [n0]);
@@ -397,7 +419,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_receiver_adds_the_fallback_when_ours_are_silent() {
         let (_n0, n0) = relay_server().await;
-        let relays = Relays::choose(&Relay::Default, &[&dead()], map(&n0)).unwrap();
+        let relays = Relays::choose(&Relay::N0, &[&dead()], map(&n0)).unwrap();
         let ep = bind(&relays, false, None).await.unwrap();
         let (events, _inbox) = mpsc::unbounded_channel();
         fall_back(&ep, &relays, &events).await;
@@ -674,14 +696,17 @@ mod tests {
     }
 
     #[test]
-    fn the_default_is_our_two_relays_with_n0_behind_them() {
-        let relays = Relays::of(&Relay::Default).unwrap();
+    fn the_default_is_our_two_relays_and_n0_only_when_asked() {
         let ours: RelayMap = OUR_RELAYS
             .iter()
             .map(|url| url.parse::<RelayUrl>().unwrap())
             .collect();
-        assert!(relays.mode == RelayMode::Custom(ours));
+        let relays = Relays::of(&Relay::Default).unwrap();
+        assert!(relays.mode == RelayMode::Custom(ours.clone()));
         assert_eq!(relays.ours.len(), 2);
+        assert!(relays.fallback.is_none());
+        let relays = Relays::of(&Relay::N0).unwrap();
+        assert!(relays.mode == RelayMode::Custom(ours));
         assert!(!relays.fallback.unwrap().is_empty());
     }
 }

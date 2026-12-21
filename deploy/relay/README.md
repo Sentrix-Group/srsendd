@@ -4,9 +4,9 @@ A relay helps two devices find each other and carries the data when they cannot
 reach each other directly. It only ever sees encrypted data. It does see IP
 addresses, endpoint ids, times and byte counts.
 
-srsendd uses `relay-jkt.sentrixgroup.id` and `relay.sentrixgroup.id`, and falls
-back to the public [n0](https://n0.computer) relays if neither answers. These
-steps set up your own.
+srsendd uses `relay-jkt.sentrixgroup.id` and `relay.sentrixgroup.id`, and the
+public [n0](https://n0.computer) relays only with `--relay n0`. These steps set
+up your own.
 
 ## Requirements
 

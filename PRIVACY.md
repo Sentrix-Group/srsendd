@@ -56,10 +56,11 @@ What we keep:
 
 ## Other relays
 
-If neither of our relays answers within 5 seconds, srsendd uses the public
-relays of Number Zero (n0), the makers of iroh, the library srsendd is built on.
-They are in the United States, Europe and Asia. We do not control them and found
-no privacy policy for them.
+If neither of our relays answers, only direct connections work. With
+`--relay n0` you allow srsendd to then use the public relays of Number Zero (n0),
+the makers of iroh, the library srsendd is built on. They are in the United
+States, Europe and Asia. We do not control them and found no privacy policy for
+them.
 
 `--relay <URL>` uses only the relay you name. `--relay off` uses none. A ticket
 you receive can name any relay, and srsendd will connect to it.

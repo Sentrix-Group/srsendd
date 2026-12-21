@@ -41,8 +41,9 @@ Details and more screenshots:
 
 When two devices cannot reach each other directly, the data goes through a
 relay. srsendd uses two of its own, `relay-jkt.sentrixgroup.id` (Jakarta) and
-`relay.sentrixgroup.id` (Singapore), and takes the nearest one that answers. The
-public n0 relays are used if neither does. To run your own, follow
+`relay.sentrixgroup.id` (Singapore), and takes the nearest one that answers. If
+neither does, only direct connections work; `--relay n0` also allows
+[n0](https://n0.computer)'s public relays. To run your own, follow
 [deploy/relay/README.md](deploy/relay/README.md).
 
 ## What it is
