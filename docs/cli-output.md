@@ -71,6 +71,12 @@ After the first silent attempt `recv` prints `Trying through the relay.` once an
 dials the sender's relay alone, taking turns with the direct addresses. This
 reaches a sender whose network lets UDP in and not out.
 
+### Relays
+
+`--relay <url>` uses only that relay, `--relay off` none, and `--relay n0` adds
+n0's public relays when neither srsendd relay answers within 5 seconds. Without
+`--relay n0` a sender then warns that only direct connections work.
+
 ### Port
 
 `send --port <udp>` listens on that port for IPv4 and IPv6, and fails if it is

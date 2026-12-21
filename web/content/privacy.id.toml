@@ -45,7 +45,7 @@ items = [
 [[sections]]
 title = "Relay lain"
 text = [
-  "Jika kedua relay kami tidak menjawab dalam 5 detik, srsendd memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya.",
+  "Jika kedua relay kami tidak menjawab, hanya koneksi langsung yang jalan. Dengan --relay n0 Anda mengizinkan srsendd lalu memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya.",
   "--relay <URL> hanya memakai relay yang Anda sebut. --relay off tidak memakai relay. Tiket yang Anda terima dapat menyebut relay apa pun, dan srsendd akan menghubunginya.",
 ]
 items = [

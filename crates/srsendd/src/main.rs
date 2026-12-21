@@ -23,7 +23,7 @@ use ui::{Role, Ui};
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
-    /// Use only this relay, or "off" for none
+    /// Use only this relay, "off" for none, or "n0" to also allow n0's public relays
     #[arg(long, global = true, value_name = "URL")]
     relay: Option<String>,
     /// When to use color
@@ -125,6 +125,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
     let relay = match cli.relay.as_deref() {
         None => Relay::Default,
         Some("off") => Relay::Off,
+        Some("n0") => Relay::N0,
         Some(url) => Relay::Url(url.to_string()),
     };
     let (events, mut inbox) = mpsc::unbounded_channel();

@@ -32,10 +32,11 @@ receive what it offers, so a ticket is shared like a password.
   another.
 - Tickets hold the sender's network addresses.
 - A relay cannot read what it carries, but it sees IP addresses, endpoint ids,
-  times and byte counts. By default that is one of the two srsendd relays, or n0
-  if neither answers.
+  times and byte counts. By default that is one of the two srsendd relays. n0
+  is used only if the sender asks for it with `--relay n0`; a receiver then
+  connects to the n0 relay the ticket names.
 - A ticket names both srsendd relays. If the sender's relay dies, the sender
   moves to the other within about a minute, and the same ticket keeps working:
   `recv` goes on trying for about 90 seconds. A ticket
-  made with `--relay` or after the fallback to n0 names one relay, and loses its
+  made with `--relay <url>` or after a fallback to n0 names one relay, and loses its
   relayed path if that relay goes down.
