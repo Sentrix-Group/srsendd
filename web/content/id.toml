@@ -159,6 +159,7 @@ text = "Berlisensi MIT. Satu star membantu orang lain menemukannya."
 button = "Beri star di GitHub"
 
 [footer]
+privacy = "Privasi"
 line = "© 2026 Sentrix Group"
 group = "Sentrix Group, dioperasikan oleh PT Sentrix Teknologi Digital"
 github = "GitHub"

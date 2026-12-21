@@ -13,6 +13,11 @@ macro_rules! tables {
 }
 
 tables! {
+    Privacy {
+        title: String, description: String, updated: String, back: String, intro: String,
+        contact: String, sections: Vec<Section>,
+    }
+    Section { title: String, text: Vec<String>, items: Vec<String> }
     Content {
         meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
         cli: Cli, status: Status, faq: Faq, cta: Cta, footer: Footer,
@@ -59,7 +64,7 @@ tables! {
     Faq { title: String, items: Vec<FaqItem> }
     FaqItem { q: String, a: String }
     Cta { title: String, text: String, button: String }
-    Footer {
+    Footer { privacy: String,
         line: String, group: String, github: String, license: String, theme: String, system: String,
         light: String, dark: String,
     }

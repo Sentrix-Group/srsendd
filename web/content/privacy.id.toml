@@ -1,0 +1,85 @@
+title = "Privasi"
+description = "Apa yang dilihat dan disimpan oleh srsendd, relay-nya, dan situs web ini."
+updated = "Draf, 22 Desember 2026. Belum berlaku sampai semua TODO diselesaikan."
+back = "Kembali ke srsendd"
+intro = "PT Sentrix Teknologi Digital (\"kami\") adalah pengendali data pribadi untuk srsendd, relay-nya, dan situs web ini. Kontak:"
+contact = "hello@sentrixgroup.id"
+
+[[sections]]
+title = "Ringkasnya"
+text = [
+]
+items = [
+  "Tanpa akun, iklan, analitik, laporan crash, atau pemeriksaan pembaruan.",
+  "File dan pesan dikirim ke orang yang Anda tuju, terenkripsi dari ujung ke ujung. Kami tidak menyimpannya.",
+  "Relay membantu dua perangkat terhubung. Relay melihat alamat IP dan rincian koneksi, bukan isi file Anda.",
+]
+
+[[sections]]
+title = "Alat baris perintah"
+text = [
+  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing.",
+  "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
+  "Saat mengirim, srsendd mengumumkan diri di jaringan lokal (mDNS). srsendd juga dapat meminta router membuka port (UPnP, NAT-PMP, PCP). --relay off tidak mematikan keduanya.",
+  "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
+  "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
+]
+items = [
+]
+
+[[sections]]
+title = "Relay"
+text = [
+  "Secara bawaan srsendd memakai relay kami di Jakarta (server dari VPSHosting.ID) dan Singapura (DigitalOcean). Relay meneruskan data saat dua perangkat tidak bisa saling menjangkau langsung, dan membantu mencari jalur langsung.",
+  "Relay melihat alamat IP dan port Anda, ID Anda untuk sekali jalan itu, ID mana yang bertukar data dengan Anda, kapan, dan berapa byte. Relay tidak bisa membaca datanya.",
+  "Penyedia hosting kami melihat lalu lintas jaringan server mereka. TODO: periksa apa yang dicatat VPSHosting.ID dan DigitalOcean, dan berapa lama.",
+  "Yang kami simpan:",
+]
+items = [
+  "Perangkat lunak relay mencatat peringatan dan kesalahan, tanpa alamat IP atau ID.",
+  "Log firewall server dapat memuat alamat IP dari koneksi yang diblokir dan dari alamat yang melampaui batas kami.",
+  "Total byte untuk seluruh server, bukan per orang.",
+  "Berkas log teks dihapus setelah sekitar lima minggu. Jurnal sistem belum punya batas waktu. TODO: tetapkan batasnya, lalu tulis di sini.",
+]
+
+[[sections]]
+title = "Relay lain"
+text = [
+  "Jika kedua relay kami tidak menjawab dalam 5 detik, srsendd memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya. TODO: putuskan apakah cadangan ini dipertahankan.",
+  "--relay <URL> hanya memakai relay yang Anda sebut. --relay off tidak memakai relay. Tiket yang Anda terima dapat menyebut relay apa pun, dan srsendd akan menghubunginya.",
+]
+items = [
+]
+
+[[sections]]
+title = "Situs web ini"
+text = [
+  "Situs ini statis dan di-hosting di GitHub Pages. Situs tidak memasang cookie, tidak memakai analitik, dan tidak memuat apa pun dari situs lain. Jika Anda memilih tema terang atau gelap, browser Anda mengingatnya (local storage). GitHub mencatat alamat IP pengunjung untuk keamanan; tidak disebutkan berapa lama.",
+]
+items = [
+]
+
+[[sections]]
+title = "Email"
+text = [
+  "Jika Anda menulis kepada kami, kami menerima alamat dan isi pesan Anda. TODO: penyedia email dan lama penyimpanan.",
+]
+items = [
+]
+
+[[sections]]
+title = "Hak Anda"
+text = [
+  "Anda dapat menanyakan data apa yang kami pegang tentang Anda, serta meminta kami memperbaiki atau menghapusnya, dengan menulis ke alamat di atas. Log kami tidak dikaitkan dengan nama atau akun, sehingga kami mungkin tidak bisa mengetahui entri mana milik Anda.",
+  "TODO (tinjauan hukum): dasar pemrosesan, hak dan tenggat tanggapan menurut UU Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi, transfer ke luar Indonesia, dan pengguna di bawah 18 tahun.",
+]
+items = [
+]
+
+[[sections]]
+title = "Perubahan"
+text = [
+  "Kami akan memperbarui halaman ini beserta tanggalnya jika ada perubahan.",
+]
+items = [
+]

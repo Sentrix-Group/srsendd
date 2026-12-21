@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use content::Content;
+use content::{Content, Privacy};
 use render::Lang;
 
 /// The `web/` directory of this repository.
@@ -59,12 +59,24 @@ pub fn load(lang: Lang) -> Result<Content, Box<dyn Error>> {
     Ok(toml::from_str(&fs::read_to_string(path)?)?)
 }
 
+/// Loads the privacy text of one language.
+pub fn load_privacy(lang: Lang) -> Result<Privacy, Box<dyn Error>> {
+    let path = web_dir()
+        .join("content")
+        .join(format!("privacy.{}.toml", lang.code()));
+    Ok(toml::from_str(&fs::read_to_string(path)?)?)
+}
+
 /// Writes the pages, pictures and static files into `out`.
 pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
     for lang in Lang::ALL {
         let dir = out.join(lang.dir());
         fs::create_dir_all(&dir)?;
-        fs::write(dir.join("index.html"), render::page(lang, &load(lang)?))?;
+        let content = load(lang)?;
+        fs::write(dir.join("index.html"), render::page(lang, &content))?;
+        fs::create_dir_all(dir.join("privacy"))?;
+        let privacy = render::privacy(lang, &content, &load_privacy(lang)?);
+        fs::write(dir.join("privacy/index.html"), privacy)?;
     }
     fs::create_dir_all(out.join("assets/fonts"))?;
     for (name, bytes) in art::files()? {
