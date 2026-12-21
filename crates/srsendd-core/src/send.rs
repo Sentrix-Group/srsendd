@@ -88,7 +88,7 @@ pub async fn send(
 
     let relays = Relays::of(&config.relay)?;
     let ep = endpoint::listen(&relays, config.port, &events).await?;
-    let ticket = Ticket::encode_string(&EndpointTicket::new(ep.addr()));
+    let ticket = Ticket::encode_string(&EndpointTicket::new(endpoint::address(&ep, &relays)));
     let _ = events.send(Event::Ticket { ticket, summary });
 
     let result = serve_until_done(&ep, &entries, &events, &mut stop).await;

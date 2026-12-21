@@ -31,7 +31,7 @@
 ## Phases
 
 **Phase 1.** CLI send and receive with tickets over LAN and internet; files,
-folders and text; resume and verification; the srsendd relay.
+folders and text; resume and verification; the srsendd relays.
 
 **Phase 2.** Short codes, PAKE, rendezvous server, Indonesian
 and English wordlists.

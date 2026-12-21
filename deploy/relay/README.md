@@ -4,8 +4,9 @@ A relay helps two devices find each other and carries the data when they cannot
 reach each other directly. It only ever sees encrypted data. It does see IP
 addresses, endpoint ids, times and byte counts.
 
-srsendd uses `relay.sentrixgroup.id` and falls back to the public
-[n0](https://n0.computer) relays. These steps set up your own.
+srsendd uses `relay-jkt.sentrixgroup.id` and `relay.sentrixgroup.id`, and falls
+back to the public [n0](https://n0.computer) relays if neither answers. These
+steps set up your own.
 
 ## Requirements
 
@@ -107,7 +108,7 @@ srsendd recv --relay https://relay.yourdomain.org/ <ticket>
 ```
 
 The ticket carries the sender's relay. Give `--relay` to `recv` too, so that the
-receiver does not use the srsendd relay. With `--relay` there is no fallback to
+receiver does not use the srsendd relays. With `--relay` there is no fallback to
 other relays.
 
 ## Updating
