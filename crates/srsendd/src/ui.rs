@@ -240,6 +240,14 @@ impl Ui {
                     self.out(&line);
                 }
             }
+            Event::ViaRelay => {
+                if self.json {
+                    self.json("via_relay", vec![]);
+                } else {
+                    let line = self.palette.warn("Trying through the relay.");
+                    self.out(&line);
+                }
+            }
             Event::Reconnecting { attempt } => {
                 if !self.json {
                     let line = self
