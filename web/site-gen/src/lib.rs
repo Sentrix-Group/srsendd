@@ -26,6 +26,7 @@ pub const ASSETS: &[(&str, &str)] = &[
         "static/brand/sentrix-group-dark.svg",
         "assets/sentrix-group-dark.svg",
     ),
+    ("static/og.png", "assets/og.png"),
     ("static/theme-init.js", "assets/theme-init.js"),
     ("static/boot.js", "assets/boot.js"),
     (
@@ -85,5 +86,47 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
     for (from, to) in ASSETS {
         fs::copy(web_dir().join(from), out.join(to))?;
     }
+    // Browsers ask for /favicon.ico whatever the pages say.
+    fs::copy(out.join("assets/favicon.ico"), out.join("favicon.ico"))?;
+    fs::write(out.join("robots.txt"), robots())?;
+    fs::write(out.join("sitemap.xml"), sitemap())?;
     Ok(())
+}
+
+/// What crawlers may do, and where the sitemap is.
+pub fn robots() -> String {
+    format!(
+        "User-agent: *\nAllow: /\n\nSitemap: {}sitemap.xml\n",
+        render::SITE
+    )
+}
+
+/// Every page in every language, each with its alternates.
+pub fn sitemap() -> String {
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
+    );
+    for sub in ["", "privacy/"] {
+        for lang in Lang::ALL {
+            xml.push_str(&format!(
+                "<url>\n<loc>{}{}{sub}</loc>\n",
+                render::SITE,
+                lang.dir()
+            ));
+            for other in Lang::ALL {
+                xml.push_str(&format!(
+                    "<xhtml:link rel=\"alternate\" hreflang=\"{}\" href=\"{}{}{sub}\"/>\n",
+                    other.code(),
+                    render::SITE,
+                    other.dir()
+                ));
+            }
+            xml.push_str(&format!(
+                "<xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"{}{sub}\"/>\n</url>\n",
+                render::SITE
+            ));
+        }
+    }
+    xml.push_str("</urlset>\n");
+    xml
 }

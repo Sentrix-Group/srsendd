@@ -40,7 +40,7 @@ fn output() -> Vec<(String, String)> {
         files.push((format!("{}privacy/index.html", l.dir()), html));
     }
     for (from, to) in ASSETS {
-        if !to.ends_with(".woff2") && !to.ends_with(".txt") {
+        if !to.ends_with(".woff2") && !to.ends_with(".txt") && !to.ends_with(".png") {
             files.push((
                 to.to_string(),
                 fs::read_to_string(web_dir().join(from)).unwrap(),
@@ -100,13 +100,17 @@ fn only_allowed_external_urls() {
             if url.starts_with("www.w3.org/2000/svg\"") {
                 continue;
             }
-            let allowed = ["github.com/Sentrix-Group/srsendd", "sentrixgroup.id"]
-                .iter()
-                .any(|ok| {
-                    url.strip_prefix(ok).is_some_and(|rest| {
-                        rest.starts_with(['/', '"', '\'', ' ', ')', '<']) || rest.is_empty()
-                    })
-                });
+            let allowed = [
+                "github.com/Sentrix-Group/srsendd",
+                "sentrixgroup.id",
+                "srsendd.sentrixgroup.id",
+            ]
+            .iter()
+            .any(|ok| {
+                url.strip_prefix(ok).is_some_and(|rest| {
+                    rest.starts_with(['/', '"', '\'', ' ', ')', '<']) || rest.is_empty()
+                })
+            });
             assert!(
                 allowed,
                 "{name}: {}",
@@ -176,4 +180,90 @@ fn privacy_pages_name_the_controller_and_match_in_shape() {
             .collect()
     };
     assert_eq!(shape(Lang::En), shape(Lang::Id));
+}
+
+#[test]
+fn pages_carry_canonical_alternates_and_social_tags() {
+    use site_gen::render::{SITE, SOCIAL_IMAGE};
+    for (sub, privacy) in [("", false), ("privacy/", true)] {
+        for lang in Lang::ALL {
+            let c = load(lang).unwrap();
+            let html = if privacy {
+                site_gen::render::privacy(lang, &c, &load_privacy(lang).unwrap())
+            } else {
+                page(lang, &c)
+            };
+            let url = format!("{SITE}{}{sub}", lang.dir());
+            for needle in [
+                format!("<link rel=\"canonical\" href=\"{url}\">"),
+                format!("<meta property=\"og:url\" content=\"{url}\">"),
+                format!("<meta property=\"og:image\" content=\"{SITE}{SOCIAL_IMAGE}\">"),
+                format!("<meta name=\"twitter:image\" content=\"{SITE}{SOCIAL_IMAGE}\">"),
+                "<meta name=\"twitter:card\" content=\"summary_large_image\">".to_string(),
+                "<meta property=\"og:image:width\" content=\"1200\">".to_string(),
+                "<meta property=\"og:image:height\" content=\"630\">".to_string(),
+                format!("<link rel=\"alternate\" hreflang=\"x-default\" href=\"{SITE}{sub}\">"),
+            ] {
+                assert!(html.contains(&needle), "{url}: {needle}");
+            }
+            for other in Lang::ALL {
+                let alternate = format!(
+                    "<link rel=\"alternate\" hreflang=\"{}\" href=\"{SITE}{}{sub}\">",
+                    other.code(),
+                    other.dir()
+                );
+                assert!(html.contains(&alternate), "{url}: {alternate}");
+            }
+            assert!(
+                html.contains("rel=\"preload\""),
+                "{url}: fonts are not preloaded"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_social_image_is_1200_by_630() {
+    let bytes = fs::read(web_dir().join("static/og.png")).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    assert_eq!((width, height), (1200, 630));
+}
+
+#[test]
+fn the_sitemap_lists_every_page_and_robots_points_to_it() {
+    let sitemap = site_gen::sitemap();
+    for page in [
+        "https://srsendd.sentrixgroup.id/",
+        "https://srsendd.sentrixgroup.id/id/",
+        "https://srsendd.sentrixgroup.id/privacy/",
+        "https://srsendd.sentrixgroup.id/id/privacy/",
+    ] {
+        assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
+    }
+    assert_eq!(sitemap.matches("<url>").count(), 4);
+    assert!(sitemap.contains("hreflang=\"x-default\""));
+    let robots = site_gen::robots();
+    assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));
+    assert!(!robots.contains("Disallow"));
+}
+
+#[test]
+fn the_favicon_is_a_valid_ico() {
+    let (_, ico) = art::files()
+        .unwrap()
+        .into_iter()
+        .find(|(name, _)| *name == "favicon.ico")
+        .unwrap();
+    assert_eq!(&ico[..4], [0, 0, 1, 0]);
+    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    assert_eq!(count, 2);
+    for i in 0..count {
+        let entry = &ico[6 + 16 * i..22 + 16 * i];
+        let size = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize;
+        let at = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize;
+        assert_eq!(&ico[at..at + 8], b"\x89PNG\r\n\x1a\n");
+        assert!(at + size <= ico.len());
+    }
 }

@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Project skeleton: workspace, crate stubs, documentation and CI.
 - Website in `web/`, in English and Indonesian.
+- Website: canonical and language alternate links with full URLs, Open Graph
+  and Twitter tags with a 1200 by 630 image (drawn by `web/design/render-og.sh`),
+  `sitemap.xml`, `robots.txt`, `favicon.ico`, and font preload so text does not
+  jump when the fonts arrive (layout shift on a slow link, desktop: 0.027 to
+  0.020).
+- `SECURITY.md`: what to include, what to expect, scope.
 - `srsendd send` and `srsendd recv`: files, folders and text over LAN and
   internet, resume after interruptions, BLAKE3 verification, JSON output.
 - `send --port` for a fixed UDP port.
