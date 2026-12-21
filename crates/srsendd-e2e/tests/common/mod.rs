@@ -159,14 +159,19 @@ impl Running {
     }
 
     /// Exit code and everything printed.
-    pub fn finish(mut self) -> (i32, String) {
+    pub fn finish(self) -> (i32, String) {
+        self.finish_within(WAIT)
+    }
+
+    /// Like [`Running::finish`] with another limit, for transfers that take long.
+    pub fn finish_within(mut self, limit: Duration) -> (i32, String) {
         self.stdin = None;
         let start = Instant::now();
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            assert!(start.elapsed() < WAIT, "hung:\n{}", self.output());
+            assert!(start.elapsed() < limit, "hung:\n{}", self.output());
             std::thread::sleep(Duration::from_millis(20));
         };
         // Let the readers drain the pipes.
