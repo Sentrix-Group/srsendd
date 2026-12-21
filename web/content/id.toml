@@ -79,7 +79,7 @@ lead = "Dibuat untuk file yang penting, dan untuk jaringan yang sering putus."
 
 [[why.items]]
 title = "Terenkripsi dari ujung ke ujung"
-text = "Memakai QUIC dengan TLS 1.3. Relay hanya meneruskan data yang tidak bisa dibacanya, dan tidak menyimpan apa pun."
+text = "Memakai QUIC dengan TLS 1.3. Relay hanya meneruskan data yang tidak bisa dibacanya, dan tidak menyimpan file."
 
 [[why.items]]
 title = "Kode pendek yang tetap aman"
@@ -151,7 +151,7 @@ a = "Ya. Berlisensi MIT, tanpa akun dan tanpa iklan."
 
 [[faq.items]]
 q = "File saya pergi ke mana?"
-a = "Hanya ke perangkat tujuan. Kalau perlu relay, relay meneruskan data terenkripsi dan tidak menyimpan apa pun."
+a = "Hanya ke perangkat tujuan. Kalau perlu relay, relay meneruskan data terenkripsi dan tidak menyimpan file."
 
 [cta]
 title = "Gratis, open source, dan terbuka."

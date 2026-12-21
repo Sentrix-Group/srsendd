@@ -1,6 +1,6 @@
 title = "Privacy"
 description = "What srsendd, its relays and this website see and keep."
-updated = "Draft, 22 December 2026. Not in force until the TODOs are resolved."
+updated = "Last updated: 22 December 2026"
 back = "Back to srsendd"
 intro = "PT Sentrix Teknologi Digital (\"we\") is the controller for srsendd, its relays and this website. Contact:"
 contact = "hello@sentrixgroup.id"
@@ -32,20 +32,20 @@ title = "Relays"
 text = [
   "By default srsendd uses our relays in Jakarta (server from VPSHosting.ID) and Singapore (DigitalOcean). A relay carries the data when the two devices cannot reach each other directly, and helps them find a direct path.",
   "A relay sees your IP address and port, your ID for that run, which ID you exchange data with, when, and how many bytes. It cannot read the data.",
-  "Our hosting providers see the network traffic of their servers. TODO: check what VPSHosting.ID and DigitalOcean record and for how long.",
+  "VPSHosting.ID and DigitalOcean can see network traffic to our servers, under their own privacy policies.",
   "What we keep:",
 ]
 items = [
   "The relay software records warnings and errors, without IP addresses or IDs.",
   "Server firewall logs can hold IP addresses of blocked connections and of addresses that exceed our limits.",
   "Byte totals for the whole server, not per person.",
-  "Text log files are deleted after about five weeks. The system journal has no time limit yet. TODO: set one, then state it here.",
+  "The system journal is kept for 30 days, and text log files for about five weeks.",
 ]
 
 [[sections]]
 title = "Other relays"
 text = [
-  "If neither of our relays answers within 5 seconds, srsendd uses the public relays of Number Zero (n0), the makers of iroh, the library srsendd is built on. They are in the United States, Europe and Asia. We do not control them and found no privacy policy for them. TODO: decide whether to keep this fallback.",
+  "If neither of our relays answers within 5 seconds, srsendd uses the public relays of Number Zero (n0), the makers of iroh, the library srsendd is built on. They are in the United States, Europe and Asia. We do not control them and found no privacy policy for them.",
   "--relay <URL> uses only the relay you name. --relay off uses none. A ticket you receive can name any relay, and srsendd will connect to it.",
 ]
 items = [
@@ -62,7 +62,23 @@ items = [
 [[sections]]
 title = "Email"
 text = [
-  "If you write to us, we get your address and what you wrote. TODO: mail provider and how long mail is kept.",
+  "If you write to hello@sentrixgroup.id, we get your address and what you wrote. Cloudflare Email Routing forwards the mail to a Gmail account. We keep it as long as needed to answer and follow up, and delete it when it is no longer needed or when you ask.",
+]
+items = [
+]
+
+[[sections]]
+title = "Legal basis"
+text = [
+  "We run the relays and keep security logs on the basis of our legitimate interest.",
+]
+items = [
+]
+
+[[sections]]
+title = "Outside Indonesia"
+text = [
+  "DigitalOcean (Singapore), GitHub, Google and, when the fallback is used, Number Zero may process data outside Indonesia.",
 ]
 items = [
 ]
@@ -70,8 +86,9 @@ items = [
 [[sections]]
 title = "Your rights"
 text = [
-  "You can ask what we hold about you, and ask us to correct or delete it, by writing to the address above. Our logs are not linked to names or accounts, so we may not be able to tell which entries are yours.",
-  "TODO (legal review): legal basis, rights and response times under Indonesia's Law 27 of 2022 on Personal Data Protection, transfers outside Indonesia, and users under 18.",
+  "Under Indonesia's Personal Data Protection Law (Law 27 of 2022), you can ask to access and get a copy of your data, correct it, delete it, stop or limit its processing, withdraw your consent, and move it to another party. Some rights have exceptions set by law.",
+  "Send your request to the address above. We reply by email within the time limits set by law: 3 × 24 hours for access, correction, stopping and limiting.",
+  "Our logs are not linked to names or accounts, so we may not be able to tell which entries are yours.",
 ]
 items = [
 ]

@@ -1,6 +1,6 @@
 title = "Privasi"
 description = "Apa yang dilihat dan disimpan oleh srsendd, relay-nya, dan situs web ini."
-updated = "Draf, 22 Desember 2026. Belum berlaku sampai semua TODO diselesaikan."
+updated = "Terakhir diperbarui: 22 Desember 2026"
 back = "Kembali ke srsendd"
 intro = "PT Sentrix Teknologi Digital (\"kami\") adalah pengendali data pribadi untuk srsendd, relay-nya, dan situs web ini. Kontak:"
 contact = "hello@sentrixgroup.id"
@@ -32,20 +32,20 @@ title = "Relay"
 text = [
   "Secara bawaan srsendd memakai relay kami di Jakarta (server dari VPSHosting.ID) dan Singapura (DigitalOcean). Relay meneruskan data saat dua perangkat tidak bisa saling menjangkau langsung, dan membantu mencari jalur langsung.",
   "Relay melihat alamat IP dan port Anda, ID Anda untuk sekali jalan itu, ID mana yang bertukar data dengan Anda, kapan, dan berapa byte. Relay tidak bisa membaca datanya.",
-  "Penyedia hosting kami melihat lalu lintas jaringan server mereka. TODO: periksa apa yang dicatat VPSHosting.ID dan DigitalOcean, dan berapa lama.",
+  "VPSHosting.ID dan DigitalOcean dapat melihat lalu lintas jaringan ke server kami, menurut kebijakan privasi mereka masing-masing.",
   "Yang kami simpan:",
 ]
 items = [
   "Perangkat lunak relay mencatat peringatan dan kesalahan, tanpa alamat IP atau ID.",
   "Log firewall server dapat memuat alamat IP dari koneksi yang diblokir dan dari alamat yang melampaui batas kami.",
   "Total byte untuk seluruh server, bukan per orang.",
-  "Berkas log teks dihapus setelah sekitar lima minggu. Jurnal sistem belum punya batas waktu. TODO: tetapkan batasnya, lalu tulis di sini.",
+  "Jurnal sistem disimpan 30 hari, dan berkas log teks sekitar lima minggu.",
 ]
 
 [[sections]]
 title = "Relay lain"
 text = [
-  "Jika kedua relay kami tidak menjawab dalam 5 detik, srsendd memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya. TODO: putuskan apakah cadangan ini dipertahankan.",
+  "Jika kedua relay kami tidak menjawab dalam 5 detik, srsendd memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya.",
   "--relay <URL> hanya memakai relay yang Anda sebut. --relay off tidak memakai relay. Tiket yang Anda terima dapat menyebut relay apa pun, dan srsendd akan menghubunginya.",
 ]
 items = [
@@ -62,7 +62,23 @@ items = [
 [[sections]]
 title = "Email"
 text = [
-  "Jika Anda menulis kepada kami, kami menerima alamat dan isi pesan Anda. TODO: penyedia email dan lama penyimpanan.",
+  "Jika Anda menulis ke hello@sentrixgroup.id, kami menerima alamat dan isi pesan Anda. Cloudflare Email Routing meneruskan email itu ke akun Gmail. Kami menyimpannya selama diperlukan untuk membalas dan menindaklanjuti, lalu menghapusnya saat sudah tidak diperlukan atau saat Anda minta.",
+]
+items = [
+]
+
+[[sections]]
+title = "Dasar pemrosesan"
+text = [
+  "Kami menjalankan relay dan menyimpan log keamanan berdasarkan kepentingan kami yang sah.",
+]
+items = [
+]
+
+[[sections]]
+title = "Di luar Indonesia"
+text = [
+  "DigitalOcean (Singapura), GitHub, Google, dan, saat relay cadangan dipakai, Number Zero dapat memproses data di luar Indonesia.",
 ]
 items = [
 ]
@@ -70,8 +86,9 @@ items = [
 [[sections]]
 title = "Hak Anda"
 text = [
-  "Anda dapat menanyakan data apa yang kami pegang tentang Anda, serta meminta kami memperbaiki atau menghapusnya, dengan menulis ke alamat di atas. Log kami tidak dikaitkan dengan nama atau akun, sehingga kami mungkin tidak bisa mengetahui entri mana milik Anda.",
-  "TODO (tinjauan hukum): dasar pemrosesan, hak dan tenggat tanggapan menurut UU Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi, transfer ke luar Indonesia, dan pengguna di bawah 18 tahun.",
+  "Menurut UU Pelindungan Data Pribadi (UU 27/2022), Anda bisa meminta akses dan salinan data Anda, memperbaikinya, menghapusnya, menghentikan atau membatasi pemrosesannya, menarik persetujuan, dan memindahkannya ke pihak lain. Sebagian hak punya pengecualian menurut undang-undang.",
+  "Kirim permintaan ke alamat di atas. Kami membalas lewat email dalam batas waktu undang-undang, yaitu 3 × 24 jam untuk akses, perbaikan, penghentian, dan pembatasan.",
+  "Log kami tidak dikaitkan dengan nama atau akun, sehingga kami mungkin tidak bisa mengetahui entri mana milik Anda.",
 ]
 items = [
 ]

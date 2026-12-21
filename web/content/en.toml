@@ -79,7 +79,7 @@ lead = "Built for files that matter, and for networks that drop."
 
 [[why.items]]
 title = "Encrypted end to end"
-text = "QUIC with TLS 1.3. A relay only forwards bytes it cannot read, and keeps nothing."
+text = "QUIC with TLS 1.3. A relay only forwards bytes it cannot read, and stores no files."
 
 [[why.items]]
 title = "Short codes that hold up"
@@ -151,7 +151,7 @@ a = "Yes. MIT licensed, with no account and no ads."
 
 [[faq.items]]
 q = "Where do my files go?"
-a = "Only to the device you send to. When a relay is needed it forwards encrypted bytes and stores nothing."
+a = "Only to the device you send to. When a relay is needed it forwards encrypted bytes and stores no files."
 
 [cta]
 title = "Free, open source, built in the open."

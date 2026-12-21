@@ -168,6 +168,8 @@ fn privacy_pages_name_the_controller_and_match_in_shape() {
         let p = load_privacy(l).unwrap();
         assert_eq!(p.contact, "hello@sentrixgroup.id");
         assert!(p.intro.contains("PT Sentrix Teknologi Digital"));
+        let page = privacy(l, &load(l).unwrap(), &p);
+        assert!(!page.contains("TODO"), "unfinished text");
         p.sections
             .iter()
             .map(|s| (s.text.len(), s.items.len()))
