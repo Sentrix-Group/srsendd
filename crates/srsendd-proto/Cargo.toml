@@ -1,0 +1,11 @@
+[package]
+name = "srsendd-proto"
+description = "Wire messages and verification rules for srsendd, without I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+[alias]
+xtask = "run --package xtask --"
+
+# Link the C runtime statically so the Windows binary has no vcruntime dependency.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

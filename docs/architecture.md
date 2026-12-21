@@ -1,0 +1,50 @@
+# Architecture
+
+## Crates
+
+| Crate | Role |
+|---|---|
+| `srsendd-proto` | Messages, limits, name validation, hashing, state machines. No I/O. |
+| `srsendd-core` | Transfer engine: endpoint, inbound filtering, send, receive, resume. |
+| `srsendd-cli` | The `srsendd` binary. |
+| `srsendd-e2e` | End-to-end tests, not published. |
+| `xtask` | Project automation (`cargo xtask dist`). |
+| `fuzz/` | cargo-fuzz targets, outside the workspace. |
+
+## Dependency rules
+
+- `srsendd-cli` -> `srsendd-core` -> `srsendd-proto`. Never the other way.
+- `srsendd-proto` has no async runtime, networking or filesystem access. CI
+  enforces this in three ways: the crate is `no_std`, its dependency tree is
+  checked for runtime and networking crates, and it is built for
+  `wasm32-unknown-unknown`. The wasm build alone is not enough, because `std`
+  and even iroh compile for that target.
+- Use the individual `reliakit-*` crates, never the `reliakit` umbrella crate
+  (`deny.toml` bans it). Planned use:
+  - proto: `reliakit-codec`, `reliakit-derive`, `reliakit-validate`
+  - core: `reliakit-timeout`, `reliakit-retry`, `reliakit-backoff`,
+    `reliakit-bulkhead`, `reliakit-ratelimit`
+- A dependency is added to `Cargo.toml` only when code uses it.
+
+## Phases
+
+**Phase 1.** CLI send and receive with tickets over LAN and internet; files,
+folders and text; resume and verification.
+
+**Phase 2.** Short codes, PAKE, rendezvous server, self-hosted relay, Indonesian
+and English wordlists.
+
+**Later: app.** Flutter for Android, Windows, macOS, Linux, and iOS last.
+
+**Later: web.** Browser receiver over a relay.
+
+Not created yet:
+
+| Path | Phase |
+|---|---|
+| `crates/srsendd-pake` | 2 |
+| `crates/srsendd-rendezvous` | 2 |
+| `wordlist/` | 2 |
+| `deploy/` | 2 |
+| `crates/srsendd-ffi`, `app/` | app |
+| `crates/srsendd-wasm`, `web/` | web |

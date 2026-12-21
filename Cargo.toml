@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT"
+repository = "https://github.com/Sentrix-Group/srsendd"
+
+# Every dependency version lives here. Add one only when code uses it.
+[workspace.dependencies]
+srsendd-proto = { path = "crates/srsendd-proto", version = "0.0.0" }
+srsendd-core = { path = "crates/srsendd-core", version = "0.0.0" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
