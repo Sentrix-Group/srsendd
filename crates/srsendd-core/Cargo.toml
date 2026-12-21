@@ -34,3 +34,6 @@ tokio-stream.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr.workspace = true
+
+[dev-dependencies]
+iroh-relay = { version = "=1.7.0", features = ["server"] }

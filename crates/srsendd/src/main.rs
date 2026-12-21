@@ -23,7 +23,7 @@ use ui::{Role, Ui};
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
-    /// Use this relay instead of the public ones, or "off" for none
+    /// Use only this relay, or "off" for none
     #[arg(long, global = true, value_name = "URL")]
     relay: Option<String>,
     /// When to use color

@@ -1,0 +1,17 @@
+# iroh relay for srsendd: add to /etc/caddy/Caddyfile
+relay.example.com {
+	reverse_proxy https://127.0.0.1:3443 {
+		transport http {
+			tls_server_name relay.example.com
+			versions 1.1
+		}
+	}
+}
+http://relay.example.com {
+	handle /generate_204 {
+		reverse_proxy 127.0.0.1:3340
+	}
+	handle {
+		redir https://relay.example.com{uri} 308
+	}
+}

@@ -17,7 +17,7 @@ srsendd send --text "hello"          # or: echo hello | srsendd send
 ```
 
 `recv --yes` skips the question. `--json` prints one event per line. `--relay
-<url>` uses another relay, `--relay off` none. An interrupted transfer resumes
+<url>` uses only that relay, `--relay off` none. An interrupted transfer resumes
 when the same `recv` command runs again, also after the sender was restarted
 and gave a new ticket. Ctrl+C on the receiver keeps what it has, and the sender
 waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
@@ -36,6 +36,13 @@ Details and more screenshots:
 | 2 | Wrong usage |
 | 3 | Cancelled or declined |
 | 4 | Data failed verification |
+
+## Run your own relay
+
+When two devices cannot reach each other directly, the data goes through a
+relay. srsendd uses its own, `relay.sentrixgroup.id`, and the public n0 relays
+if that one does not answer. To run your own, follow
+[deploy/relay/README.md](deploy/relay/README.md).
 
 ## What it is
 

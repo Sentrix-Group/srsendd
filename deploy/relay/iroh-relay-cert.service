@@ -1,0 +1,6 @@
+[Unit]
+Description=Copy the relay certificate from Caddy
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/iroh-relay/sync-cert.sh relay.example.com

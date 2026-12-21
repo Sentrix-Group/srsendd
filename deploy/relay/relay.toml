@@ -1,0 +1,20 @@
+# iroh-relay 1.7.0 behind Caddy. TCP goes through Caddy, QUIC address
+# discovery is served here on 7842/udp with Caddy's certificate.
+http_bind_addr = "127.0.0.1:3340"
+enable_quic_addr_discovery = true
+enable_metrics = true
+metrics_bind_addr = "127.0.0.1:9090"
+access = "everyone"
+relay_urls = ["https://relay.example.com/"]
+
+[tls]
+https_bind_addr = "127.0.0.1:3443"
+quic_bind_addr = "[::]:7842"
+cert_mode = "Reloading"
+manual_cert_path = "/etc/iroh-relay/tls.crt"
+manual_key_path = "/etc/iroh-relay/tls.key"
+
+# Per client connection. There is no per-address or total limit in 1.7.0.
+[limits.client.rx]
+bytes_per_second = 2000000
+max_burst_bytes = 4000000
