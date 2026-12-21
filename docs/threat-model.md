@@ -35,6 +35,7 @@ receive what it offers, so a ticket is shared like a password.
   times and byte counts. By default that is one of the two srsendd relays, or n0
   if neither answers.
 - A ticket names both srsendd relays. If the sender's relay dies, the sender
-  moves to the other and the ticket keeps working after up to a minute. A ticket
+  moves to the other within about a minute, and the same ticket finds it there.
+  A `recv` started before that can fail and has to be run again. A ticket
   made with `--relay` or after the fallback to n0 names one relay, and loses its
   relayed path if that relay goes down.
