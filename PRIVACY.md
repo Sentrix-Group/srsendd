@@ -22,9 +22,10 @@ A ticket holds a random ID made for that run, the relay addresses and your IP
 addresses, including your public and local network addresses. Anyone who has the
 ticket can receive what it offers. Share it like a password.
 
-While sending, srsendd announces itself on the local network (mDNS). It may also
-ask your router to open a port (UPnP, NAT-PMP, PCP). `--relay off` does not turn
-these off.
+While sending, srsendd announces itself on the local network (mDNS), and while
+receiving it looks for the sender there. It may also ask your router to open a
+port (UPnP, NAT-PMP, PCP). `--no-mdns` turns off the first and
+`--no-port-mapping` the second. `--relay off` turns off neither.
 
 srsendd uses your system's DNS servers. If they all fail, it can ask the public
 DNS services of Cloudflare, Google or Quad9.

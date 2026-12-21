@@ -78,6 +78,15 @@ handshake or a wrong identity is not tried again.
 n0's public relays when neither srsendd relay answers within 5 seconds. Without
 `--relay n0` a sender then warns that only direct connections work.
 
+### Local discovery and port mapping
+
+By default a sender announces itself on the local network (mDNS), a receiver
+looks for it there, and both may ask the router to open a port (UPnP, NAT-PMP,
+PCP). `--no-mdns` turns off the first and `--no-port-mapping` the second; they
+work with `send` and `recv`. A ticket still carries the sender's addresses, so
+a transfer on one network works without either. `--relay off` does not turn
+them off.
+
 ### Port
 
 `send --port <udp>` listens on that port for IPv4 and IPv6, and fails if it is
