@@ -1,0 +1,176 @@
+[meta]
+title = "srsendd: kirim file langsung ke perangkat lain"
+description = "Transfer file P2P di jaringan yang sama, tanpa internet, atau antarkota. Tanpa cloud, tanpa akun. Belum dirilis."
+
+[nav]
+label = "Utama"
+skip = "Langsung ke isi"
+how = "Cara kerja"
+security = "Keamanan"
+status = "Status"
+faq = "Tanya jawab"
+language = "English"
+star = "Beri star"
+github = "Lihat di GitHub"
+
+[hero]
+title_before = "Kirim file"
+title_after = "langsung ke perangkat lain."
+lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan kode pendek."
+soon = "segera"
+how = "Cara kerja"
+status = "Belum dirilis. Lihat perkembangannya"
+strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
+
+[motion]
+pause = "Jeda"
+play = "Putar"
+what = "animasi"
+
+[card]
+label = "Contoh pengiriman di perangkat penerima"
+incoming = "Kiriman masuk"
+receiving = "Menerima"
+received = "Diterima"
+path = "langsung · Wi-Fi yang sama"
+folder = "photos, 3 file"
+folder_size = "412 MB"
+file = "report.pdf"
+file_size = "2,1 MB"
+pattern = "Pola keamanan"
+compare = "Kedua perangkat menampilkan pola ini. Kalau berbeda, tolak."
+nothing = "Belum ada yang disimpan sebelum Anda terima."
+decline = "Tolak"
+accept = "Terima"
+saved = "Sudah diperiksa, disimpan di Downloads"
+
+[[stats]]
+value = "0"
+unit = ""
+text = "akun, iklan, atau pelacak"
+
+[[stats]]
+value = "1"
+unit = ""
+text = "program, tidak perlu pasang yang lain"
+
+[[stats]]
+value = "11,5"
+unit = "MB/s"
+text = "diuji lewat hotspot, tanpa internet"
+
+[[stats]]
+value = "MIT"
+unit = ""
+text = "lisensinya, semua kode bisa dibaca"
+
+[how]
+title = "Tiga cara mengirim"
+lead = "srsendd memilih sendiri jalur yang paling cepat."
+
+[[how.cards]]
+title = "Tidak perlu internet"
+text = "Cukup Wi-Fi yang sama, atau hotspot dengan data seluler dimatikan. Perangkat saling menemukan dan terhubung langsung."
+tag = "berdekatan"
+
+[[how.cards]]
+title = "Kode pendek, sejauh apa pun"
+text = "Beda kota, beda jaringan. Bagikan kode pendek dan file dikirim langsung. Relay hanya dipakai kalau memang perlu."
+tag = "7-apple-river-stone"
+
+[[how.cards]]
+title = "Tidak perlu pasang apa pun"
+text = "Penerima belum punya aplikasinya? Kirim tautan, penerima tinggal membukanya di browser dan menekan Terima."
+tag = "browser"
+
+[why]
+title = "Kenapa srsendd"
+lead = "Dibuat untuk file yang penting, dan untuk jaringan yang sering putus."
+
+[[why.items]]
+title = "Terenkripsi dari ujung ke ujung"
+text = "Memakai QUIC dengan TLS 1.3. Relay hanya meneruskan data yang tidak bisa dibacanya, dan tidak menyimpan apa pun."
+
+[[why.items]]
+title = "Kode pendek yang tetap aman"
+text = "Kode diproses lewat PAKE, jadi orang asing hanya punya satu kali tebakan, bukan jutaan."
+
+[[why.items]]
+title = "Anda setuju dulu"
+text = "Tidak ada satu byte pun yang ditulis ke penyimpanan sebelum Anda melihat apa yang dikirim dan menekan Terima."
+
+[[why.items]]
+title = "Lanjut dari titik terakhir"
+text = "File dikirim per potongan dan tiap potongan diperiksa dengan BLAKE3. Kalau koneksi putus, pengiriman lanjut dari potongan terakhir yang benar."
+
+[[why.items]]
+title = "Nama file yang aman"
+text = "Trik path, karakter tersembunyi, dan ekstensi yang menyamar ditolak sebelum apa pun disimpan."
+
+[[why.items]]
+title = "Bisa pakai relay sendiri"
+text = "Jalankan relay di server Anda sendiri kalau tidak ingin ada pihak ketiga di jalur pengiriman."
+
+[cli]
+title = "Bisa juga lewat terminal."
+lead = "Satu program untuk komputer, server, atau VPS. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
+tabs_label = "Cara pasang"
+cargo = "Cargo"
+download = "Unduh"
+termux = "Termux"
+download_platforms = "# Windows, macOS, Linux"
+download_from = "# unduh dari GitHub Releases"
+termux_comment = "# Android, di Termux"
+note = "Belum dirilis. Ini gambaran cara kerjanya nanti."
+terminal_label = "Contoh pemakaian"
+sender = "# pengirim"
+receiver = "# penerima, di jaringan lain"
+
+[status]
+title = "Sampai mana sekarang"
+lead = "Makin penuh garis pikselnya, makin jauh perkembangannya."
+
+[[status.cards]]
+label = "Sudah diuji"
+text = "1 GB antara dua perangkat lewat hotspot seluler tanpa internet: jalur langsung, 11,5 MB/s, memori 26 MB di sisi penerima."
+
+[[status.cards]]
+label = "Sedang dikerjakan"
+text = "Alat command line: file, folder, dan teks lewat jaringan lokal maupun internet, bisa dilanjutkan kalau terputus."
+
+[[status.cards]]
+label = "Rencana"
+text = "Kode pendek dalam bahasa Inggris dan Indonesia, aplikasi untuk Android, Windows, macOS, dan Linux, lewat browser, lalu iOS."
+
+[faq]
+title = "Pertanyaan"
+
+[[faq.items]]
+q = "Sudah bisa dipakai?"
+a = "Belum. Beri star atau watch repo di GitHub supaya tahu kapan versi pertama keluar."
+
+[[faq.items]]
+q = "Perlu internet?"
+a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain."
+
+[[faq.items]]
+q = "Gratis?"
+a = "Ya. Berlisensi MIT, tanpa akun dan tanpa iklan."
+
+[[faq.items]]
+q = "File saya pergi ke mana?"
+a = "Hanya ke perangkat tujuan. Kalau perlu relay, relay meneruskan data terenkripsi dan tidak menyimpan apa pun."
+
+[cta]
+title = "Gratis, open source, dikerjakan secara terbuka."
+text = "Berlisensi MIT. Satu star membantu orang lain menemukannya."
+button = "Beri star di GitHub"
+
+[footer]
+line = "© 2026 Sentrix Group. srsendd dibuat oleh Sentrix Group, dioperasikan oleh PT Sentrix Teknologi Digital."
+github = "GitHub"
+license = "Lisensi MIT"
+theme = "Tema"
+system = "Ikuti sistem"
+light = "Terang"
+dark = "Gelap"

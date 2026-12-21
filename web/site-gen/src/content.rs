@@ -1,0 +1,54 @@
+//! The copy of one language. Unknown or missing keys are errors.
+
+use serde::Deserialize;
+
+macro_rules! tables {
+    ($($name:ident { $($field:ident: $ty:ty),+ $(,)? })+) => {$(
+        /// One table of a content file.
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        #[allow(missing_docs)]
+        pub struct $name { $(pub $field: $ty),+ }
+    )+};
+}
+
+tables! {
+    Content {
+        meta: Meta, nav: Nav, hero: Hero, motion: Motion, card: Card, stats: Vec<Stat>, how: How, why: Why,
+        cli: Cli, status: Status, faq: Faq, cta: Cta, footer: Footer,
+    }
+    Meta { title: String, description: String }
+    Nav {
+        label: String, skip: String, how: String, security: String, status: String, faq: String,
+        language: String, star: String, github: String,
+    }
+    Hero {
+        title_before: String, title_after: String, lead: String, soon: String, how: String,
+        status: String, strip: String,
+    }
+    Motion { pause: String, play: String, what: String }
+    Card {
+        label: String, incoming: String, receiving: String, received: String, path: String,
+        folder: String, folder_size: String, file: String, file_size: String, pattern: String,
+        compare: String, nothing: String, decline: String, accept: String, saved: String,
+    }
+    Stat { value: String, unit: String, text: String }
+    How { title: String, lead: String, cards: Vec<HowCard> }
+    HowCard { title: String, text: String, tag: String }
+    Why { title: String, lead: String, items: Vec<WhyItem> }
+    WhyItem { title: String, text: String }
+    Cli {
+        title: String, lead: String, tabs_label: String, cargo: String, download: String,
+        termux: String, download_platforms: String, download_from: String, termux_comment: String,
+        note: String, terminal_label: String, sender: String, receiver: String,
+    }
+    Status { title: String, lead: String, cards: Vec<StatusCard> }
+    StatusCard { label: String, text: String }
+    Faq { title: String, items: Vec<FaqItem> }
+    FaqItem { q: String, a: String }
+    Cta { title: String, text: String, button: String }
+    Footer {
+        line: String, github: String, license: String, theme: String, system: String,
+        light: String, dark: String,
+    }
+}

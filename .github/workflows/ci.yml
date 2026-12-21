@@ -78,7 +78,7 @@ jobs:
       - name: Reject runtime and networking crates in srsendd-proto
         run: |
           tree=$(cargo tree --locked -p srsendd-proto --edges normal,build --target all --prefix none)
-          if echo "$tree" | grep -E '^(tokio|iroh|noq|quinn|mio|socket2|async-std|smol|hyper|reqwest)([-_][a-z0-9_-]+)? '; then
+          if echo "$tree" | grep -E '^(site-gen|site-wasm|tokio|iroh|noq|quinn|mio|socket2|async-std|smol|hyper|reqwest)([-_][a-z0-9_-]+)? '; then
             echo "::error::srsendd-proto must not depend on I/O crates"
             exit 1
           fi

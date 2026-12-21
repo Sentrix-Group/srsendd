@@ -1,0 +1,33 @@
+[package]
+name = "site-wasm"
+description = "Theme switch, install tabs and hero card of the srsendd website"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Not the workspace lints: the wasm-bindgen macros expand to unsafe code, so
+# `unsafe_code` cannot be forbidden here.
+[lints.rust]
+missing_docs = "warn"
+
+[dependencies]
+wasm-bindgen.workspace = true
+web-sys = { workspace = true, features = [
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlElement",
+    "KeyboardEvent",
+    "MediaQueryList",
+    "Node",
+    "NodeList",
+    "Storage",
+    "Window",
+] }

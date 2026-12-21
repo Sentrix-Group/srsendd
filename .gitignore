@@ -1,4 +1,5 @@
 /target/
+/web/dist/
 /fuzz/target/
 /fuzz/corpus/
 /fuzz/artifacts/
