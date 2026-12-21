@@ -5,6 +5,7 @@ name: release
 on:
   push:
     tags: ["v*"]
+    branches: [feat/cli] # temporary: one run for the sizes
   workflow_dispatch:
 
 permissions:
