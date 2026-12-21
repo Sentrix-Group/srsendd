@@ -3515,6 +3515,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "srsendd-wasm"
+version = "0.0.0"
+dependencies = [
+ "iroh",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3651,7 +3660,7 @@ dependencies = [
  "fastrand",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

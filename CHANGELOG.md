@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Project skeleton: workspace, crate stubs, documentation and CI.
+- `srsendd-wasm`: the first piece of the browser engine. It binds a relay-only endpoint; CI builds it for `wasm32-unknown-unknown` and checks that ML-KEM is in the build and that no native networking crate is.
 - Website in `web/`, in English and Indonesian.
 - Website: canonical and language alternate links with full URLs, Open Graph
   and Twitter tags with a 1200 by 630 image (drawn by `web/design/render-og.sh`),
