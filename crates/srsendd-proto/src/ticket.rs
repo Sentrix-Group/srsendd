@@ -44,7 +44,9 @@ pub fn unwrap(text: &str) -> Result<&str, TicketError> {
     };
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     let (version, body) = rest.split_at(digits);
-    if version.is_empty() || !body.starts_with(BODY) {
+    // One way to write a number: no `srs01`.
+    let padded = version.len() > 1 && version.starts_with('0');
+    if version.is_empty() || padded || !body.starts_with(BODY) {
         return Err(TicketError::NotATicket);
     }
     match version.parse::<u32>() {
@@ -90,6 +92,8 @@ mod tests {
             "srs1abc",
             "hello",
             "srs1 endpointabc",
+            "srs01endpointabc",
+            "srs00endpointabc",
         ] {
             assert_eq!(unwrap(text), Err(TicketError::NotATicket), "{text:?}");
         }
