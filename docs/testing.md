@@ -36,10 +36,12 @@ receiver (not on Windows, where the test cannot send Ctrl+C).
 ## Fuzzing
 
 ```sh
-cargo +nightly fuzz run decode_control   # also: offer, name, data_header
+cargo +nightly fuzz run decode_control   # also: offer, name, data_header, ticket
 ```
 
-CI runs each target for 20 seconds.
+CI runs each target for 20 seconds on every pull request, and every Sunday the
+`fuzz` workflow runs each for 10 minutes (by hand with another length, and a
+crashing input is kept as a workflow artifact for 30 days).
 
 ## Not covered by tests
 

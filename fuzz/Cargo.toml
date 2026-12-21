@@ -39,3 +39,10 @@ path = "fuzz_targets/data_header.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ticket"
+path = "fuzz_targets/ticket.rs"
+test = false
+doc = false
+bench = false

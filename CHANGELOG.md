@@ -26,4 +26,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   update srsendd. Tickets made by earlier builds no longer work.
 - `--no-mdns` and `--no-port-mapping` turn off local network discovery and the
   request to the router.
+- Fuzzing of tickets, and a weekly longer run of every fuzz target.
 - `deploy/relay/`: how to run your own relay.
