@@ -129,6 +129,11 @@ pub enum Event {
         /// Total.
         total: u64,
     },
+    /// The sender has not answered yet and another attempt follows.
+    Waiting {
+        /// Attempts so far, from 1.
+        attempt: u32,
+    },
     /// The connection dropped and another attempt follows.
     Reconnecting {
         /// Attempt number, from 1.

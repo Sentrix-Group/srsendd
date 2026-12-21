@@ -63,6 +63,10 @@ sender waits 5 minutes for that, then fails. Data resumes in steps of 4 MiB.
 
 Ctrl+C on the sender, or `n` at the question, cancels for both sides.
 
+A `recv` that gets no answer from the sender tries again for about 90 seconds,
+printing `Still trying to reach the sender.` each time, until Ctrl+C. A failed
+handshake or a wrong identity is not tried again.
+
 ### Port
 
 `send --port <udp>` listens on that port for IPv4 and IPv6, and fails if it is
@@ -84,6 +88,7 @@ Warnings go to stderr as plain text.
 | Event | Fields |
 |---|---|
 | `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` |
+| `waiting` | `attempt`: the sender has not answered yet |
 | `accepted` | `resumed_bytes` |
 | `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
 | `file_done` | `path`, `size` |

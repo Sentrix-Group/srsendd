@@ -16,5 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `send --port` for a fixed UDP port.
 - The srsendd relays in Jakarta and Singapore are the default, with the n0
   relays as fallback. A ticket
-  names both, so it works again within about a minute of one going down.
+  names both, so it keeps working when one of them goes down.
+- `recv` tries again for about 90 seconds while the sender does not answer.
 - `deploy/relay/`: how to run your own relay.
