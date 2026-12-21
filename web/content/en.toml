@@ -12,20 +12,16 @@ faq = "FAQ"
 language = "Bahasa Indonesia"
 star = "Star"
 github = "View on GitHub"
+menu = "Menu"
 
 [hero]
 title_before = "Send files"
 title_after = "straight to another device."
-lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a short code."
+lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a ticket you paste."
 soon = "soon"
 how = "How it works"
 status = "Not released yet. See where it stands"
 strip = "Pixel parcels on the ground, a few flying to the right"
-
-[motion]
-pause = "Pause"
-play = "Play"
-what = "animation"
 
 [card]
 label = "Example of a transfer on the receiving device"
@@ -43,45 +39,39 @@ nothing = "Nothing is saved until you accept."
 decline = "Decline"
 accept = "Accept"
 saved = "Verified, saved to Downloads"
+preview = "Preview of the planned app"
 
 [[stats]]
 value = "0"
-unit = ""
 text = "accounts, ads or trackers"
 
 [[stats]]
 value = "1"
-unit = ""
 text = "binary, nothing else to install"
 
 [[stats]]
-value = "11.5"
-unit = "MB/s"
-text = "tested over a hotspot, no internet"
-
-[[stats]]
 value = "MIT"
-unit = ""
 text = "license, read every line"
 
 [how]
 title = "Three ways to send"
-lead = "srsendd picks the fastest path by itself."
+lead = "srsendd chooses between a direct path and a relay by itself."
 
 [[how.cards]]
 title = "No internet needed"
-text = "Same Wi-Fi, or a mobile hotspot with data off. Devices find each other and talk directly."
+text = "Same Wi-Fi, or a mobile hotspot with data off. Give the receiver the sender's ticket and the devices talk directly."
 tag = "nearby"
 
 [[how.cards]]
-title = "A short code, any distance"
-text = "Different city, different network. Share a short code and the file goes direct, through a relay only when it has to."
-tag = "7-apple-river-stone"
+title = "Any distance"
+text = "Different city, different network. Share the ticket and the file goes direct, through a relay only when it has to. A short code will replace the long ticket."
+tag = "short codes soon: 7-apple-river-stone"
 
 [[how.cards]]
 title = "Nothing to install"
-text = "The receiver has no app? Send a link, they open it in the browser and press Receive."
+text = "Planned: if the receiver has no app, you send a link and they receive in the browser."
 tag = "browser"
+soon = true
 
 [why]
 title = "Why srsendd"
@@ -93,11 +83,12 @@ text = "QUIC with TLS 1.3. A relay only forwards bytes it cannot read, and keeps
 
 [[why.items]]
 title = "Short codes that hold up"
-text = "Codes go through a PAKE handshake, so a stranger gets one guess, not millions."
+text = "Planned: codes will go through a PAKE handshake, so that a stranger gets one guess, not millions."
+soon = true
 
 [[why.items]]
 title = "You accept first"
-text = "Not one byte is written to your disk until you see what is coming and press Accept."
+text = "Not one byte is written to your disk until you see what is coming and say yes."
 
 [[why.items]]
 title = "Picks up where it stopped"
@@ -105,15 +96,16 @@ text = "Files move in chunks, each checked with BLAKE3. A dropped connection con
 
 [[why.items]]
 title = "Safe file names"
-text = "Path tricks, hidden characters and look-alike extensions are refused before anything is saved."
+text = "Path tricks, control characters and reversed text that disguises a file type are refused before anything is saved."
 
 [[why.items]]
 title = "Run your own relay"
 text = "Host the relay on your own server when you want no third party in the path."
+doc = "deploy/relay/README.md"
 
 [cli]
 title = "Or do it from a terminal."
-lead = "One binary for any computer, server or VPS. No scp, no SSH keys, no upload to a drive and back."
+lead = "One binary for Linux, macOS, Windows and Android in Termux. No scp, no SSH keys, no upload to a drive and back."
 tabs_label = "Install method"
 cargo = "Cargo"
 download = "Download"
@@ -132,11 +124,11 @@ lead = "The fuller the band, the further along it is."
 
 [[status.cards]]
 label = "Tested"
-text = "1 GB between two devices over a mobile hotspot with no internet: direct path, 11.5 MB/s, 26 MB of memory on the receiver."
+text = "Between a server and a phone: a direct connection and one through a relay, with resume after Ctrl+C."
 
 [[status.cards]]
-label = "In development"
-text = "The command line tool: files, folders and text over the local network and the internet, with resume."
+label = "Works, not released"
+text = "The command line tool: send and receive files, folders and text, resume, and a fixed UDP port. Our own relays are running, in Singapore and Jakarta. There is no release yet, so no install command works."
 
 [[status.cards]]
 label = "Planned"
@@ -167,7 +159,8 @@ text = "MIT licensed. A star helps others find it."
 button = "Star on GitHub"
 
 [footer]
-line = "© 2026 Sentrix Group. srsendd is built by Sentrix Group, operated by PT Sentrix Teknologi Digital."
+line = "© 2026 Sentrix Group"
+group = "Sentrix Group, operated by PT Sentrix Teknologi Digital"
 github = "GitHub"
 license = "MIT license"
 theme = "Theme"

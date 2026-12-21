@@ -14,29 +14,41 @@ macro_rules! tables {
 
 tables! {
     Content {
-        meta: Meta, nav: Nav, hero: Hero, motion: Motion, card: Card, stats: Vec<Stat>, how: How, why: Why,
+        meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
         cli: Cli, status: Status, faq: Faq, cta: Cta, footer: Footer,
     }
     Meta { title: String, description: String }
     Nav {
         label: String, skip: String, how: String, security: String, status: String, faq: String,
-        language: String, star: String, github: String,
+        language: String, star: String, github: String, menu: String,
     }
     Hero {
         title_before: String, title_after: String, lead: String, soon: String, how: String,
         status: String, strip: String,
     }
-    Motion { pause: String, play: String, what: String }
     Card {
         label: String, incoming: String, receiving: String, received: String, path: String,
         folder: String, folder_size: String, file: String, file_size: String, pattern: String,
         compare: String, nothing: String, decline: String, accept: String, saved: String,
+        preview: String,
     }
-    Stat { value: String, unit: String, text: String }
+    Stat { value: String, text: String }
     How { title: String, lead: String, cards: Vec<HowCard> }
-    HowCard { title: String, text: String, tag: String }
+    HowCard {
+        title: String,
+        text: String,
+        tag: String,
+        // Not built yet.
+        soon: Option<bool>,
+    }
     Why { title: String, lead: String, items: Vec<WhyItem> }
-    WhyItem { title: String, text: String }
+    WhyItem {
+        title: String,
+        text: String,
+        // A file in the repository that the item links to.
+        doc: Option<String>,
+        soon: Option<bool>,
+    }
     Cli {
         title: String, lead: String, tabs_label: String, cargo: String, download: String,
         termux: String, download_platforms: String, download_from: String, termux_comment: String,
@@ -48,7 +60,7 @@ tables! {
     FaqItem { q: String, a: String }
     Cta { title: String, text: String, button: String }
     Footer {
-        line: String, github: String, license: String, theme: String, system: String,
+        line: String, group: String, github: String, license: String, theme: String, system: String,
         light: String, dark: String,
     }
 }

@@ -68,6 +68,15 @@ fn line_icon(size: u8, path: &str) -> String {
     )
 }
 
+/// The chip on whatever is not built yet.
+fn soon(c: &Content, on: Option<bool>) -> String {
+    if on == Some(true) {
+        format!(r#" <span class="soon">{}</span>"#, esc(&c.hero.soon))
+    } else {
+        String::new()
+    }
+}
+
 const BAND: &str = r#"<div class="band" aria-hidden="true"></div>"#;
 
 fn heading(title: &str, lead: &str) -> String {
@@ -122,7 +131,8 @@ fn header(lang: Lang, c: &Content) -> String {
     format!(
         r##"<header class="header wide">
 <a class="brand" href="#top">{logo}<span>srsendd</span></a>
-<nav class="nav" aria-label="{label}">
+<button type="button" class="pill pill-line menu-button" popovertarget="menu">{menu_icon}{menu}</button>
+<nav class="nav" id="menu" popover aria-label="{label}">
 <a href="#how">{how}</a>
 <a href="#why">{security}</a>
 <a href="#status">{status}</a>
@@ -134,6 +144,8 @@ fn header(lang: Lang, c: &Content) -> String {
 </header>
 "##,
         logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
+        menu_icon = line_icon(16, r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
+        menu = esc(&n.menu),
         label = esc(&n.label),
         how = esc(&n.how),
         security = esc(&n.security),
@@ -161,14 +173,15 @@ fn card(c: &Content) -> String {
         )
     };
     format!(
-        r#"<div class="card hero-card" data-card data-state="incoming" data-total-mb="414" role="group" aria-label="{label}">
+        r#"<figure class="hero-card">
+<div class="card" data-card data-state="incoming" data-total-mb="414" role="group" aria-label="{label}">
 {BAND}
 <div class="card-head"><strong class="stack">{titles}</strong><span class="path">{path}</span></div>
 <ul class="files">
 <li><span>{folder}</span><span class="size">{folder_size}</span></li>
 <li><span>{file}</span><span class="size">{file_size}</span></li>
 </ul>
-<div class="compare">{pattern}<span>{compare}</span></div>
+<div class="compare">{pattern}<span>{compare}{chip}</span></div>
 <div class="card-foot stack">
 <div class="on-incoming ask"><span class="ask-text">{nothing}</span><span class="fake-button">{decline}</span><span class="fake-button fake-solid">{accept}</span></div>
 <div class="progress">
@@ -178,6 +191,8 @@ fn card(c: &Content) -> String {
 </div>
 </div>
 </div>
+<figcaption>{preview}{chip}</figcaption>
+</figure>
 "#,
         label = esc(&k.label),
         titles = states(&k.incoming, &k.receiving, &k.received),
@@ -195,20 +210,8 @@ fn card(c: &Content) -> String {
         decline = esc(&k.decline),
         accept = esc(&k.accept),
         saved = esc(&k.saved),
-    )
-}
-
-/// Pauses the parcels and the card. Hidden until the module can run it.
-fn motion_button(c: &Content) -> String {
-    let m = &c.motion;
-    let what = esc(&m.what);
-    format!(
-        r#"<button type="button" class="motion" data-motion-button data-playing="true" hidden><span class="when-playing">{}{} <span class="sr-only">{what}</span></span><span class="when-paused">{}{} <span class="sr-only">{what}</span></span></button>
-"#,
-        line_icon(14, r#"<path d="M9 5v14M15 5v14"/>"#),
-        esc(&m.pause),
-        line_icon(14, r#"<path d="M8 5l11 7-11 7z"/>"#),
-        esc(&m.play),
+        preview = esc(&k.preview),
+        chip = soon(c, Some(true)),
     )
 }
 
@@ -220,7 +223,7 @@ fn hero(c: &Content) -> String {
     format!(
         r##"<section id="top" class="hero wide">
 <div class="hero-copy">
-<h1>{before} {logo} {after}</h1>
+<h1><span class="h1-first">{before} {logo}</span> <span>{after}</span></h1>
 <p class="lead">{lead}</p>
 <div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
 <p class="hero-links"><a class="accent" href="#how">{how} <span aria-hidden="true">→</span></a><a href="#status">{status}</a></p>
@@ -228,7 +231,7 @@ fn hero(c: &Content) -> String {
 {card}</section>
 <div class="stage">
 <div class="strip" role="img" aria-label="{strip}">{flyers}<span class="fly drop"><i></i><b></b></span><span class="ground"></span></div>
-{toggle}</div>
+</div>
 "##,
         before = esc(&h.title_before),
         logo = art::logo().svg_inline(r#"class="h1-logo" aria-hidden="true""#),
@@ -239,7 +242,6 @@ fn hero(c: &Content) -> String {
         status = esc(&h.status),
         card = card(c),
         strip = esc(&h.strip),
-        toggle = motion_button(c),
     )
 }
 
@@ -248,13 +250,8 @@ fn stats(c: &Content) -> String {
         .stats
         .iter()
         .map(|s| {
-            let unit = if s.unit.is_empty() {
-                String::new()
-            } else {
-                format!(" <span class=\"unit\">{}</span>", esc(&s.unit))
-            };
             format!(
-                "<li><p class=\"number\">{}{unit}</p><p class=\"mute\">{}</p></li>\n",
+                "<li><p class=\"number\">{}</p><p class=\"mute\">{}</p></li>\n",
                 esc(&s.value),
                 esc(&s.text)
             )
@@ -270,8 +267,9 @@ fn how(c: &Content) -> String {
         .iter()
         .map(|k| {
             format!(
-                "<li class=\"card\">{BAND}<div class=\"card-body\"><h3>{}</h3><p class=\"mute\">{}</p><p class=\"tag\">{}</p></div></li>\n",
+                "<li class=\"card\">{BAND}<div class=\"card-body\"><h3>{}{}</h3><p class=\"mute\">{}</p><p class=\"tag\">{}</p></div></li>\n",
                 esc(&k.title),
+                soon(c, k.soon),
                 esc(&k.text),
                 esc(&k.tag)
             )
@@ -290,10 +288,22 @@ fn why(c: &Content) -> String {
         .iter()
         .zip(Icon::ALL)
         .map(|(item, icon)| {
+            // A linked title stretches its link over the whole item.
+            let (class, title) = match &item.doc {
+                Some(doc) => (
+                    " class=\"linked\"",
+                    format!(
+                        "<a href=\"{REPO}/blob/main/{}\">{}</a>",
+                        esc(doc),
+                        esc(&item.title)
+                    ),
+                ),
+                None => ("", esc(&item.title)),
+            };
             format!(
-                "<li><span class=\"tile\">{}</span><div><h3>{}</h3><p class=\"mute\">{}</p></div></li>\n",
+                "<li{class}><span class=\"tile\">{}</span><div><h3>{title}{}</h3><p class=\"mute\">{}</p></div></li>\n",
                 icon.canvas("currentColor").svg_inline(r#"aria-hidden="true""#),
-                esc(&item.title),
+                soon(c, item.soon),
                 esc(&item.text)
             )
         })
@@ -317,7 +327,7 @@ fn cli(c: &Content) -> String {
             "termux",
             &t.termux,
             format!(
-                "{}\n$ srsendd recv <code> --out ~/storage/downloads",
+                "{}\n$ srsendd recv <ticket> --out ~/storage/downloads",
                 t.termux_comment
             ),
         ),
@@ -357,13 +367,18 @@ fn cli(c: &Content) -> String {
 {BAND}
 <pre tabindex="0" aria-label="{terminal_label}"><span class="dim">{sender}</span>
 <span class="dim">$</span> srsendd send ./photos
-  3 files · 412 MB
-  code   <span class="gold">7-apple-river-stone</span>
+Files    3
+Size     412 MB
+Ticket
+<span class="gold">endpointabc…</span>
+Waiting for a receiver.
 
 <span class="dim">{receiver}</span>
-<span class="dim">$</span> srsendd recv 7-apple-river-stone
-  path   direct
-  <span class="ok">✓</span> 3 files received and verified</pre>
+<span class="dim">$</span> srsendd recv <span class="gold">endpointabc…</span>
+Accept? [y/N] y
+100%  direct
+<span class="ok">RECEIVED  3 files, 412 MB</span>
+<span class="ok">VERIFIED  BLAKE3 matches</span></pre>
 </div>
 </section>
 "#,
@@ -418,7 +433,7 @@ fn faq(c: &Content) -> String {
     )
 }
 
-fn footer(c: &Content) -> String {
+fn footer(lang: Lang, c: &Content) -> String {
     let f = &c.footer;
     let themes: String = [
         ("system", &f.system, r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>"#),
@@ -441,6 +456,7 @@ fn footer(c: &Content) -> String {
 <div class="strip" aria-hidden="true"><span class="ground shifted"></span></div>
 <footer class="footer">
 <div class="footer-inner wide">
+<a class="group" href="https://sentrixgroup.id/" aria-label="{group}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>
 <p>{line}</p>
 <a href="{REPO}">{github}</a>
 <span class="bright">{license}</span>
@@ -450,6 +466,8 @@ fn footer(c: &Content) -> String {
 </div>
 "#,
         wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
+        group = esc(&f.group),
+        root = lang.root(),
         line = esc(&f.line),
         github = esc(&f.github),
         license = esc(&f.license),
@@ -483,6 +501,6 @@ pub fn page(lang: Lang, c: &Content) -> String {
         cli = cli(c),
         status = status(c),
         faq = faq(c),
-        footer = footer(c),
+        footer = footer(lang, c),
     )
 }
