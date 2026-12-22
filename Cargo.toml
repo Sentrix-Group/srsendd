@@ -31,6 +31,9 @@ cap-std = "3"
 iroh = "=1.7.0"
 iroh-mdns-address-lookup = "=0.6.1"
 iroh-tickets = "=1.0.0"
+# The Android app talks to srsendd-core through this. UniFFI is MPL-2.0, which
+# deny.toml does not allow.
+jni = "=0.21.1"
 redb = "=5.0.1"
 tokio = { version = "~1.54", features = ["fs", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = "=0.1.19"
