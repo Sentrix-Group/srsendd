@@ -1,0 +1,34 @@
+package id.sentrixgroup.srsendd
+
+/** The problem screens. */
+enum class Problem { Expired, Full, Declined, Camera, NotFound, Cancelled, Damaged, Failed, BadLink }
+
+/**
+ * Maps what the core reported to a screen. The core's words are English and
+ * technical; the screen says it plainly and keeps those words behind "Detail".
+ *
+ * @param connected whether a connection to the other side was ever up
+ */
+fun problemFor(failure: Long, connected: Boolean, message: String?): Problem? {
+    val text = message.orEmpty().lowercase()
+    return when (failure) {
+        Native.DECLINED -> Problem.Declined
+        Native.CANCELLED -> Problem.Cancelled
+        // The person stopped it: no screen, back to the start.
+        Native.STOPPED -> null
+        Native.VERIFY -> Problem.Damaged
+        Native.FAILURE ->
+            when {
+                "no space left" in text || "os error 28" in text || "disk quota" in text -> Problem.Full
+                "not a srsendd ticket" in text -> Problem.BadLink
+                else -> Problem.Failed
+            }
+        Native.LOST ->
+            when {
+                connected -> Problem.Failed
+                "did not answer" in text || "timed out" in text -> Problem.NotFound
+                else -> Problem.Expired
+            }
+        else -> Problem.Failed
+    }
+}
