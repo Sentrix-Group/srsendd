@@ -160,7 +160,10 @@ async function begin(items, files) {
   };
   const events = {
     event(kind, bytes, note) {
-      if (kind === "connected") status.textContent = T("receiver_connected");
+      if (kind === "connected") {
+        status.textContent = T("receiver_connected");
+        document.body.dataset.negotiated = note;
+      }
       else if (kind === "accepted") {
         status.textContent = T("sending");
         if (total) bar.hidden = count.hidden = false;

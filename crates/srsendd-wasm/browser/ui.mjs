@@ -90,11 +90,11 @@ let lastPage = null;
 
 // WebKit keeps private storage out of a fresh context, so it gets a profile
 // folder like a real Safari would have.
-async function open(type, init) {
+async function open(type, init, options = {}) {
   const context =
     type === webkit
-      ? await webkit.launchPersistentContext(mkdtempSync(join(tmpdir(), "srsendd-profile-")), { acceptDownloads: true })
-      : await (await type.launch()).newContext({ acceptDownloads: true });
+      ? await webkit.launchPersistentContext(mkdtempSync(join(tmpdir(), "srsendd-profile-")), { acceptDownloads: true, ...options })
+      : await (await type.launch(process.env.CHROME && type === chromium ? { executablePath: process.env.CHROME, args: ["--no-sandbox"] } : {})).newContext({ acceptDownloads: true, ...options });
   const page = await context.newPage();
   lastPage = page;
   const problems = [];
@@ -120,6 +120,16 @@ const fakeDirectoryPicker = () => {
   };
 };
 
+// What the two ends agreed for encryption must be the hybrid post-quantum key
+// exchange and, when the page is the TLS client (it receives), ChaCha20: the
+// browser has no AES hardware, and in software AES is several times slower.
+async function checkAgreed(page, where, client) {
+  const agreed = await page.evaluate(() => document.body.dataset.negotiated ?? "");
+  if (!agreed.includes("X25519MLKEM768")) fail(where, `no X25519MLKEM768 in "${agreed}"`);
+  else if (client && !agreed.includes("TLS13_CHACHA20_POLY1305_SHA256")) fail(where, `no ChaCha20 in "${agreed}"`);
+  else console.log(`ok   ${where}: ${agreed}`);
+}
+
 async function receiveThroughStorage(type, label) {
   const where = `${label} private storage`;
     try {
@@ -128,6 +138,7 @@ async function receiveThroughStorage(type, label) {
     await page.goto(`${origin}/r/#${s.ticket}`);
     if (/srs\d/.test(page.url())) fail(where, `the ticket is still in the address bar: ${page.url()}`);
     await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    await checkAgreed(page, `${where} encryption`, true);
     await page.getByRole("button", { name: /Accept/ }).click();
     await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
     const links = page.locator("a.download");
@@ -274,6 +285,7 @@ async function browserToProgram(type, label) {
       else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
     }
     await page.getByText("SENT").waitFor({ timeout: 30_000 });
+    await checkAgreed(page, `${where} encryption`, false);
     if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
     await context.close();
     await context.browser()?.close();
@@ -312,6 +324,97 @@ async function browserToBrowser(from, to, label) {
   }
 }
 
+// What closed tabs left in private storage goes at the next start; what an
+// open tab is still writing stays.
+async function sweepLeftovers(type, label) {
+  const where = `${label} leftovers in private storage`;
+  try {
+    const a = await open(type, noPickers);
+    await a.page.goto(`${origin}/app/`);
+    await a.page.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      const root = await top.getDirectoryHandle("srsendd-receive", { create: true });
+      for (const name of ["dead", "live"]) {
+        const dir = await root.getDirectoryHandle(name, { create: true });
+        const file = await dir.getFileHandle("a.bin", { create: true });
+        const w = await file.createWritable();
+        await w.write("x");
+        await w.close();
+      }
+      navigator.locks.request("srsendd-session-live", () => new Promise(() => {}));
+    });
+    const b = await a.context.newPage();
+    await b.goto(`${origin}/app/`);
+    await b.waitForTimeout(1500);
+    const left = await a.page.evaluate(async () => {
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("srsendd-receive");
+      const names = [];
+      for await (const [name] of root.entries()) names.push(name);
+      return names.sort().join(",");
+    });
+    if (left !== "live") fail(where, `expected only "live" to stay, found "${left}"`);
+    else console.log(`ok   ${where}`);
+    await a.context.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+  }
+}
+
+// Every control has a name and a big enough target, the keyboard reaches it
+// and shows where it is, the page has one heading and a language, and with
+// reduced motion nothing moves.
+async function accessibility(type, label) {
+  for (const path of ["/app/", "/r/", "/id/app/"]) {
+    const where = `${label} accessibility ${path}`;
+    try {
+      const { context, page } = await open(type, noPickers, { reducedMotion: "reduce" });
+      await page.goto(`${origin}${path}`);
+      await page.locator("#screen button, #screen input, #screen textarea").first().waitFor();
+      const report = await page.evaluate(() => {
+        const bad = [];
+        const name = (e) =>
+          e.getAttribute("aria-label") ||
+          (e.labels && [...e.labels].map((l) => l.textContent).join(" ")) ||
+          e.getAttribute("placeholder") ||
+          e.textContent;
+        for (const e of document.querySelectorAll("button, a[href], input:not([hidden]), textarea, select")) {
+          if (e.hidden || e.closest("[hidden]")) continue;
+          if (!(name(e) ?? "").trim()) bad.push(`no name: ${e.outerHTML.slice(0, 80)}`);
+          const box = e.getBoundingClientRect();
+          if (box.height && box.height < 36) bad.push(`small target (${Math.round(box.height)} px): ${e.outerHTML.slice(0, 60)}`);
+        }
+        if (document.querySelectorAll("h1").length !== 1) bad.push("not exactly one h1");
+        if (!document.documentElement.lang) bad.push("no lang");
+        const moving = document.getAnimations().length;
+        if (moving) bad.push(`${moving} animations run with reduced motion`);
+        for (const e of document.querySelectorAll("*")) {
+          const c = getComputedStyle(e);
+          if (parseFloat(c.transitionDuration) > 0.01 || parseFloat(c.animationDuration) > 0.01) {
+            bad.push(`motion on <${e.tagName.toLowerCase()}> with reduced motion`);
+            break;
+          }
+        }
+        return bad;
+      });
+      // The keyboard: Tab must land on something that shows focus.
+      await page.keyboard.press("Tab");
+      const focus = await page.evaluate(() => {
+        const e = document.activeElement;
+        if (!e || e === document.body) return "focus did not move";
+        const c = getComputedStyle(e);
+        const shown = (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || c.boxShadow !== "none";
+        return shown ? "" : `no visible focus on <${e.tagName.toLowerCase()}>`;
+      });
+      if (focus) report.push(focus);
+      if (report.length) fail(where, report.join("; "));
+      else console.log(`ok   ${where}`);
+      await context.close();
+    } catch (error) {
+      fail(where, String(error?.stack ?? error));
+    }
+  }
+}
+
 async function badTicket(type, label) {
   const where = `${label} bad ticket`;
     try {
@@ -330,8 +433,10 @@ async function badTicket(type, label) {
   }
 }
 
-for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]]) {
+for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) {
   await badTicket(type, label);
+  await sweepLeftovers(type, label);
+  await accessibility(type, label);
   await receiveThroughStorage(type, label);
   await decline(type, label);
   await text(type, label);

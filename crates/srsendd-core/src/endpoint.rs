@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::PortmapperConfig;
-use iroh::endpoint::{BindOpts, Connection, PathEvent, QuicTransportConfig, VarInt, presets};
+use iroh::endpoint::{
+    AckFrequencyConfig, BindOpts, Connection, PathEvent, QuicTransportConfig, VarInt, presets,
+};
 use iroh::{Endpoint, EndpointAddr, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
 use reliakit_timeout::Timeout;
@@ -50,6 +52,22 @@ impl Default for Network {
 /// Per-stream receive window. The QUIC default limits throughput as soon as the
 /// round trip is long.
 const STREAM_WINDOW: u32 = 8_000_000;
+
+/// How many packets a sender lets the receiver take in before it answers.
+const ACK_EVERY: u32 = 8;
+
+/// The provider iroh would use, with ChaCha20-Poly1305 first among the TLS 1.3
+/// cipher suites. AES-128 stays in the list: QUIC protects its first packets
+/// with it. The key exchange order is untouched.
+fn chacha_first() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    let base = iroh::tls::default_provider();
+    let mut suites = base.cipher_suites.clone();
+    suites.sort_by_key(|s| s.suite() != rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256);
+    std::sync::Arc::new(rustls::crypto::CryptoProvider {
+        cipher_suites: suites,
+        ..(*base).clone()
+    })
+}
 /// The relays used unless another one is named: Jakarta and Singapore. iroh
 /// takes the nearest one that answers.
 const OUR_RELAYS: [&str; 2] = [
@@ -133,7 +151,12 @@ pub(crate) async fn bind(
 ) -> Result<Endpoint, Error> {
     // A sender accepts one control stream and no data; a receiver the reverse.
     let (bidi, uni): (u32, u32) = if sender { (1, 0) } else { (0, 1) };
+    // A sender asks the receiver to answer every few packets, not every other
+    // one: each answer costs a browser a WebSocket message.
+    let mut ack = AckFrequencyConfig::default();
+    ack.ack_eliciting_threshold(VarInt::from_u32(ACK_EVERY - 1));
     let transport = QuicTransportConfig::builder()
+        .ack_frequency_config(sender.then_some(ack))
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(bidi))
         .max_concurrent_uni_streams(VarInt::from_u32(uni))
@@ -141,6 +164,11 @@ pub(crate) async fn bind(
     let mut builder = Endpoint::builder(presets::Minimal)
         .relay_mode(relays.mode.clone())
         .transport_config(transport);
+    // A receiver is the TLS client and so decides the cipher: ChaCha20 first,
+    // the same as the browser, which has no AES hardware to use.
+    if !sender {
+        builder = builder.crypto_provider(chacha_first());
+    }
     if relays.network.mdns && !relays.relay_only {
         builder = builder.address_lookup(
             MdnsAddressLookup::builder()
@@ -763,5 +791,22 @@ mod tests {
         let relays = Relays::of(&Relay::N0, Network::default()).unwrap();
         assert!(relays.mode == RelayMode::Custom(ours));
         assert!(!relays.fallback.unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cipher_tests {
+    use super::chacha_first;
+
+    #[test]
+    fn a_receiver_asks_for_chacha_first_and_keeps_aes_128() {
+        let p = chacha_first();
+        let names: Vec<_> = p.cipher_suites.iter().map(|s| s.suite()).collect();
+        assert_eq!(
+            names[0],
+            rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256
+        );
+        assert!(names.contains(&rustls::CipherSuite::TLS13_AES_128_GCM_SHA256));
+        assert_eq!(p.kx_groups[0].name(), rustls::NamedGroup::from(0x11ec));
     }
 }

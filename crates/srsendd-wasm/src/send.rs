@@ -16,7 +16,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use srsendd_proto::ticket::wrap;
 use wasm_bindgen::prelude::*;
 
-use crate::{describe, fail, read, write};
+use crate::{describe, fail, read, tls, write};
 
 /// How long a receiver gets to finish the handshake.
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -111,6 +111,8 @@ impl Sender {
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Custom(urls.iter().cloned().collect()))
             .alpns(vec![ALPN.to_vec()])
+            .crypto_provider(tls::provider())
+            .transport_config(tls::transport(1, 0, true))
             .bind()
             .await
             .map_err(|e| fail(format!("cannot start: {e}")))?;
@@ -153,7 +155,7 @@ impl Sender {
                     .await
                     .map_err(|_| Stop::Retry(fail("handshake timed out")))?
                     .map_err(|e| Stop::Retry(fail(format!("connection lost: {e}"))))?;
-                events.event("connected", 0.0, "");
+                events.event("connected", 0.0, &tls::negotiated(&conn));
                 let done = self.session(&conn, &source, &events).await;
                 conn.close(0u32.into(), b"");
                 done
