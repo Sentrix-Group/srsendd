@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+# Built from crates/srsendd-android by CI or by hand, see README.md.
+app/src/main/jniLibs/
