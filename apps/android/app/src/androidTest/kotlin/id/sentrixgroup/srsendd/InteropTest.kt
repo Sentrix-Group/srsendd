@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
 import java.io.File
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
@@ -27,6 +28,9 @@ import org.junit.Test
 class InteropTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    /** The camera dialog would cover the screen; the scanner itself is not what these tests are about. */
+    @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
+
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val shared = File("/data/local/tmp")
     /** The app's own files dir: the script reads it with run-as, which works on every Android version. */
@@ -38,6 +42,12 @@ class InteropTest {
         compose.waitUntil(seconds * 1000) {
             compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** The link is not text on the screen (a QR is), so read it from the transfer. */
+    private fun waitForTicket(seconds: Long = 120): String {
+        compose.waitUntil(seconds * 1000) { Transfers.current?.ticket != null }
+        return Transfers.link(Transfers.current!!.ticket!!)
     }
 
     private fun sha256(f: File): String {
@@ -62,6 +72,7 @@ class InteropTest {
             .associate { it.substringBefore("  ") to it.substringAfter("  ") }
         File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "srsendd").deleteRecursively()
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithTag("tab-receive").performClick()
             compose.onNodeWithTag("ticket-input").performTextInput(ticket.readText().trim())
             compose.onNodeWithTag("receive").performClick()
             wait("accept")
@@ -115,10 +126,9 @@ class InteropTest {
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
         }
         ActivityScenario.launch<MainActivity>(intent).use {
-            wait("ticket")
-            val link = Transfers.current?.ticket?.let { Transfers.link(it) }
-            assertTrue("a link", link != null)
-            File(mine, "ticket").writeText(link!!)
+            val link = waitForTicket()
+            assertTrue("a link", link.isNotEmpty())
+            File(mine, "ticket").writeText(link)
             wait("done", 300)
             compose.onNodeWithTag("done").assertExists()
             assertEquals(Phase.Done, Transfers.current?.phase)
@@ -132,18 +142,20 @@ class InteropTest {
     fun sendsATextToTheCommandLine() {
         assumeTrue("not run by the interop script", File(shared, "srsendd-send-text").exists())
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithTag("choice-text").performClick()
             compose.onNodeWithTag("text-input").performTextInput("a text from the phone")
-            compose.onNodeWithTag("send-text").performClick()
-            wait("ticket")
-            File(mine, "ticket").writeText(Transfers.link(requireNotNull(Transfers.current?.ticket)))
+            compose.onNodeWithTag("make-link").performClick()
+            File(mine, "ticket").writeText(waitForTicket())
             wait("done", 120)
         }
     }
 
     @Test
-    fun aSecondAppUriIsRefusedWhenItIsOurOwn() {
+    fun onlyOtherAppsContentUrisAreAccepted() {
         val own = Uri.parse("content://${context.packageName}.files/x")
-        assertEquals(null, Transfers.sendUris(context, listOf(own)))
-        assertEquals(null, Transfers.sendUris(context, listOf(Uri.parse("file:///etc/hosts"))))
+        assertEquals(false, Transfers.allowed(context, own))
+        assertEquals(false, Transfers.allowed(context, Uri.parse("file:///etc/hosts")))
+        assertEquals(false, Transfers.allowed(context, Uri.parse("content://${context.packageName}.debug.files/x")))
+        assertEquals(true, Transfers.allowed(context, Uri.parse("content://media/external/downloads/1")))
     }
 }

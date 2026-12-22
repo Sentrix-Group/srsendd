@@ -281,7 +281,7 @@ private fun AppRoot(incoming: String) {
                     }
                     else -> ProblemScreen(
                         barTitle = bar,
-                        view = problemView(kind, session),
+                        view = problemViewFor(kind, session),
                         detail = if (kind == Problem.Failed || kind == Problem.Damaged) session.message else null,
                         onClose = { closeSession(home) },
                         onMain = {
@@ -422,7 +422,7 @@ private fun logLines(s: Session): List<Line> {
 }
 
 @Composable
-private fun problemView(kind: Problem, s: Session): ProblemView {
+internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
     val close = stringResource(R.string.close)
     val again = stringResource(R.string.try_again)
     return when (kind) {
