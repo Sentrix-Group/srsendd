@@ -1,5 +1,6 @@
 //! Generates the srsendd website from `web/content` into a directory.
 
+pub mod app;
 pub mod art;
 pub mod content;
 pub mod pixels;
@@ -9,7 +10,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use content::{Content, Privacy};
+use content::{App, Content, Privacy};
 use render::Lang;
 
 /// The `web/` directory of this repository.
@@ -29,6 +30,9 @@ pub const ASSETS: &[(&str, &str)] = &[
     ("static/og.png", "assets/og.png"),
     ("static/theme-init.js", "assets/theme-init.js"),
     ("static/boot.js", "assets/boot.js"),
+    ("static/app.css", "assets/app.css"),
+    ("static/app.js", "assets/app.js"),
+    ("static/worker.js", "assets/worker.js"),
     (
         "static/fonts/inter-latin.woff2",
         "assets/fonts/inter-latin.woff2",
@@ -60,6 +64,14 @@ pub fn load(lang: Lang) -> Result<Content, Box<dyn Error>> {
     Ok(toml::from_str(&fs::read_to_string(path)?)?)
 }
 
+/// Loads the copy of the web app in one language.
+pub fn load_app(lang: Lang) -> Result<App, Box<dyn Error>> {
+    let path = web_dir()
+        .join("content")
+        .join(format!("app.{}.toml", lang.code()));
+    Ok(toml::from_str(&fs::read_to_string(path)?)?)
+}
+
 /// Loads the privacy text of one language.
 pub fn load_privacy(lang: Lang) -> Result<Privacy, Box<dyn Error>> {
     let path = web_dir()
@@ -75,6 +87,14 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
         fs::create_dir_all(&dir)?;
         let content = load(lang)?;
         fs::write(dir.join("index.html"), render::page(lang, &content))?;
+        let copy = load_app(lang)?;
+        for route in app::ROUTES {
+            fs::create_dir_all(dir.join(route))?;
+            fs::write(
+                dir.join(route).join("index.html"),
+                app::page(lang, &copy, route),
+            )?;
+        }
         fs::create_dir_all(dir.join("privacy"))?;
         let privacy = render::privacy(lang, &content, &load_privacy(lang)?);
         fs::write(dir.join("privacy/index.html"), privacy)?;

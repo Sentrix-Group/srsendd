@@ -1,0 +1,240 @@
+// Drives the real receive page of the generated site in Chromium, Firefox and
+// WebKit against the srsendd program, through a relay of our own.
+//
+//   node ui.mjs <srsendd> <test_relay> <web/dist>
+//
+// The page keeps its policy. Only the relay address is added to connect-src,
+// because the local relay is not one of ours.
+import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join, normalize } from "node:path";
+import { chromium, firefox, webkit } from "playwright";
+
+const [srsendd, relayBin, dist] = process.argv.slice(2);
+const kinds = {
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm",
+  ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2",
+};
+const children = [];
+process.on("exit", () => children.forEach((c) => c.kill()));
+
+const dir = mkdtempSync(join(tmpdir(), "srsendd-ui-"));
+const sha = (data) => createHash("sha256").update(data).digest("hex");
+const make = (name, size) => {
+  const data = randomBytes(size);
+  const path = join(dir, name);
+  writeFileSync(path, data);
+  return { path, name, size, sha: sha(data) };
+};
+const files = [make("big.bin", 9 * 1024 * 1024 + 123), make("empty.txt", 0), make("small.bin", 17)];
+
+const relay = spawn(relayBin, ["3340"], { stdio: ["ignore", "pipe", "inherit"] });
+children.push(relay);
+await new Promise((resolve) => relay.stdout.on("data", (d) => String(d).includes("up") && resolve()));
+
+let senders = 0;
+async function sender(list) {
+  const n = ++senders;
+  const child = spawn(srsendd, ["--relay", "http://127.0.0.1:3340", "send", ...list.map((f) => f.path)], {
+    env: { ...process.env, SRSENDD_DATA_DIR: join(dir, `data${n}`), NO_COLOR: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  children.push(child);
+  let output = "";
+  const ticket = await new Promise((resolve, reject) => {
+    const look = (d) => {
+      output += d;
+      const found = output.match(/srs\d+endpoint[a-z0-9]+/);
+      if (found) resolve(found[0]);
+    };
+    child.stdout.on("data", look);
+    child.stderr.on("data", look);
+    child.on("exit", () => reject(new Error(`no ticket:\n${output}`)));
+  });
+  return { ticket, child, output: () => output };
+}
+
+const server = createServer((req, res) => {
+  const name = normalize(new URL(req.url, "http://x").pathname).replace(/^\/+/, "");
+  const file = name === "" || name.endsWith("/") ? name + "index.html" : name;
+  try {
+    res.writeHead(200, { "content-type": kinds[extname(file)] ?? "application/octet-stream" });
+    res.end(readFileSync(join(dist, file)));
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+let failures = 0;
+const fail = (where, message) => {
+  failures++;
+  console.log(`FAIL ${where}: ${message}`);
+};
+
+async function open(browser, init) {
+  const context = await browser.newContext({ acceptDownloads: true });
+  const page = await context.newPage();
+  const problems = [];
+  page.on("console", (m) => {
+    if (/content security policy|violates|refused to/i.test(m.text())) problems.push(m.text());
+    if (m.type() === "error") console.log("  console error:", m.text());
+  });
+  page.on("pageerror", (e) => console.log("  page error:", e.message));
+  await page.route(/\/(app|r)\/$/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:3340");
+    await route.fulfill({ response, body });
+  });
+  if (init) await page.addInitScript(init);
+  return { context, page, problems };
+}
+
+const noPickers = () => {
+  delete window.showSaveFilePicker;
+  delete window.showDirectoryPicker;
+};
+// A folder picker that answers with a folder of the browser's private storage.
+const fakeDirectoryPicker = () => {
+  delete window.showSaveFilePicker;
+  window.showDirectoryPicker = async () => {
+    const top = await navigator.storage.getDirectory();
+    return top.getDirectoryHandle("picked", { create: true });
+  };
+};
+
+async function receiveThroughStorage(type, label) {
+  const where = `${label} private storage`;
+  const browser = await type.launch();
+  try {
+    const s = await sender(files);
+    const { context, page, problems } = await open(browser, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    if (/srs\d/.test(page.url())) fail(where, `the ticket is still in the address bar: ${page.url()}`);
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
+    const links = page.locator("a.download");
+    if ((await links.count()) !== files.length) fail(where, `expected ${files.length} downloads`);
+    for (const file of files) {
+      const link = page.locator("a.download", { hasText: file.name });
+      const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+      const path = await download.path();
+      const got = readFileSync(path);
+      if (got.length !== file.size || sha(got) !== file.sha) fail(where, `${file.name} differs`);
+      else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
+    }
+    await page.getByRole("button", { name: /Delete from this browser/ }).click();
+    await page.getByText("Deleted.").waitFor();
+    const left = await page.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      const names = [];
+      for await (const [name] of top.entries()) names.push(name);
+      const root = names.includes("srsendd-receive") ? await top.getDirectoryHandle("srsendd-receive") : null;
+      const inside = [];
+      if (root) for await (const [name] of root.entries()) inside.push(name);
+      return inside;
+    });
+    if (left.length) fail(where, `storage not emptied: ${left}`);
+    if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
+    await context.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+  } finally {
+    await browser.close();
+  }
+}
+
+async function receiveIntoFolder(type, label) {
+  const where = `${label} chosen folder`;
+  const browser = await type.launch();
+  try {
+    const s = await sender(files);
+    const { context, page, problems } = await open(browser, fakeDirectoryPicker);
+    await page.goto(`${origin}/app/`);
+    await page.getByLabel("Ticket or link").fill(`${origin}/r/#${s.ticket}`);
+    await page.getByRole("button", { name: "Connect" }).click();
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
+    const got = await page.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      const dir = await top.getDirectoryHandle("picked");
+      const out = {};
+      for await (const [name, handle] of dir.entries()) {
+        const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+        const hash = await crypto.subtle.digest("SHA-256", bytes);
+        out[name] = [bytes.length, [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("")];
+      }
+      return out;
+    });
+    for (const file of files) {
+      const entry = got[file.name];
+      if (!entry || entry[0] !== file.size || entry[1] !== file.sha) fail(where, `${file.name} differs`);
+      else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
+    }
+    if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
+    await context.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+  } finally {
+    await browser.close();
+  }
+}
+
+async function decline(type, label) {
+  const where = `${label} decline`;
+  const browser = await type.launch();
+  try {
+    const s = await sender([files[2]]);
+    const { context, page } = await open(browser, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.getByRole("button", { name: /Decline/ }).click();
+    await page.getByText("Declined. Nothing was saved.").waitFor({ timeout: 60_000 });
+    const stored = await page.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      const names = [];
+      for await (const [name] of top.entries()) names.push(name);
+      return names;
+    });
+    if (stored.length) fail(where, `something was stored: ${stored}`);
+    else console.log(`ok   ${where}`);
+    await context.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+  } finally {
+    await browser.close();
+  }
+}
+
+async function badTicket(type, label) {
+  const where = `${label} bad ticket`;
+  const browser = await type.launch();
+  try {
+    const { context, page } = await open(browser, noPickers);
+    await page.goto(`${origin}/app/`);
+    await page.getByLabel("Ticket or link").fill("hello");
+    await page.getByRole("button", { name: "Connect" }).click();
+    await page.getByText("That does not look like a srsendd ticket.").waitFor();
+    console.log(`ok   ${where}`);
+    await context.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+  } finally {
+    await browser.close();
+  }
+}
+
+for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]]) {
+  await badTicket(type, label);
+  await receiveThroughStorage(type, label);
+  await decline(type, label);
+}
+await receiveIntoFolder(chromium, "chromium");
+server.close();
+console.log(failures ? `${failures} failed` : "all passed");
+process.exit(failures ? 1 : 0);

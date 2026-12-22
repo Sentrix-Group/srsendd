@@ -120,6 +120,10 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium
           node run.mjs "$GITHUB_WORKSPACE/target/debug/srsendd" "$GITHUB_WORKSPACE/target/debug/examples/test_relay" "$PWD/pkg"
+      - run: cargo xtask site
+      - name: Receive through the real page in three browsers
+        working-directory: crates/srsendd-wasm/browser
+        run: node ui.mjs "$GITHUB_WORKSPACE/target/debug/srsendd" "$GITHUB_WORKSPACE/target/debug/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
 
   proto-wasm32:
     runs-on: ubuntu-latest
