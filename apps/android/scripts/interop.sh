@@ -24,7 +24,7 @@ cleanup() {
 trap cleanup EXIT
 
 # What went wrong on the phone, when it did. The app never logs a ticket.
-phone_log() { adb logcat -d -t 400 -s AndroidRuntime:E TestRunner:I System.err:W srsendd:V 2>/dev/null | tail -n 60 || true; }
+phone_log() { adb logcat -d -t 500 '*:W' 2>/dev/null | grep -vE 'VkInstance|goldfish|Vulkan' | tail -n 120 || true; }
 
 ticket_of() { grep -o '"ticket":"[^"]*"' "$1" | head -n1 | cut -d'"' -f4; }
 
