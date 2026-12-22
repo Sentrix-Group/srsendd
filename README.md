@@ -8,11 +8,33 @@ still change.
 
 ![srsendd receiving a folder](docs/images/receive.svg)
 
-## Use
+## Install
+
+There is no release yet. Build it from source (Rust 1.91 or newer):
 
 ```sh
-srsendd send photos/ report.pdf      # prints a ticket and waits
-srsendd recv <ticket> --out inbox    # shows the offer, asks, receives
+cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
+```
+
+A `release` workflow that builds static Linux (x86_64, aarch64), macOS (Intel,
+Apple silicon), Windows and Android/Termux binaries, with `SHA256SUMS` and build
+attestations, is in the repository and is started by hand. Its output is not
+published anywhere yet.
+
+## Use
+
+Two commands, on two devices:
+
+```sh
+srsendd send photos/            # prints a ticket and waits
+srsendd recv <ticket>           # shows the offer, asks, receives
+```
+
+More:
+
+```sh
+srsendd send photos/ report.pdf      # several files and folders
+srsendd recv <ticket> --out inbox    # into a folder
 srsendd send --text "hello"          # or: echo hello | srsendd send
 ```
 
