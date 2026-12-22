@@ -48,7 +48,7 @@ class ScreensTest {
         val config = Configuration(context.resources.configuration).apply { setLocale(locale) }
         val localized = context.createConfigurationContext(config)
         Locale.setDefault(locale)
-        val dir = File(requireNotNull(context.getExternalFilesDir(null)), "screens/$lang").apply { mkdirs() }
+        val dir = File(context.filesDir, "out/screens/$lang").apply { mkdirs() }
         var n = 0
         fun shot(name: String, content: @Composable () -> Unit) {
             current.value = {
