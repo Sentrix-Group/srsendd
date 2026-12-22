@@ -67,7 +67,7 @@ for _ in $(seq 120); do
 done
 [ -s "$work/link" ] || { echo "the app wrote no link"; cat "$work/send.out"; phone_log; exit 1; }
 mkdir -p "$work/got"
-"$bin" recv "$(tr -d '\r\n' <"$work/link")" --out "$work/got" --yes >"$work/recv-cli.out" 2>&1 || { cat "$work/recv-cli.out"; echo "FAIL: CLI receive"; exit 1; }
+"$bin" recv "$(tr -d '\r\n' <"$work/link" | sed 's/.*#//')" --out "$work/got" --yes >"$work/recv-cli.out" 2>&1 || { cat "$work/recv-cli.out"; echo "FAIL: CLI receive"; exit 1; }
 wait "${pids[0]}" || true; pids=()
 adb shell rm -f /data/local/tmp/srsendd-send
 passed "$work/send.out" || { cat "$work/send.out"; echo "FAIL: the app did not finish"; exit 1; }
@@ -90,7 +90,7 @@ for _ in $(seq 120); do
   sleep 1
 done
 [ -s "$work/link" ] || { echo "the app wrote no link"; cat "$work/text.out"; phone_log; exit 1; }
-"$bin" recv "$(tr -d '\r\n' <"$work/link")" --out "$work/got" --yes >"$work/text-cli.out" 2>&1 || { cat "$work/text-cli.out"; echo "FAIL: CLI receive text"; exit 1; }
+"$bin" recv "$(tr -d '\r\n' <"$work/link" | sed 's/.*#//')" --out "$work/got" --yes >"$work/text-cli.out" 2>&1 || { cat "$work/text-cli.out"; echo "FAIL: CLI receive text"; exit 1; }
 wait "${pids[0]}" || true; pids=()
 adb shell rm -f /data/local/tmp/srsendd-send-text
 grep -q 'a text from the phone' "$work/text-cli.out" || { echo "FAIL: the text did not arrive"; exit 1; }
