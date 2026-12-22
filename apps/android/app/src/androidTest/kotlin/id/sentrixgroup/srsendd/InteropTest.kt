@@ -1,7 +1,9 @@
 package id.sentrixgroup.srsendd
 
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -75,21 +77,37 @@ class InteropTest {
     @Test
     fun sendsToTheCommandLine() {
         assumeTrue("not run by the interop script", File(shared, "srsendd-send").exists())
-        // The provider lives in the test package, so it sees that package's cache.
-        val provided = TestProvider.dir(InstrumentationRegistry.getInstrumentation().context)
-        provided.deleteRecursively()
-        provided.mkdirs()
+        // Files in the system's download collection, shared by their media
+        // URIs: what a gallery or a file manager hands over.
         val names = listOf("small.txt", "bigger.bin", "ünï cödé.txt")
-        File(provided, names[0]).writeText("hello from the phone\n")
-        File(provided, names[1]).outputStream().use { out ->
-            val chunk = ByteArray(1 shl 20) { (it * 31 + 7).toByte() }
-            repeat(64) { out.write(chunk) }
+        val uris = ArrayList<Uri>()
+        val sums = ArrayList<String>()
+        for (name in names) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.Downloads.RELATIVE_PATH, "Download/srsendd-test")
+            }
+            val uri = requireNotNull(context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+            context.contentResolver.openOutputStream(uri)!!.use { out ->
+                fun put(bytes: ByteArray) {
+                    digest.update(bytes)
+                    out.write(bytes)
+                }
+                when (name) {
+                    "small.txt" -> put("hello from the phone\n".toByteArray())
+                    "bigger.bin" -> {
+                        val chunk = ByteArray(1 shl 20) { (it * 31 + 7).toByte() }
+                        repeat(64) { put(chunk) }
+                    }
+                    else -> put("non-ascii name".toByteArray())
+                }
+            }
+            uris += uri
+            sums += digest.digest().joinToString("") { "%02x".format(it) } + "  " + name
         }
-        File(provided, names[2]).writeText("non-ascii name")
-        File(mine, "sent.sha256").writeText(
-            names.joinToString("\n") { sha256(File(provided, it)) + "  " + it } + "\n",
-        )
-        val uris = ArrayList(names.map { TestProvider.uri(it) })
+        File(mine, "sent.sha256").writeText(sums.joinToString("\n") + "\n")
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_SEND_MULTIPLE
             type = "*/*"
@@ -106,6 +124,7 @@ class InteropTest {
             assertEquals(Phase.Done, Transfers.current?.phase)
             assertEquals(3L, Transfers.current?.files)
         }
+        for (uri in uris) context.contentResolver.delete(uri, null, null)
     }
 
     /** A text goes out as a text. */
