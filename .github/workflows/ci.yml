@@ -81,6 +81,27 @@ jobs:
       - run: rustup toolchain install 1.91 --profile minimal
       - run: cargo +1.91 build --workspace --all-targets --locked
 
+  engine-wasm32:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build -p srsendd-wasm --target wasm32-unknown-unknown --locked
+      - name: Show that the post-quantum key exchange is in the browser build
+        run: |
+          cargo tree --locked -p srsendd-wasm --target wasm32-unknown-unknown --edges normal --invert ml-kem
+          cargo tree --locked -p srsendd-wasm --target wasm32-unknown-unknown --edges normal --prefix none | grep -E '^(ml-kem|ring) '
+      - name: Reject threads and sockets that a browser does not have
+        run: |
+          tree=$(cargo tree --locked -p srsendd-wasm --target wasm32-unknown-unknown --edges normal --prefix none)
+          if echo "$tree" | grep -E '^(mio|socket2|portmapper|hickory-resolver|netdev) '; then
+            echo "::error::the browser build pulled in a native networking crate"
+            exit 1
+          fi
+
   proto-wasm32:
     runs-on: ubuntu-latest
     steps:
