@@ -1,0 +1,61 @@
+// Shared by the screens of the web app: the strings, the DOM helpers and the
+// engine, which is loaded the first time a screen needs it.
+export const strings = JSON.parse(document.getElementById("strings").textContent);
+export const screen = document.getElementById("screen");
+export const T = (key, values = {}) =>
+  Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{${k}}`, v), strings[key] ?? key);
+
+export const SEGMENTS = 32;
+
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (value === true) node.setAttribute(key, "");
+    else if (value !== false && value != null) node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child == null) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+export function size(bytes) {
+  if (bytes < 1000) return `${bytes} B`;
+  const units = ["kB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = -1;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+}
+
+export const base = (path) => path.split("/").pop();
+export const show = (...nodes) => screen.replaceChildren(...nodes);
+export const row = (label, value) => el("div", { class: "kv" }, el("span", { class: "k" }, label), " ", value);
+
+// Moves the keyboard focus to the first thing a screen offers, so that a
+// screen reader announces the change and the keys work at once.
+export function focusFirst() {
+  screen.querySelector("[data-focus]")?.focus();
+}
+
+let engine = null;
+export async function loadEngine() {
+  if (!engine) {
+    if (!("WebAssembly" in window) || !("WebSocket" in window)) throw new Error(T("unsupported"));
+    engine = await import("./engine/srsendd_wasm.js");
+    await engine.default();
+  }
+  return engine;
+}
+
+// What the person pasted or what the link carried.
+export function findTicket(text) {
+  return /srs\d+endpoint[a-z0-9]+/i.exec(text)?.[0].toLowerCase() ?? null;
+}
+

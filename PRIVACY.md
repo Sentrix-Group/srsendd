@@ -85,6 +85,10 @@ does not use local storage. Files you accept go to the place you choose. In a
 browser that cannot write to your disk they are held in the browser's private
 storage until you press Delete or close the tab; if the tab is closed in the
 middle, what was already written can stay in the site's data until you clear it.
+When you send from the page, the files you choose stay on your device and are
+read piece by piece as the other side takes them; nothing is uploaded to us. The
+link the page shows is made on your device and is the only way to reach that
+transfer, so share it only with the person you mean to.
 
 ## Email
 

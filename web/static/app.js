@@ -3,64 +3,8 @@
 // The ticket is read from the URL fragment and removed from the address bar at
 // once. It is never sent anywhere except to the engine, which dials the sender
 // through a relay. Nothing is stored before the person presses Accept.
-const strings = JSON.parse(document.getElementById("strings").textContent);
-const screen = document.getElementById("screen");
-const T = (key, values = {}) =>
-  Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{${k}}`, v), strings[key] ?? key);
-
-const SEGMENTS = 32;
-
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key === "class") node.className = value;
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (value === true) node.setAttribute(key, "");
-    else if (value !== false && value != null) node.setAttribute(key, value);
-  }
-  for (const child of children.flat()) {
-    if (child == null) continue;
-    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
-  }
-  return node;
-}
-
-function size(bytes) {
-  if (bytes < 1000) return `${bytes} B`;
-  const units = ["kB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = -1;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit++;
-  }
-  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
-}
-
-const base = (path) => path.split("/").pop();
-const show = (...nodes) => screen.replaceChildren(...nodes);
-const row = (label, value) => el("div", { class: "kv" }, el("span", { class: "k" }, label), " ", value);
-
-// Moves the keyboard focus to the first thing a screen offers, so that a
-// screen reader announces the change and the keys work at once.
-function focusFirst() {
-  screen.querySelector("[data-focus]")?.focus();
-}
-
-let engine = null;
-async function loadEngine() {
-  if (!engine) {
-    if (!("WebAssembly" in window) || !("WebSocket" in window)) throw new Error(T("unsupported"));
-    engine = await import("./engine/srsendd_wasm.js");
-    await engine.default();
-  }
-  return engine;
-}
-
-// What the person pasted or what the link carried.
-function findTicket(text) {
-  return /srs\d+endpoint[a-z0-9]+/i.exec(text)?.[0].toLowerCase() ?? null;
-}
+import { SEGMENTS, T, base, el, findTicket, focusFirst, loadEngine, row, screen, show, size } from "./ui.js";
+import { sendScreen } from "./send.js";
 
 // ---------------------------------------------------------------- the form
 
@@ -85,7 +29,7 @@ function form(problem) {
   show(
     el(
       "form",
-      { class: "stack", onsubmit: submit },
+      { class: "stack", onsubmit: submit, "data-idle": true },
       el("label", { for: "ticket", class: "strong" }, T("ticket_label")),
       input,
       problem ? el("p", { id: "problem", class: "problem", role: "alert" }, problem) : null,
@@ -115,7 +59,7 @@ function failed(error) {
   show(
     el(
       "div",
-      { class: "stack", role: "alert" },
+      { class: "stack", role: "alert", "data-idle": true },
       el("div", { class: "lines" }, el("div", { class: "bad strong" }, T("stopped")), el("div", {}, message)),
       el("button", { type: "button", class: "button solid", onclick: () => form(), "data-focus": true }, T("again")),
     ),
@@ -217,7 +161,7 @@ function offer(receiver) {
 }
 
 const restart = () =>
-  el("div", { class: "buttons" }, el("button", { type: "button", class: "button solid", onclick: () => form(), "data-focus": true }, T("again")));
+  el("div", { class: "buttons", "data-idle": true }, el("button", { type: "button", class: "button solid", onclick: () => form(), "data-focus": true }, T("again")));
 
 // ------------------------------------------------------------------- sinks
 
@@ -435,7 +379,7 @@ async function transfer(receiver, items, total, sink) {
 
 function finished(items, saved, sink) {
   const lines = [el("div", { class: "ok strong" }, T("received")), el("div", { class: "ok strong" }, T("verified"))];
-  const out = [el("div", { class: "lines", role: "status" }, ...lines)];
+  const out = [el("div", { class: "lines", role: "status", "data-idle": true }, ...lines)];
   const files = items.filter((i) => i.kind === "file");
   if (files.length) {
     const list = el("ul", { class: "items" });
@@ -491,6 +435,20 @@ function finished(items, saved, sink) {
 
 // ------------------------------------------------------------------- start
 
+// The tabs. A tab is only switched when nothing is in progress.
+function select(tab, force = false) {
+  if (!force && !screen.querySelector("[data-idle]")) return;
+  for (const button of document.querySelectorAll("[data-tab]")) {
+    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  if (tab === "send") sendScreen();
+  else form();
+}
+for (const button of document.querySelectorAll("[data-tab]")) {
+  button.addEventListener("click", () => select(button.dataset.tab));
+}
+
 const fragment = location.hash.slice(1);
 if (fragment) {
   // The ticket leaves the address bar and the history entry before anything
@@ -503,4 +461,5 @@ try {
 } catch {}
 const fromLink = fragment ? findTicket(decoded) : null;
 if (fromLink) connect(fromLink);
-else form(fragment ? T("bad_ticket") : null);
+else if (fragment || document.body.dataset.route === "r") form(fragment ? T("bad_ticket") : null);
+else select("send", true);

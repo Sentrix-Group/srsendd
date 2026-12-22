@@ -295,7 +295,10 @@ fn both_languages_of_the_app_have_the_same_keys() {
 /// Every string the app script asks for exists, in both languages.
 #[test]
 fn the_app_script_only_asks_for_strings_that_exist() {
-    let script = fs::read_to_string(web_dir().join("static/app.js")).unwrap();
+    let script: String = ["app.js", "ui.js", "send.js"]
+        .iter()
+        .map(|f| fs::read_to_string(web_dir().join("static").join(f)).unwrap())
+        .collect();
     let mut asked = BTreeSet::new();
     for piece in script.split("T(\"").skip(1) {
         asked.insert(piece.split('"').next().unwrap().to_string());
@@ -347,7 +350,10 @@ fn app_pages_have_a_strict_policy_and_no_inline_code() {
 
 #[test]
 fn the_app_script_never_sends_the_ticket_anywhere() {
-    let script = fs::read_to_string(web_dir().join("static/app.js")).unwrap();
+    let script: String = ["app.js", "ui.js", "send.js"]
+        .iter()
+        .map(|f| fs::read_to_string(web_dir().join("static").join(f)).unwrap())
+        .collect();
     for banned in [
         "fetch(",
         "XMLHttpRequest",
