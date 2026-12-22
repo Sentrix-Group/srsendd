@@ -16,7 +16,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use srsendd_proto::ticket::wrap;
 use wasm_bindgen::prelude::*;
 
-use crate::{fail, read, write};
+use crate::{describe, fail, read, write};
 
 /// How long a receiver gets to finish the handshake.
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -345,7 +345,7 @@ async fn read_chunk(source: &Source, index: u32, chunk: u64, size: u64) -> Resul
     let value = source
         .read(index, offset, length)
         .await
-        .map_err(|e| Stop::Final(fail(format!("cannot read the file: {e:?}"))))?;
+        .map_err(|e| Stop::Final(fail(format!("cannot read the file: {}", describe(&e)))))?;
     let bytes = Uint8Array::new(&value).to_vec();
     if bytes.len() != length as usize {
         return Err(Stop::Final(fail("a file changed while sending")));

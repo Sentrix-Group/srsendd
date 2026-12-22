@@ -81,8 +81,10 @@ async function run(label, init) {
     sender.stderr.on("data", look);
     sender.on("exit", () => reject(new Error(`no ticket:\n${text}`)));
   });
-  const browser = await chromium.launch();
-  const context = await browser.newContext();
+  // A profile folder, like a real browser has: storage in a fresh context gets
+  // a small quota.
+  const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "srsendd-perf-profile-")));
+  const browser = context.browser() ?? { close: () => context.close() };
   const page = await context.newPage();
   await page.addInitScript(init);
   const client = await context.newCDPSession(page);
@@ -117,12 +119,25 @@ async function run(label, init) {
   sender.kill();
 }
 
-await run("chosen folder (stream to disk)", () => {
+// A folder that keeps nothing. The disk of a test machine would be the limit
+// here, and the question is how fast the engine and the page can take bytes.
+await run("chosen folder (bytes thrown away)", () => {
   delete window.showSaveFilePicker;
-  window.showDirectoryPicker = async () => {
-    const top = await navigator.storage.getDirectory();
-    return top.getDirectoryHandle("picked", { create: true });
+  const file = {
+    async createWritable() {
+      return { async write() {}, async close() {}, async abort() {} };
+    },
   };
+  const folder = {
+    async getDirectoryHandle() {
+      return folder;
+    },
+    async getFileHandle(name, options) {
+      if (!options?.create) throw Object.assign(new Error("not found"), { name: "NotFoundError" });
+      return file;
+    },
+  };
+  window.showDirectoryPicker = async () => folder;
 });
 await run("private storage (worker)", () => {
   delete window.showSaveFilePicker;

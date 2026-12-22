@@ -45,6 +45,25 @@ extern "C" {
     async fn end(this: &Sink, index: u32, root: &str) -> Result<JsValue, JsValue>;
 }
 
+/// What a JavaScript error says, in words for a person.
+pub(crate) fn describe(value: &JsValue) -> String {
+    let field = |key: &str| {
+        Reflect::get(value, &JsValue::from_str(key))
+            .ok()
+            .and_then(|v| v.as_string())
+            .unwrap_or_default()
+    };
+    if field("name") == "QuotaExceededError" {
+        return "there is no space left for it".to_string();
+    }
+    let message = field("message");
+    if message.is_empty() {
+        value.as_string().unwrap_or_else(|| format!("{value:?}"))
+    } else {
+        message
+    }
+}
+
 pub(crate) fn fail(message: impl std::fmt::Display) -> JsError {
     JsError::new(&message.to_string())
 }
@@ -310,7 +329,7 @@ impl Receiver {
             }
             sink.begin(header.item, path, *size as f64)
                 .await
-                .map_err(|e| fail(format!("cannot store the file: {e:?}")))?;
+                .map_err(|e| fail(format!("cannot store the file: {}", describe(&e))))?;
             let mut root = Root::new();
             for n in 0..chunk_count(*size) {
                 let mut data = vec![0; chunk_len(*size, n)];
@@ -327,7 +346,7 @@ impl Receiver {
                 moved += data.len() as u64;
                 sink.chunk(header.item, Uint8Array::from(data.as_slice()))
                     .await
-                    .map_err(|e| fail(format!("cannot store the file: {e:?}")))?;
+                    .map_err(|e| fail(format!("cannot store the file: {}", describe(&e))))?;
             }
             let mut claimed = [0; 32];
             read_exact(&mut stream, &mut claimed).await?;
@@ -339,7 +358,7 @@ impl Receiver {
             }
             sink.end(header.item, &hex(&actual))
                 .await
-                .map_err(|e| fail(format!("cannot store the file: {e:?}")))?;
+                .map_err(|e| fail(format!("cannot store the file: {}", describe(&e))))?;
         }
         let files = self
             .offer
