@@ -81,6 +81,8 @@ protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay.
 
 The order is in [docs/architecture.md](docs/architecture.md).
 
+What runs on which system, and how the connection is made: [docs/devices.md](docs/devices.md).
+
 ## Measurement
 
 One machine, loopback, 1 GB of random data, release build, with verification and

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   jump when the fonts arrive (layout shift on a slow link, desktop: 0.027 to
   0.020).
 - `SECURITY.md`: what to include, what to expect, scope.
+- `docs/devices.md`: systems, what tests each, and how a connection is made.
 - `srsendd send` and `srsendd recv`: files, folders and text over LAN and
   internet, resume after interruptions, BLAKE3 verification, JSON output.
 - `send --port` for a fixed UDP port.
