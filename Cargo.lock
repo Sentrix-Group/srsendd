@@ -3478,6 +3478,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "srsendd-android"
+version = "0.0.0"
+dependencies = [
+ "iroh",
+ "jni 0.21.1",
+ "serde_json",
+ "srsendd-core",
+ "tokio",
+]
+
+[[package]]
 name = "srsendd-core"
 version = "0.0.0"
 dependencies = [

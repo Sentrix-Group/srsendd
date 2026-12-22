@@ -102,6 +102,38 @@ jobs:
             exit 1
           fi
 
+  android-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android
+      - name: Point Cargo at the Android NDK
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android29-clang"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android29-clang"
+            echo "NM=$bin/llvm-nm"
+            echo "READELF=$bin/llvm-readelf"
+          } >> "$GITHUB_ENV"
+      - run: cargo build --locked --release -p srsendd-android --target aarch64-linux-android
+      - name: The library exports what the app declares, and fits 16 KB pages
+        run: |
+          so=target/aarch64-linux-android/release/libsrsendd_android.so
+          ls -l "$so"
+          for f in init version startSend startReceive answer stop networkChanged; do
+            "$NM" -D --defined-only "$so" | grep -q "Java_id_sentrixgroup_srsendd_Native_$f" \
+              || { echo "::error::$f is not exported"; exit 1; }
+          done
+          # Every loadable segment must be aligned to 16 KB (0x4000) or more.
+          "$READELF" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | while read -r align; do
+            [ $((align)) -ge 16384 ] || { echo "::error::segment aligned to $align, not 16 KB"; exit 1; }
+          done
+
   browser-interop:
     runs-on: ubuntu-latest
     steps:
