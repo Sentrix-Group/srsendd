@@ -167,6 +167,7 @@ async function receiveIntoFolder(type, label) {
     const s = await sender(files);
     const { context, page, problems } = await open(type, fakeDirectoryPicker);
     await page.goto(`${origin}/app/`);
+    await page.getByRole("button", { name: "Receive files" }).click();
     await page.getByLabel("Ticket or link").fill(`${origin}/r/#${s.ticket}`);
     await page.getByRole("button", { name: "Connect" }).click();
     await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
@@ -316,6 +317,7 @@ async function badTicket(type, label) {
     try {
     const { context, page } = await open(type, noPickers);
     await page.goto(`${origin}/app/`);
+    await page.getByRole("button", { name: "Receive files" }).click();
     await page.getByLabel("Ticket or link").fill("hello");
     await page.getByRole("button", { name: "Connect" }).click();
     await page.getByText("That does not look like a srsendd ticket.").waitFor();
