@@ -28,3 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request to the router.
 - Fuzzing of tickets, and a weekly longer run of every fuzz target.
 - `deploy/relay/`: how to run your own relay.
+
+### Fixed
+
+- Two files whose names differ only in case, in one folder, shared a partial file on Windows and macOS, so one of them arrived empty. Found by the new test on Windows.

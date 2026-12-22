@@ -35,7 +35,7 @@ fn files_folders_and_empty_things_arrive_intact() {
         );
     }
     assert!(s.path("out/photos/empty").is_dir());
-    assert!(!s.path("out/photos/a.bin.srsendd.part").exists());
+    assert!(!s.part("out/photos", "a.bin").exists());
 }
 
 trait TapYes {
@@ -241,16 +241,19 @@ fn stop_mid_transfer(s: &Sandbox, ticket: &str) -> String {
         .args(["recv", ticket, "--yes", "--out"])
         .arg(s.path("out"));
     let recv = Running::start(c);
-    let part = s.path("out/a.bin.srsendd.part");
     let start = std::time::Instant::now();
-    while !part.metadata().is_ok_and(|m| m.len() >= 16 << 20) {
+    while !s
+        .part("out", "a.bin")
+        .metadata()
+        .is_ok_and(|m| m.len() >= 16 << 20)
+    {
         assert!(start.elapsed().as_secs() < 60, "{}", recv.output());
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     ctrl_c(&recv);
     let (code, out) = recv.finish();
     assert_eq!(code, 3, "finished before Ctrl+C landed?\n{out}");
-    assert!(part.exists(), "{out}");
+    assert!(s.part("out", "a.bin").exists(), "{out}");
     out
 }
 

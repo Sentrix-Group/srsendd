@@ -33,6 +33,23 @@ Both are test settings.
 `ctrl_c_on_the_receiver_keeps_the_transfer_for_a_resume` covers a stopped
 receiver (not on Windows, where the test cannot send Ctrl+C).
 
+## Names, large files and networks
+
+- `names.rs`: Unicode (composed and decomposed), emoji, long, dotted and deep
+  names, and two names that differ only in case, through the real binary. It
+  runs on Linux, macOS and Windows in CI, so each receiving system's own rules
+  apply.
+- `large.rs` (ignored, needs about 5 GB of disk): a file of 4 GiB and 12,345
+  bytes with marks on the 32 bit boundaries. It took about 2.5 minutes in a debug
+  build on one machine. The `slow` workflow runs it every Sunday on Linux and
+  Windows.
+- `crates/srsendd-e2e/net/cgnat.sh`: two devices in separate networks behind NAT
+  that gives every destination its own port, with a relay outside, once with UDP
+  allowed and once dropped. Both must end on the relay, verified. Needs docker
+  and sudo; `slow` runs it every Sunday.
+- `more_than_ten_thousand_files_arrive`: 10,500 small files. On Windows CI it
+  once reached 98% at its 120 second limit.
+
 ## Fuzzing
 
 ```sh

@@ -55,6 +55,23 @@ impl Sandbox {
         Self(dir)
     }
 
+    /// The partial file of `name` below `dir`: its name carries a hash, so it is
+    /// looked up. Without one, the path a partial file would never have.
+    pub fn part(&self, dir: &str, name: &str) -> PathBuf {
+        let prefix = format!("{name}.");
+        std::fs::read_dir(self.path(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".srsendd.part"))
+            })
+            .unwrap_or_else(|| self.path(&format!("{dir}/{name}.srsendd.part")))
+    }
+
     pub fn path(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
@@ -159,14 +176,19 @@ impl Running {
     }
 
     /// Exit code and everything printed.
-    pub fn finish(mut self) -> (i32, String) {
+    pub fn finish(self) -> (i32, String) {
+        self.finish_within(WAIT)
+    }
+
+    /// Like [`Running::finish`] with another limit, for transfers that take long.
+    pub fn finish_within(mut self, limit: Duration) -> (i32, String) {
         self.stdin = None;
         let start = Instant::now();
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            assert!(start.elapsed() < WAIT, "hung:\n{}", self.output());
+            assert!(start.elapsed() < limit, "hung:\n{}", self.output());
             std::thread::sleep(Duration::from_millis(20));
         };
         // Let the readers drain the pipes.
