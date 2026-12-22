@@ -129,6 +129,8 @@ jobs:
       - run: cargo build --locked --release -p srsendd
       - run: cargo build --locked --release -p srsendd-core --example test_relay
       - name: Speed and memory for 1 GB into Chromium
+        # A measurement, not a check: a broken script must not hold a change back.
+        continue-on-error: true
         working-directory: crates/srsendd-wasm/browser
         run: node perf.mjs "$GITHUB_WORKSPACE/target/release/srsendd" "$GITHUB_WORKSPACE/target/release/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
 

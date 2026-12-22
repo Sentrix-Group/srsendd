@@ -52,16 +52,16 @@ const server = createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-// Resident memory of every process of the browser, in bytes.
-function browserMemory(root) {
-  const out = execFileSync("ps", ["-eo", "pid,ppid,rss"], { encoding: "utf8" });
-  const rows = out.trim().split("\n").slice(1).map((l) => l.trim().split(/\s+/).map(Number));
-  const mine = new Set([root]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const [pid, ppid] of rows) if (mine.has(ppid) && !mine.has(pid)) (mine.add(pid), (grew = true));
-  }
-  return rows.filter(([pid]) => mine.has(pid)).reduce((sum, [, , rss]) => sum + rss * 1024, 0);
+// Resident memory of every process of the browser, in bytes: all processes
+// started from the folder Playwright keeps its browsers in.
+function browserMemory() {
+  const out = execFileSync("ps", ["-eo", "rss,args"], { encoding: "utf8" });
+  return out
+    .trim()
+    .split("\n")
+    .slice(1)
+    .filter((line) => line.includes("ms-playwright/chromium"))
+    .reduce((sum, line) => sum + Number(line.trim().split(/\s+/)[0]) * 1024, 0);
 }
 
 async function run(label, init) {
@@ -89,14 +89,13 @@ async function run(label, init) {
   await client.send("Performance.enable");
   await page.goto(`${origin}/r/#${ticket}`);
   await page.getByText("Path: relay").first().waitFor({ timeout: 120_000 });
-  const root = browser.process()?.pid;
   let peakHeap = 0;
   let peakRss = 0;
   const sample = setInterval(async () => {
     try {
       const { metrics } = await client.send("Performance.getMetrics");
       peakHeap = Math.max(peakHeap, metrics.find((m) => m.name === "JSHeapUsedSize")?.value ?? 0);
-      if (root) peakRss = Math.max(peakRss, browserMemory(root));
+      peakRss = Math.max(peakRss, browserMemory());
     } catch {}
   }, 250);
   const start = performance.now();
