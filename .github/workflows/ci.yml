@@ -119,7 +119,7 @@ jobs:
         working-directory: crates/srsendd-wasm/browser
         run: |
           npm ci --ignore-scripts
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
           node run.mjs "$GITHUB_WORKSPACE/target/debug/srsendd" "$GITHUB_WORKSPACE/target/debug/examples/test_relay" "$PWD/pkg"
       - run: cargo xtask site
       - name: Receive through the real page in three browsers

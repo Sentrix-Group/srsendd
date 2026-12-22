@@ -3,8 +3,8 @@
 //
 //   node ui.mjs <srsendd> <test_relay> <web/dist>
 //
-// The page keeps its policy. Only the relay address is added to connect-src,
-// because the local relay is not one of ours.
+// The page keeps its policy. Only the local relay is added to connect-src,
+// because it is not one of ours.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -62,7 +62,13 @@ const server = createServer((req, res) => {
   const file = name === "" || name.endsWith("/") ? name + "index.html" : name;
   try {
     res.writeHead(200, { "content-type": kinds[extname(file)] ?? "application/octet-stream" });
-    res.end(readFileSync(join(dist, file)));
+    let body = readFileSync(join(dist, file));
+    // Rewritten here, not in the browser: the browser would treat a page it
+    // got from a script as public and block it from reaching a local relay.
+    if (file.endsWith(".html")) {
+      body = String(body).replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:3340 ws://127.0.0.1:3340");
+    }
+    res.end(body);
   } catch {
     res.writeHead(404).end();
   }
@@ -85,11 +91,6 @@ async function open(browser, init) {
     if (m.type() === "error") console.log("  console error:", m.text());
   });
   page.on("pageerror", (e) => console.log("  page error:", e.message));
-  await page.route(/\/(app|r)\/$/, async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:3340");
-    await route.fulfill({ response, body });
-  });
   if (init) await page.addInitScript(init);
   return { context, page, problems };
 }

@@ -10,8 +10,9 @@ use crate::render::{Lang, SITE};
 /// The pages below a language directory.
 pub const ROUTES: [&str; 2] = ["app", "r"];
 
-/// Relays the page may open a WebSocket to, with the reason: the engine dials
-/// the sender through one of them. Keep in step with `OUR_RELAYS` in
+/// Relays the page may reach, with the reason: the engine dials the sender
+/// through one of them over a WebSocket (`wss`), and measures the latency to
+/// each with a plain request to `/ping` (`https`). Keep in step with `OUR_RELAYS` in
 /// `crates/srsendd-core/src/endpoint.rs`.
 const RELAY_HOSTS: [&str; 2] = ["relay-jkt.sentrixgroup.id", "relay.sentrixgroup.id"];
 
@@ -25,7 +26,10 @@ fn esc(text: &str) -> String {
 /// The policy of the app pages. Everything is from the same origin except the
 /// relays, and `wasm-unsafe-eval` is what lets the engine module compile.
 pub fn policy() -> String {
-    let relays: String = RELAY_HOSTS.iter().map(|h| format!(" wss://{h}")).collect();
+    let relays: String = RELAY_HOSTS
+        .iter()
+        .map(|h| format!(" https://{h} wss://{h}"))
+        .collect();
     format!(
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'{relays}; base-uri 'none'; form-action 'none'"
     )

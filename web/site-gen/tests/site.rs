@@ -118,6 +118,9 @@ fn only_allowed_external_urls() {
                 "github.com/Sentrix-Group/srsendd",
                 "sentrixgroup.id",
                 "srsendd.sentrixgroup.id",
+                // Named in the app pages' connect-src: the relays.
+                "relay-jkt.sentrixgroup.id",
+                "relay.sentrixgroup.id",
             ]
             .iter()
             .any(|ok| {
@@ -320,7 +323,7 @@ fn app_pages_have_a_strict_policy_and_no_inline_code() {
                 "default-src 'none'",
                 "script-src 'self' 'wasm-unsafe-eval'",
                 "worker-src 'self'",
-                "connect-src 'self' wss://relay-jkt.sentrixgroup.id wss://relay.sentrixgroup.id;",
+                "connect-src 'self' https://relay-jkt.sentrixgroup.id wss://relay-jkt.sentrixgroup.id https://relay.sentrixgroup.id wss://relay.sentrixgroup.id;",
             ] {
                 assert!(policy.contains(needle), "{needle}");
             }
