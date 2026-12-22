@@ -253,10 +253,12 @@ fn the_sitemap_lists_every_page_and_robots_points_to_it() {
         "https://srsendd.sentrixgroup.id/id/",
         "https://srsendd.sentrixgroup.id/privacy/",
         "https://srsendd.sentrixgroup.id/id/privacy/",
+        "https://srsendd.sentrixgroup.id/app/",
+        "https://srsendd.sentrixgroup.id/id/app/",
     ] {
         assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
     }
-    assert_eq!(sitemap.matches("<url>").count(), 4);
+    assert_eq!(sitemap.matches("<url>").count(), 6);
     assert!(sitemap.contains("hreflang=\"x-default\""));
     let robots = site_gen::robots();
     assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));

@@ -126,7 +126,7 @@ pub fn sitemap() -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
     );
-    for sub in ["", "privacy/"] {
+    for sub in ["", "app/", "privacy/"] {
         for lang in Lang::ALL {
             xml.push_str(&format!(
                 "<url>\n<loc>{}{}{sub}</loc>\n",

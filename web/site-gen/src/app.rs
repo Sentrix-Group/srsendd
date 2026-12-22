@@ -5,7 +5,7 @@
 
 use crate::art;
 use crate::content::App;
-use crate::render::Lang;
+use crate::render::{Lang, SITE};
 
 /// The pages below a language directory.
 pub const ROUTES: [&str; 2] = ["app", "r"];
@@ -47,6 +47,18 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         Lang::Id => "../../",
     };
     let other = Lang::ALL.into_iter().find(|l| *l != lang).unwrap_or(lang);
+    // The link page and the app page are one document for search engines.
+    let canonical = format!("{SITE}{}app/", lang.dir());
+    let alternates: String = Lang::ALL
+        .iter()
+        .map(|l| {
+            format!(
+                "<link rel=\"alternate\" hreflang=\"{}\" href=\"{SITE}{}app/\">\n",
+                l.code(),
+                l.dir()
+            )
+        })
+        .collect();
     let other_link = format!("{root}{}{route}/", other.dir());
     let p = &app.page;
     let robots = if route == "r" {
@@ -78,6 +90,8 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <meta name="referrer" content="no-referrer">
 {robots}<title>{title}</title>
+<link rel="canonical" href="{canonical}">
+{alternates}<link rel="alternate" hreflang="x-default" href="{SITE}app/">
 <meta name="description" content="{description}">
 <link rel="icon" href="{root}assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
