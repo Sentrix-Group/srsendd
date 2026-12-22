@@ -48,6 +48,8 @@ async function connect(ticket) {
   try {
     const { Receiver } = await loadEngine();
     receiver = await Receiver.connect(ticket);
+    // For tests and for support: what the two ends agreed for encryption.
+    document.body.dataset.negotiated = receiver.negotiated();
   } catch (error) {
     return failed(error);
   }

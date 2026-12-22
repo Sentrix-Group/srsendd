@@ -7,6 +7,7 @@
 //! hands every verified chunk to a JavaScript sink.
 
 mod send;
+mod tls;
 
 use std::time::Duration;
 
@@ -154,6 +155,7 @@ pub struct Receiver {
     conn: Connection,
     tx: SendStream,
     offer: Offer,
+    negotiated: String,
 }
 
 #[wasm_bindgen]
@@ -168,8 +170,11 @@ impl Receiver {
     pub async fn connect(ticket: String) -> Result<Receiver, JsError> {
         let addr = relay_only(&ticket)?;
         let expected = addr.id;
+        tls::watch();
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Custom(addr.relay_urls().cloned().collect()))
+            .crypto_provider(tls::provider())
+            .transport_config(tls::transport(0, 1))
             .bind()
             .await
             .map_err(|e| fail(format!("cannot start: {e}")))?;
@@ -202,12 +207,20 @@ impl Receiver {
             _ => return Err(fail("the sender did not greet us")),
         }
         let offer = read_offer(&mut rx).await?;
+        let negotiated = tls::negotiated(&conn);
         Ok(Receiver {
             endpoint,
             conn,
             tx,
             offer,
+            negotiated,
         })
+    }
+
+    /// What the two ends agreed for encryption, in words: the key exchange
+    /// group and the cipher suite.
+    pub fn negotiated(&self) -> String {
+        self.negotiated.clone()
     }
 
     /// What is offered: an array of `{kind, path, size}` for files,

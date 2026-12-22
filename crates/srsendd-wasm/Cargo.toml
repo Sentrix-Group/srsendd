@@ -28,3 +28,6 @@ n0-future = "0.3"
 # workspace entry, so the version is repeated here.
 iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
 qrcode.workspace = true
+log = "0.4"
+rustls = { version = "0.23", default-features = false }
+noq = { version = "=1.7.0", default-features = false }
