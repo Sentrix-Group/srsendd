@@ -203,6 +203,7 @@ private fun AppRoot(incoming: String) {
             View.Closed -> LaunchedEffect(Unit) { closeSession(home) }
             View.Waiting -> {
                 val link = session.ticket?.let { Transfers.link(it) }
+                val chooserTitle = stringResource(R.string.share_chooser)
                 val offer = session.offer
                 WaitingScreen(
                     what = if (offer != null) whatText(offer.files, offer.text) else "",
@@ -219,7 +220,7 @@ private fun AppRoot(incoming: String) {
                     onShare = {
                         if (link != null) {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-                            context.startActivity(Intent.createChooser(send, context.getString(R.string.share_chooser)))
+                            context.startActivity(Intent.createChooser(send, chooserTitle))
                         }
                     },
                 )
