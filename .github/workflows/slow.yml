@@ -31,5 +31,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo build --locked -p srsendd -p srsendd-core --example test_relay
+      - run: cargo build --locked -p srsendd
+      - run: cargo build --locked -p srsendd-core --example test_relay
       - run: crates/srsendd-e2e/net/cgnat.sh
