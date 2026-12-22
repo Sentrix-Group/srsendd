@@ -35,6 +35,15 @@ pub fn policy() -> String {
     )
 }
 
+/// The relays the page's sender uses, as a JSON list of URLs.
+fn relays_json() -> String {
+    let urls: Vec<String> = RELAY_HOSTS
+        .iter()
+        .map(|h| format!("https://{h}/"))
+        .collect();
+    serde_json::to_string(&urls).unwrap_or_else(|_| "[]".to_string())
+}
+
 /// JSON for the page's own script: the strings of the running screens.
 fn strings(app: &App) -> String {
     // `<` is escaped so that no string can close the script element.
@@ -70,7 +79,8 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
     } else {
         ""
     };
-    let tab = |label: &str, current: bool, soon: bool| {
+    // `/app/` opens on sending, a link (`/r/`) on receiving.
+    let tab = |label: &str, name: &str, current: bool, soon: bool| {
         let chip = if soon {
             format!(r#"<span class="tag">{}</span>"#, esc(&p.soon))
         } else {
@@ -83,7 +93,14 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         } else {
             ""
         };
-        format!(r#"<a class="tab"{state}>{}{chip}</a>"#, esc(label))
+        if soon {
+            format!(r#"<a class="tab"{state}>{}{chip}</a>"#, esc(label))
+        } else {
+            format!(
+                r#"<button type="button" class="tab" data-tab="{name}"{state}>{}</button>"#,
+                esc(label)
+            )
+        }
     };
     format!(
         r##"<!doctype html>
@@ -103,7 +120,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <link rel="preload" href="{root}assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{root}assets/app.css">
 </head>
-<body>
+<body data-route="{route}">
 <a class="skip" href="#screen">{skip}</a>
 <div class="app">
 <header class="top">
@@ -127,6 +144,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <p class="foot">{note}</p>
 </div>
 <script type="application/json" id="strings">{json}</script>
+<script type="application/json" id="relays">{relays}</script>
 <script type="module" src="{root}assets/app.js"></script>
 </body>
 </html>
@@ -143,10 +161,12 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         other_upper = other.code().to_uppercase(),
         h1 = esc(&p.title),
         tabs_label = esc(&p.tabs_label),
-        send = tab(&p.send, false, true),
-        store = tab(&p.store, false, true),
-        receive = tab(&p.receive, true, false),
-        ssh = tab(&p.ssh, false, true),
+        send = tab(&p.send, "send", route == "app", false),
+        store = tab(&p.store, "store", false, true),
+        receive = tab(&p.receive, "receive", route == "r", false),
+        ssh = tab(&p.ssh, "ssh", false, true),
+        route = route,
+        relays = relays_json(),
         noscript = esc(&p.noscript),
         note = esc(&p.note),
         json = strings(app),

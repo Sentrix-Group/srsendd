@@ -32,6 +32,8 @@ pub const ASSETS: &[(&str, &str)] = &[
     ("static/boot.js", "assets/boot.js"),
     ("static/app.css", "assets/app.css"),
     ("static/app.js", "assets/app.js"),
+    ("static/ui.js", "assets/ui.js"),
+    ("static/send.js", "assets/send.js"),
     ("static/worker.js", "assets/worker.js"),
     (
         "static/fonts/inter-latin.woff2",

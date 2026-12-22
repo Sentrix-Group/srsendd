@@ -68,7 +68,9 @@ const server = createServer((req, res) => {
     // Rewritten here, not in the browser: the browser would treat a page it
     // got from a script as public and block it from reaching a local relay.
     if (file.endsWith(".html")) {
-      body = String(body).replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:3340 ws://127.0.0.1:3340");
+      body = String(body)
+        .replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:3340 ws://127.0.0.1:3340")
+        .replace(/(<script type="application\/json" id="relays">).*?(<\/script>)/s, '$1["http://127.0.0.1:3340/"]$2');
     }
     res.end(body);
   } catch {
@@ -240,6 +242,75 @@ async function text(type, label) {
   }
 }
 
+// The page sends, the program receives.
+async function browserToProgram(type, label) {
+  const where = `${label} sends to the program`;
+  try {
+    const { context, page, problems } = await open(type, noPickers);
+    await page.goto(`${origin}/app/`);
+    await page.locator("#pick-files").setInputFiles(files.map((f) => f.path));
+    await page.getByRole("button", { name: "Make a link" }).click();
+    const link = await page.locator("input[readonly]").inputValue({ timeout: 60_000 });
+    const ticket = link.split("#")[1];
+    if (!/^srs\d+endpoint/.test(ticket) || !link.includes("/r/#")) fail(where, `odd link ${link}`);
+    const out = join(dir, `got-${++senders}`);
+    const receiver = spawn(srsendd, ["--relay", "http://127.0.0.1:3340", "recv", "--yes", "--out", out, ticket], {
+      env: { ...process.env, SRSENDD_DATA_DIR: join(dir, `data-r${senders}`), NO_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(receiver);
+    let text = "";
+    receiver.stdout.on("data", (d) => (text += d));
+    receiver.stderr.on("data", (d) => (text += d));
+    const code = await new Promise((resolve) => receiver.on("exit", resolve));
+    if (code !== 0 || !text.includes("VERIFIED")) fail(where, `the program ended with ${code}:\n${text}`);
+    for (const file of files) {
+      let got;
+      try {
+        got = readFileSync(join(out, file.name));
+      } catch {}
+      if (!got || got.length !== file.size || sha(got) !== file.sha) fail(where, `${file.name} differs`);
+      else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
+    }
+    await page.getByText("SENT").waitFor({ timeout: 30_000 });
+    if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
+// One page sends, another receives, both through the relay.
+async function browserToBrowser(from, to, label) {
+  const where = `${label} browser to browser`;
+  try {
+    const a = await open(from, noPickers);
+    await a.page.goto(`${origin}/app/`);
+    await a.page.locator("#pick-files").setInputFiles(files.map((f) => f.path));
+    await a.page.getByRole("button", { name: "Make a link" }).click();
+    const link = await a.page.locator("input[readonly]").inputValue({ timeout: 60_000 });
+    const b = await open(to, noPickers);
+    await b.page.goto(link);
+    await b.page.getByRole("button", { name: /Accept/ }).click();
+    await b.page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
+    for (const file of files) {
+      const [download] = await Promise.all([b.page.waitForEvent("download"), b.page.locator("a.download", { hasText: file.name }).click()]);
+      const got = readFileSync(await download.path());
+      if (got.length !== file.size || sha(got) !== file.sha) fail(where, `${file.name} differs`);
+      else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
+    }
+    await a.page.getByText("SENT").waitFor({ timeout: 30_000 });
+    for (const x of [a, b]) if (x.problems.length) fail(where, `policy problems: ${x.problems.join(" | ")}`);
+    await a.context.close();
+    await b.context.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
 async function badTicket(type, label) {
   const where = `${label} bad ticket`;
     try {
@@ -262,6 +333,8 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await receiveThroughStorage(type, label);
   await decline(type, label);
   await text(type, label);
+  await browserToProgram(type, label);
+  await browserToBrowser(chromium, type, `chromium to ${label}`);
 }
 await receiveIntoFolder(chromium, "chromium");
 server.close();
