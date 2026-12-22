@@ -16,7 +16,8 @@ use srsendd_proto::hash::{self, Root};
 use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Item};
 
-const WAIT: Duration = Duration::from_secs(120);
+// Windows needs more than 120 s for the 10,500 small files of the folder test.
+const WAIT: Duration = Duration::from_secs(240);
 
 /// The `srsendd` binary of this build profile, built once.
 pub fn bin() -> &'static Path {

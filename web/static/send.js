@@ -5,7 +5,7 @@ import { SEGMENTS, T, el, focusFirst, loadEngine, row, screen, show, size } from
 
 // What one transfer may hold. The tab is the sender, so it must stay open until
 // the last byte is out: a bigger offer is better sent with the program.
-const MAX_BYTES = 10 * 1024 ** 3;
+const MAX_BYTES = 5 * 1024 ** 3;
 const MAX_ITEMS = 1000;
 
 const relays = () => JSON.parse(document.getElementById("relays").textContent);
@@ -86,7 +86,7 @@ export function sendScreen(problem) {
   };
   const start = () => {
     if (chosen.length > MAX_ITEMS) return sendScreen(T("too_many", { max: MAX_ITEMS }));
-    if (total > MAX_BYTES) return sendScreen(T("too_big", { max: size(MAX_BYTES) }));
+    if (total > MAX_BYTES) return sendScreen(T("too_big", { max: "5 GiB" }));
     begin(
       chosen.map((c) => ({ kind: "file", path: c.path, size: c.file.size, mtime: c.file.lastModified })),
       chosen.map((c) => c.file),

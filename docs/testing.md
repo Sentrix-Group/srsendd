@@ -64,3 +64,7 @@ crashing input is kept as a workflow artifact for 30 days).
 
 Two physical devices, real Wi-Fi, mDNS between machines, transfers through a
 relay, and Termux.
+
+## Known limits of the tests
+
+- The folder test with 10,500 small files takes about 80 s on the Windows runner (roughly 86 files per second there), so the end-to-end tests wait up to 240 s for a step, not 120 s. A slow Windows disk is the cause that is known; the program itself has not been tuned for many small files yet.
