@@ -112,7 +112,6 @@ class InteropTest {
             action = Intent.ACTION_SEND_MULTIPLE
             type = "*/*"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         ActivityScenario.launch<MainActivity>(intent).use {
             wait("ticket")
