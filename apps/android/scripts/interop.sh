@@ -23,6 +23,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# What went wrong on the phone, when it did. The app never logs a ticket.
+phone_log() { adb logcat -d -t 400 -s AndroidRuntime:E TestRunner:I System.err:W srsendd:V 2>/dev/null | tail -n 60 || true; }
+
 ticket_of() { grep -o '"ticket":"[^"]*"' "$1" | head -n1 | cut -d'"' -f4; }
 
 instrument() { # test name -> output file
@@ -58,11 +61,11 @@ adb shell "rm -f /sdcard/Android/data/$pkg/files/ticket" || true
 instrument sendsToTheCommandLine "$work/send.out" &
 pids+=($!)
 for _ in $(seq 120); do
-  adb shell cat "/sdcard/Android/data/$pkg/files/ticket" >"$work/link" 2>/dev/null || true
+  adb shell "[ -s /sdcard/Android/data/$pkg/files/ticket ] && cat /sdcard/Android/data/$pkg/files/ticket" >"$work/link" 2>/dev/null || true
   [ -s "$work/link" ] && break
   sleep 1
 done
-[ -s "$work/link" ] || { echo "the app wrote no link"; cat "$work/send.out"; exit 1; }
+[ -s "$work/link" ] || { echo "the app wrote no link"; cat "$work/send.out"; phone_log; exit 1; }
 mkdir -p "$work/got"
 "$bin" recv "$(tr -d '\r\n' <"$work/link")" --out "$work/got" --yes >"$work/recv-cli.out" 2>&1 || { cat "$work/recv-cli.out"; echo "FAIL: CLI receive"; exit 1; }
 wait "${pids[0]}" || true; pids=()
@@ -82,11 +85,11 @@ adb shell "rm -f /sdcard/Android/data/$pkg/files/ticket" || true
 instrument sendsATextToTheCommandLine "$work/text.out" &
 pids+=($!)
 for _ in $(seq 120); do
-  adb shell cat "/sdcard/Android/data/$pkg/files/ticket" >"$work/link" 2>/dev/null || true
+  adb shell "[ -s /sdcard/Android/data/$pkg/files/ticket ] && cat /sdcard/Android/data/$pkg/files/ticket" >"$work/link" 2>/dev/null || true
   [ -s "$work/link" ] && break
   sleep 1
 done
-[ -s "$work/link" ] || { echo "the app wrote no link"; cat "$work/text.out"; exit 1; }
+[ -s "$work/link" ] || { echo "the app wrote no link"; cat "$work/text.out"; phone_log; exit 1; }
 "$bin" recv "$(tr -d '\r\n' <"$work/link")" --out "$work/got" --yes >"$work/text-cli.out" 2>&1 || { cat "$work/text-cli.out"; echo "FAIL: CLI receive text"; exit 1; }
 wait "${pids[0]}" || true; pids=()
 adb shell rm -f /data/local/tmp/srsendd-send-text

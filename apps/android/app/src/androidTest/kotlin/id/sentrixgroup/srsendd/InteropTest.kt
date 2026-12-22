@@ -75,7 +75,8 @@ class InteropTest {
     @Test
     fun sendsToTheCommandLine() {
         assumeTrue("not run by the interop script", File(shared, "srsendd-send").exists())
-        val provided = TestProvider.dir(context)
+        // The provider lives in the test package, so it sees that package's cache.
+        val provided = TestProvider.dir(InstrumentationRegistry.getInstrumentation().context)
         provided.deleteRecursively()
         provided.mkdirs()
         val names = listOf("small.txt", "bigger.bin", "ünï cödé.txt")
