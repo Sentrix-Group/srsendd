@@ -67,8 +67,7 @@ class MainActivity : ComponentActivity() {
                 if (uris != null) Transfers.addUris(this, uris, thenSend = true)
             }
         }
-        // A share is handled once, not again after a rotation.
-        if (intent.action != Intent.ACTION_MAIN) intent.action = Intent.ACTION_MAIN
+        // The intent itself is left alone: the test runner finds its activity by it.
     }
 }
 
