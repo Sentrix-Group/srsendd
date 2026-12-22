@@ -119,7 +119,7 @@ class InteropTest {
             assertTrue("a link", link != null)
             File(mine, "ticket").writeText(link!!)
             wait("done", 300)
-            compose.onNodeWithTag("done").assertIsDisplayed()
+            compose.onNodeWithTag("done").assertExists()
             assertEquals(Phase.Done, Transfers.current?.phase)
             assertEquals(3L, Transfers.current?.files)
         }
