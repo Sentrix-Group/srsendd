@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -328,6 +329,6 @@ fun tripPosition(): Float {
 @Composable
 fun FullWidth(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.width(600.dp).fillMaxSize()) { content() }
+        Box(Modifier.widthIn(max = 600.dp).fillMaxSize()) { content() }
     }
 }

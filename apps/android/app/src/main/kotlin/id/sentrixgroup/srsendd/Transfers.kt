@@ -16,7 +16,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /** One file the app will offer. [size] below zero marks an empty folder. */
-class Item(val path: String, val size: Long, val mtime: Long, val open: () -> Int)
+class Item(val path: String, val size: Long, val mtime: Long, val opener: () -> Int)
 
 /** What the person picked: a file, or a whole folder. */
 class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
@@ -232,7 +232,7 @@ object Transfers {
     private fun start(session: Session, list: List<Pick>, text: String?) {
         val items = list.flatMap { it.items }
         val opener = object : Native.Opener {
-            override fun open(index: Int): Int = items.getOrNull(index)?.open?.invoke() ?: -1
+            override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
         current = session
         session.handle = Native.startSend(
