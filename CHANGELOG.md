@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.020).
 - `SECURITY.md`: what to include, what to expect, scope.
 - `docs/devices.md`: systems, what tests each, and how a connection is made.
-- Web app: send files, a folder or a text from a browser tab (`/app/` opens on Send). The page shows a link, a QR code and `Path: relay`, reads the files piece by piece and must stay open until the receiver has them. One transfer is limited to 10 GiB and 1000 files; only up to 5 GiB has been tested (receiving, into private storage, hash verified). Tested from Chromium to the program and to Chromium, Firefox and WebKit.
+- Web app: send files, a folder or a text from a browser tab (`/app/` opens on Send). The page shows a link, a QR code and `Path: relay`, reads the files piece by piece and must stay open until the receiver has them. One transfer is limited to 5 GiB and 1000 files. Tested from Chromium to the program and to Chromium, Firefox and WebKit.
 - Web app: receive files in a browser tab, `/app/` and `/r/#ticket`, through a relay (Chrome and Edge save to disk; Firefox and Safari use private browser storage). The privacy policy has a section on it.
 - `srsendd send` and `srsendd recv`: files, folders and text over LAN and
   internet, resume after interruptions, BLAKE3 verification, JSON output.
@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The end-to-end tests wait up to 240 s per step instead of 120 s: the 10,500-file folder test is slow on Windows (noted in `docs/testing.md`).
 - Speed in the browser: the receiving side of the program and both sides of the page now ask for ChaCha20-Poly1305 first (a browser has no AES hardware, and AES in software was about 40% of the time of a receiving page). The key exchange is still X25519MLKEM768 first, and AES-128 stays in the list because QUIC protects its first packets with it. The page gets the same 8 MB stream window as the program (it had the 1.25 MB default), and a sender asks the receiver to answer every 8th packet instead of every second, which saves messages to the relay.
 - The page keeps what the two ends agreed in `data-negotiated` on the body, and tests check it.
 - Web app: private-storage folders that closed tabs left behind are deleted when the app starts; the folders of tabs still open are kept (Web Locks).

@@ -8,7 +8,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
@@ -415,6 +415,27 @@ async function accessibility(type, label) {
   }
 }
 
+// A page does not start a transfer that is over its limit (a sparse file, so
+// that it costs no disk).
+async function overTheLimit(type, label) {
+  const where = `${label} refuses more than 5 GiB`;
+  try {
+    const big = join(dir, "sparse.bin");
+    closeSync(openSync(big, "w"));
+    truncateSync(big, 6 * 1024 ** 3);
+    const { context, page } = await open(type, noPickers);
+    await page.goto(`${origin}/app/`);
+    await page.locator("#pick-files").setInputFiles(big);
+    await page.getByRole("button", { name: "Make a link" }).click();
+    await page.getByText("That is more than 5 GiB").waitFor({ timeout: 10_000 });
+    if ((await page.locator("input[readonly]").count()) !== 0) fail(where, "a link was made anyway");
+    else console.log(`ok   ${where}`);
+    await context.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+  }
+}
+
 async function badTicket(type, label) {
   const where = `${label} bad ticket`;
     try {
@@ -437,6 +458,7 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await badTicket(type, label);
   await sweepLeftovers(type, label);
   await accessibility(type, label);
+  if (type === chromium) await overTheLimit(type, label);
   await receiveThroughStorage(type, label);
   await decline(type, label);
   await text(type, label);
