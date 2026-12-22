@@ -39,7 +39,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handle(intent)
+        // A share is handled once, not again after a rotation.
+        if (savedInstanceState == null) handle(intent)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Screen(incoming)
@@ -69,8 +70,7 @@ class MainActivity : ComponentActivity() {
                 if (uris != null) Transfers.sendUris(this, uris)
             }
         }
-        // A share is handled once, not again after a rotation.
-        intent.action = Intent.ACTION_MAIN
+        // Not changed here: the test runner finds its activity by this intent.
     }
 
     private fun Intent.streamUri(): Uri? = IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
