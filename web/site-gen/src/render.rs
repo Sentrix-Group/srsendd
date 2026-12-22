@@ -8,6 +8,14 @@ const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 /// Segments of the progress bar in the hero card.
 const SEGMENTS: usize = 24;
 
+/// Where the site is published. Canonical links, language alternates, the
+/// sitemap and social previews need full URLs; the pages themselves link
+/// relatively.
+pub const SITE: &str = "https://srsendd.sentrixgroup.id/";
+
+/// The picture shown when a page is shared, 1200 by 630.
+pub const SOCIAL_IMAGE: &str = "assets/og.png";
+
 /// A language the site is published in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
@@ -43,6 +51,14 @@ impl Lang {
         match self {
             Lang::En => "./",
             Lang::Id => "../",
+        }
+    }
+
+    /// The `og:locale` value.
+    fn locale(self) -> &'static str {
+        match self {
+            Lang::En => "en_US",
+            Lang::Id => "id_ID",
         }
     }
 
@@ -88,17 +104,21 @@ fn heading(title: &str, lead: &str) -> String {
 }
 
 /// `root` leads back to the site root, `sub` is the page below a language directory.
-fn head(root: &str, sub: &str, title: &str, description: &str) -> String {
+fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> String {
     let alternates: String = Lang::ALL
         .iter()
         .map(|l| {
             format!(
-                "<link rel=\"alternate\" hreflang=\"{}\" href=\"{root}{}{sub}\">\n",
+                "<link rel=\"alternate\" hreflang=\"{}\" href=\"{SITE}{}{sub}\">\n",
                 l.code(),
                 l.dir()
             )
         })
         .collect();
+    let url = format!("{SITE}{}{sub}", lang.dir());
+    let image = format!("{SITE}{SOCIAL_IMAGE}");
+    let locale = lang.locale();
+    let other_locale = lang.other().locale();
     format!(
         r#"<head>
 <meta charset="utf-8">
@@ -106,10 +126,31 @@ fn head(root: &str, sub: &str, title: &str, description: &str) -> String {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>{title}</title>
 <meta name="description" content="{description}">
+<link rel="canonical" href="{url}">
+<link rel="icon" href="{root}favicon.ico" sizes="48x48">
 <link rel="icon" href="{root}assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
-{alternates}<link rel="alternate" hreflang="x-default" href="{root}{sub}">
+{alternates}<link rel="alternate" hreflang="x-default" href="{SITE}{sub}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="srsendd">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{description}">
+<meta property="og:url" content="{url}">
+<meta property="og:locale" content="{locale}">
+<meta property="og:locale:alternate" content="{other_locale}">
+<meta property="og:image" content="{image}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{title}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{description}">
+<meta name="twitter:image" content="{image}">
+<meta name="twitter:image:alt" content="{title}">
+<link rel="preload" href="{root}assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{root}assets/fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script src="{root}assets/theme-init.js"></script>
 <link rel="stylesheet" href="{root}assets/tokens.css">
 <link rel="stylesheet" href="{root}assets/site.css">
@@ -494,7 +535,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
 </html>
 "##,
         code = lang.code(),
-        head = head(lang.root(), "", &c.meta.title, &c.meta.description),
+        head = head(lang, lang.root(), "", &c.meta.title, &c.meta.description),
         skip = esc(&c.nav.skip),
         header = header(lang, c),
         hero = hero(c),
@@ -555,6 +596,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
 "##,
         code = lang.code(),
         head = head(
+            lang,
             &root,
             "privacy/",
             &format!("{} · srsendd", p.title),
