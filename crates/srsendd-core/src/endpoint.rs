@@ -49,6 +49,70 @@ impl Default for Network {
     }
 }
 
+/// A way for a front end to say that the network changed (Wi-Fi to mobile
+/// data, a new address). iroh sees that by itself on most systems, not on
+/// Android, where only the platform's connectivity callback knows.
+#[derive(Debug, Clone)]
+pub struct NetworkChanges(Arc<tokio::sync::watch::Sender<u64>>);
+
+impl NetworkChanges {
+    /// A hook nobody has used yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self(Arc::new(tokio::sync::watch::channel(0).0))
+    }
+
+    /// Tells every transfer that holds this hook that the network changed.
+    pub fn changed(&self) {
+        self.0.send_modify(|n| *n = n.wrapping_add(1));
+    }
+}
+
+impl Default for NetworkChanges {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Passes network changes to an endpoint until dropped.
+pub(crate) struct Follow(Option<tokio::task::JoinHandle<()>>);
+
+impl Drop for Follow {
+    fn drop(&mut self) {
+        if let Some(task) = self.0.take() {
+            task.abort();
+        }
+    }
+}
+
+/// Tells `ep` about every change the front end reports.
+pub(crate) fn follow(ep: &Endpoint, changes: Option<&NetworkChanges>) -> Follow {
+    let Some(changes) = changes else {
+        return Follow(None);
+    };
+    let mut seen = changes.0.subscribe();
+    let ep = ep.clone();
+    Follow(Some(tokio::spawn(async move {
+        while seen.changed().await.is_ok() {
+            ep.network_change().await;
+        }
+    })))
+}
+
+/// Whether an address is on a network of this device's own (a home or office
+/// network, a hotspot, a link-local address) and not on the internet.
+pub(crate) fn is_local(addr: &std::net::IpAddr) -> bool {
+    match addr {
+        std::net::IpAddr::V4(a) => a.is_private() || a.is_link_local() || a.is_loopback(),
+        std::net::IpAddr::V6(a) => {
+            let first = a.segments()[0];
+            a.is_loopback()
+                || (first & 0xfe00) == 0xfc00 // unique local, fc00::/7
+                || (first & 0xffc0) == 0xfe80 // link local, fe80::/10
+        }
+    }
+}
+
 /// Per-stream receive window. The QUIC default limits throughput as soon as the
 /// round trip is long.
 const STREAM_WINDOW: u32 = 8_000_000;
@@ -323,10 +387,19 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
             Path::Direct
         }
     };
+    // The route, and for a direct one whether it stays on a local network.
+    let report = move |addr: &TransportAddr, events: &Sink| {
+        let _ = events.send(Event::Path(kind(addr)));
+        if let TransportAddr::Ip(ip) = addr {
+            let _ = events.send(Event::PeerNetwork {
+                local: is_local(&ip.ip()),
+            });
+        }
+    };
     let mut last = None;
     if let Some(p) = conn.paths().iter().find(|p| p.is_selected()) {
         last = Some(kind(p.remote_addr()));
-        let _ = events.send(Event::Path(kind(p.remote_addr())));
+        report(p.remote_addr(), &events);
     }
     tokio::spawn(async move {
         while let Some(change) = changes.next().await {
@@ -334,7 +407,7 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
                 && last != Some(kind(&remote_addr))
             {
                 last = Some(kind(&remote_addr));
-                let _ = events.send(Event::Path(kind(&remote_addr)));
+                report(&remote_addr, &events);
             }
         }
     })
@@ -485,24 +558,37 @@ mod tests {
 
     /// A running receiver of a ticket, and what it reports.
     struct Receiving {
+        out: std::path::PathBuf,
         done: tokio::task::JoinHandle<Result<Done, Error>>,
         events: mpsc::UnboundedReceiver<Event>,
         stop: watch::Sender<bool>,
     }
 
     fn receiving(relays: Relays, ticket: String) -> Receiving {
-        let dir = std::env::temp_dir().join(format!("srsendd-core-{}", std::process::id()));
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "srsendd-core-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        let out = dir.join("out");
         let config = ReceiveConfig {
             ticket,
-            out: dir.join("out"),
+            out: out.clone(),
             data: dir.join("data"),
             relay: Relay::Default,
             network: Network::default(),
+            changes: None,
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
         let done = tokio::spawn(receive_on(relays, config, sink, stopped));
-        Receiving { done, events, stop }
+        Receiving {
+            out,
+            done,
+            events,
+            stop,
+        }
     }
 
     /// A running sender of a text.
@@ -525,6 +611,7 @@ mod tests {
             relay: Relay::Default,
             port,
             network: Network::default(),
+            changes: None,
         };
         let (sink, mut events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -604,6 +691,133 @@ mod tests {
         println!("received after {:?}, {waited} repeats", start.elapsed());
         receiver.done.await.unwrap().unwrap();
         sender.done.await.unwrap().unwrap();
+    }
+
+    /// Files that a front end lists itself: opened when their turn comes, not
+    /// before the receiver accepted, and once each.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn listed_items_are_opened_lazily_and_arrive() {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+        use crate::send::{ContentItem, Opener};
+
+        let dir = std::env::temp_dir().join(format!("srsendd-items-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let opened = Arc::new(AtomicUsize::new(0));
+        let mut items = Vec::new();
+        let mut expected = Vec::new();
+        for (name, body) in [
+            ("a.txt", "alpha".as_bytes().to_vec()),
+            ("sub dir/b \u{e9}.bin", vec![7u8; 5_000_000]),
+            ("sub dir/deep/c.txt", Vec::new()),
+        ] {
+            let local = dir.join(format!("f{}", expected.len()));
+            std::fs::File::create(&local)
+                .unwrap()
+                .write_all(&body)
+                .unwrap();
+            let counter = opened.clone();
+            items.push(ContentItem::File {
+                path: name.to_string(),
+                size: body.len() as u64,
+                mtime: 1_700_000_000,
+                open: Opener::new(move || {
+                    counter.fetch_add(1, SeqCst);
+                    std::fs::File::open(&local)
+                }),
+            });
+            expected.push((name, body));
+        }
+        items.push(ContentItem::Folder {
+            path: "empty".to_string(),
+        });
+
+        let (_up, url) = relay_server().await;
+        let changes = NetworkChanges::new();
+        let config = SendConfig {
+            content: Content::Items(items),
+            relay: Relay::Default,
+            port: None,
+            network: Network::default(),
+            changes: Some(changes.clone()),
+        };
+        let (sink, mut sent) = mpsc::unbounded_channel();
+        let (_stop, stopped) = watch::channel(false);
+        let sender = tokio::spawn(send_on(relay_only(&[&url]), config, sink, stopped));
+        let ticket = loop {
+            if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
+                break ticket;
+            }
+        };
+        assert_eq!(opened.load(SeqCst), 0, "nothing is opened for the offer");
+
+        let mut receiver = receiving(relay_only(&[&url]), ticket);
+        let receiver_out = receiver.out.clone();
+        while let Some(event) = receiver.events.recv().await {
+            if let Event::Offer { reply, summary } = event {
+                assert_eq!(summary.files, 3);
+                assert_eq!(opened.load(SeqCst), 0, "nothing is opened before Accept");
+                reply.send(true).unwrap();
+                // A report of a changed network in the middle is harmless.
+                changes.changed();
+            }
+        }
+        let done = receiver.done.await.unwrap().unwrap();
+        sender.await.unwrap().unwrap();
+        assert_eq!(done.files, 3);
+        assert_eq!(opened.load(SeqCst), 3, "each file is opened once");
+        let out = receiver_out;
+        for (name, body) in expected {
+            assert_eq!(std::fs::read(out.join(name)).unwrap(), body, "{name}");
+        }
+        assert!(out.join("empty").is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn listed_items_follow_the_same_name_rules() {
+        use crate::send::{ContentItem, Opener};
+
+        for bad in ["../x", "/abs", "a//b", "a/./b", "", "con\u{0}trol", "a\\b"] {
+            let item = ContentItem::File {
+                path: bad.to_string(),
+                size: 0,
+                mtime: 0,
+                open: Opener::new(|| panic!("must not be opened")),
+            };
+            let source = crate::source::items(vec![item]);
+            assert!(source.is_err(), "{bad:?} was accepted");
+        }
+        assert!(crate::source::items(Vec::new()).is_err(), "nothing to send");
+    }
+
+    #[test]
+    fn local_addresses_are_told_from_the_internet() {
+        let local = |s: &str| is_local(&s.parse().unwrap());
+        for yes in [
+            "192.168.1.5",
+            "10.0.0.2",
+            "172.16.4.4",
+            "172.31.255.1",
+            "169.254.1.1",
+            "127.0.0.1",
+            "fd00::1",
+            "fe80::1",
+            "::1",
+        ] {
+            assert!(local(yes), "{yes}");
+        }
+        for no in [
+            "8.8.8.8",
+            "172.32.0.1",
+            "100.64.0.1",
+            "203.0.113.9",
+            "2001:db8::1",
+            "2a00:1450::1",
+        ] {
+            assert!(!local(no), "{no}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

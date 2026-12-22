@@ -15,12 +15,12 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::endpoint::{self, Network, Relay, Relays};
+use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
 use crate::inbound::{Gate, plausible};
 use crate::sink::at;
-use crate::source::{self, Entry, Source};
+use crate::source::{self, Entry, Local, Source};
 use crate::wire::{self, close};
 
 /// What to send.
@@ -30,6 +30,54 @@ pub enum Content {
     Paths(Vec<PathBuf>),
     /// A text message.
     Text(String),
+    /// Files and folders that the front end lists itself, for platforms where
+    /// a picker gives handles and not paths (Android). The names follow the
+    /// same rules as a walked folder.
+    Items(Vec<ContentItem>),
+}
+
+/// Gives the open file of an item when it is read. It is called once per
+/// attempt to send the file, on a blocking thread.
+#[derive(Clone)]
+pub struct Opener(Arc<dyn Fn() -> std::io::Result<File> + Send + Sync>);
+
+impl Opener {
+    /// Wraps a function that opens the file.
+    pub fn new(open: impl Fn() -> std::io::Result<File> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(open))
+    }
+
+    pub(crate) fn open(&self) -> std::io::Result<File> {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for Opener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Opener")
+    }
+}
+
+/// One item of [`Content::Items`].
+#[derive(Debug, Clone)]
+pub enum ContentItem {
+    /// A file. `path` is relative and uses `/`; `size` must be what the opened
+    /// file holds, or the file counts as changed.
+    File {
+        /// Relative path.
+        path: String,
+        /// Size in bytes.
+        size: u64,
+        /// Modification time, seconds since 1970, or 0.
+        mtime: u64,
+        /// Opens the file.
+        open: Opener,
+    },
+    /// An empty folder. Folders with files in them are implied by the paths.
+    Folder {
+        /// Relative path.
+        path: String,
+    },
 }
 
 /// Settings of a sender.
@@ -43,6 +91,9 @@ pub struct SendConfig {
     pub port: Option<u16>,
     /// Local discovery and port mapping.
     pub network: Network,
+    /// Where a front end reports that the network changed, if it cannot be seen
+    /// from here (Android).
+    pub changes: Option<NetworkChanges>,
 }
 
 /// How long a sender waits for a receiver that went away mid transfer.
@@ -94,6 +145,7 @@ pub(crate) async fn send_on(
     let source = tokio::task::spawn_blocking(move || match content {
         Content::Paths(p) => source::paths(&p),
         Content::Text(t) => source::text(t),
+        Content::Items(i) => source::items(i),
     })
     .await
     .map_err(|e| failed("cannot read the files", e))??;
@@ -105,6 +157,7 @@ pub(crate) async fn send_on(
     let entries = Arc::new(entries);
 
     let ep = endpoint::listen(&relays, config.port, &events).await?;
+    let _follow = endpoint::follow(&ep, config.changes.as_ref());
     let ticket = crate::ticket::encode(endpoint::address(&ep, &relays));
     let _ = events.send(Event::Ticket { ticket, summary });
 
@@ -459,11 +512,22 @@ fn read_files(
             continue;
         }
         let changed = |e: std::io::Error| failed(&format!("{path} changed or cannot be read"), e);
-        let meta = std::fs::symlink_metadata(&entry.local).map_err(changed)?;
-        if !meta.is_file() || meta.len() != *size {
-            return Err(Error::Failed(format!("{path} changed while sending")));
-        }
-        let file = File::open(&entry.local).map_err(changed)?;
+        let file = match &entry.local {
+            Local::Path(local) => {
+                let meta = std::fs::symlink_metadata(local).map_err(changed)?;
+                if !meta.is_file() || meta.len() != *size {
+                    return Err(Error::Failed(format!("{path} changed while sending")));
+                }
+                File::open(local).map_err(changed)?
+            }
+            Local::Open(opener) => {
+                let file = opener.open().map_err(changed)?;
+                if file.metadata().map_err(changed)?.len() != *size {
+                    return Err(Error::Failed(format!("{path} changed while sending")));
+                }
+                file
+            }
+        };
         let read = |index: u64| -> Result<Vec<u8>, Error> {
             let mut buf = vec![0; chunk_len(*size, index)];
             at::read_exact(&file, &mut buf, index * CHUNK as u64).map_err(changed)?;
@@ -495,4 +559,29 @@ fn read_files(
         put!(Piece::FileEnd(index as u32, root.finish()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::Local;
+
+    /// A listed file whose size is not what it was said to be is not sent.
+    #[test]
+    fn a_listed_file_that_changed_size_is_reported() {
+        let local = std::env::temp_dir().join(format!("srsendd-short-{}", std::process::id()));
+        std::fs::write(&local, b"four").unwrap();
+        let entry = Entry {
+            item: Item::File {
+                path: srsendd_proto::name::path("f.txt").unwrap(),
+                size: 10, // more than the file holds
+                mtime: 0,
+                ext: srsendd_proto::msg::Ext::new(),
+            },
+            local: Local::Open(Opener::new(move || File::open(&local))),
+        };
+        let (out, _kept) = mpsc::channel(4);
+        let error = read_files(&[entry], &[None], &out).unwrap_err().to_string();
+        assert!(error.contains("changed while sending"), "{error}");
+    }
 }

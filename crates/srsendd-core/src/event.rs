@@ -122,6 +122,13 @@ pub enum Event {
     },
     /// The route changed.
     Path(Path),
+    /// Sent after a direct [`Event::Path`]: whether the other device's address
+    /// is on a local network (Wi-Fi, hotspot) or on the internet. The command
+    /// line ignores it.
+    PeerNetwork {
+        /// Whether the address is private or link-local.
+        local: bool,
+    },
     /// Bytes done so far, out of the total.
     Progress {
         /// Done.

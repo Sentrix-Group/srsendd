@@ -229,6 +229,8 @@ impl Ui {
                     self.out(&format!("Path: {}", path_word(Some(path))));
                 }
             }
+            // For app front ends: the command line shows the route only.
+            Event::PeerNetwork { .. } => {}
             Event::Progress { done, total } => self.progress(done, total),
             Event::Waiting { attempt } => {
                 if self.json {

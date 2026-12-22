@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
 - Project skeleton: workspace, crate stubs, documentation and CI.
 - `srsendd-wasm`: the first piece of the browser engine. It binds a relay-only endpoint; CI builds it for `wasm32-unknown-unknown` and checks that ML-KEM is in the build and that no native networking crate is.
 - Website in `web/`, in English and Indonesian.

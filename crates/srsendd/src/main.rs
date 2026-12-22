@@ -162,6 +162,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 relay,
                 port,
                 network,
+                changes: None,
             };
             tokio::spawn(srsendd_core::send(config, events, stopped.clone()))
         }
@@ -181,6 +182,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 data,
                 relay,
                 network,
+                changes: None,
             };
             tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
         }
