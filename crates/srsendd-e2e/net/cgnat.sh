@@ -6,7 +6,7 @@
 # host. It starts containers on internal docker networks, which have no internet,
 # and removes them at the end.
 #
-#   cargo build -p srsendd -p srsendd-core --example test_relay
+#   cargo build -p srsendd && cargo build -p srsendd-core --example test_relay
 #   crates/srsendd-e2e/net/cgnat.sh
 set -u
 cd "$(dirname "$0")/../../.."
