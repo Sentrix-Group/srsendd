@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">srsendd</string>
+
+    <string name="home_title">Mau kirim apa?</string>
+    <string name="home_text">Langsung ke perangkat lain. Tanpa akun, file tidak disimpan di server.</string>
+    <string name="pick_files">Pilih file</string>
+    <string name="photos_videos">Foto dan video</string>
+    <string name="folder">Folder</string>
+    <string name="text">Teks</string>
+    <string name="tab_send">Kirim</string>
+    <string name="tab_receive">Terima</string>
+    <string name="main_navigation">Utama</string>
+    <string name="back">Kembali</string>
+    <string name="loading">Membaca file…</string>
+
+    <string name="check_title">Cek dulu</string>
+    <string name="add_file">+ Tambah file</string>
+    <string name="total">Total</string>
+    <string name="make_link">Buat QR dan link</string>
+    <string name="remove_item">Hapus %1$s</string>
+    <string name="text_title">Kirim teks</string>
+    <string name="text_label">Teks yang dikirim</string>
+
+    <string name="waiting_title">Siap dikirim</string>
+    <string name="waiting">Menunggu penerima</string>
+    <string name="waiting_hint">Scan kode ini atau kirim linknya. Bisa dibuka di browser, tanpa aplikasi.</string>
+    <string name="faster_wifi">Lebih cepat kalau satu WiFi.</string>
+    <string name="copy_link">Salin link</string>
+    <string name="copied">Tersalin</string>
+    <string name="share">Bagikan</string>
+    <string name="share_chooser">Bagikan link</string>
+    <string name="keep_open">Aplikasi tetap jalan di background.</string>
+    <string name="qr_description">Kode QR berisi link transfer ini</string>
+    <string name="preparing">Menyiapkan…</string>
+
+    <string name="receive_title">Terima</string>
+    <string name="scan_hint">Arahkan ke QR pengirim</string>
+    <string name="paste_label">Atau tempel link</string>
+    <string name="open">Buka</string>
+    <string name="link_hint">https://…</string>
+    <string name="camera_view">Kamera. Arahkan ke kode QR pengirim.</string>
+
+    <string name="offer_title">Kiriman masuk</string>
+    <string name="offer_question">Terima %1$s?</string>
+    <string name="offer_note">Masuk ke %1$s. Terima hanya dari orang yang kamu kenal.</string>
+    <string name="decline">Tolak</string>
+    <string name="accept">Terima</string>
+    <string name="more_items">dan %1$d lagi</string>
+    <plurals name="files">
+        <item quantity="other">%d file</item>
+    </plurals>
+    <string name="one_text">1 teks</string>
+
+    <string name="receiving">Menerima</string>
+    <string name="sending">Mengirim</string>
+    <string name="cancel">Batalkan</string>
+    <string name="speed">%1$s/dtk</string>
+    <string name="time_left_seconds">sisa %1$d detik</string>
+    <string name="time_left_minutes">sisa %1$d menit</string>
+    <string name="time_left_hours">sisa %1$d jam %2$d menit</string>
+    <string name="progress_description">Kemajuan</string>
+    <string name="log_connecting">menyambung</string>
+    <string name="log_ok">ok</string>
+    <string name="log_via">lewat</string>
+    <string name="log_resumed">lanjut dari %1$s</string>
+    <string name="log_text">teks</string>
+    <string name="route_wifi">WiFi</string>
+    <string name="route_internet">internet</string>
+    <string name="route_relay">relay</string>
+
+    <string name="lost_bar">Terputus</string>
+    <string name="lost_title">Koneksi putus</string>
+    <string name="lost_text">Yang sudah masuk aman, jadi tidak mulai dari nol.</string>
+    <string name="stopped_at">Berhenti di %1$d%%</string>
+    <string name="reconnecting">menyambung lagi, percobaan %1$d</string>
+    <string name="reconnect_now">Sambungkan sekarang</string>
+
+    <string name="done_bar">Selesai</string>
+    <string name="done_received">Diterima utuh</string>
+    <string name="done_received_text">Sudah dicek, isinya sama persis.</string>
+    <string name="done_sent">Terkirim</string>
+    <string name="done_sent_text">Penerima sudah menyimpan semuanya.</string>
+    <string name="fact_contents">Isi</string>
+    <string name="fact_size">Ukuran</string>
+    <string name="fact_location">Lokasi</string>
+    <string name="fact_via">Lewat</string>
+    <string name="copy_text">Salin teks</string>
+    <string name="text_received">Teks diterima</string>
+    <string name="open_file">Buka file</string>
+    <string name="finish">Selesai</string>
+    <string name="no_app_for_file">Tidak ada aplikasi yang bisa membuka file ini.</string>
+    <string name="publishing">Menyimpan ke Download…</string>
+
+    <string name="close">Tutup</string>
+    <string name="try_again">Coba lagi</string>
+    <string name="expired_title">Link sudah tidak berlaku</string>
+    <string name="expired_text">Pengirim sudah menutup kirimannya. Minta link atau QR yang baru.</string>
+    <string name="scan_again">Scan lagi</string>
+    <string name="full_title">Penyimpanan tidak cukup</string>
+    <string name="full_text">Butuh %1$s, sisa %2$s. Hapus beberapa file dulu, lalu coba lagi.</string>
+    <string name="declined_title">Penerima menolak</string>
+    <string name="declined_text">Tidak ada file yang terkirim.</string>
+    <string name="send_again">Kirim lagi</string>
+    <string name="camera_title">Kamera belum diizinkan</string>
+    <string name="camera_text">Izinkan kamera untuk scan QR. Bisa juga tempel link tanpa kamera.</string>
+    <string name="open_settings">Buka pengaturan</string>
+    <string name="paste_link">Tempel link</string>
+    <string name="notfound_title">Perangkat tidak ketemu</string>
+    <string name="notfound_text">Sambungkan dua HP ke WiFi yang sama. Tidak ada WiFi? Nyalakan hotspot di satu HP, lalu sambungkan HP lainnya.</string>
+    <string name="cancelled_title">Dibatalkan</string>
+    <string name="cancelled_text">Pihak lain menghentikan transfer.</string>
+    <string name="damaged_title">Isi tidak cocok</string>
+    <string name="damaged_text">Ada file yang datang rusak dan tidak disimpan. Coba lagi.</string>
+    <string name="failed_title">Transfer gagal</string>
+    <string name="failed_text">Ada yang salah. Coba lagi.</string>
+    <string name="bad_link_title">Bukan link srsendd</string>
+    <string name="bad_link_text">Tempel seluruh link dari pengirim.</string>
+    <string name="detail">Detail</string>
+
+    <string name="cancel_question">Batalkan kiriman?</string>
+    <string name="cancel_text">Transfer akan berhenti di %1$d%%.</string>
+    <string name="keep_going">Lanjutkan</string>
+    <string name="yes_cancel">Ya, batalkan</string>
+
+    <string name="channel_name">Transfer</string>
+    <string name="channel_description">Kemajuan file yang kamu kirim atau terima</string>
+    <string name="notification_receiving">Menerima %1$s</string>
+    <string name="notification_sending">Mengirim %1$s</string>
+    <string name="notification_waiting">Menunggu penerima</string>
+    <string name="notification_open">Buka</string>
+    <string name="notification_cancel">Batalkan</string>
+    <string name="notification_timeout">Dihentikan Android setelah transfer panjang. Yang sudah masuk tetap tersimpan.</string>
+</resources>

@@ -160,9 +160,9 @@ jobs:
             mkdir -p "apps/android/app/src/main/jniLibs/$abi"
             cp "target/$triple/release/libsrsendd_android.so" "apps/android/app/src/main/jniLibs/$abi/"
           done
-      - name: Build the debug APK and the test APK, and lint
+      - name: Unit tests, the debug APK, the test APK and lint
         working-directory: apps/android
-        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest lintDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
       - name: Every native library fits 16 KB pages
         run: |
           readelf="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
@@ -195,6 +195,7 @@ jobs:
             apps/android/app/build/outputs/apk/debug/app-debug.apk
             apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             apps/android/scripts/interop.sh
+            apps/android/scripts/device-tests.sh
             target/release/srsendd
           if-no-files-found: error
           retention-days: 3
@@ -221,12 +222,20 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
+          profile: pixel_5
           disable-animations: true
           script: |
-            chmod +x target/release/srsendd apps/android/scripts/interop.sh
+            chmod +x target/release/srsendd apps/android/scripts/interop.sh apps/android/scripts/device-tests.sh
             adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
             adb install -r apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             apps/android/scripts/interop.sh target/release/srsendd 200
+            apps/android/scripts/device-tests.sh screens-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-screens-api${{ matrix.api }}
+          path: screens-out
+          if-no-files-found: warn
 
   browser-interop:
     runs-on: ubuntu-latest
