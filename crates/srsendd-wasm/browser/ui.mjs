@@ -36,9 +36,11 @@ children.push(relay);
 await new Promise((resolve) => relay.stdout.on("data", (d) => String(d).includes("up") && resolve()));
 
 let senders = 0;
-async function sender(list) {
+const sender = (list) => startSender(list.map((f) => f.path));
+
+async function startSender(args) {
   const n = ++senders;
-  const child = spawn(srsendd, ["--relay", "http://127.0.0.1:3340", "send", ...list.map((f) => f.path)], {
+  const child = spawn(srsendd, ["--relay", "http://127.0.0.1:3340", "send", ...args], {
     env: { ...process.env, SRSENDD_DATA_DIR: join(dir, `data${n}`), NO_COLOR: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -217,6 +219,27 @@ async function decline(type, label) {
   }
 }
 
+async function text(type, label) {
+  const where = `${label} text message`;
+  const body = "hello from the program: \u00e9\u4e16\u754c";
+  try {
+    const s = await startSender(["--text", body]);
+    const { context, page, problems } = await open(type, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await page.getByText("VERIFIED").waitFor({ timeout: 60_000 });
+    const shown = await page.locator("pre.text").innerText();
+    if (shown !== body) fail(where, `shown ${JSON.stringify(shown)}`);
+    else console.log(`ok   ${where}`);
+    if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
 async function badTicket(type, label) {
   const where = `${label} bad ticket`;
     try {
@@ -238,6 +261,7 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await badTicket(type, label);
   await receiveThroughStorage(type, label);
   await decline(type, label);
+  await text(type, label);
 }
 await receiveIntoFolder(chromium, "chromium");
 server.close();

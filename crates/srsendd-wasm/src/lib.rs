@@ -249,6 +249,42 @@ impl Receiver {
     /// does not match. A file whose `end` was not called is not verified.
     pub async fn receive(mut self, sink: Sink) -> Result<f64, JsError> {
         write(&mut self.tx, &Control::Accept { ext: Ext::new() }).await?;
+        // A text message travels in the offer itself: the sender opens no data
+        // stream for it, so there is nothing to wait for.
+        if matches!(self.offer.items.first(), Some(Item::Text { .. })) {
+            let moved = self.offer.total_bytes;
+            self.finish().await;
+            return Ok(moved as f64);
+        }
+        match self.files(&sink).await {
+            Ok(moved) => {
+                self.finish().await;
+                Ok(moved)
+            }
+            Err(e) => {
+                // Tell the sender it was not the connection that failed.
+                let cancel = Control::Cancel {
+                    reason: msg::reason::FAILED,
+                    ext: Ext::new(),
+                };
+                let _ = write(&mut self.tx, &cancel).await;
+                let _ = self.tx.finish();
+                let _ = n0_future::time::timeout(Duration::from_secs(3), self.conn.closed()).await;
+                self.endpoint.close().await;
+                Err(e)
+            }
+        }
+    }
+
+    /// Says it is done and closes. The data is safe; telling is best effort.
+    async fn finish(&mut self) {
+        let _ = write(&mut self.tx, &Control::Complete { ext: Ext::new() }).await;
+        let _ = self.tx.finish();
+        let _ = n0_future::time::timeout(Duration::from_secs(3), self.conn.closed()).await;
+        self.endpoint.close().await;
+    }
+
+    async fn files(&mut self, sink: &Sink) -> Result<f64, JsError> {
         let mut stream = self
             .conn
             .accept_uni()
@@ -313,10 +349,6 @@ impl Receiver {
         if !files {
             return Err(fail("the sender left files out"));
         }
-        write(&mut self.tx, &Control::Complete { ext: Ext::new() }).await?;
-        let _ = self.tx.finish();
-        let _ = n0_future::time::timeout(Duration::from_secs(3), self.conn.closed()).await;
-        self.endpoint.close().await;
         Ok(moved as f64)
     }
 }
