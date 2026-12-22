@@ -1,0 +1,362 @@
+//! The sending half of `srsendd/1` for a browser tab.
+//!
+//! The page chooses the files; the engine reads them through a [`Source`] one
+//! chunk at a time, so a file is never held whole in memory. The tab must stay
+//! open: it is the sender.
+
+use std::time::Duration;
+
+use iroh::endpoint::{Connection, presets};
+use iroh::{Endpoint, RelayMode, RelayUrl};
+use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+use js_sys::{Array, Reflect, Uint8Array};
+use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
+use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
+use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
+use srsendd_proto::ticket::wrap;
+use wasm_bindgen::prelude::*;
+
+use crate::{fail, read, write};
+
+/// How long a receiver gets to finish the handshake.
+const HANDSHAKE: Duration = Duration::from_secs(15);
+/// How long to wait for a relay to take the endpoint in.
+const ONLINE: Duration = Duration::from_secs(20);
+/// Offered items at most per frame, which keeps a frame under the limit.
+const PER_FRAME: usize = 64;
+
+#[wasm_bindgen]
+extern "C" {
+    /// The page's files.
+    pub type Source;
+
+    /// `length` bytes of file `index` from `offset`, as a `Uint8Array`.
+    #[wasm_bindgen(method, catch)]
+    async fn read(this: &Source, index: u32, offset: f64, length: u32) -> Result<JsValue, JsValue>;
+
+    /// What happens, for the screen.
+    pub type Events;
+
+    /// `kind` is `connected`, `accepted`, `progress` (with the bytes sent so
+    /// far) or `retry` (the receiver went away and may come back; `note` says
+    /// why).
+    #[wasm_bindgen(method)]
+    fn event(this: &Events, kind: &str, bytes: f64, note: &str);
+}
+
+fn get(object: &JsValue, key: &str) -> JsValue {
+    Reflect::get(object, &JsValue::from_str(key)).unwrap_or(JsValue::UNDEFINED)
+}
+
+/// One transfer, waiting for a receiver.
+#[wasm_bindgen]
+pub struct Sender {
+    endpoint: Endpoint,
+    items: Vec<Item>,
+    ticket: String,
+}
+
+#[wasm_bindgen]
+impl Sender {
+    /// Opens an endpoint on `relays` (URLs), and prepares the offer from
+    /// `items`: objects `{kind: "file", path, size, mtime}` or
+    /// `{kind: "text", body}`. A text offer is one text item and nothing else.
+    ///
+    /// # Errors
+    ///
+    /// When a relay address or an item is not valid, or no relay takes the
+    /// endpoint in.
+    pub async fn start(relays: Array, items: Array) -> Result<Sender, JsError> {
+        let mut urls = Vec::new();
+        for relay in relays.iter() {
+            let text = relay
+                .as_string()
+                .ok_or_else(|| fail("a relay is not text"))?;
+            let url: RelayUrl = text
+                .parse()
+                .map_err(|e| fail(format!("bad relay address: {e}")))?;
+            urls.push(url);
+        }
+        if urls.is_empty() {
+            return Err(fail("no relay given"));
+        }
+        let mut offer = Vec::new();
+        for item in items.iter() {
+            let kind = get(&item, "kind").as_string().unwrap_or_default();
+            offer.push(match kind.as_str() {
+                "file" => Item::File {
+                    path: get(&item, "path")
+                        .as_string()
+                        .ok_or_else(|| fail("a file has no name"))?,
+                    size: get(&item, "size")
+                        .as_f64()
+                        .filter(|s| s.is_finite() && *s >= 0.0)
+                        .ok_or_else(|| fail("a file has no size"))?
+                        as u64,
+                    mtime: get(&item, "mtime").as_f64().unwrap_or(0.0).max(0.0) as u64 / 1000,
+                    ext: Ext::new(),
+                },
+                "text" => Item::Text {
+                    body: get(&item, "body")
+                        .as_string()
+                        .ok_or_else(|| fail("a text has no body"))?,
+                    ext: Ext::new(),
+                },
+                _ => return Err(fail("an item is neither a file nor a text")),
+            });
+        }
+        if offer.is_empty() {
+            return Err(fail("nothing to send"));
+        }
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Custom(urls.iter().cloned().collect()))
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .map_err(|e| fail(format!("cannot start: {e}")))?;
+        n0_future::time::timeout(ONLINE, endpoint.online())
+            .await
+            .map_err(|_| fail("no relay answered"))?;
+        // Like the program: the ticket names all of ours, so the receiver
+        // finds the sender on whichever one it listens on.
+        let addr = urls.iter().fold(endpoint.addr(), |addr, url| {
+            addr.with_relay_url(url.clone())
+        });
+        let ticket = wrap(&Ticket::encode_string(&EndpointTicket::new(addr)));
+        Ok(Sender {
+            endpoint,
+            items: offer,
+            ticket,
+        })
+    }
+
+    /// The ticket to give to the receiver.
+    pub fn ticket(&self) -> String {
+        self.ticket.clone()
+    }
+
+    /// Waits for a receiver and sends the offer to it, then what it accepts.
+    /// Returns when the receiver has verified everything, or fails when it
+    /// declines or the data does not match.
+    ///
+    /// # Errors
+    ///
+    /// When the receiver declines or cannot verify the data, a file cannot be
+    /// read, or the endpoint closes.
+    pub async fn serve(self, source: Source, events: Events) -> Result<f64, JsError> {
+        let result = loop {
+            let Some(incoming) = self.endpoint.accept().await else {
+                break Err(fail("the network endpoint closed"));
+            };
+            let attempt = async {
+                let conn = n0_future::time::timeout(HANDSHAKE, async { incoming.await })
+                    .await
+                    .map_err(|_| Stop::Retry(fail("handshake timed out")))?
+                    .map_err(|e| Stop::Retry(fail(format!("connection lost: {e}"))))?;
+                events.event("connected", 0.0, "");
+                let done = self.session(&conn, &source, &events).await;
+                conn.close(0u32.into(), b"");
+                done
+            }
+            .await;
+            match attempt {
+                Ok(moved) => break Ok(moved),
+                // The receiver said no, or the data did not verify: final.
+                Err(Stop::Final(e)) => break Err(e),
+                // The receiver may come back.
+                Err(Stop::Retry(e)) => {
+                    let note = get(&JsValue::from(e), "message").as_string();
+                    events.event("retry", 0.0, &note.unwrap_or_default());
+                }
+            }
+        };
+        self.endpoint.close().await;
+        result
+    }
+
+    async fn session(
+        &self,
+        conn: &Connection,
+        source: &Source,
+        events: &Events,
+    ) -> Result<f64, Stop> {
+        let retry = |e: JsError| Stop::Retry(e);
+        let (mut tx, mut rx) = n0_future::time::timeout(HANDSHAKE, conn.accept_bi())
+            .await
+            .map_err(|_| Stop::Retry(fail("the receiver opened no stream")))?
+            .map_err(|e| Stop::Retry(fail(format!("connection lost: {e}"))))?;
+        match read(&mut rx).await.map_err(retry)?.0 {
+            Control::Hello { version, .. } if version == VERSION => {}
+            Control::Hello { version, .. } => {
+                return Err(Stop::Final(fail(format!(
+                    "the receiver runs another srsendd (protocol {version}, this page {VERSION})"
+                ))));
+            }
+            _ => return Err(Stop::Retry(fail("the receiver did not greet us"))),
+        }
+        write(
+            &mut tx,
+            &Control::Hello {
+                version: VERSION,
+                ext: Ext::new(),
+            },
+        )
+        .await
+        .map_err(retry)?;
+        let total: u64 = self.items.iter().map(Item::size).sum();
+        write(
+            &mut tx,
+            &Control::Offer {
+                count: self.items.len() as u32,
+                total_bytes: total,
+                ext: Ext::new(),
+            },
+        )
+        .await
+        .map_err(retry)?;
+        for items in self.items.chunks(PER_FRAME) {
+            write(
+                &mut tx,
+                &Control::Items {
+                    items: items.to_vec(),
+                    ext: Ext::new(),
+                },
+            )
+            .await
+            .map_err(retry)?;
+        }
+
+        let mut have = vec![None::<Have>; self.items.len()];
+        loop {
+            match read(&mut rx).await.map_err(retry)?.0 {
+                Control::Resume { have: list, .. } => {
+                    for h in list {
+                        let valid = match (
+                            self.items.get(h.item as usize),
+                            have.get_mut(h.item as usize),
+                        ) {
+                            (Some(Item::File { size, .. }), Some(slot))
+                                if h.next_chunk == Have::ALL
+                                    || h.next_chunk <= chunk_count(*size) =>
+                            {
+                                *slot = Some(h);
+                                true
+                            }
+                            _ => false,
+                        };
+                        if !valid {
+                            return Err(Stop::Final(fail("bad resume request")));
+                        }
+                    }
+                }
+                Control::Accept { .. } => break,
+                Control::Cancel { reason, .. } if reason == msg::reason::DECLINED => {
+                    return Err(Stop::Final(fail("the receiver declined")));
+                }
+                _ => return Err(Stop::Final(fail("unexpected message"))),
+            }
+        }
+        events.event("accepted", 0.0, "");
+        let text = matches!(self.items.first(), Some(Item::Text { .. }));
+        let mut moved = 0u64;
+        if !text {
+            moved = self.send_data(conn, source, events, &have).await?;
+        }
+        match read(&mut rx).await.map_err(retry)?.0 {
+            Control::Complete { .. } => {
+                events.event("progress", total as f64, "");
+                Ok(if text { total } else { moved } as f64)
+            }
+            Control::Cancel { .. } => Err(Stop::Final(fail("the receiver rejected the data"))),
+            _ => Err(Stop::Final(fail("unexpected message"))),
+        }
+    }
+
+    async fn send_data(
+        &self,
+        conn: &Connection,
+        source: &Source,
+        events: &Events,
+        have: &[Option<Have>],
+    ) -> Result<u64, Stop> {
+        let lost = |e: &dyn std::fmt::Display| Stop::Retry(fail(format!("connection lost: {e}")));
+        let mut stream = conn.open_uni().await.map_err(|e| lost(&e))?;
+        let mut moved = 0u64;
+        for (index, item) in self.items.iter().enumerate() {
+            let Item::File { size, .. } = item else {
+                continue;
+            };
+            let have = have[index];
+            if have.is_some_and(|h| h.next_chunk == Have::ALL) {
+                continue;
+            }
+            let index = index as u32;
+            // Resume only if the last chunk the receiver holds is still the same.
+            let mut start = 0;
+            if let Some(h) = have
+                && h.next_chunk > 0
+                && hash::chunk(&read_chunk(source, index, h.next_chunk - 1, *size).await?)
+                    == h.last_hash
+            {
+                start = h.next_chunk;
+            }
+            let header = DataHeader {
+                item: index,
+                start_chunk: start,
+            };
+            stream
+                .write_all(&header.encode())
+                .await
+                .map_err(|e| lost(&e))?;
+            let mut root = Root::new();
+            for chunk in 0..chunk_count(*size) {
+                let buf = read_chunk(source, index, chunk, *size).await?;
+                let digest = hash::chunk(&buf);
+                root.push(&digest);
+                if chunk >= start {
+                    stream.write_all(&buf).await.map_err(|e| lost(&e))?;
+                    stream.write_all(&digest).await.map_err(|e| lost(&e))?;
+                    moved += buf.len() as u64;
+                    events.event("progress", moved as f64, "");
+                }
+            }
+            stream
+                .write_all(&root.finish())
+                .await
+                .map_err(|e| lost(&e))?;
+        }
+        let end = DataHeader {
+            item: DataHeader::END,
+            start_chunk: 0,
+        };
+        stream
+            .write_all(&end.encode())
+            .await
+            .map_err(|e| lost(&e))?;
+        stream.finish().map_err(|e| lost(&e))?;
+        Ok(moved)
+    }
+}
+
+/// One chunk of file `index`, read by the page and checked for length.
+async fn read_chunk(source: &Source, index: u32, chunk: u64, size: u64) -> Result<Vec<u8>, Stop> {
+    let offset = chunk as f64 * CHUNK as f64;
+    let length = chunk_len(size, chunk) as u32;
+    let value = source
+        .read(index, offset, length)
+        .await
+        .map_err(|e| Stop::Final(fail(format!("cannot read the file: {e:?}"))))?;
+    let bytes = Uint8Array::new(&value).to_vec();
+    if bytes.len() != length as usize {
+        return Err(Stop::Final(fail("a file changed while sending")));
+    }
+    Ok(bytes)
+}
+
+/// Why one receiver's session ended.
+enum Stop {
+    /// Nobody else would do better: declined, damaged, a file that cannot be read.
+    Final(JsError),
+    /// The connection broke: the receiver may come back.
+    Retry(JsError),
+}

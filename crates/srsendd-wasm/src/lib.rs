@@ -6,6 +6,8 @@
 //! the sender named in a ticket, reads the offer, and after the user accepts
 //! hands every verified chunk to a JavaScript sink.
 
+mod send;
+
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
@@ -43,7 +45,7 @@ extern "C" {
     async fn end(this: &Sink, index: u32, root: &str) -> Result<JsValue, JsValue>;
 }
 
-fn fail(message: impl std::fmt::Display) -> JsError {
+pub(crate) fn fail(message: impl std::fmt::Display) -> JsError {
     JsError::new(&message.to_string())
 }
 
@@ -78,14 +80,14 @@ fn relay_only(ticket: &str) -> Result<EndpointAddr, JsError> {
     Ok(EndpointAddr::from_parts(addr.id, relays))
 }
 
-async fn write(tx: &mut SendStream, message: &Control) -> Result<(), JsError> {
+pub(crate) async fn write(tx: &mut SendStream, message: &Control) -> Result<(), JsError> {
     let frame = msg::encode_frame(message).map_err(|e| fail(format!("cannot encode: {e}")))?;
     tx.write_all(&frame)
         .await
         .map_err(|e| fail(format!("connection lost: {e}")))
 }
 
-async fn read(rx: &mut RecvStream) -> Result<(Control, usize), JsError> {
+pub(crate) async fn read(rx: &mut RecvStream) -> Result<(Control, usize), JsError> {
     let lost = |e| fail(format!("connection lost: {e}"));
     let mut header = [0; 4];
     rx.read_exact(&mut header).await.map_err(lost)?;
@@ -351,4 +353,31 @@ impl Receiver {
         }
         Ok(moved as f64)
     }
+}
+
+/// A QR code for `text` as an SVG picture of square modules, in `dark` on
+/// `light` (CSS colours), with a quiet border of four modules.
+///
+/// # Errors
+///
+/// When the text is too long for a QR code.
+#[wasm_bindgen]
+pub fn qr_svg(text: &str, dark: &str, light: &str) -> Result<String, JsError> {
+    use qrcode::{Color, QrCode};
+    let code =
+        QrCode::new(text.as_bytes()).map_err(|e| fail(format!("cannot make a QR code: {e}")))?;
+    let side = code.width();
+    let border = 4;
+    let full = side + 2 * border;
+    let mut path = String::new();
+    for (i, color) in code.to_colors().into_iter().enumerate() {
+        if color == Color::Dark {
+            let (x, y) = (i % side + border, i / side + border);
+            path.push_str(&format!("M{x} {y}h1v1h-1z"));
+        }
+    }
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {full} {full}\" shape-rendering=\"crispEdges\">\
+         <rect width=\"{full}\" height=\"{full}\" fill=\"{light}\"/><path fill=\"{dark}\" d=\"{path}\"/></svg>"
+    ))
 }

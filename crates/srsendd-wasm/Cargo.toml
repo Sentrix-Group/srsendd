@@ -27,3 +27,4 @@ n0-future = "0.3"
 # that also holds X25519MLKEM768. Cargo cannot switch defaults off through the
 # workspace entry, so the version is repeated here.
 iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+qrcode.workspace = true
