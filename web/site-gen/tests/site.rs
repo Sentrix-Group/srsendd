@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use site_gen::render::{Lang, page, privacy};
-use site_gen::{ASSETS, art, generate, load, load_privacy, web_dir};
+use site_gen::{ASSETS, app, art, generate, load, load_app, load_privacy, web_dir};
 
 fn keys(value: &toml::Value, prefix: &str, out: &mut BTreeSet<String>) {
     match value {
@@ -28,6 +28,14 @@ fn content_keys(lang: Lang) -> BTreeSet<String> {
     out
 }
 
+fn app_keys(lang: Lang) -> BTreeSet<String> {
+    let text =
+        fs::read_to_string(web_dir().join(format!("content/app.{}.toml", lang.code()))).unwrap();
+    let mut out = BTreeSet::new();
+    keys(&toml::Value::Table(text.parse().unwrap()), "", &mut out);
+    out
+}
+
 /// Every text file that ends up on the site, except the font licenses, which
 /// must be shipped as written.
 fn output() -> Vec<(String, String)> {
@@ -38,6 +46,12 @@ fn output() -> Vec<(String, String)> {
     for l in Lang::ALL {
         let html = privacy(l, &load(l).unwrap(), &load_privacy(l).unwrap());
         files.push((format!("{}privacy/index.html", l.dir()), html));
+    }
+    for l in Lang::ALL {
+        for route in app::ROUTES {
+            let html = app::page(l, &load_app(l).unwrap(), route);
+            files.push((format!("{}{route}/index.html", l.dir()), html));
+        }
     }
     for (from, to) in ASSETS {
         if !to.ends_with(".woff2") && !to.ends_with(".txt") && !to.ends_with(".png") {
@@ -104,6 +118,9 @@ fn only_allowed_external_urls() {
                 "github.com/Sentrix-Group/srsendd",
                 "sentrixgroup.id",
                 "srsendd.sentrixgroup.id",
+                // Named in the app pages' connect-src: the relays.
+                "relay-jkt.sentrixgroup.id",
+                "relay.sentrixgroup.id",
             ]
             .iter()
             .any(|ok| {
@@ -239,10 +256,12 @@ fn the_sitemap_lists_every_page_and_robots_points_to_it() {
         "https://srsendd.sentrixgroup.id/id/",
         "https://srsendd.sentrixgroup.id/privacy/",
         "https://srsendd.sentrixgroup.id/id/privacy/",
+        "https://srsendd.sentrixgroup.id/app/",
+        "https://srsendd.sentrixgroup.id/id/app/",
     ] {
         assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
     }
-    assert_eq!(sitemap.matches("<url>").count(), 4);
+    assert_eq!(sitemap.matches("<url>").count(), 6);
     assert!(sitemap.contains("hreflang=\"x-default\""));
     let robots = site_gen::robots();
     assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));
@@ -266,4 +285,81 @@ fn the_favicon_is_a_valid_ico() {
         assert_eq!(&ico[at..at + 8], b"\x89PNG\r\n\x1a\n");
         assert!(at + size <= ico.len());
     }
+}
+
+#[test]
+fn both_languages_of_the_app_have_the_same_keys() {
+    assert_eq!(app_keys(Lang::En), app_keys(Lang::Id));
+}
+
+/// Every string the app script asks for exists, in both languages.
+#[test]
+fn the_app_script_only_asks_for_strings_that_exist() {
+    let script = fs::read_to_string(web_dir().join("static/app.js")).unwrap();
+    let mut asked = BTreeSet::new();
+    for piece in script.split("T(\"").skip(1) {
+        asked.insert(piece.split('"').next().unwrap().to_string());
+    }
+    assert!(asked.len() > 20, "{asked:?}");
+    for lang in Lang::ALL {
+        let copy = load_app(lang).unwrap();
+        for key in &asked {
+            assert!(copy.msg.contains_key(key), "{}: {key}", lang.code());
+        }
+        for key in copy.msg.keys() {
+            assert!(asked.contains(key), "{}: {key} is never used", lang.code());
+        }
+    }
+}
+
+#[test]
+fn app_pages_have_a_strict_policy_and_no_inline_code() {
+    for lang in Lang::ALL {
+        for route in app::ROUTES {
+            let html = app::page(lang, &load_app(lang).unwrap(), route);
+            let policy = app::policy();
+            assert!(html.contains(&format!("content=\"{policy}\"")));
+            for needle in [
+                "default-src 'none'",
+                "script-src 'self' 'wasm-unsafe-eval'",
+                "worker-src 'self'",
+                "connect-src 'self' https://relay-jkt.sentrixgroup.id wss://relay-jkt.sentrixgroup.id https://relay.sentrixgroup.id wss://relay.sentrixgroup.id;",
+            ] {
+                assert!(policy.contains(needle), "{needle}");
+            }
+            // No other source of anything, and nothing allowed to run inline.
+            assert!(!policy.contains("unsafe-inline"));
+            assert!(!policy.contains(" *"));
+            assert!(!html.contains("style=\""));
+            // The only script element with content is data.
+            for piece in html.split("<script").skip(1) {
+                let head = piece.split('>').next().unwrap();
+                assert!(
+                    head.contains("src=") || head.contains("application/json"),
+                    "{head}"
+                );
+            }
+            assert!(html.contains("<html lang=\""));
+            assert_eq!(html.contains("name=\"robots\""), route == "r");
+        }
+    }
+}
+
+#[test]
+fn the_app_script_never_sends_the_ticket_anywhere() {
+    let script = fs::read_to_string(web_dir().join("static/app.js")).unwrap();
+    for banned in [
+        "fetch(",
+        "XMLHttpRequest",
+        "sendBeacon",
+        "localStorage",
+        "sessionStorage",
+        "document.cookie",
+    ] {
+        assert!(!script.contains(banned), "{banned}");
+    }
+    // The fragment is removed from the address bar before the ticket is used.
+    let removed = script.find("history.replaceState").unwrap();
+    let used = script.find("connect(fromLink)").unwrap();
+    assert!(removed < used);
 }

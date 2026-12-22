@@ -102,6 +102,44 @@ jobs:
             exit 1
           fi
 
+  browser-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: cargo build --locked -p srsendd
+      - run: cargo build --locked -p srsendd-core --example test_relay
+      - run: cargo build --locked -p srsendd-wasm --target wasm32-unknown-unknown --release
+      - run: wasm-bindgen --target web --out-dir crates/srsendd-wasm/browser/pkg target/wasm32-unknown-unknown/release/srsendd_wasm.wasm
+      - name: Send from the program to a browser through a relay
+        working-directory: crates/srsendd-wasm/browser
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium firefox webkit
+          node run.mjs "$GITHUB_WORKSPACE/target/debug/srsendd" "$GITHUB_WORKSPACE/target/debug/examples/test_relay" "$PWD/pkg"
+      - run: cargo xtask site
+      - name: Receive through the real page in three browsers
+        working-directory: crates/srsendd-wasm/browser
+        run: node ui.mjs "$GITHUB_WORKSPACE/target/debug/srsendd" "$GITHUB_WORKSPACE/target/debug/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
+      # Optimised builds on both ends, so that the numbers are about the engine.
+      - run: cargo build --locked --release -p srsendd
+      - run: cargo build --locked --release -p srsendd-core --example test_relay
+      - name: Keep the built site for looking at
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-dist
+          path: web/dist
+          retention-days: 3
+      - name: Speed and memory for 1 GB into Chromium
+        # A measurement, not a check: a broken script must not hold a change back.
+        continue-on-error: true
+        working-directory: crates/srsendd-wasm/browser
+        run: node perf.mjs "$GITHUB_WORKSPACE/target/release/srsendd" "$GITHUB_WORKSPACE/target/release/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
+
   proto-wasm32:
     runs-on: ubuntu-latest
     steps:

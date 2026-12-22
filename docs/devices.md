@@ -18,9 +18,22 @@ There is no release yet. Install from source, see the README.
 
 ## Browsers
 
-There is no web app yet. The website only describes srsendd. A browser
-receiver is planned; it can only use a relay, never a direct connection, and
-will say so on screen.
+A browser tab can receive what the program sends, at `/app/` or from a link
+(`/r/#ticket`). It never connects directly: a browser has no UDP, so the path
+is always the relay, and the page says `Path: relay`. Sending from a browser
+is not built yet.
+
+| Browser | Where the file goes | Tested |
+| --- | --- | --- |
+| Chrome, Edge (desktop) | straight to the file or folder you pick, as a stream | Chromium in CI, with the folder picker replaced by a folder of the browser's own storage, because a test cannot click a system dialog |
+| Firefox | held in the browser's private storage by a worker, then one download link per file, and a button that deletes the copy | Firefox in CI |
+| Safari (Mac, iPhone, iPad) | same as Firefox | WebKit in CI, which is not Safari itself; no real iPhone was tried |
+
+Things to know: keep the tab open until it says VERIFIED; the private storage
+path needs free space for the whole offer (the page checks); one file at a
+time can be downloaded, there is no zip; a browser without the file pickers
+(Firefox, Safari and, as far as we know, Chrome on Android) uses the private
+storage path.
 
 ## How the connection is made
 

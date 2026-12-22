@@ -13,6 +13,12 @@ macro_rules! tables {
 }
 
 tables! {
+    App { meta: Meta, page: AppPage, msg: std::collections::BTreeMap<String, String> }
+    AppPage {
+        skip: String, title: String, back: String, language: String, tabs_label: String,
+        note: String, send: String, store: String, receive: String, ssh: String, soon: String,
+        noscript: String,
+    }
     Privacy {
         title: String, description: String, updated: String, back: String, intro: String,
         contact: String, sections: Vec<Section>,

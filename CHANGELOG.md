@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.020).
 - `SECURITY.md`: what to include, what to expect, scope.
 - `docs/devices.md`: systems, what tests each, and how a connection is made.
+- Web app: receive files in a browser tab, `/app/` and `/r/#ticket`, through a relay (Chrome and Edge save to disk; Firefox and Safari use private browser storage). The privacy policy has a section on it.
 - `srsendd send` and `srsendd recv`: files, folders and text over LAN and
   internet, resume after interruptions, BLAKE3 verification, JSON output.
 - `send --port` for a fixed UDP port.
