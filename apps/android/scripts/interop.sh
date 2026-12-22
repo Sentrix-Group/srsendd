@@ -96,3 +96,96 @@ adb shell rm -f /data/local/tmp/srsendd-send-text
 grep -q 'a text from the phone' "$work/text-cli.out" || { echo "FAIL: the text did not arrive"; exit 1; }
 passed "$work/text.out" || { cat "$work/text.out"; echo "FAIL: the app did not finish"; exit 1; }
 echo "PASS: text arrived"
+
+# ---- scenarios where the CLI offers and the app is the receiver ---------------------
+
+# cli_offer <name> <path>...: starts the CLI as sender, hands its ticket to the app.
+cli_offer() {
+  local name=$1; shift
+  "$bin" --json send "$@" >"$work/$name.jsonl" 2>"$work/$name.err" &
+  CLI_PID=$!
+  pids+=($CLI_PID)
+  for _ in $(seq 60); do [ -n "$(ticket_of "$work/$name.jsonl")" ] && break; sleep 1; done
+  [ -n "$(ticket_of "$work/$name.jsonl")" ] || { echo "the CLI printed no ticket"; cat "$work/$name.err"; exit 1; }
+  ticket_of "$work/$name.jsonl" >"$work/ticket-$name"
+  adb push "$work/ticket-$name" /data/local/tmp/srsendd-ticket >/dev/null
+  adb shell chmod 644 /data/local/tmp/srsendd-ticket
+}
+expect_of() { # expect_of <dir> -> hash  name lines
+  (cd "$1" && find . -type f -printf '%P\n' | sort | while read -r f; do echo "$(sha256sum "$f" | cut -d' ' -f1)  $(basename "$f")"; done)
+}
+flag() { adb shell "touch /data/local/tmp/srsendd-$1 && chmod 644 /data/local/tmp/srsendd-$1"; }
+unflag() { adb shell rm -f "/data/local/tmp/srsendd-$1" /data/local/tmp/srsendd-ticket /data/local/tmp/srsendd-expect /data/local/tmp/srsendd-phase; }
+check() { # check <label> <test> <out>
+  passed "$3" || { cat "$3"; phone_log; echo "FAIL: $1"; exit 1; }
+  echo "PASS: $1"
+}
+
+echo "== the app declines an offer"
+mkdir -p "$work/small"; head -c 300000 /dev/urandom >"$work/small/a.bin"
+cli_offer decline "$work/small"
+flag decline
+instrument declinesAnOfferAndWritesNothing "$work/decline.out"
+unflag decline
+check "decline wrote nothing" x "$work/decline.out"
+for _ in $(seq 20); do kill -0 "$CLI_PID" 2>/dev/null || break; sleep 1; done
+if wait "$CLI_PID"; then echo "FAIL: the CLI sender succeeded after a decline"; exit 1; else echo "PASS: the CLI sender saw the decline"; fi
+
+echo "== the app cancels while receiving"
+mkdir -p "$work/cancelme"; head -c $((300 * 1048576)) /dev/urandom >"$work/cancelme/big.bin"
+cli_offer cancel "$work/cancelme"
+flag cancel
+instrument cancelsWhileReceivingAndKeepsNothingPublished "$work/cancel.out"
+unflag cancel
+check "cancel kept nothing" x "$work/cancel.out"
+kill "$CLI_PID" 2>/dev/null || true
+
+echo "== an offer larger than the free space"
+mkdir -p "$work/huge"; truncate -s 40G "$work/huge/huge.bin"
+cli_offer full "$work/huge"
+flag full
+instrument anOfferThatDoesNotFitIsToldBeforeAnythingIsWritten "$work/full.out"
+unflag full
+check "full storage told before writing" x "$work/full.out"
+kill "$CLI_PID" 2>/dev/null || true
+rm -rf "$work/huge"
+
+echo "== the app goes to the background mid transfer"
+mkdir -p "$work/bg"; head -c $((150 * 1048576)) /dev/urandom >"$work/bg/bg.bin"
+expect_of "$work/bg" >"$work/bg.expect"
+cli_offer background "$work/bg"
+adb push "$work/bg.expect" /data/local/tmp/srsendd-expect >/dev/null; adb shell chmod 644 /data/local/tmp/srsendd-expect
+flag background
+instrument aTransferRunsOnInTheBackground "$work/background.out"
+unflag background
+check "background transfer finished intact" x "$work/background.out"
+kill "$CLI_PID" 2>/dev/null || true
+
+echo "== kill the app mid transfer, then resume"
+mkdir -p "$work/res"; head -c $((900 * 1048576)) /dev/urandom >"$work/res/res.bin"
+expect_of "$work/res" >"$work/res.expect"
+cli_offer resume "$work/res"
+adb push "$work/res.expect" /data/local/tmp/srsendd-expect >/dev/null; adb shell chmod 644 /data/local/tmp/srsendd-expect
+flag resume
+adb shell "echo first > /data/local/tmp/srsendd-phase && chmod 644 /data/local/tmp/srsendd-phase"
+adb shell run-as "$pkg" rm -f files/out/progress || true
+instrument aTransferResumesAfterTheAppIsKilled "$work/resume1.out" &
+FIRST=$!
+pids+=($FIRST)
+percent=0
+for _ in $(seq 240); do
+  percent=$(adb shell run-as "$pkg" cat files/out/progress 2>/dev/null | tr -d '\r\n ' || true)
+  [ "${percent:-0}" -ge 8 ] 2>/dev/null && break
+  sleep 1
+done
+echo "killing the app at ${percent:-0}%"
+[ "${percent:-0}" -ge 8 ] 2>/dev/null || { echo "FAIL: no progress to kill at"; phone_log; exit 1; }
+adb shell am force-stop "$pkg"
+kill "$FIRST" 2>/dev/null || true
+sleep 3
+adb shell "echo second > /data/local/tmp/srsendd-phase"
+instrument aTransferResumesAfterTheAppIsKilled "$work/resume2.out"
+unflag resume
+check "resumed after the app was killed, hashes match" x "$work/resume2.out"
+echo "resumed from $(adb shell run-as "$pkg" cat files/out/resumed-from | tr -d '\r') bytes"
+kill "$CLI_PID" 2>/dev/null || true

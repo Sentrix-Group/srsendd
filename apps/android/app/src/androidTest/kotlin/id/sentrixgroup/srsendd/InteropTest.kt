@@ -15,6 +15,7 @@ import androidx.test.rule.GrantPermissionRule
 import java.io.File
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -29,7 +30,13 @@ class InteropTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     /** The camera dialog would cover the screen; the scanner itself is not what these tests are about. */
-    @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
+    @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(
+        *(
+            listOf(android.Manifest.permission.CAMERA) +
+                // The notification question would sit on top of the app at the first transfer.
+                (if (android.os.Build.VERSION.SDK_INT >= 33) listOf(android.Manifest.permission.POST_NOTIFICATIONS) else emptyList())
+            ).toTypedArray(),
+    )
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val shared = File("/data/local/tmp")
@@ -48,6 +55,46 @@ class InteropTest {
     private fun waitForTicket(seconds: Long = 120): String {
         compose.waitUntil(seconds * 1000) { Transfers.current?.ticket != null }
         return Transfers.link(Transfers.current!!.ticket!!)
+    }
+
+    private fun published(): List<android.net.Uri> {
+        val uris = ArrayList<Uri>()
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "relative_path LIKE ?",
+            arrayOf("Download/srsendd/%"),
+            null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                uris += android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0))
+            }
+        }
+        return uris
+    }
+
+    private fun cleanPublished() {
+        for (u in published()) context.contentResolver.delete(u, null, null)
+        Storage.staging(context).deleteRecursively()
+    }
+
+    /** SHA-256 of everything published into Download/srsendd, by hash to name. */
+    private fun publishedHashes(): Map<String, String> {
+        compose.waitUntil(120_000) { Transfers.current?.let { !it.publishing && it.published.isNotEmpty() } == true }
+        return published().associate { u ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            context.contentResolver.openInputStream(u)!!.use { input ->
+                val buffer = ByteArray(1 shl 16)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+            val name = context.contentResolver.query(u, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> c.moveToFirst(); c.getString(0) }.orEmpty()
+            digest.digest().joinToString("") { "%02x".format(it) } to name
+        }
     }
 
     private fun sha256(f: File): String {
@@ -70,7 +117,7 @@ class InteropTest {
         assumeTrue("no ticket handed over", ticket.exists())
         val expected = File(shared, "srsendd-expect").readLines().filter { it.isNotBlank() }
             .associate { it.substringBefore("  ") to it.substringAfter("  ") }
-        File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "srsendd").deleteRecursively()
+        cleanPublished()
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithTag("tab-receive").performClick()
             compose.onNodeWithTag("ticket-input").performTextInput(ticket.readText().trim())
@@ -78,8 +125,7 @@ class InteropTest {
             wait("accept")
             compose.onNodeWithTag("accept").performClick()
             wait("done", 300)
-            val out = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "srsendd")
-            val got = out.walkTopDown().filter { it.isFile }.associate { sha256(it) to it.name }
+            val got = publishedHashes()
             assertEquals(expected.keys, got.keys)
             for ((hash, name) in expected) assertEquals(name, got[hash])
         }
@@ -157,5 +203,143 @@ class InteropTest {
         assertEquals(false, Transfers.allowed(context, Uri.parse("file:///etc/hosts")))
         assertEquals(false, Transfers.allowed(context, Uri.parse("content://${context.packageName}.debug.files/x")))
         assertEquals(true, Transfers.allowed(context, Uri.parse("content://media/external/downloads/1")))
+    }
+
+    // ---- Scenarios the script sets up with a flag file --------------------------------
+
+    private fun flag(name: String) = File(shared, "srsendd-$name")
+
+    /** Opens the receive tab, pastes the ticket the script left, and presses the button. */
+    private fun startReceiving() {
+        val ticket = File(shared, "srsendd-ticket").readText().trim()
+        compose.onNodeWithTag("tab-receive").performClick()
+        compose.onNodeWithTag("ticket-input").performTextInput(ticket)
+        compose.onNodeWithTag("receive").performClick()
+    }
+
+    private fun staged(): List<File> = Storage.pending(context)
+
+    @Test
+    fun declinesAnOfferAndWritesNothing() {
+        assumeTrue("not run by the interop script", flag("decline").exists())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            startReceiving()
+            wait("decline")
+            compose.onNodeWithTag("decline").performClick()
+            compose.waitUntil(30_000) { Transfers.current == null }
+            assertEquals(emptyList<File>(), staged())
+        }
+    }
+
+    @Test
+    fun cancelsWhileReceivingAndKeepsNothingPublished() {
+        assumeTrue("not run by the interop script", flag("cancel").exists())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            startReceiving()
+            wait("accept")
+            compose.onNodeWithTag("accept").performClick()
+            compose.waitUntil(120_000) { Transfers.current?.let { s -> s.phase == Phase.Running && s.percent >= 3 } == true }
+            compose.onNodeWithTag("stop").performClick()
+            wait("confirm-cancel")
+            compose.onNodeWithTag("confirm-cancel").performClick()
+            compose.waitUntil(30_000) { Transfers.current == null }
+            assertEquals("no finished file", emptyList<File>(), staged())
+        }
+    }
+
+    @Test
+    fun anOfferThatDoesNotFitIsToldBeforeAnythingIsWritten() {
+        assumeTrue("not run by the interop script", flag("full").exists())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            startReceiving()
+            wait("accept")
+            compose.onNodeWithTag("accept").performClick()
+            wait("problem-title")
+            val session = Transfers.current!!
+            assertTrue("declined here", session.declinedHere)
+            assertTrue("needs more than is free", session.neededBytes > session.freeBytes)
+            assertEquals(emptyList<File>(), staged())
+        }
+    }
+
+    /** Two phases: the script kills the app after the first, then runs the second. */
+    @Test
+    fun aTransferResumesAfterTheAppIsKilled() {
+        assumeTrue("not run by the interop script", flag("resume").exists())
+        val phase = File(shared, "srsendd-phase").readText().trim()
+        if (phase == "first") cleanPublished()
+        val expected = File(shared, "srsendd-expect").readLines().filter { it.isNotBlank() }
+            .associate { it.substringBefore("  ") to it.substringAfter("  ") }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            startReceiving()
+            wait("accept")
+            compose.onNodeWithTag("accept").performClick()
+            if (phase == "first") {
+                // Report progress until the script kills this process.
+                compose.waitUntil(600_000) {
+                    File(mine, "progress").writeText((Transfers.current?.percent ?: 0).toString())
+                    false
+                }
+            }
+            wait("done", 600)
+            val resumed = Transfers.current!!.log.filterIsInstance<Entry.Resumed>().firstOrNull()
+            assertNotNull("it resumed", resumed)
+            assertTrue("from a byte count above zero", resumed!!.bytes > 0)
+            File(mine, "resumed-from").writeText(resumed.bytes.toString())
+            assertEquals("every byte arrived intact", expected.keys, publishedHashes().keys)
+        }
+    }
+
+    /** The app goes to the background mid transfer and comes back: it kept running. */
+    @Test
+    fun aTransferRunsOnInTheBackground() {
+        assumeTrue("not run by the interop script", flag("background").exists())
+        cleanPublished()
+        val device = androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            startReceiving()
+            wait("accept")
+            compose.onNodeWithTag("accept").performClick()
+            compose.waitUntil(120_000) { Transfers.current?.phase == Phase.Running }
+            val before = Transfers.current!!.done
+            device.pressHome()
+            Thread.sleep(4000)
+            val during = Transfers.current!!.done
+            assertTrue("it moved on while in the background", during > before || Transfers.current!!.phase == Phase.Done)
+            context.startActivity(
+                context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            wait("done", 300)
+            val expected = File(shared, "srsendd-expect").readLines().filter { it.isNotBlank() }
+                .associate { it.substringBefore("  ") to it.substringAfter("  ") }
+            assertEquals(expected.keys, publishedHashes().keys)
+        }
+    }
+
+    // ---- Without another side ---------------------------------------------------------
+
+    private fun shareText(text: String) = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_SEND
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+
+    @Test
+    fun sharedTextGoesStraightToTheLink() {
+        ActivityScenario.launch<MainActivity>(shareText("a shared text")).use {
+            waitForTicket(60)
+            assertEquals(true, Transfers.current?.offer?.text)
+            compose.onNodeWithTag("copy-link").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun rotationKeepsTheTransferAndItsLink() {
+        ActivityScenario.launch<MainActivity>(shareText("rotation")).use { scenario ->
+            val link = waitForTicket(60)
+            scenario.recreate()
+            compose.onNodeWithTag("copy-link").assertIsDisplayed()
+            assertEquals(link, Transfers.link(Transfers.current!!.ticket!!))
+        }
     }
 }

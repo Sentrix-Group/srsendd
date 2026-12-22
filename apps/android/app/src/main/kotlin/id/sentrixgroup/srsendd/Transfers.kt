@@ -46,6 +46,11 @@ object Transfers {
     private var lastTicket: String? = null
     private var app: Context? = null
 
+    /** Remembers the application context: a transfer can outlive the screen. */
+    fun init(context: Context) {
+        app = context.applicationContext
+    }
+
     /** Dials the last ticket again: the core resumes what is already there. */
     fun retryReceive(context: Context): Boolean {
         val ticket = lastTicket ?: return false
@@ -235,6 +240,7 @@ object Transfers {
             override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
         current = session
+        app?.let { TransferService.start(it) }
         session.handle = Native.startSend(
             session,
             opener,
@@ -294,6 +300,10 @@ object Transfers {
             }
         } else {
             session.declinedHere = true
+        }
+        if (accept) {
+            app = context.applicationContext
+            TransferService.start(context.applicationContext)
         }
         Native.answer(session.handle, accept)
     }

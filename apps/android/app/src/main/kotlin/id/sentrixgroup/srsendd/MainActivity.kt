@@ -160,6 +160,17 @@ private fun AppRoot(incoming: String) {
             askCamera.launch(Manifest.permission.CAMERA)
         }
     }
+    // Asked once, at the first transfer. If refused, everything still works.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var askedNotifications by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(session != null) {
+        if (session != null && !askedNotifications && android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askedNotifications = true
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         Transfers.addUris(context, it)
         if (it.isNotEmpty()) page = Page.Check
