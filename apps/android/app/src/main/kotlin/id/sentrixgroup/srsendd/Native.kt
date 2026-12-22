@@ -1,0 +1,70 @@
+package id.sentrixgroup.srsendd
+
+import android.content.Context
+
+/**
+ * The functions of libsrsendd_android.so (crates/srsendd-android). The numbers
+ * below are the contract with crates/srsendd-android/src/engine.rs; change both
+ * together.
+ */
+object Native {
+    /** Receives the events of every transfer, on a thread of the library. */
+    interface Listener {
+        fun onEvent(handle: Long, kind: Int, text: String?, extra: String?, a: Long, b: Long)
+    }
+
+    /** Gives the library a file, as a descriptor it then owns. -1 if it cannot. */
+    interface Opener {
+        fun open(index: Int): Int
+    }
+
+    const val TICKET = 1
+    const val CONNECTED = 2
+    const val OFFER = 3
+    const val ACCEPTED = 4
+    const val PATH = 5
+    const val PEER_NETWORK = 6
+    const val PROGRESS = 7
+    const val WAITING = 8
+    const val VIA_RELAY = 9
+    const val RECONNECTING = 10
+    const val FILE_DONE = 11
+    const val TEXT = 12
+    const val WARNING = 13
+    const val DONE = 20
+    const val FAILED = 21
+
+    const val DECLINED = 1L
+    const val CANCELLED = 2L
+    const val STOPPED = 3L
+    const val VERIFY = 4L
+    const val FAILURE = 5L
+    const val LOST = 6L
+
+    init {
+        System.loadLibrary("srsendd_android")
+    }
+
+    @JvmStatic external fun init(context: Context): Boolean
+
+    @JvmStatic external fun version(): String?
+
+    @JvmStatic
+    external fun startSend(
+        callback: Listener,
+        opener: Opener,
+        paths: Array<String>,
+        sizes: LongArray,
+        mtimes: LongArray,
+        text: String?,
+    ): Long
+
+    @JvmStatic
+    external fun startReceive(callback: Listener, ticket: String, out: String, data: String): Long
+
+    @JvmStatic external fun answer(handle: Long, accept: Boolean)
+
+    @JvmStatic external fun stop(handle: Long)
+
+    @JvmStatic external fun networkChanged()
+}
