@@ -30,7 +30,13 @@ class InteropTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     /** The camera dialog would cover the screen; the scanner itself is not what these tests are about. */
-    @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
+    @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(
+        *(
+            listOf(android.Manifest.permission.CAMERA) +
+                // The notification question would sit on top of the app at the first transfer.
+                (if (android.os.Build.VERSION.SDK_INT >= 33) listOf(android.Manifest.permission.POST_NOTIFICATIONS) else emptyList())
+            ).toTypedArray(),
+    )
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val shared = File("/data/local/tmp")
