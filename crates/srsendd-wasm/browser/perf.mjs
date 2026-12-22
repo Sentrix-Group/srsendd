@@ -141,6 +141,21 @@ async function openPage(init) {
   const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "srsendd-perf-profile-")), launchOptions);
   const page = await context.newPage();
   await page.addInitScript(init);
+  if (process.env.COUNT) {
+    // How many messages the page writes to the relay, and how big.
+    await page.addInitScript(() => {
+      const send = WebSocket.prototype.send;
+      window.__ws = { sends: 0, bytes: 0, sizes: {} };
+      WebSocket.prototype.send = function (d) {
+        const n = d.byteLength ?? d.size ?? String(d).length;
+        window.__ws.sends++;
+        window.__ws.bytes += n;
+        const k = n < 64 ? "<64" : n < 256 ? "<256" : n < 1024 ? "<1024" : ">=1024";
+        window.__ws.sizes[k] = (window.__ws.sizes[k] ?? 0) + 1;
+        return send.call(this, d);
+      };
+    });
+  }
   page.on("console", (m) => /cipher|key exchange/.test(m.text()) && console.log("  page:", m.text()));
   return { context, page };
 }
@@ -174,6 +189,19 @@ function top(profile) {
   const groups = new Map();
   for (const [name, t] of self) groups.set(kind(name), (groups.get(kind(name)) ?? 0) + t);
   for (const [name, t] of [...groups.entries()].sort((a, b) => b[1] - a[1])) console.log(`  = ${((100 * t) / total).toFixed(1).padStart(5)} %  ${name}`);
+  // Who calls the busiest browser functions.
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const heavy = new Map();
+  profile.samples.forEach((id, i) => heavy.set(id, (heavy.get(id) ?? 0) + (profile.timeDeltas[i] ?? 0)));
+  for (const [id, t] of [...heavy.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+    const chain = [];
+    for (let n = id, k = 0; n && k < 5; n = parent.get(n), k++) {
+      const f = byId.get(n).callFrame;
+      chain.push(`${f.functionName || "(anon)"}@${(f.url || "").split("/").pop()}:${f.lineNumber}`);
+    }
+    console.log(`  ${((100 * t) / total).toFixed(1).padStart(5)} %  ${chain.join(" < ").slice(0, 300)}`);
+  }
   const rows = [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14);
   console.log(`  where the time went (${(total / 1e6).toFixed(1)} s sampled):`);
   for (const [name, t] of rows) console.log(`    ${((100 * t) / total).toFixed(1).padStart(5)} %  ${name.slice(0, 110)}`);
@@ -213,10 +241,11 @@ async function toBrowser(label, init) {
   const start = performance.now();
   await page.getByRole("button", { name: /Accept/ }).click();
   const stop = await watch(page, label, start);
-  await page.getByText("VERIFIED").waitFor({ timeout: 600_000 }).finally(stop);
+  await page.getByText("VERIFIED").waitFor({ timeout: 1_800_000 }).finally(stop);
   const seconds = (performance.now() - start) / 1000;
   clearInterval(sample);
   if (process.env.PROFILE) top((await client.send("Profiler.stop")).profile);
+  if (process.env.COUNT) console.log("  page wrote to the relay:", JSON.stringify(await page.evaluate(() => window.__ws)));
   line(label, seconds, `, peak JS heap ${mb(peakHeap)} MB, peak browser memory ${mb(peakRss)} MB`);
   await context.close();
   sender.kill();

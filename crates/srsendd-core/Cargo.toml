@@ -23,6 +23,7 @@ cap-std.workspace = true
 iroh.workspace = true
 iroh-mdns-address-lookup.workspace = true
 iroh-tickets.workspace = true
+rustls = { version = "0.23", default-features = false }
 redb.workspace = true
 reliakit-backoff.workspace = true
 reliakit-bulkhead.workspace = true

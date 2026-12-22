@@ -174,7 +174,7 @@ impl Receiver {
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Custom(addr.relay_urls().cloned().collect()))
             .crypto_provider(tls::provider())
-            .transport_config(tls::transport(0, 1))
+            .transport_config(tls::transport(0, 1, false))
             .bind()
             .await
             .map_err(|e| fail(format!("cannot start: {e}")))?;

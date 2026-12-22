@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use iroh::endpoint::{Connection, QuicTransportConfig, VarInt};
+use iroh::endpoint::{AckFrequencyConfig, Connection, QuicTransportConfig, VarInt};
 use noq::crypto::rustls::HandshakeData;
 use rustls::CipherSuite;
 use rustls::crypto::CryptoProvider;
@@ -16,6 +16,11 @@ use rustls::crypto::CryptoProvider;
 /// The window of one stream, as in the program (`srsendd-core`): a relay path
 /// has a long round trip, and a small window caps the speed at window / RTT.
 const STREAM_WINDOW: u32 = 8_000_000;
+
+/// How many packets the receiving end of a transfer may take in before it
+/// answers. Each answer is a call into the browser (a WebSocket message) when
+/// the browser is the receiver, and those calls cost more than the work itself.
+const ACK_EVERY: u32 = 8;
 
 /// The provider iroh would use, with ChaCha20-Poly1305 moved to the front of
 /// the TLS 1.3 suites. The key exchange order is left alone: X25519MLKEM768
@@ -33,8 +38,11 @@ pub(crate) fn provider() -> Arc<CryptoProvider> {
 /// The transport settings of the program, so that both ends of a transfer
 /// grant the same window. `bidi` and `uni` are how many streams the peer may
 /// open.
-pub(crate) fn transport(bidi: u32, uni: u32) -> QuicTransportConfig {
+pub(crate) fn transport(bidi: u32, uni: u32, sends_data: bool) -> QuicTransportConfig {
+    let mut ack = AckFrequencyConfig::default();
+    ack.ack_eliciting_threshold(VarInt::from_u32(ACK_EVERY - 1));
     QuicTransportConfig::builder()
+        .ack_frequency_config(sends_data.then_some(ack))
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(bidi))
         .max_concurrent_uni_streams(VarInt::from_u32(uni))
@@ -86,5 +94,24 @@ pub(crate) fn negotiated(conn: &Connection) -> String {
         format!("key exchange {group}")
     } else {
         format!("key exchange {group}, cipher {suite}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chacha_comes_first_and_aes_128_stays() {
+        let p = provider();
+        let names: Vec<_> = p.cipher_suites.iter().map(|s| s.suite()).collect();
+        assert_eq!(names[0], CipherSuite::TLS13_CHACHA20_POLY1305_SHA256);
+        assert!(names.contains(&CipherSuite::TLS13_AES_128_GCM_SHA256));
+    }
+
+    #[test]
+    fn the_hybrid_key_exchange_stays_first() {
+        let p = provider();
+        assert_eq!(p.kx_groups[0].name(), rustls::NamedGroup::from(0x11ec));
     }
 }

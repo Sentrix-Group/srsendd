@@ -3494,6 +3494,7 @@ dependencies = [
  "reliakit-ratelimit",
  "reliakit-retry",
  "reliakit-timeout",
+ "rustls",
  "srsendd-proto",
  "tokio",
  "tokio-stream",

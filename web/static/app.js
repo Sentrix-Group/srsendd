@@ -262,6 +262,24 @@ class DirectorySink {
   close() {}
 }
 
+// Deletes what closed tabs left in private storage: a session folder whose
+// tab no longer holds its lock. Folders of tabs that are still open stay.
+async function sweep() {
+  try {
+    if (!navigator.locks || !navigator.storage?.getDirectory) return;
+    const top = await navigator.storage.getDirectory();
+    const root = await top.getDirectoryHandle("srsendd-receive");
+    const { held } = await navigator.locks.query();
+    const alive = new Set(held.map((l) => l.name));
+    for await (const [name] of root.entries()) {
+      if (!alive.has(`srsendd-session-${name}`)) await root.removeEntry(name, { recursive: true }).catch(() => {});
+    }
+  } catch {
+    // Nothing was ever stored here, or the browser cannot list it.
+  }
+}
+sweep();
+
 // Private browser storage, written by a worker; the person then saves each
 // file with a download link, and what is left is deleted.
 class OpfsSink {
@@ -271,6 +289,9 @@ class OpfsSink {
   count = 0;
   paths = new Map();
   constructor() {
+    // The session is alive while this tab holds its lock; a tab that starts
+    // later can then tell what an earlier, closed tab left behind.
+    navigator.locks?.request(`srsendd-session-${this.session}`, () => new Promise(() => {}));
     this.worker = new Worker(new URL("./worker.js", import.meta.url));
     this.worker.onmessage = ({ data }) => {
       const wait = this.waiting.get(data.id);

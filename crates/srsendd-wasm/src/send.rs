@@ -112,7 +112,7 @@ impl Sender {
             .relay_mode(RelayMode::Custom(urls.iter().cloned().collect()))
             .alpns(vec![ALPN.to_vec()])
             .crypto_provider(tls::provider())
-            .transport_config(tls::transport(1, 0))
+            .transport_config(tls::transport(1, 0, true))
             .bind()
             .await
             .map_err(|e| fail(format!("cannot start: {e}")))?;
