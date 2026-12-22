@@ -57,11 +57,11 @@ kill "${pids[0]}" 2>/dev/null || true; pids=()
 
 echo "== the app sends files, the CLI receives"
 adb shell "touch /data/local/tmp/srsendd-send && chmod 644 /data/local/tmp/srsendd-send"
-adb shell "rm -f /sdcard/Android/data/$pkg/files/ticket" || true
+adb shell run-as "$pkg" rm -f files/out/ticket || true
 instrument sendsToTheCommandLine "$work/send.out" &
 pids+=($!)
 for _ in $(seq 120); do
-  adb shell "[ -s /sdcard/Android/data/$pkg/files/ticket ] && cat /sdcard/Android/data/$pkg/files/ticket" >"$work/link" 2>/dev/null || true
+  adb shell run-as "$pkg" sh -c "'[ -s files/out/ticket ] && cat files/out/ticket'" >"$work/link" 2>/dev/null || true
   [ -s "$work/link" ] && break
   sleep 1
 done
@@ -71,7 +71,7 @@ mkdir -p "$work/got"
 wait "${pids[0]}" || true; pids=()
 adb shell rm -f /data/local/tmp/srsendd-send
 passed "$work/send.out" || { cat "$work/send.out"; echo "FAIL: the app did not finish"; exit 1; }
-adb shell cat "/sdcard/Android/data/$pkg/files/sent.sha256" | tr -d '\r' | sort >"$work/sent"
+adb shell run-as "$pkg" cat files/out/sent.sha256 | tr -d '\r' | sort >"$work/sent"
 (cd "$work/got" && find . -type f -printf '%P\n' | while read -r f; do
   echo "$(sha256sum "$f" | cut -d' ' -f1)  $(basename "$f")"
 done | sort) >"$work/gotsum"
@@ -80,12 +80,12 @@ echo "PASS: CLI received 3 files from the app, hashes match"
 
 echo "== the app sends a text, the CLI receives"
 adb shell "touch /data/local/tmp/srsendd-send-text && chmod 644 /data/local/tmp/srsendd-send-text"
-adb shell "rm -f /sdcard/Android/data/$pkg/files/ticket" || true
+adb shell run-as "$pkg" rm -f files/out/ticket || true
 : >"$work/link"
 instrument sendsATextToTheCommandLine "$work/text.out" &
 pids+=($!)
 for _ in $(seq 120); do
-  adb shell "[ -s /sdcard/Android/data/$pkg/files/ticket ] && cat /sdcard/Android/data/$pkg/files/ticket" >"$work/link" 2>/dev/null || true
+  adb shell run-as "$pkg" sh -c "'[ -s files/out/ticket ] && cat files/out/ticket'" >"$work/link" 2>/dev/null || true
   [ -s "$work/link" ] && break
   sleep 1
 done

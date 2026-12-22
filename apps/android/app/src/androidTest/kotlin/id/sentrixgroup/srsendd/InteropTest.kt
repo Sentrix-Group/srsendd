@@ -29,7 +29,8 @@ class InteropTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val shared = File("/data/local/tmp")
-    private val mine: File = requireNotNull(context.getExternalFilesDir(null))
+    /** The app's own files dir: the script reads it with run-as, which works on every Android version. */
+    private val mine: File = File(context.filesDir, "out").apply { mkdirs() }
 
     @Before fun fresh() = Transfers.clear()
 
