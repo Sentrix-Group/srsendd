@@ -111,7 +111,8 @@ jobs:
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - run: cargo build --locked -p srsendd -p srsendd-core --example test_relay
+      - run: cargo build --locked -p srsendd
+      - run: cargo build --locked -p srsendd-core --example test_relay
       - run: cargo build --locked -p srsendd-wasm --target wasm32-unknown-unknown --release
       - run: wasm-bindgen --target web --out-dir crates/srsendd-wasm/browser/pkg target/wasm32-unknown-unknown/release/srsendd_wasm.wasm
       - name: Send from the program to a browser through a relay
