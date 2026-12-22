@@ -19,10 +19,10 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
-import { mkdtempSync, readFileSync, openSync, closeSync, writeSync, rmSync } from "node:fs";
+import { createReadStream, mkdtempSync, readFileSync, openSync, closeSync, writeSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { chromium } from "playwright";
 
 const [srsendd, relayBin, dist] = process.argv.slice(2);
@@ -131,6 +131,17 @@ async function cliRecv(name, ticket) {
   receiver.stdout.on("data", (d) => (text += d));
   receiver.stderr.on("data", (d) => (text += d));
   const code = await new Promise((resolve) => receiver.on("exit", resolve));
+  if (process.env.VERIFY && code === 0) {
+    // The bytes that arrived must be the bytes that left.
+    const sum = (file) =>
+      new Promise((resolve, reject) => {
+        const h = createHash("sha256");
+        createReadStream(file).on("data", (d) => h.update(d)).on("end", () => resolve(h.digest("hex"))).on("error", reject);
+      });
+    const [a, b] = await Promise.all([sum(source), sum(join(out, "big.bin"))]);
+    console.log(`  sha256 sent ${a}\n  sha256 got  ${b}\n  ${a === b ? "IDENTICAL" : "DIFFERENT"}`);
+    if (a !== b) throw new Error("the file that arrived differs");
+  }
   rmSync(out, { recursive: true, force: true });
   if (code !== 0 || !text.includes("VERIFIED")) throw new Error(`the program ended with ${code}:\n${text.slice(-800)}`);
 }
@@ -141,6 +152,21 @@ async function openPage(init) {
   const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "srsendd-perf-profile-")), launchOptions);
   const page = await context.newPage();
   await page.addInitScript(init);
+  if (process.env.TIMERS) {
+    // How often the engine asks for a timer, and for how long: Chrome rounds
+    // short timers up (to 4 ms once they nest), which would slow a paced sender.
+    await page.addInitScript(() => {
+      const set = window.setTimeout;
+      const t = (window.__timers = { calls: 0, under4: 0, zero: 0, total: 0 });
+      window.setTimeout = function (f, ms, ...a) {
+        t.calls++;
+        if (!ms) t.zero++;
+        else if (ms < 4) t.under4++;
+        t.total += ms || 0;
+        return set.call(this, f, ms, ...a);
+      };
+    });
+  }
   if (process.env.COUNT) {
     // How many messages the page writes to the relay, and how big.
     await page.addInitScript(() => {
@@ -275,10 +301,25 @@ async function betweenBrowsers(label, init) {
   const b = await openPage(init);
   await b.page.goto(link);
   await b.page.getByText("Path: relay").first().waitFor({ timeout: 120_000 });
+  const clients = [];
+  if (process.env.PROFILE) {
+    for (const x of [a, b]) {
+      const c = await x.context.newCDPSession(x.page);
+      await c.send("Profiler.enable");
+      await c.send("Profiler.setSamplingInterval", { interval: 1000 });
+      await c.send("Profiler.start");
+      clients.push(c);
+    }
+  }
   const start = performance.now();
   await b.page.getByRole("button", { name: /Accept/ }).click();
   const stop = await watch(b.page, label, start);
   await b.page.getByText("VERIFIED").waitFor({ timeout: 900_000 }).finally(stop);
+  if (process.env.TIMERS) for (const x of [a, b]) console.log("  timers:", JSON.stringify(await x.page.evaluate(() => window.__timers)));
+  for (const [i, c] of clients.entries()) {
+    console.log(i === 0 ? " sending page:" : " receiving page:");
+    top((await c.send("Profiler.stop")).profile);
+  }
   line(label, (performance.now() - start) / 1000);
   await a.context.close();
   await b.context.close();
