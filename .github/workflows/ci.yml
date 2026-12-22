@@ -203,7 +203,7 @@ jobs:
   android-emulator:
     needs: android-build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
