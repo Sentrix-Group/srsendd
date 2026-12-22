@@ -100,7 +100,12 @@ async function run(label, init) {
   }, 250);
   const start = performance.now();
   await page.getByRole("button", { name: /Accept/ }).click();
-  await page.getByText("VERIFIED").waitFor({ timeout: 900_000 });
+  // Say how far it is every 10 seconds, so that a stall shows in the log.
+  const report = setInterval(async () => {
+    const line = await page.locator("#screen").innerText({ timeout: 2000 }).catch(() => "?");
+    console.log(`  ${label} at ${((performance.now() - start) / 1000).toFixed(0)} s: ${JSON.stringify(line.replace(/\s+/g, " ").slice(0, 160))}`);
+  }, 10_000);
+  await page.getByText("VERIFIED").waitFor({ timeout: 300_000 }).finally(() => clearInterval(report));
   const seconds = (performance.now() - start) / 1000;
   clearInterval(sample);
   const mb = (n) => (n / 1e6).toFixed(0);
