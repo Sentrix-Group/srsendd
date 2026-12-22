@@ -17,7 +17,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use srsendd_proto::state::{Offer, OfferAssembler};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::endpoint::{self, Network, Relay, Relays};
+use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
 use crate::resume::{Store, file_key};
@@ -39,6 +39,9 @@ pub struct ReceiveConfig {
     pub relay: Relay,
     /// Local discovery and port mapping.
     pub network: Network,
+    /// Where a front end reports that the network changed, if it cannot be seen
+    /// from here (Android).
+    pub changes: Option<NetworkChanges>,
 }
 
 const CONNECT: Duration = Duration::from_secs(30);
@@ -83,6 +86,7 @@ pub(crate) async fn receive_on(
 ) -> Result<Done, Error> {
     let addr = crate::ticket::decode(&config.ticket)?;
     let ep = endpoint::bind(&relays, false, None).await?;
+    let _follow = endpoint::follow(&ep, config.changes.as_ref());
     let relayed = relays.relayed();
     // Beside the dialling: a receiver on a LAN without internet must not wait.
     let fallback = tokio::spawn({
