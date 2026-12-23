@@ -35,8 +35,8 @@ tables! {
         language: String, star: String, github: String, menu: String,
     }
     Hero {
-        title_before: String, title_after: String, lead: String, soon: String, how: String,
-        status: String, strip: String,
+        title_before: String, title_after: String, lead: String, soon: String, app: String, how: String,
+        strip: String,
     }
     Card {
         label: String, incoming: String, receiving: String, received: String, path: String,

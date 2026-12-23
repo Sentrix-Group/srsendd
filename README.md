@@ -78,7 +78,7 @@ protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay.
 ## Planned features
 
 - Short codes with a PAKE, a self-hostable rendezvous server and relay
-- Apps for Android, Windows, macOS, Linux and later iOS, and a web sender (a web receiver exists, see [docs/devices.md](docs/devices.md))
+- Apps for Windows, macOS and Linux, and later iOS. The Android app and the web app (send and receive in the browser, see [docs/devices.md](docs/devices.md)) exist
 
 The order is in [docs/architecture.md](docs/architecture.md).
 

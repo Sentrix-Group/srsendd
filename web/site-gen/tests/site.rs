@@ -486,3 +486,43 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
     let sitemap = site_gen::sitemap();
     assert!(sitemap.contains("/licenses/") && sitemap.contains("/id/licenses/"));
 }
+
+#[test]
+fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
+    for (lang, label, href) in [
+        (Lang::En, "Send from the browser", "app/"),
+        (Lang::Id, "Kirim lewat browser", "id/app/"),
+    ] {
+        let html = page(lang, &load(lang).unwrap());
+        let links = html
+            .split("<p class=\"hero-links\">")
+            .nth(1)
+            .and_then(|rest| rest.split("</p>").next())
+            .expect("hero links");
+        let first = links.find("href=\"").expect("first link");
+        let second = links[first + 1..].find("href=\"").expect("second link") + first + 1;
+        assert!(
+            links[first..].starts_with(&format!("href=\"{href}\"")),
+            "{}: {}",
+            lang.code(),
+            &links[first..first + 30]
+        );
+        assert!(links[..second].contains(label), "{}", lang.code());
+        assert!(links[second..].contains("#how"), "{}", lang.code());
+    }
+}
+
+#[test]
+fn nothing_calls_the_browser_app_planned_or_soon() {
+    for l in Lang::ALL {
+        let html = page(l, &load(l).unwrap()).to_lowercase();
+        for stale in [
+            "web receiver",
+            "browser</p>\n<p class=\"soon",
+            "preview of the planned",
+            "yang direncanakan",
+        ] {
+            assert!(!html.contains(stale), "{}: {stale}", l.code());
+        }
+    }
+}

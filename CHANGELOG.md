@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The main button of the landing page opens the web app ("Send from the browser" / "Kirim lewat browser"), with "How it works" as the second link. Texts that still called the browser "planned" or "soon" now say it exists; the command line tool and the Android app are still shown as not released, and no download is offered.
 - `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
 - `srsendd-android`, a JNI bridge for the Android app, and `apps/android`, a first app (Kotlin and Jetpack Compose, debug builds) that sends and receives files, folders and text. CI builds the APK and tests it on emulators against the command line.
 - Project skeleton: workspace, crate stubs, documentation and CI.

@@ -256,7 +256,7 @@ fn card(c: &Content) -> String {
     )
 }
 
-fn hero(c: &Content) -> String {
+fn hero(lang: Lang, c: &Content) -> String {
     let h = &c.hero;
     let flyers: String = (1..=3)
         .map(|i| format!(r#"<span class="fly fly-{i}"><i></i><b></b></span>"#))
@@ -267,7 +267,7 @@ fn hero(c: &Content) -> String {
 <h1><span class="h1-first">{before} {logo}</span> <span>{after}</span></h1>
 <p class="lead">{lead}</p>
 <div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
-<p class="hero-links"><a class="accent" href="#how">{how} <span aria-hidden="true">→</span></a><a href="#status">{status}</a></p>
+<p class="hero-links"><a class="accent" href="{dir}app/">{app} <span aria-hidden="true">→</span></a><a href="#how">{how}</a></p>
 </div>
 {card}</section>
 <div class="stage">
@@ -279,8 +279,9 @@ fn hero(c: &Content) -> String {
         after = esc(&h.title_after),
         lead = esc(&h.lead),
         soon = esc(&h.soon),
+        app = esc(&h.app),
+        dir = lang.dir(),
         how = esc(&h.how),
-        status = esc(&h.status),
         card = card(c),
         strip = esc(&h.strip),
     )
@@ -544,7 +545,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
         head = head(lang, lang.root(), "", &c.meta.title, &c.meta.description),
         skip = esc(&c.nav.skip),
         header = header(lang, c),
-        hero = hero(c),
+        hero = hero(lang, c),
         stats = stats(c),
         how = how(c),
         why = why(c),
