@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The web receiver offers Download all as one zip when it holds more than one file in the browser's private storage. The zip keeps the folders, stores the files without compressing them, and is written piece by piece from the stored files, so its memory use does not grow with the transfer. Single downloads stay. Checked against Python's zipfile, over 4 GiB and with 70000 entries, and through the real page in Chromium and Firefox.
+- A small menu when `srsendd` starts with no arguments in a terminal (a double click on Windows): send (type or drag a file in), receive (paste a ticket), quit. The window waits for Enter after the result, also after an error. With no terminal, or with `--json`, nothing changes: the help text is printed as before.
 - `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
 - `srsendd-android`, a JNI bridge for the Android app, and `apps/android`, a first app (Kotlin and Jetpack Compose, debug builds) that sends and receives files, folders and text. CI builds the APK and tests it on emulators against the command line.
 - Project skeleton: workspace, crate stubs, documentation and CI.
@@ -57,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The version is 0.1.0 everywhere (the Rust crates, the fuzz crate, the Android app). It is read from `[workspace.package]` in `Cargo.toml`; the Android `versionCode` is derived from it (`major * 1,000,000 + minor * 10,000 + patch * 100`), so it rises with every release by itself. CI checks both (`apps/android/scripts/version.py`). The wire protocol stays `srsendd/1`.
 - The end-to-end tests wait up to 240 s per step instead of 120 s: the 10,500-file folder test is slow on Windows (noted in `docs/testing.md`).
 - Speed in the browser: the receiving side of the program and both sides of the page now ask for ChaCha20-Poly1305 first (a browser has no AES hardware, and AES in software was about 40% of the time of a receiving page). The key exchange is still X25519MLKEM768 first, and AES-128 stays in the list because QUIC protects its first packets with it. The page gets the same 8 MB stream window as the program (it had the 1.25 MB default), and a sender asks the receiver to answer every 8th packet instead of every second, which saves messages to the relay.
 - The page keeps what the two ends agreed in `data-negotiated` on the body, and tests check it.
