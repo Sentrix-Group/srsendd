@@ -1,0 +1,11 @@
+/home/opsadmin/projects/srsendd/target2/debug/build/socket2/38f9dbee93a7b18e/out/socket2-38f9dbee93a7b18e.d: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockaddr.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/socket.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockref.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sys/unix.rs
+
+/home/opsadmin/projects/srsendd/target2/debug/build/socket2/38f9dbee93a7b18e/out/libsocket2-38f9dbee93a7b18e.rlib: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockaddr.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/socket.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockref.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sys/unix.rs
+
+/home/opsadmin/projects/srsendd/target2/debug/build/socket2/38f9dbee93a7b18e/out/libsocket2-38f9dbee93a7b18e.rmeta: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockaddr.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/socket.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockref.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sys/unix.rs
+
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/lib.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockaddr.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/socket.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sockref.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/socket2-0.6.7/src/sys/unix.rs:

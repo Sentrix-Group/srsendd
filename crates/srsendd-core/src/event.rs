@@ -108,6 +108,12 @@ pub enum Event {
     },
     /// A connection to the peer is up.
     Connected,
+    /// Sender: another device found this transfer and was turned away before
+    /// it saw what is offered, because a device already holds it.
+    OtherDeviceTried,
+    /// Sender: the transfer was taken back from the device that held it, and
+    /// waits for any device again.
+    Released,
     /// The receiver must decide. Send `true` to accept.
     Offer {
         /// What is offered.

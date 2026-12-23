@@ -1,0 +1,11 @@
+/home/opsadmin/projects/srsendd/target2/debug/build/noq-udp/3ccae9edc66273e3/out/noq_udp-3ccae9edc66273e3.d: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/mod.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/unix.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/unix.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/linux.rs
+
+/home/opsadmin/projects/srsendd/target2/debug/build/noq-udp/3ccae9edc66273e3/out/libnoq_udp-3ccae9edc66273e3.rlib: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/mod.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/unix.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/unix.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/linux.rs
+
+/home/opsadmin/projects/srsendd/target2/debug/build/noq-udp/3ccae9edc66273e3/out/libnoq_udp-3ccae9edc66273e3.rmeta: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/mod.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/unix.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/unix.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/linux.rs
+
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/lib.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/mod.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/cmsg/unix.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/unix.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/noq-udp-1.7.0/src/linux.rs:

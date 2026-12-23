@@ -1,0 +1,14 @@
+/home/opsadmin/projects/srsendd/target2/debug/build/thiserror/b2290969355dcc09/out/thiserror-b2290969355dcc09.d: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs /home/opsadmin/projects/srsendd/target2/debug/build/thiserror/4b318adac6dabb1b/out/private.rs
+
+/home/opsadmin/projects/srsendd/target2/debug/build/thiserror/b2290969355dcc09/out/libthiserror-b2290969355dcc09.rlib: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs /home/opsadmin/projects/srsendd/target2/debug/build/thiserror/4b318adac6dabb1b/out/private.rs
+
+/home/opsadmin/projects/srsendd/target2/debug/build/thiserror/b2290969355dcc09/out/libthiserror-b2290969355dcc09.rmeta: /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs /home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs /home/opsadmin/projects/srsendd/target2/debug/build/thiserror/4b318adac6dabb1b/out/private.rs
+
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/lib.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/aserror.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/display.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/var.rs:
+/home/opsadmin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/thiserror-2.0.21/src/private.rs:
+/home/opsadmin/projects/srsendd/target2/debug/build/thiserror/4b318adac6dabb1b/out/private.rs:
+
+# env-dep:OUT_DIR=/home/opsadmin/projects/srsendd/target2/debug/build/thiserror/4b318adac6dabb1b/out

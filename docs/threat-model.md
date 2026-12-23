@@ -20,6 +20,7 @@ receive what it offers, so a ticket is shared like a password.
 | Received files are marked | Mark of the Web on Windows, `com.apple.quarantine` on macOS | `received_files_are_marked_as_downloaded` |
 | A receiver cannot make the sender show a false percentage | A reported byte count is kept only upward, capped at what the sender handed to the network, taken only when both sides announced it, and limited to 4 a second | `a_receiver_cannot_push_the_senders_progress_ahead_or_back`, `progress_nobody_agreed_to_is_ignored`, `the_gate_allows_a_burst_and_then_the_rate` |
 | A ticket cannot name an address in two ways, or smuggle bytes | One canonical text per address: flag bits and padding checked, trailing bytes refused, the default relays only by the flag; one decoder for the program, the app and the page | `spelling_out_the_default_relays_is_refused`, `damaged_bodies_are_refused`, fuzz target `ticket` |
+| A second device cannot take a transfer from the one receiving it, or see what is offered | The receiver sends a random claim token, kept on disk from its start; the sender gives the transfer to the first token that accepts and answers every other device with a refusal before the offer. The holder returns with the same token; the sender can free it at once; it ends when the transfer ends, or after 5 minutes without the holder | `a_second_receiver_is_turned_away_before_it_sees_the_offer`, `the_first_receiver_killed_comes_back_while_the_second_is_trying`, `a_receiver_killed_before_its_first_byte_is_not_locked_out`, `freeing_it_gives_it_to_another_device_and_the_old_one_is_told`, `two_receivers_that_both_see_the_offer_do_not_both_get_it`, `a_holder_that_never_comes_back_loses_it_after_the_wait`, unit tests in `claim.rs` |
 | Junk and floods are cheap | Packets that are not ours are dropped without a reply; handshakes are rate limited and capped at 8; logs are rate limited | `junk_packets_are_ignored_without_log_spam`, `gate_limits_burst_and_concurrency` |
 
 ## Limits of these protections
@@ -41,6 +42,7 @@ receive what it offers, so a ticket is shared like a password.
   receiver can show a lower number than the truth, or the most the sender sent,
   and nothing else: the transfer ends only on `Complete`, which comes after the
   receiver verified everything.
+- The claim token is not a secret from the ticket's point of view: anyone who has the ticket can still be the first to accept, and then holds the transfer. It stops a second device from taking an accepted transfer away or from seeing the offer, not a device that has the ticket from being first. The token stays on the receiver's disk in its data folder, readable only as far as that folder is; whoever can read it can come back as that receiver, which someone who can read the output folder could do anyway. A device turned away learns only that a transfer is under way at this address.
 - A relay cannot read what it carries, but it sees IP addresses, endpoint ids,
   times and byte counts. By default that is one of the two srsendd relays. n0
   is used only if the sender asks for it with `--relay n0`; a receiver then
