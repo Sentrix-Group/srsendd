@@ -221,4 +221,25 @@
     <string name="contacting_text">Looking for the other device. This takes a few seconds.</string>
     <string name="contacting_slow_title">No answer yet</string>
     <string name="contacting_slow_text">The sender may be done or closed. If so, ask for a new code or link. It is still trying. If there is no internet, connect both devices to the same Wi-Fi or a hotspot.</string>
+
+    <!-- Updates (GitHub build only) -->
+    <string name="set_updates">Update automatically</string>
+    <string name="set_updates_hint">Checks once a day, downloads on Wi-Fi, installs when no transfer is running</string>
+    <string name="updates_question_title">Update srsendd automatically?</string>
+    <string name="updates_question_text">Once a day srsendd looks on GitHub for a newer version of itself. It downloads it only on Wi-Fi, checks that it is signed by the same key as this app, and installs it only when no transfer is running. Nothing else is sent. You can turn this off in Settings.</string>
+    <string name="updates_yes">Yes, update</string>
+    <string name="updates_no">No, not now</string>
+    <string name="updates_check_now">Check now</string>
+    <string name="updates_allow">Allow installing updates</string>
+    <string name="updates_idle">Not checked yet</string>
+    <string name="updates_checking">Checking</string>
+    <string name="updates_up_to_date">This is the latest version</string>
+    <string name="updates_downloading">Downloading %1$s</string>
+    <string name="updates_waiting">%1$s is ready and installs when no transfer is running</string>
+    <string name="updates_needs_permission">%1$s is ready. Allow this app to install updates, once, to continue</string>
+    <string name="updates_installing">Installing %1$s</string>
+    <string name="updates_failed">The update did not work. It will try again</string>
+    <string name="updates_channel">Updates</string>
+    <string name="updates_ready_title">Update ready</string>
+    <string name="updates_ready_text">Tap to install srsendd %1$s</string>
 </resources>

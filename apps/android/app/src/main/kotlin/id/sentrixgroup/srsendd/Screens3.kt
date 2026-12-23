@@ -75,6 +75,30 @@ fun PixelSwitch(on: Boolean) {
     }
 }
 
+/** The self update row of Settings; only the GitHub build passes one. */
+class UpdatesRow(
+    val enabled: Boolean,
+    val status: String,
+    val needsPermission: Boolean,
+    val onToggle: (Boolean) -> Unit,
+    val onCheck: () -> Unit,
+    val onAllow: () -> Unit,
+)
+
+@Composable
+fun UpdateQuestionDialog(onAnswer: (Boolean) -> Unit) {
+    Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp).testTag("update-question"),
+        ) {
+            T(stringResource(R.string.updates_question_title), Modifier.padding(bottom = 12.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            T(stringResource(R.string.updates_question_text), Modifier.padding(bottom = 18.dp), color = Colors.Body)
+            PrimaryButton(stringResource(R.string.updates_yes), { onAnswer(true) }, Modifier.padding(bottom = 10.dp).testTag("update-yes"))
+            OutlineButton(stringResource(R.string.updates_no), { onAnswer(false) }, Modifier.fillMaxWidth().testTag("update-no"))
+        }
+    }
+}
+
 @Composable
 fun SettingsScreen(
     languageName: String,
@@ -92,6 +116,7 @@ fun SettingsScreen(
     onSource: () -> Unit = {},
     onProblem: () -> Unit = {},
     onMadeBy: () -> Unit = {},
+    updates: UpdatesRow? = null,
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
@@ -116,6 +141,30 @@ fun SettingsScreen(
             T(stringResource(R.string.set_history), Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium)
             T(stateText, color = Colors.Body, size = 14.sp)
             PixelSwitch(keepHistory)
+        }
+        if (updates != null) {
+            val on = stringResource(if (updates.enabled) R.string.state_on else R.string.state_off)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-updates").focusRing()
+                    .toggleable(updates.enabled, role = Role.Switch, onValueChange = updates.onToggle)
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    T(stringResource(R.string.set_updates), size = 16.sp, weight = FontWeight.Medium)
+                    T(stringResource(R.string.set_updates_hint), color = Colors.Body, size = 13.sp)
+                }
+                T(on, color = Colors.Body, size = 14.sp)
+                PixelSwitch(updates.enabled)
+            }
+            if (updates.enabled) {
+                T(updates.status, Modifier.padding(horizontal = 4.dp).testTag("updates-status"), color = Colors.Body, size = 14.sp)
+                OutlineButton(stringResource(R.string.updates_check_now), updates.onCheck, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-check"))
+                if (updates.needsPermission) {
+                    OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)

@@ -1,7 +1,9 @@
-# Builds the command line tool for every platform, checksums it and attests where
-# it came from. Runs by hand only, and publishes nothing: the archives, SHA256SUMS
-# and the attestations are for whoever starts it. A release, a tag or a package
-# upload is a separate, deliberate step.
+# Builds the command line tool for every platform and the signed Android APK,
+# checksums them, attests where they came from and, if asked, puts them in a
+# DRAFT release. Runs by hand only. A draft is not public and makes no tag: the
+# release is published, and the tag made, by a person in the GitHub page, after
+# looking at the draft. docs/releasing.md has the steps, including the one-time
+# setup of the signing key (which only ever lives in a protected environment).
 name: release
 
 on:
@@ -11,25 +13,62 @@ on:
         description: Also sign build attestations (they are a public record)
         type: boolean
         default: true
+      macos:
+        description: Build for macOS (a macOS runner may not be available; then say no and the draft says what is missing)
+        type: boolean
+        default: true
+      android:
+        description: Build and sign the Android APK (needs the release environment and its secrets)
+        type: boolean
+        default: true
+      draft:
+        description: Create a draft release with every file
+        type: boolean
+        default: true
+      allow_missing:
+        description: Make the draft even if an expected file is missing (it then says which)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  # The list of builds is made first, because a job level `if` cannot read the
+  # matrix. A macOS runner that is not asked for is left out here, and said so
+  # at the end.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.make.outputs.matrix }}
+    steps:
+      - id: make
+        env:
+          MACOS: ${{ inputs.macos }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          include = [
+              # Linux: static, with no libc to match on the other side.
+              {"target": "x86_64-unknown-linux-musl", "os": "ubuntu-22.04", "musl": True, "run": True},
+              {"target": "aarch64-unknown-linux-musl", "os": "ubuntu-22.04-arm", "musl": True, "run": True},
+              {"target": "aarch64-apple-darwin", "os": "macos-latest", "musl": False, "run": True},
+              {"target": "x86_64-apple-darwin", "os": "macos-latest", "musl": False, "run": False},
+              {"target": "x86_64-pc-windows-msvc", "os": "windows-latest", "musl": False, "run": True},
+              # Android, for Termux: needs a device to run, so it is only built.
+              {"target": "aarch64-linux-android", "os": "ubuntu-latest", "musl": False, "run": False},
+          ]
+          if os.environ["MACOS"] != "true":
+              include = [i for i in include if not i["os"].startswith("macos")]
+          print("matrix=" + json.dumps({"include": include}))
+          PY
+
   build:
     name: build (${{ matrix.target }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # Linux: static, with no libc to match on the other side.
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-22.04, musl: true, run: true }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-22.04-arm, musl: true, run: true }
-          - { target: aarch64-apple-darwin, os: macos-latest, run: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, run: false }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest, run: true }
-          # Android, for Termux: needs a device to run, so it is only built.
-          - { target: aarch64-linux-android, os: ubuntu-latest, run: false }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
@@ -106,8 +145,70 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android:
+    name: android (signed APK)
+    if: ${{ inputs.android }}
+    runs-on: ubuntu-latest
+    # The only place the signing key can come from: secrets of this environment,
+    # which needs a reviewer's approval to run. Nothing here prints them.
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: The version of every manifest agrees
+        run: python3 apps/android/scripts/version.py check
+      - name: Write the key to a file that only this job can read
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SRSENDD_KEYSTORE }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::the release environment has no SRSENDD_KEYSTORE secret; see docs/releasing.md"; exit 1; }
+          umask 077
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "SRSENDD_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build, sign and check the APK
+        env:
+          SRSENDD_KEYSTORE_PASSWORD: ${{ secrets.SRSENDD_KEYSTORE_PASSWORD }}
+          SRSENDD_KEY_ALIAS: ${{ secrets.SRSENDD_KEY_ALIAS }}
+          SRSENDD_KEY_PASSWORD: ${{ secrets.SRSENDD_KEY_PASSWORD }}
+        run: apps/android/scripts/release-apk.sh "$RUNNER_TEMP/apk"
+      - name: The certificate is the expected one
+        env:
+          EXPECTED: ${{ vars.SRSENDD_CERT_SHA256 }}
+        run: |
+          apk=$(find "$RUNNER_TEMP/apk" -name '*.apk')
+          sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
+          apksigner=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)
+          got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          echo "certificate SHA-256: $got" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$EXPECTED" ] && [ "$got" != "$EXPECTED" ]; then
+            echo "::error::the APK is signed with another key than the one in the repository variable SRSENDD_CERT_SHA256"
+            exit 1
+          fi
+          [ -n "$EXPECTED" ] || echo "::warning::no SRSENDD_CERT_SHA256 variable is set, so the certificate was not compared with anything"
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+      - name: Keep the licences of the app beside it
+        run: cp apps/android/app/src/main/assets/open-source-licenses.txt "$RUNNER_TEMP/apk/srsendd-android-THIRD-PARTY-LICENSES.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: srsendd-android
+          path: ${{ runner.temp }}/apk/*
+          if-no-files-found: error
+          retention-days: 14
+
   checksums:
-    needs: build
+    needs: [build, android]
+    # The Android job may be left out on purpose; a failed one stops everything.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -129,3 +230,80 @@ jobs:
           path: dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  draft:
+    name: draft release
+    needs: [build, android, checksums]
+    if: ${{ !cancelled() && inputs.draft && needs.checksums.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # a draft release; it makes no tag and publishes nothing
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Is every expected file here?
+        id: files
+        env:
+          MACOS: ${{ inputs.macos }}
+          ANDROID: ${{ inputs.android }}
+        run: |
+          version=$(python3 apps/android/scripts/version.py name)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          want="srsendd-x86_64-unknown-linux-musl.tar.gz srsendd-aarch64-unknown-linux-musl.tar.gz srsendd-x86_64-pc-windows-msvc.zip srsendd-aarch64-linux-android.tar.gz SHA256SUMS"
+          [ "$MACOS" = true ] && want="$want srsendd-aarch64-apple-darwin.tar.gz srsendd-x86_64-apple-darwin.tar.gz"
+          [ "$ANDROID" = true ] && want="$want srsendd-$version-android.apk srsendd-android-THIRD-PARTY-LICENSES.txt"
+          missing=""
+          for f in $want; do [ -f "dist/$f" ] || missing="$missing $f"; done
+          # What was left out on purpose is named too, so that nobody thinks it was forgotten.
+          left_out=""
+          [ "$MACOS" = true ] || left_out="$left_out macOS (not asked for)"
+          [ "$ANDROID" = true ] || left_out="$left_out the Android APK (not asked for)"
+          {
+            echo "missing=${missing# }"
+            echo "left_out=${left_out# }"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Files of the draft"
+            find dist -maxdepth 1 -type f -printf '%s bytes  %f\n' | sed 's/^/    /'
+            [ -z "$missing" ] || echo "**Missing:** $missing"
+            [ -z "$left_out" ] || echo "**Left out on purpose:** $left_out"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$missing" ]; then echo "::error::missing from the release:$missing"; fi
+      - name: Stop when a file is missing, unless that was allowed
+        if: ${{ steps.files.outputs.missing != '' && !inputs.allow_missing }}
+        run: |
+          echo "A file is missing, so no draft was made. Run again with macOS or Android switched off on purpose, or allow_missing."
+          exit 1
+      - name: Make the draft
+        env:
+          VERSION: ${{ steps.files.outputs.version }}
+          MISSING: ${{ steps.files.outputs.missing }}
+          LEFT_OUT: ${{ steps.files.outputs.left_out }}
+        run: |
+          tag="v$VERSION"
+          # The notes: what changed since the last release, with who did it.
+          # Asking for them makes no tag.
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          args=(-f tag_name="$tag" -f target_commitish="$GITHUB_SHA")
+          [ -z "$previous" ] || args+=(-f previous_tag_name="$previous")
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > notes.md
+          {
+            echo "## Files and checks"
+            echo
+            echo "Check a download with \`sha256sum -c SHA256SUMS\`. The archives and the APK also carry a build attestation: \`gh attestation verify <file> -R $GITHUB_REPOSITORY\`."
+            echo "The licences of what is inside are in each archive (\`THIRD-PARTY-LICENSES.txt\`) and for the app in \`srsendd-android-THIRD-PARTY-LICENSES.txt\`."
+            [ -z "$MISSING" ] || { echo; echo "**Not in this draft (missing):** $MISSING"; }
+            [ -z "$LEFT_OUT" ] || { echo; echo "**Left out on purpose:** $LEFT_OUT"; }
+            echo
+            cat notes.md
+          } > body.md
+          # A draft with no tag: --target says where the tag will go when a person publishes it.
+          gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "srsendd $VERSION" --notes-file body.md
+          echo "Draft release $tag created. Read it and publish it by hand." >> "$GITHUB_STEP_SUMMARY"
