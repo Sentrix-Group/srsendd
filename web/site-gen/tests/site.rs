@@ -510,9 +510,18 @@ fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
         assert!(links[..second].contains(label), "{}", lang.code());
         assert!(links[second..].contains("#how"), "{}", lang.code());
         // The nav button opens the app too, and the note and the command follow the buttons.
-        assert!(html.contains(&format!("<a class=\"pill pill-solid\" href=\"{href}\">{label}</a>")), "{}", lang.code());
+        assert!(
+            html.contains(&format!(
+                "<a class=\"pill pill-solid\" href=\"{href}\">{label}</a>"
+            )),
+            "{}",
+            lang.code()
+        );
         let at = |needle: &str| html.find(needle).expect(needle);
-        assert!(at("class=\"hero-links\"") < at("class=\"hero-note\"") && at("class=\"hero-note\"") < at("class=\"command\""));
+        assert!(
+            at("class=\"hero-links\"") < at("class=\"hero-note\"")
+                && at("class=\"hero-note\"") < at("class=\"command\"")
+        );
     }
 }
 
