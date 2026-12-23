@@ -50,6 +50,18 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: cargo test --workspace --locked
+      - name: A real transfer through the full screen (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build -p srsendd --locked
+          python3 tests/tui/transfer.py target/debug/srsendd
+      - name: A real transfer into the full screen (Windows, ConPTY)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build -p srsendd --locked
+          python -m pip install --disable-pip-version-check pywinpty
+          python tests/tui/transfer_windows.py target/debug/srsendd.exe
 
   deny:
     runs-on: ubuntu-latest

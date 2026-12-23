@@ -1,0 +1,796 @@
+//! The state of the terminal screen and what keys, pastes and transfer events
+//! do to it. Drawing is in screens.rs; the loop and the terminal in mod.rs.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use srsendd_core::{
+    Content, Done, Error, Event, Network, Path, ReceiveConfig, Relay, Release, SendConfig, Summary,
+};
+use srsendd_proto::name::escape;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+
+use super::paths;
+use super::settings::Settings;
+use crate::format::Meter;
+
+/// The address a phone opens for a ticket.
+pub const WEB: &str = "https://srsendd.com/r/#";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Home,
+    Send,
+    Link,
+    Recv,
+    Contact,
+    Offer,
+    Move,
+    Done,
+    Problem,
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Send,
+    Recv,
+}
+
+/// Why a transfer ended badly, in the words of the screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    NotFound,
+    BadLink,
+    Busy,
+    Released,
+    Declined,
+    Damaged,
+    Failed(String),
+}
+
+/// A running transfer: its events and the task that returns its result.
+pub struct Running {
+    pub events: mpsc::UnboundedReceiver<Event>,
+    pub task: JoinHandle<Result<Done, Error>>,
+}
+
+/// What the terminal prints after the screen has closed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    pub lines: Vec<String>,
+    pub code: u8,
+}
+
+pub struct App {
+    pub screen: Screen,
+    pub entered: Instant,
+    pub now: Instant,
+    /// No moving pictures: the animations stand still.
+    pub calm: bool,
+    /// NO_COLOR is set: colours stay off whatever the settings say.
+    pub no_color: bool,
+    pub settings: Settings,
+    /// Where the settings are written; none in tests.
+    pub config: Option<PathBuf>,
+    pub role: Role,
+    pub sel: usize,
+    pub ssel: usize,
+    pub input: String,
+    /// The settings screen is typing a folder.
+    pub editing_dir: bool,
+    pub text_mode: bool,
+    /// A line under the field about what was typed.
+    pub notice: Option<String>,
+    // The sender's side.
+    pub names: Vec<String>,
+    pub ticket: Option<String>,
+    pub copied_at: Option<Instant>,
+    pub accepted: bool,
+    /// Other devices that tried to take the transfer while it was held.
+    pub other_tried: u32,
+    // Both.
+    pub summary: Summary,
+    pub offer_reply: Option<oneshot::Sender<bool>>,
+    pub connected: bool,
+    pub waiting: u32,
+    pub via_relay: bool,
+    pub direct: bool,
+    pub peer_local: bool,
+    pub done: u64,
+    pub total: u64,
+    pub speed: f64,
+    pub meter: Meter,
+    pub lost: bool,
+    pub warn: Option<String>,
+    pub ask_stop: bool,
+    /// This side asked the transfer to stop, so its end is not a failure.
+    stopping: bool,
+    pub started: Option<Instant>,
+    pub finished: Option<(Done, Duration)>,
+    pub received_text: Option<String>,
+    pub trouble: Option<Trouble>,
+    pub saved: PathBuf,
+    /// Said on the home screen after something stopped.
+    pub note: Option<String>,
+    // Control of the running transfer.
+    stop: Option<watch::Sender<bool>>,
+    release: Option<Release>,
+    pub start: Option<Running>,
+    pub quit: bool,
+    /// What to print after the screen closes.
+    pub outcome: Outcome,
+}
+
+fn clean(s: &str) -> String {
+    escape(s, false)
+}
+
+impl App {
+    pub fn new(settings: Settings, no_color: bool) -> Self {
+        let now = Instant::now();
+        Self {
+            screen: Screen::Home,
+            entered: now,
+            now,
+            calm: no_color || std::env::var_os("SRSENDD_CALM").is_some(),
+            no_color,
+            settings,
+            config: super::settings::config_dir(),
+            role: Role::Send,
+            sel: 0,
+            ssel: 0,
+            input: String::new(),
+            editing_dir: false,
+            text_mode: false,
+            notice: None,
+            names: Vec::new(),
+            ticket: None,
+            copied_at: None,
+            accepted: false,
+            other_tried: 0,
+            summary: Summary::default(),
+            offer_reply: None,
+            connected: false,
+            waiting: 0,
+            via_relay: false,
+            direct: false,
+            peer_local: false,
+            done: 0,
+            total: 0,
+            speed: 0.0,
+            meter: Meter::default(),
+            lost: false,
+            warn: None,
+            ask_stop: false,
+            stopping: false,
+            started: None,
+            finished: None,
+            received_text: None,
+            trouble: None,
+            saved: PathBuf::new(),
+            note: None,
+            stop: None,
+            release: None,
+            start: None,
+            quit: false,
+            outcome: Outcome::default(),
+        }
+    }
+
+    pub fn go(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.entered = self.now;
+        self.ask_stop = false;
+        self.notice = None;
+    }
+
+    /// Seconds on this screen, for the animations.
+    pub fn age_ms(&self) -> u128 {
+        self.now.saturating_duration_since(self.entered).as_millis()
+    }
+
+    pub fn link(&self) -> Option<String> {
+        self.ticket.as_ref().map(|t| format!("{WEB}{t}"))
+    }
+
+    fn relay(&self) -> Relay {
+        if self.settings.same_network {
+            Relay::Off
+        } else {
+            Relay::Default
+        }
+    }
+
+    fn running(&self) -> bool {
+        self.stop.is_some()
+    }
+
+    fn reset_transfer(&mut self) {
+        self.names.clear();
+        self.ticket = None;
+        self.copied_at = None;
+        self.accepted = false;
+        self.other_tried = 0;
+        self.summary = Summary::default();
+        self.offer_reply = None;
+        self.connected = false;
+        self.waiting = 0;
+        self.via_relay = false;
+        self.direct = false;
+        self.peer_local = false;
+        self.done = 0;
+        self.total = 0;
+        self.speed = 0.0;
+        self.meter = Meter::default();
+        self.lost = false;
+        self.warn = None;
+        self.ask_stop = false;
+        self.stopping = false;
+        self.started = None;
+        self.finished = None;
+        self.received_text = None;
+        self.trouble = None;
+        self.saved = PathBuf::new();
+    }
+
+    // ---- starting and stopping
+
+    fn launch(
+        &mut self,
+        run: impl FnOnce(
+            mpsc::UnboundedSender<Event>,
+            watch::Receiver<bool>,
+        ) -> JoinHandle<Result<Done, Error>>,
+    ) {
+        let (events, inbox) = mpsc::unbounded_channel();
+        let (stop, stopped) = watch::channel(false);
+        self.stop = Some(stop);
+        self.start = Some(Running {
+            events: inbox,
+            task: run(events, stopped),
+        });
+    }
+
+    pub fn start_send(&mut self, content: Content, names: Vec<String>) {
+        self.reset_transfer();
+        self.role = Role::Send;
+        self.names = names;
+        let release = Release::new();
+        self.release = Some(release.clone());
+        let config = SendConfig {
+            release,
+            content,
+            relay: self.relay(),
+            port: None,
+            network: Network::default(),
+            changes: None,
+        };
+        self.launch(|events, stopped| tokio::spawn(srsendd_core::send(config, events, stopped)));
+        self.go(Screen::Link);
+    }
+
+    pub fn start_receive(&mut self, ticket: String) {
+        self.reset_transfer();
+        self.role = Role::Recv;
+        let data = match srsendd_core::data_dir() {
+            Ok(d) => d,
+            Err(e) => {
+                self.notice = Some(clean(&e.to_string()));
+                return;
+            }
+        };
+        self.saved = self.settings.dir.clone();
+        let config = ReceiveConfig {
+            ticket,
+            out: self.settings.dir.clone(),
+            data,
+            relay: self.relay(),
+            network: Network::default(),
+            changes: None,
+        };
+        self.launch(|events, stopped| tokio::spawn(srsendd_core::receive(config, events, stopped)));
+        self.go(Screen::Contact);
+    }
+
+    /// Asks the running transfer to stop; its end arrives as a result.
+    fn stop_transfer(&mut self) {
+        self.stopping = true;
+        if let Some(stop) = &self.stop {
+            let _ = stop.send(true);
+        }
+        if let Some(reply) = self.offer_reply.take() {
+            let _ = reply.send(false);
+        }
+    }
+
+    /// Whether leaving needs a question: something is moving or waiting.
+    fn busy(&self) -> bool {
+        self.running()
+    }
+
+    // ---- what transfers report
+
+    pub fn on_event(&mut self, event: Event) {
+        match event {
+            Event::Ticket { ticket, summary } => {
+                self.ticket = Some(ticket);
+                self.summary = summary;
+                self.total = self.summary.bytes;
+            }
+            Event::Connected => {
+                self.connected = true;
+                self.waiting = 0;
+            }
+            Event::Offer { summary, reply } => {
+                self.total = summary.bytes;
+                self.summary = summary;
+                self.offer_reply = Some(reply);
+                self.go(Screen::Offer);
+            }
+            Event::Accepted { resumed } => {
+                self.accepted = true;
+                self.lost = false;
+                self.started = Some(self.now);
+                self.done = resumed;
+                self.meter = Meter::default();
+                if self.screen != Screen::Move {
+                    self.go(Screen::Move);
+                }
+            }
+            Event::Path(p) => {
+                self.direct = p == Path::Direct;
+                self.via_relay = p == Path::Relay;
+            }
+            Event::PeerNetwork { local } => self.peer_local = local,
+            Event::Progress { done, total } => {
+                self.done = done;
+                self.total = total.max(self.total);
+                self.lost = false;
+                self.warn = None;
+                self.speed = self.meter.update(self.now, done).0;
+            }
+            Event::Waiting { attempt } => self.waiting = attempt,
+            // Only a hint that the relay is tried; the route is told by Path.
+            Event::ViaRelay => {}
+            Event::Reconnecting { .. } => {
+                self.lost = true;
+                self.speed = 0.0;
+            }
+            Event::FileDone { .. } => {}
+            Event::Text(body) => self.received_text = Some(body),
+            Event::Warning(message) => self.warn = Some(clean(&message)),
+            Event::OtherDeviceTried => self.other_tried += 1,
+            Event::Released => {
+                // The sender took the transfer back: it waits for a device again.
+                self.other_tried = 0;
+                self.accepted = false;
+                self.connected = false;
+                self.done = 0;
+                self.lost = false;
+                self.go(Screen::Link);
+            }
+            Event::Debug(_) => {}
+        }
+        if !self.direct && self.accepted {
+            // The route is told once a path exists; until then relay is a guess.
+        }
+    }
+
+    /// The transfer's task ended with this result.
+    pub fn finished(&mut self, result: Result<Done, Error>) {
+        self.stop = None;
+        self.release = None;
+        self.start = None;
+        self.offer_reply = None;
+        let name = self.names.first().cloned().unwrap_or_default();
+        match result {
+            Ok(done) => {
+                let took = self
+                    .started
+                    .map_or(Duration::ZERO, |s| self.now.saturating_duration_since(s));
+                self.finished = Some((done.clone(), took));
+                self.done = self.total;
+                let what = if self.role == Role::Send {
+                    format!(
+                        "Sent: {}, {}",
+                        self.what_sent(&name),
+                        crate::format::size(done.bytes)
+                    )
+                } else if let Some(text) = &self.received_text {
+                    format!("Received a text of {} bytes", text.len())
+                } else {
+                    format!(
+                        "Received: {}, {}",
+                        crate::format::count(done.files, "file"),
+                        crate::format::size(done.bytes)
+                    )
+                };
+                self.outcome.lines = vec![what];
+                if self.role == Role::Recv && self.received_text.is_none() {
+                    self.outcome
+                        .lines
+                        .push(format!("Saved in: {}", self.saved.display()));
+                }
+                self.outcome.code = 0;
+                self.go(Screen::Done);
+            }
+            Err(Error::Declined) if self.role == Role::Send && !self.stopping => {
+                self.trouble(Trouble::Declined)
+            }
+            Err(Error::Cancelled) if self.role == Role::Send && !self.stopping => {
+                self.trouble(Trouble::Failed(
+                    "The other device stopped the transfer.".into(),
+                ));
+            }
+            Err(Error::Declined | Error::Cancelled | Error::Stopped)
+                if self.stopping || self.role == Role::Recv || self.screen != Screen::Problem =>
+            {
+                // Declining already went home with its own words.
+                if self.screen != Screen::Home {
+                    let kept = self.accepted && self.role == Role::Recv;
+                    self.note = Some(if kept {
+                        "Stopped. What arrived is kept for next time.".into()
+                    } else {
+                        "Stopped.".into()
+                    });
+                    self.go(Screen::Home);
+                }
+            }
+            Err(Error::Busy) => self.trouble(Trouble::Busy),
+            Err(Error::Released) => self.trouble(Trouble::Released),
+            Err(Error::Verify(_)) => self.trouble(Trouble::Damaged),
+            Err(Error::Lost(_)) if !self.connected && self.role == Role::Recv => {
+                self.trouble(Trouble::NotFound)
+            }
+            Err(Error::Failed(why))
+                if self.role == Role::Recv && !self.connected && why.contains("ticket") =>
+            {
+                self.trouble(Trouble::BadLink)
+            }
+            Err(e) => self.trouble(Trouble::Failed(clean(&e.to_string()))),
+        }
+    }
+
+    fn what_sent(&self, first: &str) -> String {
+        match self.summary.files {
+            0 | 1 => first.to_string(),
+            n => crate::format::count(n, "file"),
+        }
+    }
+
+    fn trouble(&mut self, t: Trouble) {
+        self.outcome.lines = vec![format!(
+            "Failed: {}",
+            match &t {
+                Trouble::NotFound => "device not found".to_string(),
+                Trouble::BadLink => "that is not a complete srsendd link".to_string(),
+                Trouble::Busy => "the sender is sending to another device".to_string(),
+                Trouble::Released => "the sender gave this transfer to another device".to_string(),
+                Trouble::Declined => "declined".to_string(),
+                Trouble::Damaged => "the data did not check out".to_string(),
+                Trouble::Failed(m) => m.clone(),
+            }
+        )];
+        self.outcome.code = 1;
+        self.trouble = Some(t);
+        self.go(Screen::Problem);
+    }
+
+    // ---- keys
+
+    pub fn on_paste(&mut self, text: &str) {
+        if self.editing_dir || matches!(self.screen, Screen::Send | Screen::Recv) {
+            // One line: a paste with line breaks is taken as one line of words.
+            let one: String = text
+                .chars()
+                .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+                .filter(|c| !c.is_control())
+                .collect();
+            self.input.push_str(one.trim_end());
+            self.notice = None;
+        }
+    }
+
+    pub fn on_key(&mut self, key: KeyEvent) {
+        // Windows reports presses and releases; a held key repeats.
+        if key.kind == KeyEventKind::Release {
+            return;
+        }
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && matches!(key.code, KeyCode::Char('c' | 'C')) {
+            return self.interrupt();
+        }
+        if self.ask_stop {
+            return match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
+                    self.ask_stop = false;
+                    self.stop_transfer();
+                    if !self.running() {
+                        self.go(Screen::Home);
+                    }
+                }
+                KeyCode::Char('n' | 'N') | KeyCode::Esc => self.ask_stop = false,
+                _ => {}
+            };
+        }
+        match self.screen {
+            Screen::Home => self.key_home(key),
+            Screen::Send | Screen::Recv => self.key_field(key),
+            Screen::Link => self.key_link(key),
+            Screen::Contact => {
+                if key.code == KeyCode::Esc {
+                    self.leave_or_ask();
+                }
+            }
+            Screen::Offer => match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
+                    if let Some(reply) = self.offer_reply.take() {
+                        let _ = reply.send(true);
+                    }
+                    // The next event, Accepted, moves the screen on.
+                }
+                KeyCode::Char('n' | 'N') | KeyCode::Esc => {
+                    if let Some(reply) = self.offer_reply.take() {
+                        let _ = reply.send(false);
+                    }
+                    self.note = Some("Declined. Nothing was saved.".into());
+                    self.go(Screen::Home);
+                }
+                _ => {}
+            },
+            Screen::Move => {
+                if key.code == KeyCode::Esc {
+                    self.ask_stop = true;
+                } else if key.code == KeyCode::Char('f') && self.role == Role::Send {
+                    self.free();
+                }
+            }
+            Screen::Done => match key.code {
+                KeyCode::Enter => {
+                    let again = self.role == Role::Send;
+                    self.go(if again { Screen::Send } else { Screen::Home });
+                    self.input.clear();
+                }
+                KeyCode::Esc => self.go(Screen::Home),
+                KeyCode::Char('q' | 'Q') => self.quit = true,
+                _ => {}
+            },
+            Screen::Problem => match key.code {
+                KeyCode::Enter => {
+                    let back = if self.role == Role::Recv {
+                        Screen::Recv
+                    } else {
+                        Screen::Send
+                    };
+                    self.input.clear();
+                    self.go(back);
+                }
+                KeyCode::Esc => self.go(Screen::Home),
+                KeyCode::Char('q' | 'Q') => self.quit = true,
+                _ => {}
+            },
+            Screen::Settings => self.key_settings(key),
+        }
+    }
+
+    /// Ctrl+C: stop what runs, after asking when something is moving; at rest, leave.
+    fn interrupt(&mut self) {
+        if self.busy()
+            && matches!(
+                self.screen,
+                Screen::Move | Screen::Link | Screen::Contact | Screen::Offer
+            )
+            && !self.ask_stop
+        {
+            self.ask_stop = true;
+        } else if self.ask_stop {
+            self.ask_stop = false;
+            self.stop_transfer();
+            self.quit = true;
+        } else {
+            self.quit = true;
+        }
+    }
+
+    fn leave_or_ask(&mut self) {
+        if self.busy() {
+            // Nothing has moved yet on these screens, but the other side is
+            // already waiting: ask.
+            self.ask_stop = true;
+        } else {
+            self.go(Screen::Home);
+        }
+    }
+
+    /// The sender takes the transfer back from the device that holds it.
+    fn free(&mut self) {
+        if let Some(release) = &self.release {
+            release.now();
+        }
+    }
+
+    fn key_home(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Up => self.sel = (self.sel + 2) % 3,
+            KeyCode::Down | KeyCode::Tab => self.sel = (self.sel + 1) % 3,
+            KeyCode::Char('q' | 'Q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Enter => self.open(self.sel),
+            KeyCode::Char('1' | 's' | 'S') => self.open(0),
+            KeyCode::Char('2' | 'r' | 'R') => self.open(1),
+            KeyCode::Char('3') => self.open(2),
+            _ => {}
+        }
+    }
+
+    pub fn open(&mut self, i: usize) {
+        self.sel = i;
+        self.note = None;
+        self.input.clear();
+        self.text_mode = false;
+        match i {
+            0 => self.go(Screen::Send),
+            1 => self.go(Screen::Recv),
+            _ => {
+                self.ssel = 0;
+                self.go(Screen::Settings);
+            }
+        }
+    }
+
+    fn key_field(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.go(Screen::Home);
+            }
+            KeyCode::Enter => self.submit(),
+            KeyCode::Tab if self.screen == Screen::Send => {
+                self.text_mode = !self.text_mode;
+                self.input.clear();
+                self.notice = None;
+            }
+            KeyCode::Backspace => {
+                self.input.pop();
+                self.notice = None;
+            }
+            KeyCode::Char(c)
+                if !c.is_control() && !key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                self.input.push(c);
+                self.notice = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn submit(&mut self) {
+        let line = self.input.trim().to_string();
+        if line.is_empty() {
+            return;
+        }
+        match self.screen {
+            Screen::Send if self.text_mode => {
+                let names = vec!["Text message".to_string()];
+                self.start_send(Content::Text(line), names);
+            }
+            Screen::Send => {
+                let found = paths::parse(&line, |p| p.exists());
+                if let Some(missing) = found.iter().find(|p| !p.exists()) {
+                    let name = missing.file_name().map_or_else(
+                        || missing.display().to_string(),
+                        |n| n.to_string_lossy().into_owned(),
+                    );
+                    self.notice = Some(format!("Not found: {}", clean(&name)));
+                    return;
+                }
+                if found.is_empty() {
+                    return;
+                }
+                let names = found
+                    .iter()
+                    .map(|p| {
+                        clean(&p.file_name().map_or_else(
+                            || p.display().to_string(),
+                            |n| n.to_string_lossy().into_owned(),
+                        ))
+                    })
+                    .collect();
+                self.start_send(Content::Paths(found), names);
+            }
+            Screen::Recv => {
+                // A link carries the ticket after the #; a ticket alone is used as it is.
+                let ticket = line
+                    .rsplit_once('#')
+                    .map_or(line.as_str(), |(_, t)| t)
+                    .trim()
+                    .to_string();
+                self.start_receive(ticket);
+            }
+            _ => {}
+        }
+    }
+
+    fn key_link(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => self.leave_or_ask(),
+            KeyCode::Char('f' | 'F') => self.free(),
+            KeyCode::Char('c' | 'C') => {
+                if let Some(link) = self.link() {
+                    super::clip::copy(&link);
+                    self.copied_at = Some(self.now);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn key_settings(&mut self, key: KeyEvent) {
+        if self.editing_dir {
+            match key.code {
+                KeyCode::Esc => {
+                    self.editing_dir = false;
+                    self.input.clear();
+                    self.notice = None;
+                }
+                KeyCode::Enter => {
+                    let path = paths::parse(self.input.trim(), |p| p.exists())
+                        .into_iter()
+                        .next();
+                    match path {
+                        Some(p) if p.is_dir() || !p.exists() => {
+                            self.settings.dir = p;
+                            self.save_settings();
+                            self.editing_dir = false;
+                            self.input.clear();
+                        }
+                        Some(_) => self.notice = Some("That is a file, not a folder.".into()),
+                        None => {}
+                    }
+                }
+                KeyCode::Backspace => {
+                    self.input.pop();
+                }
+                KeyCode::Char(c) if !c.is_control() => self.input.push(c),
+                _ => {}
+            }
+            return;
+        }
+        match key.code {
+            KeyCode::Up => self.ssel = (self.ssel + 2) % 3,
+            KeyCode::Down | KeyCode::Tab => self.ssel = (self.ssel + 1) % 3,
+            KeyCode::Esc | KeyCode::Char('q' | 'Q') => self.go(Screen::Home),
+            KeyCode::Enter | KeyCode::Char(' ') => self.change_setting(),
+            _ => {}
+        }
+    }
+
+    fn save_settings(&self) {
+        if let Some(dir) = &self.config {
+            self.settings.save_in(dir);
+        }
+    }
+
+    pub fn change_setting(&mut self) {
+        match self.ssel {
+            0 => {
+                self.editing_dir = true;
+                self.input = self.settings.dir.display().to_string();
+            }
+            1 => {
+                self.settings.same_network = !self.settings.same_network;
+                self.save_settings();
+            }
+            _ => {
+                self.settings.color = !self.settings.color;
+                self.save_settings();
+            }
+        }
+    }
+
+    /// On the way out: stops what runs.
+    pub fn shutdown(&mut self) {
+        self.stop_transfer();
+    }
+}
