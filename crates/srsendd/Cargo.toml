@@ -21,7 +21,9 @@ clap.workspace = true
 terminal_size.workspace = true
 tokio.workspace = true
 qrcode.workspace = true
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+unicode-width = "0.2"
 
 [dev-dependencies]
 # Decodes the drawn QR code in the tests.
-rqrr = "0.8"
+rqrr = "0.11"

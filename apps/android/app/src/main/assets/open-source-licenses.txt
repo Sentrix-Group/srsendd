@@ -1,6 +1,6 @@
 srsendd
 =======
-MIT License. Copyright (c) 2026 PT Sentrix Teknologi Digital (Sentrix Group) and the srsendd contributors.
+MIT OR Apache-2.0. Copyright (c) 2026 PT Sentrix Teknologi Digital (Sentrix Group) and the srsendd contributors.
 https://github.com/Sentrix-Group/srsendd
 
 JetBrains Mono (font)
@@ -103,11 +103,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Android libraries
 =================
-AndroidX (core, activity, lifecycle, documentfile, camera), Jetpack Compose, Kotlin coroutines and ZXing core are used under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The Apache License text is included below with the Rust crates that use it.
+AndroidX (core, activity, lifecycle, documentfile, camera, and WorkManager in the GitHub build), Jetpack Compose, Kotlin coroutines and ZXing core are used under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The Apache License text is included below with the Rust crates that use it.
 
 Rust crates
 ===========
-288 crates are linked into the app. Each group below shares one licence text.
+289 crates are linked into the app. Each group below shares one licence text.
 
 ------------------------------------------------------------------------
 Used by:
@@ -819,12 +819,13 @@ DEALINGS IN THE SOFTWARE.
 ------------------------------------------------------------------------
 Used by:
   ambient-authority 0.0.2  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/sunfishcode/ambient-authority
-  cap-fs-ext 3.4.6  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/cap-std
-  cap-primitives 3.4.6  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/cap-std
-  cap-std 3.4.6  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/cap-std
+  cap-fs-ext 4.0.3  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/cap-std
+  cap-primitives 4.0.3  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/cap-std
+  cap-std 4.0.3  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/cap-std
   fs-set-times 0.20.4  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/fs-set-times
-  io-extras 0.18.4  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/sunfishcode/io-extras
+  io-extras 0.19.1  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/sunfishcode/io-extras
   io-lifetimes 2.0.4  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/sunfishcode/io-lifetimes
+  io-lifetimes 3.0.2  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/sunfishcode/io-lifetimes
   linux-raw-sys 0.12.1  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/sunfishcode/linux-raw-sys
   rustix 1.1.6  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/bytecodealliance/rustix
   rustix-linux-procfs 0.1.1  (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)  https://github.com/sunfishcode/rustix-linux-procfs

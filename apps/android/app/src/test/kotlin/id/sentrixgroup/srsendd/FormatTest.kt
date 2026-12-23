@@ -61,4 +61,18 @@ class FormatTest {
         assertEquals("line\nbreak", Format.safe("line\nbreak"))
         assertEquals("ünï cödé 日本語 🙂", Format.safe("ünï cödé 日本語 🙂"))
     }
+
+    @Test
+    fun theAverageSpeedIsBytesOverTheWholeTimeAndZeroWhenItIsTooShort() {
+        assertEquals(1_000_000L, Format.average(10_000_000, 10_000))
+        assertEquals(0L, Format.average(10_000_000, 100))
+        assertEquals(0L, Format.average(0, 10_000))
+    }
+
+    @Test
+    fun aDurationIsSplitAndNeverShowsZeroSeconds() {
+        assertEquals(Triple(0, 0, 1), Format.parts(10))
+        assertEquals(Triple(0, 1, 5), Format.parts(65_000))
+        assertEquals(Triple(1, 2, 3), Format.parts(3_723_000))
+    }
 }

@@ -16,7 +16,7 @@ tables! {
     App { meta: Meta, page: AppPage, msg: std::collections::BTreeMap<String, String> }
     AppPage {
         skip: String, title: String, back: String, language: String, tabs_label: String,
-        note: String, send: String, store: String, receive: String, ssh: String, soon: String,
+        note: String, licenses: String, made_by: String, send: String, store: String, receive: String, ssh: String, soon: String,
         noscript: String,
     }
     Privacy {
@@ -24,6 +24,7 @@ tables! {
         contact: String, sections: Vec<Section>,
     }
     Section { title: String, text: Vec<String>, items: Vec<String> }
+    Licenses { title: String, description: String, intro: Vec<String>, back: String }
     Content {
         meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
         cli: Cli, status: Status, faq: Faq, cta: Cta, footer: Footer,
@@ -34,8 +35,8 @@ tables! {
         language: String, star: String, github: String, menu: String,
     }
     Hero {
-        title_before: String, title_after: String, lead: String, soon: String, how: String,
-        status: String, strip: String,
+        title_before: String, title_after: String, lead: String, soon: String, app: String, note: String, how: String,
+        strip: String,
     }
     Card {
         label: String, incoming: String, receiving: String, received: String, path: String,
@@ -70,7 +71,7 @@ tables! {
     Faq { title: String, items: Vec<FaqItem> }
     FaqItem { q: String, a: String }
     Cta { title: String, text: String, button: String }
-    Footer { privacy: String,
+    Footer { privacy: String, licenses: String,
         line: String, group: String, github: String, license: String, theme: String, system: String,
         built_with: String, built_and: String, reliakit_url: String,
         light: String, dark: String,

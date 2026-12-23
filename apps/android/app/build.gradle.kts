@@ -3,6 +3,22 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// One version for everything: [workspace.package] in the root Cargo.toml. The
+// versionCode is derived from it (see apps/android/scripts/version.py, which the
+// release workflow uses to check the APK): major * 1,000,000 + minor * 10,000 +
+// patch * 100, so it rises with every release without anyone bumping it.
+val releaseVersion: String = run {
+    val manifest = rootProject.projectDir.resolve("../../Cargo.toml").readText()
+    val block = manifest.substringAfter("[workspace.package]").substringBefore("\n[")
+    Regex("""(?m)^version\s*=\s*"([^"]+)"""").find(block)!!.groupValues[1]
+}
+val releaseCode: Int = run {
+    val (major, minor, patch) = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(releaseVersion)!!.destructured
+    // Only the update test adds to it, to make a newer build of the same version.
+    val extra = (project.findProperty("versionCodeExtra") as String?)?.toInt() ?: 0
+    major.toInt() * 1_000_000 + minor.toInt() * 10_000 + patch.toInt() * 100 + extra
+}
+
 android {
     namespace = "id.sentrixgroup.srsendd"
     compileSdk {
@@ -15,12 +31,44 @@ android {
         applicationId = "id.sentrixgroup.srsendd"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.0"
+        versionCode = releaseCode
+        versionName = releaseVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Plain HTTP is allowed to the emulator host only in the update test build.
+        manifestPlaceholders["networkSecurityConfig"] =
+            if (project.hasProperty("updateTest")) "@xml/network_security_config_test" else "@xml/network_security_config"
         // Debug builds carry the emulator ABI too; arm64-v8a is the phone.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    // The same app in two builds. "github" is the APK published on GitHub: it can
+    // update itself (asks once, can be turned off). "store" has no updater code at
+    // all, for a place that updates apps itself. Both are the same application id.
+    flavorDimensions += "dist"
+    productFlavors {
+        create("store") {
+            dimension = "dist"
+        }
+        create("github") {
+            dimension = "dist"
+        }
+    }
+
+    // The release key is never in this repository. The release workflow (and the
+    // update test, with a throwaway key) gives the file and its passwords through
+    // the environment; with no environment there is simply no release signing, and
+    // an unsigned release APK is what comes out.
+    val keystore = System.getenv("SRSENDD_KEYSTORE")
+    if (!keystore.isNullOrEmpty()) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("SRSENDD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SRSENDD_KEY_ALIAS")
+                keyPassword = System.getenv("SRSENDD_KEY_PASSWORD")
+            }
         }
     }
 
@@ -29,9 +77,12 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            // No signing key lives in this repository. A release is signed
-            // elsewhere, by whoever publishes it.
             isMinifyEnabled = false
+            // Only the update test (a throwaway key, never the release workflow) makes a
+            // release build debuggable, so that it can read a test endpoint. release-apk.sh
+            // refuses a debuggable APK unless it is told this is the test.
+            if (project.hasProperty("updateTest")) isDebuggable = true
+            if (!keystore.isNullOrEmpty()) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -58,6 +109,8 @@ android {
 }
 
 dependencies {
+    // The daily update check exists only in the GitHub build.
+    "githubImplementation"("androidx.work:work-runtime:2.12.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

@@ -1,0 +1,1064 @@
+//! Every screen of the approved design, drawn onto a [`Surface`].
+//!
+//! Positions, words and colours follow the design file. Its sample files and
+//! numbers are replaced by the real ones, and the real link is shown whole.
+
+use std::path::Path;
+
+use super::pixels::*;
+use super::sprites;
+use super::state::{App, Role, Screen, Trouble};
+use crate::format::{clock, count, shorten, size};
+
+/// The window the design is drawn in, and whether the narrow layout is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Canvas {
+    pub w: i32,
+    pub h: i32,
+    pub narrow: bool,
+}
+
+impl Canvas {
+    /// 80x24 when the terminal has room for it, 40x20 when not, nothing when
+    /// even that does not fit.
+    pub fn pick(cols: u16, rows: u16) -> Option<Self> {
+        if cols >= 80 && rows >= 24 {
+            Some(Self {
+                w: 80,
+                h: 24,
+                narrow: false,
+            })
+        } else if cols >= 40 && rows >= 20 {
+            Some(Self {
+                w: 40,
+                h: 20,
+                narrow: true,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+const KEEP: &str = "What arrived is kept for next time.";
+
+fn dots(app: &App) -> String {
+    ".".repeat(if app.calm {
+        3
+    } else {
+        1 + (app.age_ms() / 400 % 3) as usize
+    })
+}
+
+/// A string cut into rows of `width` characters.
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .chunks(width.max(1))
+        .map(|c| c.iter().collect())
+        .collect()
+}
+
+fn frame(s: &mut Surface, crumb: &str, keys: &[(&str, &str)], bare: bool, tag: bool) {
+    if !bare {
+        if s.color {
+            for (a, b, c) in LOGO {
+                s.px(1 + a, 2 + b, c);
+            }
+        }
+        let x = if s.color { 8 } else { 1 };
+        s.put(x, 1, "srsendd", GO, true, None);
+        s.put(x + 8, 1, env!("CARGO_PKG_VERSION"), MU, false, None);
+        s.put(x, 2, crumb, if tag { MU } else { TX }, false, None);
+    }
+    s.rule(1, s.h - 2, s.w - 2);
+    let mut q = 1;
+    for (k, l) in keys {
+        let used = (k.chars().count() + l.chars().count() + 1) as i32;
+        if q + used > s.w {
+            continue;
+        }
+        s.put(q, s.h - 1, k, GO, false, None);
+        s.put(
+            q + k.chars().count() as i32 + 1,
+            s.h - 1,
+            l,
+            MU,
+            false,
+            None,
+        );
+        q += used + if s.w < 60 { 3 } else { 4 };
+    }
+}
+
+fn field(s: &mut Surface, app: &App, y: i32) {
+    let n = (s.w - 8).max(1) as usize;
+    let chars: Vec<char> = app.input.chars().collect();
+    let shown: String = if chars.len() > n {
+        std::iter::once('…')
+            .chain(chars[chars.len() + 1 - n..].iter().copied())
+            .collect()
+    } else {
+        app.input.clone()
+    };
+    s.put(3, y, "›", GO, false, None);
+    s.put(5, y, &shown, TX, false, None);
+    if app.calm || app.age_ms() % 1000 < 600 {
+        s.put(
+            5 + shown.chars().count() as i32,
+            y,
+            " ",
+            TX,
+            false,
+            Some(GO),
+        );
+    }
+    s.rule(3, y + 1, s.w - 6);
+}
+
+fn name_of(app: &App) -> String {
+    match (app.summary.files, app.names.first()) {
+        (_, Some(first)) if app.names.len() == 1 => first.clone(),
+        (n, _) if n > 0 => count(n, "file"),
+        _ => app.names.join(", "),
+    }
+}
+
+fn meta_of(app: &App) -> String {
+    let sum = &app.summary;
+    if sum.text {
+        return size(sum.bytes);
+    }
+    let kind = if sum.files == 1 && sum.top.iter().all(|t| !t.folder) {
+        "1 file".to_string()
+    } else {
+        count(sum.files, "file")
+    };
+    format!("{kind} · {}", size(sum.bytes))
+}
+
+pub fn draw(app: &App, s: &mut Surface, cv: Canvas) {
+    let n = cv.narrow;
+    match app.screen {
+        Screen::Home => home(app, s, n),
+        Screen::Send => send(app, s, n),
+        Screen::Link => link(app, s, n),
+        Screen::Recv => recv(app, s),
+        Screen::Contact => contact(app, s),
+        Screen::Offer => offer(app, s, n),
+        Screen::Move => moving(app, s, n),
+        Screen::Done => done(app, s, n),
+        Screen::Problem => problem(app, s),
+        Screen::Settings => settings(app, s, n),
+    }
+}
+
+fn scene(app: &App, s: &mut Surface, n: bool) {
+    if !s.color {
+        return;
+    }
+    const FLY: [f64; 4] = [1.3, 2.4, 3.5, 4.6];
+    let t = if app.calm {
+        5.4
+    } else {
+        (app.age_ms() as f64 / 1000.0) % 8.0
+    };
+    let (bot, lx, lw, px) = if n { (35, 1, 10, 31) } else { (43, 16, 12, 56) };
+    let x1 = lx + lw + 8;
+    let arrived = FLY.iter().filter(|&&f| t >= f + 1.5 && t < 7.85).count() as i32;
+    let mut x = x1 + 2;
+    while x < px - 1 {
+        s.rect(x, bot - 3, 2, 1, DIM);
+        x += 5;
+    }
+    for f in FLY {
+        let p = (t - f) / 1.05;
+        if (0.0..1.0).contains(&p) {
+            s.flying(f64::from(x1 - 22) + p * f64::from(px - x1 + 8), bot - 9, x1);
+        }
+    }
+    s.laptop(lx, bot - 12, lw, 8);
+    s.rect(lx + 7, bot - 7, lw - 6, 1, 0x4A4A4F);
+    s.rect(
+        lx + 7,
+        bot - 7,
+        ((lw - 6) as f64 * f64::from(arrived) / 4.0).round() as i32,
+        1,
+        GO,
+    );
+    s.phone(px, bot - 12, 8, 13, arrived == 4);
+    if arrived < 4 {
+        s.rect(px + 2, bot - 5, arrived, 2, GR);
+    }
+}
+
+fn home(app: &App, s: &mut Surface, n: bool) {
+    let big = !n && s.color;
+    frame(
+        s,
+        if n {
+            "Files straight to any device"
+        } else {
+            "Send files straight to another device"
+        },
+        &[("↑↓", "choose"), ("Enter", "open"), ("q", "quit")],
+        big,
+        true,
+    );
+    let x0 = if big { 20 } else { 3 };
+    scene(app, s, n);
+    if big {
+        for (a, b, c) in LOGO {
+            s.px(16 + a, 4 + b, c);
+        }
+        s.word(23, 2);
+        s.put(
+            21,
+            5,
+            "Send files straight to another device.",
+            MU,
+            false,
+            None,
+        );
+    }
+    let items = [
+        ("Send", "files, folders or text"),
+        ("Receive", "paste a link or a ticket"),
+        ("Settings", ""),
+    ];
+    for (i, (a, b)) in items.iter().enumerate() {
+        let y = if n {
+            4 + i as i32
+        } else {
+            (if big { 7 } else { 5 }) + i as i32 * 2
+        };
+        let on = i == app.sel;
+        if on {
+            s.put(x0, y, "▸", GO, false, None);
+        }
+        s.put(x0 + 2, y, a, if on { GO } else { TX }, true, None);
+        if !b.is_empty() && !n {
+            s.put(x0 + 11, y, b, MU, false, None);
+        } else if !b.is_empty() {
+            s.put(
+                x0 + 11,
+                y,
+                if i == 0 {
+                    "files, folders, text"
+                } else {
+                    "paste a link"
+                },
+                MU,
+                false,
+                None,
+            );
+        }
+    }
+    if !s.color {
+        s.put(
+            3,
+            if n { 9 } else { 10 },
+            "No cloud. No account. End-to-end encrypted.",
+            MU,
+            false,
+            None,
+        );
+    } else if !big {
+        // The picture says it already in the big layout; the small one says it in words.
+    }
+    if let Some(note) = &app.note {
+        s.put(3, s.h - 4, note, OR, false, None);
+    }
+}
+
+fn send(app: &App, s: &mut Surface, n: bool) {
+    frame(
+        s,
+        "Send",
+        &[
+            ("Enter", "continue"),
+            (
+                "Tab",
+                if app.text_mode {
+                    "files instead"
+                } else {
+                    "text instead"
+                },
+            ),
+            ("Esc", "back"),
+        ],
+        false,
+        false,
+    );
+    s.put(
+        3,
+        5,
+        if app.text_mode {
+            "Type or paste a message"
+        } else {
+            "Drop files here, or type a path"
+        },
+        TX,
+        true,
+        None,
+    );
+    field(s, app, 7);
+    if let Some(note) = &app.notice {
+        s.put(3, 10, note, RD, false, None);
+    } else if !app.input.trim().is_empty() {
+        s.put(
+            3,
+            if n { 16 } else { 17 },
+            "Press Enter to make the link.",
+            MU,
+            false,
+            None,
+        );
+    }
+    if !app.text_mode && !app.input.trim().is_empty() && app.notice.is_none() {
+        let found = super::paths::parse(app.input.trim(), |p| p.exists());
+        if let Some(first) = found.first() {
+            s.spr(sprites::PARCEL, 3, if n { 20 } else { 21 });
+            let x = if s.color { 19 } else { 3 };
+            let name = first.file_name().map_or_else(
+                || first.display().to_string(),
+                |f| f.to_string_lossy().into_owned(),
+            );
+            let name = srsendd_proto::name::escape(&name, false);
+            let room = (s.w - x - 2).max(4) as usize;
+            let extra = if found.len() > 1 {
+                format!(" and {} more", found.len() - 1)
+            } else {
+                String::new()
+            };
+            s.put(
+                x,
+                if n { 11 } else { 12 },
+                &shorten(&format!("{name}{extra}"), room),
+                TX,
+                true,
+                None,
+            );
+            s.put(x, if n { 12 } else { 13 }, &sizes(&found), MU, false, None);
+        }
+    }
+}
+
+/// "1 file · 60.0 MB" for what is about to be sent, without walking a big folder.
+fn sizes(paths: &[std::path::PathBuf]) -> String {
+    let mut files = 0u64;
+    let mut bytes = 0u64;
+    let mut folders = 0u64;
+    for p in paths {
+        match p.metadata() {
+            Ok(m) if m.is_file() => {
+                files += 1;
+                bytes += m.len();
+            }
+            Ok(_) => folders += 1,
+            Err(_) => {}
+        }
+    }
+    let mut parts = Vec::new();
+    if files > 0 {
+        parts.push(count(files, "file"));
+    }
+    if folders > 0 {
+        parts.push(count(folders, "folder"));
+    }
+    let mut out = parts.join(", ");
+    if files > 0 && folders == 0 {
+        out = format!("{out} · {}", size(bytes));
+    }
+    out
+}
+
+/// The QR code of the link as pixels, if the canvas has room for it.
+fn qr_modules(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
+    let grid = crate::qr::modules(link)?;
+    let side = grid.len() as i32;
+    let rows = (side + 1) / 2;
+    // Room for the text on the left (at least 40 columns) and the rows between the header and the keys.
+    (side + 3 + 40 <= s.w && rows + 4 <= s.h).then_some(grid)
+}
+
+fn link(app: &App, s: &mut Surface, n: bool) {
+    let keys: &[(&str, &str)] = if app.other_tried > 0 {
+        &[("c", "copy link"), ("f", "free it"), ("Esc", "cancel")]
+    } else {
+        &[("c", "copy link"), ("Esc", "cancel")]
+    };
+    frame(s, "Send", keys, false, false);
+    let Some(link) = app.link() else {
+        s.put(
+            3,
+            6,
+            &format!("Making the link{}", dots(app)),
+            TX,
+            true,
+            None,
+        );
+        return;
+    };
+    let qr = qr_modules(s, &link);
+    let copied = app
+        .copied_at
+        .is_some_and(|t| app.now.saturating_duration_since(t).as_secs() < 4);
+    let status = |s: &mut Surface, y: i32, x: i32| {
+        if copied {
+            s.put(x, y, "✓ Copied", GR, false, None);
+        } else if app.other_tried > 0 {
+            let text = if n {
+                "Another device tried. f frees it"
+            } else {
+                "Another device tried. Press f to free the transfer for it."
+            };
+            s.put(x, y, text, OR, false, None);
+        } else {
+            s.put(
+                x,
+                y,
+                &format!("Waiting for the other device{}", dots(app)),
+                MU,
+                false,
+                None,
+            );
+        }
+    };
+    if n {
+        // A small window: everything is packed so that the whole link fits.
+        s.put(2, 4, &shorten(&name_of(app), 36), TX, true, None);
+        s.put(2, 5, &meta_of(app), MU, false, None);
+        status(s, 6, 2);
+        s.put(2, 7, "Send this link (c copies it):", GO, true, None);
+        let rows = wrap(&link, 38);
+        let room = (s.h - 3 - 8).max(1) as usize;
+        for (i, line) in rows.iter().take(room).enumerate() {
+            s.put(1, 8 + i as i32, line, TX, false, None);
+        }
+        if rows.len() > room {
+            s.put(2, 7, "Cut short here: press c to copy", OR, true, None);
+        }
+        return;
+    }
+    let side = qr.as_ref().map_or(0, |g| g.len() as i32);
+    let text_w = if qr.is_some() {
+        s.w - side - 8
+    } else {
+        s.w - 6
+    };
+    let t = 5;
+    s.put(
+        3,
+        t,
+        &shorten(&name_of(app), text_w.max(8) as usize),
+        TX,
+        true,
+        None,
+    );
+    s.put(3, t + 1, &meta_of(app), MU, false, None);
+    let mut y = t + 3;
+    if let Some(grid) = &qr {
+        for (j, row) in grid.iter().enumerate() {
+            for (i, &dark) in row.iter().enumerate() {
+                s.px(
+                    s.w - side - 2 + i as i32,
+                    2 + j as i32,
+                    if dark { BG } else { TX },
+                );
+            }
+        }
+        s.put(3, y, "Scan the code", GO, true, None);
+        s.put(3, y + 1, "or send this link:", MU, false, None);
+        y += 3;
+    } else {
+        s.put(3, y, "Send this link:", GO, true, None);
+        y += 2;
+    }
+    let rows = wrap(&link, text_w.max(10) as usize);
+    let room = (s.h - 3 - y - 3).max(1) as usize;
+    for line in rows.iter().take(room) {
+        s.put(3, y, line, TX, false, None);
+        y += 1;
+    }
+    if rows.len() > room {
+        s.put(3, y, "… press c to copy the whole link", OR, false, None);
+        y += 1;
+    }
+    y += 1;
+    if copied {
+        s.put(3, y, "✓ Copied", GR, false, None);
+        y += 1;
+    }
+    if qr.is_none() && y < s.h - 4 {
+        s.put(3, y, "Enlarge the window for a QR code.", MU, false, None);
+        y += 1;
+    }
+    if y < s.h - 3 && !copied {
+        s.put(
+            3,
+            y + 1,
+            &shorten(
+                &if app.other_tried > 0 {
+                    "Another device tried. Press f to free the transfer for it.".to_string()
+                } else {
+                    format!("Waiting for the other device{}", dots(app))
+                },
+                text_w.max(10) as usize,
+            ),
+            if app.other_tried > 0 { OR } else { MU },
+            false,
+            None,
+        );
+    }
+}
+
+fn recv(app: &App, s: &mut Surface) {
+    frame(
+        s,
+        "Receive",
+        &[("Enter", "continue"), ("Esc", "back")],
+        false,
+        false,
+    );
+    s.put(3, 5, "Paste the link you were given", TX, true, None);
+    field(s, app, 7);
+    if let Some(note) = &app.notice {
+        s.put(3, 10, note, RD, false, None);
+    }
+}
+
+fn contact(app: &App, s: &mut Surface) {
+    frame(s, "Receive", &[("Esc", "cancel")], false, false);
+    s.put(
+        3,
+        6,
+        &format!("Contacting the sender{}", dots(app)),
+        TX,
+        true,
+        None,
+    );
+    if app.ask_stop {
+        s.put(3, 9, "Stop this transfer?", OR, true, None);
+    }
+}
+
+fn path_text(p: &Path) -> String {
+    srsendd_proto::name::escape(&p.display().to_string(), false)
+}
+
+fn offer(app: &App, s: &mut Surface, n: bool) {
+    frame(
+        s,
+        "Receive",
+        &[("Y", "accept"), ("N", "decline")],
+        false,
+        false,
+    );
+    let r = if n { s.w - 3 } else { 56 };
+    let t = if n { 4 } else { 5 };
+    s.put(3, t, "Accept these files?", TX, true, None);
+    let sum = &app.summary;
+    let mut rows: Vec<(String, String)> = Vec::new();
+    if sum.text {
+        rows.push(("A text message".into(), size(sum.bytes)));
+    } else if !sum.listing.is_empty() {
+        for (name, bytes) in &sum.listing {
+            rows.push((srsendd_proto::name::escape(name, false), size(*bytes)));
+        }
+    } else {
+        for top in &sum.top {
+            let name = srsendd_proto::name::escape(&top.name, false);
+            if top.folder {
+                let right = if n {
+                    size(top.bytes)
+                } else {
+                    format!("{} · {}", count(top.files, "file"), size(top.bytes))
+                };
+                rows.push((format!("{name}/"), right));
+            } else {
+                rows.push((name, size(top.bytes)));
+            }
+        }
+    }
+    let room = if n { 3 } else { 4 };
+    let name_w = (r - 3 - 18).max(8) as usize;
+    let shown = if rows.len() > room {
+        room - 1
+    } else {
+        rows.len()
+    };
+    for (i, (a, b)) in rows.iter().take(shown).enumerate() {
+        s.put(3, t + 2 + i as i32, &shorten(a, name_w), TX, false, None);
+        s.right(r, t + 2 + i as i32, b, MU, false);
+    }
+    if rows.len() > shown {
+        s.put(
+            3,
+            t + 2 + shown as i32,
+            &format!("and {} more", rows.len() - shown),
+            MU,
+            false,
+            None,
+        );
+    }
+    let base = t + 2 + room as i32;
+    s.rule(3, base, r - 3);
+    s.put(
+        3,
+        base + 1,
+        &if sum.text {
+            "Text".to_string()
+        } else {
+            count(sum.files, "file")
+        },
+        MU,
+        false,
+        None,
+    );
+    s.right(r, base + 1, &size(sum.bytes), GO, true);
+    let dir = shorten(&path_text(&app.settings.dir), (s.w - 12).max(10) as usize);
+    s.put(3, base + 3, "Save to", MU, false, None);
+    if n {
+        s.put(3, base + 4, &dir, TX, false, None);
+    } else {
+        s.put(11, base + 3, &dir, TX, false, None);
+    }
+    let b = base + if n { 6 } else { 5 };
+    let (acc, dec) = (" Y  Accept ", " N  Decline ");
+    s.put(3, b, acc, BG, true, Some(GO));
+    s.put(5 + acc.chars().count() as i32, b, dec, TX, false, Some(DIM));
+    s.put(
+        3,
+        b + 2,
+        "Nothing is saved until you accept.",
+        MU,
+        false,
+        None,
+    );
+    if !n {
+        s.spr(sprites::PARCEL, 62, 15);
+    }
+}
+
+fn route(app: &App) -> &'static str {
+    if app.via_relay {
+        "Through a relay"
+    } else if app.direct && app.peer_local {
+        "Same network, direct"
+    } else if app.direct {
+        "Direct"
+    } else {
+        "Connecting"
+    }
+}
+
+fn moving(app: &App, s: &mut Surface, n: bool) {
+    let keys: &[(&str, &str)] = if app.ask_stop {
+        &[("Y", "yes, stop"), ("N", "no, go on")]
+    } else if app.role == Role::Send {
+        &[("f", "free it"), ("Esc", "stop")]
+    } else {
+        &[("Esc", "stop")]
+    };
+    let send = app.role == Role::Send;
+    frame(s, if send { "Send" } else { "Receive" }, keys, false, false);
+    let lost = app.lost;
+    let back = !send;
+    let via = app.via_relay;
+    let (t, lw, pw, ph) = if n { (8, 18, 8, 13) } else { (7, 28, 12, 19) };
+    let (l0, r0) = if n { (2, s.w - 2) } else { (4, s.w - 4) };
+    let y0 = t + 4;
+    let lx = if back { r0 - lw } else { l0 };
+    let px0 = if back { l0 } else { r0 - pw };
+    let (x1, x2) = if back { (px0 + pw, lx) } else { (lx + lw, px0) };
+    let prog = if app.total == 0 {
+        0.0
+    } else {
+        (app.done as f64 / app.total as f64).clamp(0.0, 1.0)
+    };
+    if s.color {
+        let mut x = x1 + 2;
+        while x < x2 - 1 {
+            s.rect(x, y0 + 6, 2, 1, DIM);
+            x += 5;
+        }
+        if !lost {
+            let span = (x2 - x1 + if n { 14 } else { 8 }) as f64;
+            let q = if app.calm {
+                span * 0.6
+            } else {
+                (app.age_ms() as f64 / 1000.0 * if n { 14.0 } else { 24.0 }) % span
+            };
+            s.flying(f64::from(x1 - 22) + q, y0, x1);
+            if via && !n {
+                s.relay((x1 + x2) / 2 - 7, t, 14, 19);
+            }
+        }
+        s.laptop(lx, t, if n { 10 } else { 20 }, if n { 8 } else { 14 });
+        s.phone(px0, t, pw, ph, !lost);
+        if lost {
+            let m = (x1 + x2) / 2 - 2;
+            for (a, b) in [
+                (0, 0),
+                (1, 1),
+                (2, 2),
+                (3, 3),
+                (4, 4),
+                (4, 0),
+                (3, 1),
+                (1, 3),
+                (0, 4),
+            ] {
+                s.px(m + a, y0 + b, OR);
+            }
+        }
+    }
+    if !n {
+        s.put(
+            if back { r0 - 14 } else { 9 },
+            13,
+            "This device",
+            MU,
+            false,
+            None,
+        );
+        s.put(
+            if back { 3 } else { r0 - 12 },
+            13,
+            "Other device",
+            MU,
+            false,
+            None,
+        );
+    }
+    let y = if n { 13 } else { 15 };
+    let bw = s.w - 6;
+    let d = (prog * f64::from(bw)).round() as i32;
+    let pc = format!("{}%", (prog * 100.0).floor() as u32);
+    let size_text = size(app.total);
+    s.put(
+        3,
+        y,
+        &shorten(
+            &name_of(app),
+            (bw as usize).saturating_sub(size_text.len() + 2).max(6),
+        ),
+        TX,
+        true,
+        None,
+    );
+    s.right(s.w - 3, y, &size_text, MU, false);
+    for i in 0..bw {
+        let on = i < d;
+        if s.color {
+            // A bar of half-height cells, like the design's.
+            s.put(
+                3 + i,
+                y + 1,
+                "━",
+                if on { if lost { OR } else { GO } } else { DIM },
+                false,
+                None,
+            );
+        } else {
+            s.put(3 + i, y + 1, if on { "#" } else { "-" }, TX, false, None);
+        }
+    }
+    if app.ask_stop {
+        s.put(3, y + 3, "Stop this transfer?", OR, true, None);
+        s.put(
+            3,
+            y + 4,
+            &shorten(KEEP, (s.w - 4) as usize),
+            MU,
+            false,
+            None,
+        );
+    } else if lost {
+        s.put(
+            3,
+            y + 3,
+            &format!("Connection lost. Trying again{}", dots(app)),
+            OR,
+            true,
+            None,
+        );
+        s.put(
+            3,
+            y + 4,
+            &shorten(
+                &format!("{pc} is safe. It continues from here."),
+                (s.w - 4) as usize,
+            ),
+            MU,
+            false,
+            None,
+        );
+    } else {
+        s.put(3, y + 3, &pc, GO, true, None);
+        let left = if app.speed > 1.0 && app.total > app.done {
+            Some(((app.total - app.done) as f64 / app.speed).ceil() as u64)
+        } else {
+            None
+        };
+        let mut line = format!("·  {}/s", size(app.speed as u64));
+        if let Some(l) = left {
+            line.push_str(&format!("  ·  {} left", clock(l)));
+        }
+        if !n {
+            line.push_str(&format!("  ·  {}", route(app)));
+        }
+        s.put(8, y + 3, &line, MU, false, None);
+        if n {
+            s.put(3, y + 4, route(app), MU, false, None);
+        } else if via {
+            s.put(
+                8,
+                y + 4,
+                "No direct path. The relay cannot read files.",
+                MU,
+                false,
+                None,
+            );
+        }
+        if let Some(w) = &app.warn {
+            s.put(3, y + 5, &shorten(w, (s.w - 4) as usize), OR, false, None);
+        }
+    }
+}
+
+fn done(app: &App, s: &mut Surface, n: bool) {
+    let send = app.role == Role::Send;
+    frame(
+        s,
+        if send { "Send" } else { "Receive" },
+        &[
+            ("Enter", if send { "send more" } else { "home" }),
+            ("Esc", "home"),
+            ("q", "quit"),
+        ],
+        false,
+        false,
+    );
+    let (x, y) = if n { (3, 4) } else { (32, 6) };
+    if !n {
+        s.spr(sprites::BOX_OPEN, 7, 19);
+        s.spr(sprites::CHECK, 13, 11);
+    }
+    s.put(
+        x,
+        y,
+        if send { "✓ Sent" } else { "✓ Received" },
+        GR,
+        true,
+        None,
+    );
+    s.put(
+        x,
+        y + 1,
+        if app.received_text.is_some() {
+            "The message arrived intact."
+        } else {
+            "Every file arrived intact."
+        },
+        TX,
+        false,
+        None,
+    );
+    let (stats, took) = app.finished.clone().unwrap_or_default();
+    let room = (s.w - x - 12).max(8) as usize;
+    let what = if app.received_text.is_some() {
+        "A text message".to_string()
+    } else {
+        shorten(&name_of(app), room)
+    };
+    let secs = took.as_secs().max(1);
+    let rate = if stats.moved > 0 {
+        format!(" · {}/s", size(stats.moved / secs))
+    } else {
+        String::new()
+    };
+    let mut rows = vec![
+        ("File", what),
+        ("Size", size(app.total.max(stats.bytes))),
+        ("Time", format!("{}{rate}", clock(took.as_secs()))),
+        ("Route", route(app).to_string()),
+    ];
+    if !send && app.received_text.is_none() {
+        rows.push(("Saved", shorten(&path_text(&app.saved), room)));
+    }
+    for (i, (a, b)) in rows.iter().enumerate() {
+        s.put(x, y + 3 + i as i32, a, MU, false, None);
+        s.put(x + 10, y + 3 + i as i32, b, TX, false, None);
+    }
+    if let Some(text) = &app.received_text {
+        let body: String = srsendd_proto::name::escape(text, true)
+            .chars()
+            .take(((s.w - 6) * 2) as usize)
+            .collect();
+        let at = y + 3 + rows.len() as i32 + 1;
+        for (i, line) in wrap(&body, (s.w - 6) as usize).iter().take(2).enumerate() {
+            if at + (i as i32) < s.h - 3 {
+                s.put(3, at + i as i32, line, TX, false, None);
+            }
+        }
+    }
+}
+
+fn problem(app: &App, s: &mut Surface) {
+    let t = app
+        .trouble
+        .clone()
+        .unwrap_or(Trouble::Failed(String::new()));
+    let (title, lines): (&str, Vec<String>) = match &t {
+        Trouble::NotFound => (
+            "Device not found",
+            vec![
+                "Keep srsendd open on the sender,".into(),
+                "and check that the link is complete.".into(),
+            ],
+        ),
+        Trouble::BadLink => (
+            "That link is not complete",
+            vec![
+                "Copy the whole link again,".into(),
+                "from the first letter to the last.".into(),
+            ],
+        ),
+        Trouble::Busy => (
+            "The sender is busy",
+            vec![
+                "It is sending to another device.".into(),
+                "Ask them to free it, then try again.".into(),
+            ],
+        ),
+        Trouble::Released => (
+            "The transfer went to another device",
+            vec![
+                "The sender gave it to someone else.".into(),
+                "Ask for a new link if you still need it.".into(),
+            ],
+        ),
+        Trouble::Declined => (
+            "The other device declined",
+            vec!["Nothing was sent.".into()],
+        ),
+        Trouble::Damaged => (
+            "The files did not check out",
+            vec!["Nothing damaged was kept.".into(), "Try again.".into()],
+        ),
+        Trouble::Failed(m) => ("Something went wrong", wrap(m, (s.w - 6) as usize)),
+    };
+    let role = if app.role == Role::Recv {
+        "Receive"
+    } else {
+        "Send"
+    };
+    frame(
+        s,
+        role,
+        &[("Enter", "try again"), ("Esc", "back")],
+        false,
+        false,
+    );
+    s.put(3, 6, title, RD, true, None);
+    for (i, l) in lines.iter().take(6).enumerate() {
+        s.put(3, 8 + i as i32, l, TX, false, None);
+    }
+}
+
+fn settings(app: &App, s: &mut Surface, n: bool) {
+    frame(
+        s,
+        "Settings",
+        &[("↑↓", "choose"), ("Enter", "change"), ("Esc", "back")],
+        false,
+        false,
+    );
+    let st = if n { 1 } else { 2 };
+    let y0 = if n { 4 } else { 5 };
+    let dir = if n {
+        super::settings::leaf(&app.settings.dir)
+    } else {
+        path_text(&app.settings.dir)
+    };
+    let items = [
+        ("Save files to", dir),
+        (
+            "Connection",
+            if app.settings.same_network {
+                "Same network"
+            } else {
+                "Automatic"
+            }
+            .to_string(),
+        ),
+        (
+            "Colours",
+            if app.settings.color { "On" } else { "Off" }.to_string(),
+        ),
+    ];
+    for (i, (a, b)) in items.iter().enumerate() {
+        let on = i == app.ssel;
+        let y = y0 + i as i32 * st;
+        if on {
+            s.put(3, y, "▸", GO, false, None);
+        }
+        s.put(5, y, a, if on { GO } else { TX }, true, None);
+        if i == 0 && app.editing_dir {
+            continue;
+        }
+        let b = shorten(b, (s.w - 5 - 5 - a.len() as i32 - 2).max(6) as usize);
+        s.right(s.w - 5, y, &b, if on { TX } else { MU }, false);
+        s.put(s.w - 4, y, "›", if on { GO } else { DIM }, false, None);
+    }
+    let q = if n { 8 } else { 12 };
+    if app.editing_dir {
+        field(s, app, y0 + 1);
+        s.put(
+            5,
+            q,
+            "Type or paste a folder, then press Enter.",
+            MU,
+            false,
+            None,
+        );
+        if let Some(note) = &app.notice {
+            s.put(5, q + 1, note, RD, false, None);
+        }
+    } else {
+        let hint = [
+            "Where received files go.",
+            "Automatic, or same network only.",
+            "Turn off for a plain screen.",
+        ][app.ssel];
+        s.put(5, q, &shorten(hint, (s.w - 5) as usize), MU, false, None);
+        s.rule(3, q + 2, s.w - 6);
+        let rows = [
+            ("Website", "srsendd.com"),
+            (
+                "Source",
+                if n {
+                    "Sentrix-Group/srsendd"
+                } else {
+                    "github.com/Sentrix-Group/srsendd"
+                },
+            ),
+            ("Made by", "Sentrix Group"),
+            ("Licence", "MIT or Apache-2.0"),
+        ];
+        for (i, (a, b)) in rows.iter().enumerate() {
+            let y = q + if n { 3 } else { 4 } + i as i32;
+            s.put(3, y, a, MU, false, None);
+            s.put(
+                if n { 15 } else { 17 },
+                y,
+                b,
+                if *a == "Made by" { GO } else { TX },
+                false,
+                None,
+            );
+        }
+    }
+}

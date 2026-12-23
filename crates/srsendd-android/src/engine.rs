@@ -43,6 +43,10 @@ pub mod kind {
     pub const TEXT: i32 = 12;
     /// Something to tell the user.
     pub const WARNING: i32 = 13;
+    /// Sender: another device found the transfer and was turned away.
+    pub const OTHER_DEVICE_TRIED: i32 = 14;
+    /// Sender: the transfer was taken back from the device that held it.
+    pub const RELEASED: i32 = 15;
     /// The transfer ended well. `a` files, `b` bytes, `extra` the bytes moved.
     pub const DONE: i32 = 20;
     /// The transfer ended otherwise. `a` is a [`failure`], `text` the message.
@@ -63,6 +67,10 @@ pub mod failure {
     pub const FAILED: i64 = 5;
     /// A lost connection.
     pub const LOST: i64 = 6;
+    /// The sender is sending to another device.
+    pub const BUSY: i64 = 7;
+    /// The sender gave the transfer to another device.
+    pub const RELEASED: i64 = 8;
 }
 
 /// One event, flat.
@@ -137,6 +145,7 @@ impl Engine {
         let changes = Some(self.changes.clone());
         self.launch(callback, move |events, stop| async move {
             let config = SendConfig {
+                release: Default::default(),
                 content,
                 relay,
                 port: None,
@@ -305,6 +314,8 @@ fn flatten(event: Event) -> Option<Flat> {
             ..Flat::default()
         }),
         Event::Connected => num(kind::CONNECTED, 0, 0),
+        Event::OtherDeviceTried => num(kind::OTHER_DEVICE_TRIED, 0, 0),
+        Event::Released => num(kind::RELEASED, 0, 0),
         Event::Offer { .. } => None,
         Event::Accepted { resumed } => num(kind::ACCEPTED, to_i64(resumed), 0),
         Event::Path(path) => num(
@@ -349,6 +360,8 @@ fn failed(error: &Error) -> Flat {
         Error::Verify(_) => failure::VERIFY,
         Error::Failed(_) => failure::FAILED,
         Error::Lost(_) => failure::LOST,
+        Error::Busy => failure::BUSY,
+        Error::Released => failure::RELEASED,
     };
     Flat {
         kind: kind::FAILED,

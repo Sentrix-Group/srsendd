@@ -4,11 +4,13 @@
 mod color;
 mod format;
 mod json;
+mod menu;
 mod qr;
+mod tui;
 mod ui;
 
 use std::io::{IsTerminal, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -167,7 +169,10 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 Ok(c) => c,
                 Err(e) => return ui.result(Err(e)),
             };
+            let release = srsendd_core::Release::new();
+            watch_for_free(&release);
             let config = SendConfig {
+                release,
                 content,
                 relay,
                 port,
@@ -234,13 +239,92 @@ async fn run(cli: Cli, command: Command) -> u8 {
     ui.result(result)
 }
 
+/// `f` and Enter frees the transfer for another device. Ctrl+C always cancels,
+/// held or not.
+fn watch_for_free(release: &srsendd_core::Release) {
+    let release = release.clone();
+    // A plain thread: a blocked read must not keep the program alive.
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0) {
+            if matches!(line.trim().to_ascii_lowercase().as_str(), "f" | "free") {
+                release.now();
+            }
+            line.clear();
+        }
+    });
+}
+
+/// Runs the full screen. `None` when it cannot start, so the plain menu can be shown instead.
+fn run_screen() -> Option<ExitCode> {
+    if std::env::var_os("SRSENDD_PLAIN_MENU").is_some() || !tui::available() {
+        return None;
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .ok()?;
+    let outcome = match runtime.block_on(tui::run()) {
+        Ok(outcome) => outcome,
+        Err(_) => return None,
+    };
+    runtime.shutdown_background();
+    for line in &outcome.lines {
+        println!("{line}");
+    }
+    // A window opened by a double click on Windows closes with the program.
+    if cfg!(windows) && !outcome.lines.is_empty() {
+        println!("\nPress Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    Some(ExitCode::from(outcome.code))
+}
+
 fn main() -> ExitCode {
     #[cfg(target_os = "android")]
     quiet_ndk_context_panics();
     let mut cli = Cli::parse();
-    let Some(command) = cli.command.take() else {
-        let _ = Cli::command().print_help();
-        return ExitCode::SUCCESS;
+    // No command: a menu for a person at a terminal (a double click on Windows),
+    // the help text for everything else. Scripts and --json never see the menu.
+    let mut from_menu = false;
+    let command = match cli.command.take() {
+        Some(c) => c,
+        None if !cli.json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => {
+            // The full screen first; the plain menu when it cannot start
+            // (or when SRSENDD_PLAIN_MENU is set).
+            if let Some(code) = run_screen() {
+                return code;
+            }
+            let home = std::env::var_os("USERPROFILE")
+                .or_else(|| std::env::var_os("HOME"))
+                .map(PathBuf::from);
+            let choice = menu::run(
+                &mut std::io::stdin().lock(),
+                &mut std::io::stdout(),
+                home.as_deref(),
+                Path::exists,
+            );
+            from_menu = true;
+            match choice {
+                menu::Choice::Quit => return ExitCode::SUCCESS,
+                menu::Choice::Send(paths) => Command::Send {
+                    paths,
+                    text: None,
+                    port: None,
+                    no_qr: false,
+                },
+                menu::Choice::Receive { ticket, out } => Command::Recv {
+                    ticket,
+                    out,
+                    yes: false,
+                },
+            }
+        }
+        None => {
+            let _ = Cli::command().print_help();
+            return ExitCode::SUCCESS;
+        }
     };
     // One worker: a single connection is driven by one task, and more workers
     // mostly add wake-ups.
@@ -260,5 +344,11 @@ fn main() -> ExitCode {
             1
         }
     };
+    // A window opened by a double click closes with the program: hold it until
+    // a key, so that the result (and an error) can be read.
+    if from_menu {
+        println!("\nPress Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
     ExitCode::from(code)
 }

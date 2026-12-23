@@ -8,7 +8,8 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { closeSync, mkdtempSync, openSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
@@ -172,6 +173,57 @@ async function receiveThroughStorage(type, label) {
   }
 }
 
+// The language script runs before app.js reads the ticket in the hash: a link with a ticket
+// opened by an Indonesian browser lands on /id/r/ with the ticket intact and the
+// transfer works; and switching the language in the middle asks first, then starts
+// the same transfer again in the other language.
+async function receiveAcrossLanguages(type, label) {
+  const where = `${label} language switch`;
+  let held = null;
+  try {
+    // 1. An Indonesian browser: /r/#ticket becomes /id/r/ and the file arrives.
+    const s = await sender([files[2]]);
+    const { context, page } = await open(type, noPickers, { locale: "id-ID" });
+    held = context;
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.waitForURL(/\/id\/r\/$/, { timeout: 30_000 });
+    if (/srs\d/.test(page.url())) fail(where, `the ticket is in the address bar: ${page.url()}`);
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: /^Y\s*Terima$/ }).click();
+    await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
+    console.log(`ok   ${where}: id-ID opened /r/#ticket as /id/r/ and the transfer worked`);
+    await context.close();
+    await context.browser()?.close();
+
+    // 2. Switch in the middle (at the offer): a question first, then the same ticket again.
+    const t = await sender([files[2]]);
+    const second = await open(type, noPickers, { locale: "en-US" });
+    held = second.context;
+    const p = second.page;
+    await p.goto(`${origin}/r/#${t.ticket}`);
+    await p.getByRole("button", { name: /Accept/ }).waitFor({ timeout: 60_000 });
+    let asked = 0;
+    p.once("dialog", (d) => { asked++; d.dismiss(); });
+    await p.locator("a[data-lang]").click();
+    if (asked !== 1 || new URL(p.url()).pathname !== "/r/") fail(where, `no question, or it moved after "cancel" (${p.url()})`);
+    const stored = await p.evaluate(() => localStorage.getItem("lang"));
+    if (stored) fail(where, `a cancelled click was saved as a choice: ${stored}`);
+    p.once("dialog", (d) => { asked++; d.accept(); });
+    await p.locator("a[data-lang]").click();
+    await p.waitForURL(/\/id\/r\/$/, { timeout: 30_000 });
+    await p.getByRole("button", { name: /^Y\s*Terima$/ }).waitFor({ timeout: 60_000 });
+    await p.getByRole("button", { name: /^Y\s*Terima$/ }).click();
+    await p.getByText("VERIFIED").waitFor({ timeout: 120_000 });
+    console.log(`ok   ${where}: switching in the middle asks, keeps the ticket and the transfer completes`);
+    await second.context.close();
+    await second.context.browser()?.close();
+    held = null;
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
 async function receiveIntoFolder(type, label) {
   const where = `${label} chosen folder`;
     try {
@@ -206,6 +258,115 @@ async function receiveIntoFolder(type, label) {
   } catch (error) {
     fail(where, String(error?.stack ?? error));
     console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
+// A folder with many files in folders, an empty file and one big file, as the
+// program sends them. "Download all" gives one zip that keeps the folders, and
+// every file in it is what was sent. The single downloads are still there.
+const tree = join(dir, "tree");
+const treeFiles = [];
+{
+  mkdirSync(tree);
+  for (let d = 0; d < 6; d++) {
+    for (let f = 0; f < 25; f++) {
+      const sub = join("tree", `dir${d}`, d % 2 ? "inner" : "");
+      mkdirSync(join(dir, sub), { recursive: true });
+      const name = join(sub, `file${f}.txt`);
+      const data = Buffer.from(`file ${d}/${f} ${"x".repeat(f * 37)}`);
+      writeFileSync(join(dir, name), data);
+      treeFiles.push({ name: name.split("\\").join("/"), size: data.length, sha: sha(data) });
+    }
+  }
+  writeFileSync(join(tree, "empty.txt"), "");
+  treeFiles.push({ name: "tree/empty.txt", size: 0, sha: sha(Buffer.alloc(0)) });
+  const big = randomBytes(96 * 1024 * 1024 + 7);
+  writeFileSync(join(tree, "big.bin"), big);
+  treeFiles.push({ name: "tree/big.bin", size: big.length, sha: sha(big) });
+}
+
+function readZip(path) {
+  const script = `
+import hashlib, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+bad = z.testzip()
+if bad: print("BAD", bad); sys.exit(1)
+for i in z.infolist():
+    print(i.filename, i.file_size, hashlib.sha256(z.read(i)).hexdigest(), i.compress_type)
+`;
+  const r = spawnSync("python3", ["-I", "-c", script, path], { encoding: "utf8", maxBuffer: 1 << 28 });
+  if (r.status !== 0) throw new Error(`the zip does not open: ${r.stderr}${r.stdout}`);
+  return r.stdout.trim().split("\n").map((l) => {
+    const [name, size, hash, method] = l.split(" ");
+    return { name, size: Number(size), sha: hash, method: Number(method) };
+  });
+}
+
+async function downloadAll(type, label) {
+  const where = `${label} download all as one zip`;
+  try {
+    const s = await startSender([tree]);
+    const { context, page, problems } = await open(type, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await page.getByText("VERIFIED").waitFor({ timeout: 300_000 });
+    const singles = await page.locator("a.download").count();
+    if (singles !== treeFiles.length) fail(where, `expected ${treeFiles.length} single downloads, found ${singles}`);
+    await page.getByRole("button", { name: "Download all as one zip" }).click();
+    const link = page.locator("a[data-zip]");
+    await link.waitFor({ timeout: 300_000 });
+    const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    const path = await download.path();
+    if (download.suggestedFilename() !== "srsendd.zip") fail(where, `named ${download.suggestedFilename()}`);
+    const got = readZip(path);
+    const byName = new Map(got.map((e) => [e.name, e]));
+    if (got.length !== treeFiles.length) fail(where, `${got.length} entries, expected ${treeFiles.length}`);
+    for (const file of treeFiles) {
+      const entry = byName.get(file.name);
+      if (!entry) fail(where, `${file.name} is not in the zip (has ${got.slice(0, 3).map((e) => e.name)}...)`);
+      else if (entry.size !== file.size || entry.sha !== file.sha) fail(where, `${file.name} differs in the zip`);
+      else if (entry.method !== 0) fail(where, `${file.name} is compressed`);
+    }
+    if (!got.some((e) => e.name.includes("/") && !e.name.startsWith("/"))) fail(where, "the folders are not kept");
+    console.log(`ok   ${where}: ${got.length} entries, folders kept, stored, ${statSync(path).size} bytes`);
+    // A single file still downloads as before.
+    const one = treeFiles.find((f) => f.name.endsWith("file7.txt"));
+    const [single] = await Promise.all([page.waitForEvent("download"), page.locator("a.download", { hasText: one.name }).first().click()]);
+    if (sha(readFileSync(await single.path())) !== one.sha) fail(where, "a single download differs after the zip");
+    await page.getByRole("button", { name: /Delete from this browser/ }).click();
+    await page.getByText("Deleted.").waitFor();
+    const left = await page.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      const root = await top.getDirectoryHandle("srsendd-receive").catch(() => null);
+      const names = [];
+      if (root) for await (const [name] of root.entries()) names.push(name);
+      return names;
+    });
+    if (left.length) fail(where, `storage not emptied after the zip: ${left}`);
+    if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
+// One file is not offered as a zip.
+async function noZipForOne(type, label) {
+  const where = `${label} no zip for one file`;
+  try {
+    const s = await sender([files[2]]);
+    const { context, page } = await open(type, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await page.getByText("VERIFIED").waitFor({ timeout: 60_000 });
+    if ((await page.getByRole("button", { name: "Download all as one zip" }).count()) !== 0) fail(where, "offered a zip for one file");
+    else console.log(`ok   ${where}`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
   }
 }
 
@@ -284,7 +445,7 @@ async function browserToProgram(type, label) {
       if (!got || got.length !== file.size || sha(got) !== file.sha) fail(where, `${file.name} differs`);
       else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
     }
-    await page.getByText("SENT").waitFor({ timeout: 30_000 });
+    await page.getByText("SENT", { exact: true }).waitFor({ timeout: 30_000 });
     await checkAgreed(page, `${where} encryption`, false);
     if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
     await context.close();
@@ -314,7 +475,7 @@ async function browserToBrowser(from, to, label) {
       if (got.length !== file.size || sha(got) !== file.sha) fail(where, `${file.name} differs`);
       else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
     }
-    await a.page.getByText("SENT").waitFor({ timeout: 30_000 });
+    await a.page.getByText("SENT", { exact: true }).waitFor({ timeout: 30_000 });
     for (const x of [a, b]) if (x.problems.length) fail(where, `policy problems: ${x.problems.join(" | ")}`);
     await a.context.close();
     await b.context.close();
@@ -454,12 +615,22 @@ async function badTicket(type, label) {
   }
 }
 
+if (process.env.ONLY_TEST === "lang") {
+  for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) await receiveAcrossLanguages(type, label);
+  server.close();
+  console.log(failures ? `${failures} failed` : "all passed");
+  process.exit(failures ? 1 : 0);
+}
+
 for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) {
   await badTicket(type, label);
   await sweepLeftovers(type, label);
   await accessibility(type, label);
   if (type === chromium) await overTheLimit(type, label);
   await receiveThroughStorage(type, label);
+  await receiveAcrossLanguages(type, label);
+  await noZipForOne(type, label);
+  await downloadAll(type, label);
   await decline(type, label);
   await text(type, label);
   await browserToProgram(type, label);

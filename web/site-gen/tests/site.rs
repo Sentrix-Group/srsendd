@@ -3,8 +3,10 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use site_gen::render::{Lang, page, privacy};
-use site_gen::{ASSETS, app, art, generate, load, load_app, load_privacy, web_dir};
+use site_gen::render::{Lang, licenses, page, privacy};
+use site_gen::{
+    ASSETS, app, art, generate, licence_texts, load, load_app, load_licenses, load_privacy, web_dir,
+};
 
 fn keys(value: &toml::Value, prefix: &str, out: &mut BTreeSet<String>) {
     match value {
@@ -120,7 +122,7 @@ fn only_allowed_external_urls() {
                 // The footer credits the two projects srsendd is built with.
                 "github.com/n0-computer/iroh",
                 "reliakit.satyakwok.dev",
-                "srsendd.sentrixgroup.id",
+                "srsendd.com",
                 // Named in the app pages' connect-src: the relays.
                 "relay-jkt.sentrixgroup.id",
                 "relay.sentrixgroup.id",
@@ -280,19 +282,21 @@ fn the_social_image_is_1200_by_630() {
 fn the_sitemap_lists_every_page_and_robots_points_to_it() {
     let sitemap = site_gen::sitemap();
     for page in [
-        "https://srsendd.sentrixgroup.id/",
-        "https://srsendd.sentrixgroup.id/id/",
-        "https://srsendd.sentrixgroup.id/privacy/",
-        "https://srsendd.sentrixgroup.id/id/privacy/",
-        "https://srsendd.sentrixgroup.id/app/",
-        "https://srsendd.sentrixgroup.id/id/app/",
+        "https://srsendd.com/",
+        "https://srsendd.com/id/",
+        "https://srsendd.com/privacy/",
+        "https://srsendd.com/id/privacy/",
+        "https://srsendd.com/app/",
+        "https://srsendd.com/id/app/",
+        "https://srsendd.com/licenses/",
+        "https://srsendd.com/id/licenses/",
     ] {
         assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
     }
-    assert_eq!(sitemap.matches("<url>").count(), 6);
+    assert_eq!(sitemap.matches("<url>").count(), 8);
     assert!(sitemap.contains("hreflang=\"x-default\""));
     let robots = site_gen::robots();
-    assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));
+    assert!(robots.contains("Sitemap: https://srsendd.com/sitemap.xml"));
     assert!(!robots.contains("Disallow"));
 }
 
@@ -415,6 +419,210 @@ fn the_logo_files_match_the_logo_in_art_rs() {
         assert_eq!(
             actual, expected,
             "{path} differs from LOGO: run `cargo run -p site-gen -- brand`"
+        );
+    }
+}
+
+/// The list is shown as written: not run through the text checks of the other
+/// pages (the licence texts say "phase", use dashes and name other sites).
+#[test]
+fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
+    let texts = licence_texts().unwrap();
+    // What the wasm build really contains, with the licence texts in their own words.
+    for needle in [
+        "iroh 1.",
+        "Apache License",
+        "Permission is hereby granted",
+        "SIL OPEN FONT LICENSE",
+        "JetBrains Mono (font)",
+    ] {
+        assert!(texts.contains(needle), "{needle}");
+    }
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let notes = load_licenses(l).unwrap();
+        let html = licenses(l, &c, &notes, &texts);
+        assert!(
+            html.contains(&format!("<h1>{}</h1>", notes.title)),
+            "{html:.200}"
+        );
+        assert!(html.contains("<pre class=\"licenses\" lang=\"en\" tabindex=\"0\">"));
+        assert!(html.contains("Apache License"));
+        // Linked from the footer of the home page and of the privacy page, and from the app.
+        let home = page(l, &c);
+        assert!(
+            home.contains(&format!("licenses/\">{}</a>", c.footer.licenses)),
+            "{} home",
+            l.code()
+        );
+        let privacy_page = privacy(l, &c, &load_privacy(l).unwrap());
+        assert!(privacy_page.contains(&format!("licenses/\">{}</a>", c.footer.licenses)));
+        let app_copy = load_app(l).unwrap();
+        for route in app::ROUTES {
+            let html = app::page(l, &app_copy, route);
+            assert!(
+                html.contains(&format!("licenses/\">{}</a>", app_copy.page.licenses)),
+                "{route}"
+            );
+        }
+        // The words around the list carry no dash that reads as machine text.
+        for line in notes
+            .intro
+            .iter()
+            .chain([&notes.title, &notes.description, &notes.back])
+        {
+            assert!(
+                !line.contains('\u{2014}') && !line.contains('\u{2013}'),
+                "{line}"
+            );
+            assert!(!line.to_lowercase().contains("phase"));
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("site-licences-{}", std::process::id()));
+    generate(&dir).unwrap();
+    for sub in ["licenses/index.html", "id/licenses/index.html"] {
+        assert!(dir.join(sub).exists(), "{sub}");
+    }
+    let sitemap = site_gen::sitemap();
+    assert!(sitemap.contains("/licenses/") && sitemap.contains("/id/licenses/"));
+}
+
+#[test]
+fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
+    for (lang, label, href) in [
+        (Lang::En, "Open the web app", "app/"),
+        (Lang::Id, "Buka aplikasi web", "id/app/"),
+    ] {
+        let html = page(lang, &load(lang).unwrap());
+        let links = html
+            .split("<p class=\"hero-links\">")
+            .nth(1)
+            .and_then(|rest| rest.split("</p>").next())
+            .expect("hero links");
+        let first = links.find("href=\"").expect("first link");
+        let second = links[first + 1..].find("href=\"").expect("second link") + first + 1;
+        assert!(
+            links[first..].starts_with(&format!("href=\"{href}\"")),
+            "{}: {}",
+            lang.code(),
+            &links[first..first + 30]
+        );
+        assert!(links[..second].contains(label), "{}", lang.code());
+        assert!(links[second..].contains("#how"), "{}", lang.code());
+        // The nav button opens the app too, and the note and the command follow the buttons.
+        assert!(
+            html.contains(&format!(
+                "<a class=\"pill pill-solid\" href=\"{href}\">{label}</a>"
+            )),
+            "{}",
+            lang.code()
+        );
+        let at = |needle: &str| html.find(needle).expect(needle);
+        assert!(
+            at("class=\"hero-links\"") < at("class=\"hero-note\"")
+                && at("class=\"hero-note\"") < at("class=\"command\"")
+        );
+    }
+}
+
+#[test]
+fn nothing_calls_the_browser_app_planned_or_soon() {
+    for l in Lang::ALL {
+        let html = page(l, &load(l).unwrap()).to_lowercase();
+        for stale in [
+            "web receiver",
+            "browser</p>\n<p class=\"soon",
+            "preview of the planned",
+            "yang direncanakan",
+        ] {
+            assert!(!html.contains(stale), "{}: {stale}", l.code());
+        }
+    }
+}
+
+#[test]
+fn app_pages_have_link_preview_tags_and_the_fragment_stays_in_the_browser() {
+    for l in Lang::ALL {
+        let app = load_app(l).unwrap();
+        for route in app::ROUTES {
+            let html = app::page(l, &app, route);
+            for tag in [
+                "property=\"og:title\"",
+                "property=\"og:description\"",
+                "property=\"og:image\" content=\"https://srsendd.com/assets/og-app.png\"",
+                "property=\"og:image:width\" content=\"1200\"",
+                "property=\"og:image:height\" content=\"630\"",
+                "name=\"twitter:card\" content=\"summary_large_image\"",
+            ] {
+                assert!(html.contains(tag), "{} {route}: {tag}", l.code());
+            }
+            // The address of the preview is the canonical page, never one with a fragment.
+            let og_url = html
+                .split("property=\"og:url\" content=\"")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            assert!(
+                og_url.starts_with("https://srsendd.com/") && !og_url.contains('#'),
+                "{og_url}"
+            );
+            assert_eq!(
+                html.contains("name=\"robots\" content=\"noindex\""),
+                route == "r",
+                "{route}"
+            );
+            assert!(html.contains("name=\"referrer\" content=\"no-referrer\""));
+            assert!(html.contains("Sentrix Group"), "the credit");
+        }
+    }
+}
+
+#[test]
+fn the_app_preview_image_is_1200_by_630_and_made_here() {
+    let (_, bytes) = art::files()
+        .unwrap()
+        .into_iter()
+        .find(|(n, _)| *n == "og-app.png")
+        .expect("og-app.png");
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    assert_eq!((width, height), (1200, 630));
+}
+
+#[test]
+fn the_language_script_is_first_in_every_head_and_the_link_names_its_language() {
+    for lang in [Lang::En, Lang::Id] {
+        let other = if lang == Lang::En {
+            "Bahasa Indonesia"
+        } else {
+            "English"
+        };
+        let html = page(lang, &load(lang).unwrap());
+        let script = html.find("assets/lang-init.js").expect("language script");
+        // After the policy, before any other script, and not deferred.
+        assert!(html.find("Content-Security-Policy").unwrap() < script);
+        assert!(
+            script < html.find("theme-init.js").unwrap() && script < html.find("boot.js").unwrap()
+        );
+        assert!(
+            !html[script - 40..script + 60].contains("defer")
+                && !html[script - 40..script + 60].contains("module")
+        );
+        assert!(
+            html.contains(&format!(
+                "data-lang=\"{}\">{other}</a>",
+                if lang == Lang::En { "id" } else { "en" }
+            )),
+            "{}",
+            lang.code()
+        );
+        // hreflang alternates stay.
+        assert!(
+            html.contains("rel=\"alternate\" hreflang=\"en\"")
+                && html.contains("rel=\"alternate\" hreflang=\"id\"")
         );
     }
 }

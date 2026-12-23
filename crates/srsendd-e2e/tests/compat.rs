@@ -183,3 +183,51 @@ fn an_old_receiver_given_a_version_2_ticket_says_to_update() {
     );
     drop(send);
 }
+
+/// An older receiver announces no claim. While another device holds the
+/// transfer it is turned away like the rest, and it does not hang.
+#[test]
+fn an_old_receiver_is_turned_away_while_a_new_one_holds_the_transfer() {
+    let Some(old) = old() else { return };
+    let s = Sandbox::new("compat-held");
+    let src = s.file("src/a.bin", 256 * 1024 * 1024);
+    let (send, ticket) = sender(common::bin(), &s, &src);
+    let mut holder = Command::new(common::bin());
+    holder
+        .current_dir(&s.0)
+        .env("HOME", s.path("home-recv"))
+        .env("XDG_DATA_HOME", s.path("data-recv"))
+        .env("XDG_STATE_HOME", s.path("state-recv"))
+        .env("SRSENDD_CHECKPOINT_BYTES", (8 * 1024 * 1024).to_string())
+        .args(["recv", &ticket, "--yes", "--out"])
+        .arg(s.path("out"));
+    let holder = Running::start(holder);
+    let start = std::time::Instant::now();
+    while !s
+        .part("out", "a.bin")
+        .metadata()
+        .is_ok_and(|m| m.len() >= 16 * 1024 * 1024)
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "{}",
+            holder.output()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut c = Command::new(&old);
+    c.current_dir(&s.0)
+        .env("HOME", s.path("home-old"))
+        .env("XDG_DATA_HOME", s.path("data-old"))
+        .env("XDG_STATE_HOME", s.path("state-old"))
+        .args(["recv", &as_version_1(&ticket), "--yes", "--out"])
+        .arg(s.path("out-old"));
+    let (code, out) = Running::start(c).finish();
+    assert_ne!(code, 0, "{out}");
+    assert!(!s.path("out-old/a.bin").exists(), "{out}");
+    let (code, out) = holder.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&src, &s.path("out/a.bin")));
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+}

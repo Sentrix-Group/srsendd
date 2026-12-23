@@ -1,6 +1,6 @@
 title = "Privasi"
 description = "Apa yang dilihat dan disimpan oleh srsendd, relay-nya, dan situs web ini."
-updated = "Terakhir diperbarui: 22 Desember 2026"
+updated = "Terakhir diperbarui: 23 Desember 2026"
 back = "Kembali ke srsendd"
 intro = "PT Sentrix Teknologi Digital (\"kami\") adalah pengendali data pribadi untuk srsendd, relay-nya, dan situs web ini. Kontak:"
 contact = "hello@sentrixgroup.id"
@@ -10,7 +10,7 @@ title = "Ringkasnya"
 text = [
 ]
 items = [
-  "Tanpa akun, iklan, analitik, laporan crash, atau pemeriksaan pembaruan.",
+  "Tanpa akun, iklan, analitik, atau laporan crash. Satu-satunya pemeriksaan pembaruan ada di build GitHub aplikasi Android, dan hanya jika Anda mengiyakan (lihat Aplikasi Android).",
   "File dan pesan dikirim ke orang yang Anda tuju, terenkripsi dari ujung ke ujung. Kami tidak menyimpannya.",
   "Relay membantu dua perangkat terhubung. Relay melihat alamat IP dan rincian koneksi, bukan isi file Anda.",
 ]
@@ -23,6 +23,16 @@ text = [
   "Saat mengirim, srsendd mengumumkan diri di jaringan lokal (mDNS), dan saat menerima srsendd mencari pengirim di sana. srsendd juga dapat meminta router membuka port (UPnP, NAT-PMP, PCP). --no-mdns mematikan yang pertama dan --no-port-mapping yang kedua. --relay off tidak mematikan keduanya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
   "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
+]
+items = [
+]
+
+[[sections]]
+title = "Aplikasi Android"
+text = [
+  "Aplikasi memakai mesin yang sama dengan alat baris perintah, jadi bagian di atas dan di bawah berlaku juga untuknya.",
+  "Build yang dipublikasikan di GitHub dapat memperbarui dirinya sendiri. Ia bertanya sekali, dan tidak melakukan apa pun sebelum Anda mengiyakan. Anda bisa mematikannya kapan saja di Pengaturan. Saat aktif, sekali sehari dan hanya lewat jaringan tanpa batas kuota (Wi-Fi), aplikasi menanyakan rilis srsendd terbaru ke GitHub (api.github.com) dan, jika ada yang lebih baru, mengunduh APK beserta checksum-nya dari GitHub. GitHub melihat alamat IP Anda dan nama aplikasi pada permintaan itu, seperti pada unduhan biasa; aplikasi tidak mengirim ID perangkat, akun, atau daftar file Anda. APK dicocokkan dengan hash SHA-256 yang diterbitkan dan baru dipasang jika itu aplikasi ini, ditandatangani kunci yang sama dengan yang terpasang, dan nomor versinya lebih tinggi. Pemasangan hanya terjadi saat tidak ada transfer. Di Android 12 ke atas pemasangan tanpa ketukan bila aplikasi ini yang memasang versi sebelumnya, dan Android meminta Anda mengizinkan aplikasi memasang pembaruan sekali saja. Di Android 10 dan 11 Android meminta ketukan setiap kali.",
+  "Build untuk toko aplikasi tidak punya kode pembaruan dan tidak punya izin memasang aplikasi.",
 ]
 items = [
 ]
@@ -54,7 +64,7 @@ items = [
 [[sections]]
 title = "Situs web ini"
 text = [
-  "Situs ini statis dan di-hosting di GitHub Pages. Situs tidak memasang cookie, tidak memakai analitik, dan tidak memuat apa pun dari situs lain. Jika Anda memilih tema terang atau gelap, browser Anda mengingatnya (local storage). GitHub mencatat alamat IP pengunjung untuk keamanan; tidak disebutkan berapa lama.",
+  "Situs ini statis dan di-hosting di GitHub Pages. Situs tidak memasang cookie, tidak memakai analitik, dan tidak memuat apa pun dari situs lain. Jika Anda memilih tema terang atau gelap, atau bahasa lewat tautan bahasa, browser Anda mengingatnya (local storage). GitHub mencatat alamat IP pengunjung untuk keamanan; tidak disebutkan berapa lama.",
 ]
 items = [
 ]
@@ -62,7 +72,7 @@ items = [
 [[sections]]
 title = "Aplikasi web"
 text = [
-  "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk alat baris perintah: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan ia membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan tidak memakai local storage. File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
+  "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk alat baris perintah: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan ia membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan memakai local storage hanya untuk mengingat bahasa yang Anda pilih lewat tautan bahasa (halaman /app/, bukan /r/). File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
 ]
 items = [
 ]

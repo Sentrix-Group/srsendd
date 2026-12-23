@@ -11,7 +11,7 @@ status = "Status"
 faq = "Tanya jawab"
 language = "English"
 star = "Beri star"
-github = "Lihat di GitHub"
+github = "Buka aplikasi web"
 menu = "Menu"
 
 [hero]
@@ -19,8 +19,9 @@ title_before = "Kirim file"
 title_after = "langsung ke perangkat lain."
 lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan tiket yang ditempel."
 soon = "segera"
+app = "Buka aplikasi web"
+note = "Tanpa pasang. Jalan di HP dan laptop."
 how = "Cara kerja"
-status = "Belum dirilis. Lihat perkembangannya"
 strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 
 [card]
@@ -39,7 +40,7 @@ nothing = "Belum ada yang disimpan sebelum Anda terima."
 decline = "Tolak"
 accept = "Terima"
 saved = "Sudah diperiksa, disimpan di Downloads"
-preview = "Gambaran aplikasi yang direncanakan"
+preview = "Gambaran aplikasinya"
 
 [[stats]]
 value = "0"
@@ -50,7 +51,7 @@ value = "1"
 text = "program, tidak perlu pasang yang lain"
 
 [[stats]]
-value = "MIT"
+value = "MIT / Apache"
 text = "lisensinya, semua kode bisa dibaca"
 
 [how]
@@ -69,9 +70,8 @@ tag = "kode pendek segera: 7-apple-river-stone"
 
 [[how.cards]]
 title = "Tanpa pasang apa pun"
-text = "Rencana: kalau penerima belum punya aplikasinya, Anda kirim tautan dan penerima menerima lewat browser."
+text = "Buka aplikasi web di browser, pilih file atau tempel tiket, lalu kirim atau terima. Di browser, file lewat relay yang hanya meneruskan byte terenkripsi dan tidak menyimpan apa pun."
 tag = "browser"
-soon = true
 
 [why]
 title = "Kenapa srsendd"
@@ -128,18 +128,18 @@ text = "Antara server dan ponsel: koneksi langsung maupun lewat relay, dan bisa 
 
 [[status.cards]]
 label = "Sudah jalan, belum dirilis"
-text = "Alat command line: kirim dan terima file, folder, dan teks, bisa dilanjutkan, dan bisa memakai port UDP tetap. Relay kami sendiri sudah berjalan, di Singapura dan Jakarta. Belum ada rilis, jadi belum ada perintah instal yang bisa dipakai."
+text = "Aplikasi web, yang bisa Anda buka sekarang. Alat command line dan aplikasi Android: kirim dan terima file, folder, dan teks, serta bisa dilanjutkan. Relay kami sendiri sudah berjalan, di Singapura dan Jakarta. Alat command line dan aplikasinya belum dirilis, jadi belum ada perintah instal yang bisa dipakai."
 
 [[status.cards]]
 label = "Rencana"
-text = "Kode pendek dalam bahasa Inggris dan Indonesia, aplikasi untuk Android, Windows, macOS, dan Linux, lewat browser, lalu iOS."
+text = "Kode pendek dalam bahasa Inggris dan Indonesia, aplikasi Windows, macOS, dan Linux, lalu iOS."
 
 [faq]
 title = "Pertanyaan"
 
 [[faq.items]]
 q = "Sudah bisa dipakai?"
-a = "Belum. Beri star atau watch repo di GitHub supaya tahu kapan versi pertama keluar."
+a = "Di browser, bisa: aplikasi web sudah terbuka. Alat command line dan aplikasi Android belum dirilis. Beri star atau watch repo di GitHub supaya tahu kapan versi pertama keluar."
 
 [[faq.items]]
 q = "Perlu internet?"
@@ -147,7 +147,7 @@ a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler suda
 
 [[faq.items]]
 q = "Gratis?"
-a = "Ya. Berlisensi MIT, tanpa akun dan tanpa iklan."
+a = "Ya. Berlisensi MIT atau Apache-2.0, tanpa akun dan tanpa iklan."
 
 [[faq.items]]
 q = "File saya pergi ke mana?"
@@ -155,18 +155,19 @@ a = "Hanya ke perangkat tujuan. Kalau perlu relay, relay meneruskan data terenkr
 
 [cta]
 title = "Gratis, open source, dan terbuka."
-text = "Berlisensi MIT. Satu star membantu orang lain menemukannya."
+text = "Berlisensi MIT atau Apache-2.0. Satu star membantu orang lain menemukannya."
 button = "Beri star di GitHub"
 
 [footer]
 privacy = "Privasi"
+licenses = "Lisensi open source"
 line = "© 2026 Sentrix Group"
 group = "Sentrix Group, dioperasikan oleh PT Sentrix Teknologi Digital"
 github = "GitHub"
 built_with = "Dibangun dengan"
 built_and = "dan"
 reliakit_url = "https://reliakit.satyakwok.dev/id/"
-license = "Lisensi MIT"
+license = "Lisensi MIT atau Apache-2.0"
 theme = "Tema"
 system = "Ikuti sistem"
 light = "Terang"
