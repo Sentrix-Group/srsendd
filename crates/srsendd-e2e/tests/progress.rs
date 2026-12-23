@@ -189,3 +189,69 @@ async fn the_receiver_reports_only_when_the_sender_announced() {
         }
     }
 }
+
+/// A sender that announces progress messages and then never reads the control
+/// stream, with room for a few bytes only, fills it with the first message.
+/// The receiver must still stop when asked, and soon.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sender_that_never_reads_cannot_hold_the_receiver_from_stopping() {
+    let s = Sandbox::new("progress-stingy");
+    let peer = Peer::stingy(16).await;
+    let mut c = s.command();
+    c.arg("recv")
+        .arg(&peer.ticket)
+        .arg("--yes")
+        .arg("--out")
+        .arg(s.path("out"));
+    let recv = common::Running::start(c);
+    let (mut session, _) = peer.accept_announcing().await;
+    let data = common::noise(40 * 1_000_000);
+    session
+        .offer(vec![file_item("a.bin", data.len() as u64)])
+        .await;
+    session.accepted().await;
+    // From here the control stream is never read. Data keeps coming, slowly, so that
+    // every progress tick has a new number to report.
+    let conn = session.conn.clone();
+    let feeder = tokio::spawn(async move {
+        let mut stream = conn.open_uni().await.unwrap();
+        let header = srsendd_proto::msg::DataHeader {
+            item: 0,
+            start_chunk: 0,
+        };
+        stream.write_all(&header.encode()).await.unwrap();
+        for chunk in common::noise(40 * 1_000_000).chunks(srsendd_proto::limits::CHUNK) {
+            if stream.write_all(chunk).await.is_err()
+                || stream
+                    .write_all(&srsendd_proto::hash::chunk(chunk))
+                    .await
+                    .is_err()
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+    });
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let pid = recv.child.id().to_string();
+    assert!(
+        std::process::Command::new("kill")
+            .args(["-INT", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let start = std::time::Instant::now();
+    let (code, out) =
+        tokio::task::spawn_blocking(move || recv.finish_within(Duration::from_secs(15)))
+            .await
+            .unwrap();
+    assert_eq!(code, 3, "{out}");
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        start.elapsed()
+    );
+    feeder.abort();
+}

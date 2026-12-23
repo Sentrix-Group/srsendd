@@ -692,12 +692,17 @@ async fn receive_files(
             }
         }
     };
-    // Tells the sender twice a second how many bytes are here, if it asked. The
-    // write is never inside a select arm that can be dropped: a frame cut in
-    // half would break the control stream that `Complete` still has to use.
+    // Tells the sender twice a second how many bytes are here, if it asked.
+    //
+    // The sender may stop reading the control stream, and then a write waits
+    // for room that never comes. So the frame waits in `pending` and goes out
+    // through `write`, which takes what fits and can be dropped without losing
+    // or splitting anything: reading data and the stop request are never held
+    // behind it, and at most one frame is in flight.
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last = u64::MAX;
+    let (mut pending, mut sent) = (Vec::<u8>::new(), 0usize);
     let network = {
         tokio::pin!(network);
         loop {
@@ -705,18 +710,35 @@ async fn receive_files(
                 biased;
                 () = wait_stop(stop) => break Err(Error::Stopped),
                 r = &mut network => break r,
-                _ = tick.tick(), if reports => {
+                n = tx.write(&pending[sent..]), if sent < pending.len() => match n {
+                    Ok(n) => {
+                        sent += n;
+                        if sent == pending.len() {
+                            (pending, sent) = (Vec::new(), 0);
+                        }
+                    }
+                    // The data stream shows a broken connection.
+                    Err(_) => (pending, sent) = (Vec::new(), 0),
+                },
+                _ = tick.tick(), if reports && pending.is_empty() => {
                     let bytes = done.load(Relaxed);
                     if bytes != last {
                         last = bytes;
                         let message = Control::Progress { bytes, ext: Ext::new() };
-                        // Best effort: a failed write shows on the data stream.
-                        let _ = wire::write(tx, &message).await;
+                        if let Ok(frame) = msg::encode_frame(&message) {
+                            pending = frame;
+                        }
                     }
                 }
             }
         }
     };
+    // A frame that was begun is finished, so that the control stream stays whole
+    // for `Complete` or `Cancel`; a sender that does not read gets a moment, not more.
+    if sent > 0 && sent < pending.len() {
+        let rest = &pending[sent..];
+        let _ = tokio::time::timeout(Duration::from_secs(2), tx.write_all(rest)).await;
+    }
     drop(work);
     // The writer finishes what arrived even if the network failed or the
     // receiver was stopped, so that the next run resumes from it.
