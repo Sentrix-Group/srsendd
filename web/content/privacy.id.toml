@@ -64,7 +64,7 @@ items = [
 [[sections]]
 title = "Situs web ini"
 text = [
-  "Situs ini statis dan di-hosting di GitHub Pages. Situs tidak memasang cookie, tidak memakai analitik, dan tidak memuat apa pun dari situs lain. Jika Anda memilih tema terang atau gelap, browser Anda mengingatnya (local storage). GitHub mencatat alamat IP pengunjung untuk keamanan; tidak disebutkan berapa lama.",
+  "Situs ini statis dan di-hosting di GitHub Pages. Situs tidak memasang cookie, tidak memakai analitik, dan tidak memuat apa pun dari situs lain. Jika Anda memilih tema terang atau gelap, atau bahasa lewat tautan bahasa, browser Anda mengingatnya (local storage). GitHub mencatat alamat IP pengunjung untuk keamanan; tidak disebutkan berapa lama.",
 ]
 items = [
 ]
@@ -72,7 +72,7 @@ items = [
 [[sections]]
 title = "Aplikasi web"
 text = [
-  "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk alat baris perintah: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan ia membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan tidak memakai local storage. File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
+  "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk alat baris perintah: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan ia membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan memakai local storage hanya untuk mengingat bahasa yang Anda pilih lewat tautan bahasa (halaman /app/, bukan /r/). File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
 ]
 items = [
 ]
