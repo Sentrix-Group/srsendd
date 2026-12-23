@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use iroh::endpoint::PortmapperConfig;
 use iroh::endpoint::{
-    AckFrequencyConfig, BindOpts, Connection, PathEvent, QuicTransportConfig, VarInt, presets,
+    AckFrequencyConfig, BindOpts, Connection, LocalTransportAddr, PathEvent, QuicTransportConfig,
+    VarInt, presets,
 };
 use iroh::{Endpoint, EndpointAddr, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
@@ -110,6 +111,19 @@ pub(crate) fn is_local(addr: &std::net::IpAddr) -> bool {
                 || (first & 0xfe00) == 0xfc00 // unique local, fc00::/7
                 || (first & 0xffc0) == 0xfe80 // link local, fe80::/10
         }
+    }
+}
+
+/// Whether the far end of a direct path is on the same link as our end of it.
+/// A global IPv6 address is not private, yet two devices on one Wi-Fi network
+/// share its /64 prefix and talk straight through the router, never over the
+/// internet. `local` is our side of the path, when the system tells it.
+pub(crate) fn on_same_link(local: Option<std::net::IpAddr>, remote: &std::net::IpAddr) -> bool {
+    match (local, remote) {
+        (Some(std::net::IpAddr::V6(ours)), std::net::IpAddr::V6(theirs)) => {
+            ours.segments()[..4] == theirs.segments()[..4]
+        }
+        _ => false,
     }
 }
 
@@ -388,26 +402,34 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
         }
     };
     // The route, and for a direct one whether it stays on a local network.
-    let report = move |addr: &TransportAddr, events: &Sink| {
+    let report = move |addr: &TransportAddr, ours: &LocalTransportAddr, events: &Sink| {
         let _ = events.send(Event::Path(kind(addr)));
         if let TransportAddr::Ip(ip) = addr {
+            let mine = match ours {
+                LocalTransportAddr::Ip(ip) => *ip,
+                _ => None,
+            };
             let _ = events.send(Event::PeerNetwork {
-                local: is_local(&ip.ip()),
+                local: is_local(&ip.ip()) || on_same_link(mine, &ip.ip()),
             });
         }
     };
     let mut last = None;
     if let Some(p) = conn.paths().iter().find(|p| p.is_selected()) {
         last = Some(kind(p.remote_addr()));
-        report(p.remote_addr(), &events);
+        report(p.remote_addr(), p.local_addr(), &events);
     }
     tokio::spawn(async move {
         while let Some(change) = changes.next().await {
-            if let PathEvent::Selected { remote_addr, .. } = change
+            if let PathEvent::Selected {
+                remote_addr,
+                local_addr,
+                ..
+            } = change
                 && last != Some(kind(&remote_addr))
             {
                 last = Some(kind(&remote_addr));
-                report(&remote_addr, &events);
+                report(&remote_addr, &local_addr, &events);
             }
         }
     })
@@ -818,6 +840,25 @@ mod tests {
         ] {
             assert!(!local(no), "{no}");
         }
+    }
+
+    #[test]
+    fn a_global_ipv6_address_on_our_own_link_is_not_the_internet() {
+        let ip = |s: &str| -> std::net::IpAddr { s.parse().unwrap() };
+        // Two phones on one Wi-Fi network: the same /64 of a global prefix.
+        let ours = Some(ip("2a00:1450:4001:80b::1234"));
+        let theirs = ip("2a00:1450:4001:80b:aaaa:bbbb:cccc:dddd");
+        assert!(
+            !is_local(&theirs),
+            "not private, which is the whole problem"
+        );
+        assert!(on_same_link(ours, &theirs));
+        // Another network of the same provider, a neighbouring /64: the internet.
+        assert!(!on_same_link(ours, &ip("2a00:1450:4001:80c::1")));
+        // Unknown local side, or a family that cannot match: no claim.
+        assert!(!on_same_link(None, &theirs));
+        assert!(!on_same_link(Some(ip("192.168.1.5")), &theirs));
+        assert!(!on_same_link(ours, &ip("8.8.8.8")));
     }
 
     #[tokio::test(flavor = "multi_thread")]
