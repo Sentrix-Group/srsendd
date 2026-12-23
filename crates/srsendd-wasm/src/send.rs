@@ -4,16 +4,17 @@
 //! chunk at a time, so a file is never held whole in memory. The tab must stay
 //! open: it is the sender.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, presets};
 use iroh::{Endpoint, RelayMode, RelayUrl};
-use iroh_tickets::{Ticket, endpoint::EndpointTicket};
 use js_sys::{Array, Reflect, Uint8Array};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
 use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
-use srsendd_proto::ticket::wrap;
+use srsendd_proto::ticket::{Address, encode as write_ticket};
 use wasm_bindgen::prelude::*;
 
 use crate::{describe, fail, read, tls, write};
@@ -124,7 +125,11 @@ impl Sender {
         let addr = urls.iter().fold(endpoint.addr(), |addr, url| {
             addr.with_relay_url(url.clone())
         });
-        let ticket = wrap(&Ticket::encode_string(&EndpointTicket::new(addr)));
+        let ticket = write_ticket(&Address {
+            id: *addr.id.as_bytes(),
+            addrs: Vec::new(),
+            relays: addr.relay_urls().map(|url| url.to_string()).collect(),
+        });
         Ok(Sender {
             endpoint,
             items: offer,
@@ -187,20 +192,22 @@ impl Sender {
             .await
             .map_err(|_| Stop::Retry(fail("the receiver opened no stream")))?
             .map_err(|e| Stop::Retry(fail(format!("connection lost: {e}"))))?;
-        match read(&mut rx).await.map_err(retry)?.0 {
-            Control::Hello { version, .. } if version == VERSION => {}
+        let reports = match read(&mut rx).await.map_err(retry)?.0 {
+            Control::Hello { version, ext } if version == VERSION => {
+                ext.contains_key(&msg::hello::PROGRESS)
+            }
             Control::Hello { version, .. } => {
                 return Err(Stop::Final(fail(format!(
                     "the receiver runs another srsendd (protocol {version}, this page {VERSION})"
                 ))));
             }
             _ => return Err(Stop::Retry(fail("the receiver did not greet us"))),
-        }
+        };
         write(
             &mut tx,
             &Control::Hello {
                 version: VERSION,
-                ext: Ext::new(),
+                ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
             },
         )
         .await
@@ -260,11 +267,42 @@ impl Sender {
         }
         events.event("accepted", 0.0, "");
         let text = matches!(self.items.first(), Some(Item::Text { .. }));
+        let resumed: u64 = self
+            .items
+            .iter()
+            .zip(&have)
+            .map(|(item, h)| match h {
+                Some(h) if h.next_chunk == Have::ALL => item.size(),
+                Some(h) => item.size().min(h.next_chunk.saturating_mul(CHUNK as u64)),
+                None => 0,
+            })
+            .sum();
+        let progress = Progress {
+            reports,
+            resumed,
+            sent: Cell::new(resumed),
+            acked: Cell::new(resumed),
+        };
+        // The control stream is read on its own while the data flows.
+        let answer = Rc::new(RefCell::new(None));
+        let progress = Rc::new(progress);
+        wasm_bindgen_futures::spawn_local(listen(rx, progress.clone(), answer.clone()));
         let mut moved = 0u64;
         if !text {
-            moved = self.send_data(conn, source, events, &have).await?;
+            moved = self
+                .send_data(conn, source, events, &have, &progress)
+                .await?;
         }
-        match read(&mut rx).await.map_err(retry)?.0 {
+        let answer = loop {
+            if let Some(answer) = answer.borrow_mut().take() {
+                break answer;
+            }
+            if reports && !text {
+                events.event("progress", progress.shown(), "");
+            }
+            n0_future::time::sleep(Duration::from_millis(100)).await;
+        };
+        match answer.map_err(retry)? {
             Control::Complete { .. } => {
                 events.event("progress", total as f64, "");
                 Ok(if text { total } else { moved } as f64)
@@ -280,6 +318,7 @@ impl Sender {
         source: &Source,
         events: &Events,
         have: &[Option<Have>],
+        progress: &Progress,
     ) -> Result<u64, Stop> {
         let lost = |e: &dyn std::fmt::Display| Stop::Retry(fail(format!("connection lost: {e}")));
         let mut stream = conn.open_uni().await.map_err(|e| lost(&e))?;
@@ -319,7 +358,16 @@ impl Sender {
                     stream.write_all(&buf).await.map_err(|e| lost(&e))?;
                     stream.write_all(&digest).await.map_err(|e| lost(&e))?;
                     moved += buf.len() as u64;
-                    events.event("progress", moved as f64, "");
+                    progress.sent.set(progress.resumed + moved);
+                    events.event(
+                        "progress",
+                        if progress.reports {
+                            progress.shown()
+                        } else {
+                            moved as f64
+                        },
+                        "",
+                    );
                 }
             }
             stream
@@ -337,6 +385,49 @@ impl Sender {
             .map_err(|e| lost(&e))?;
         stream.finish().map_err(|e| lost(&e))?;
         Ok(moved)
+    }
+}
+
+/// What the receiver says it holds, next to what was sent.
+struct Progress {
+    /// Both sides announced progress messages.
+    reports: bool,
+    /// Bytes the receiver had before this connection.
+    resumed: u64,
+    /// Bytes of the offer handed to the network, counting `resumed`.
+    sent: Cell<u64>,
+    /// The receiver's number, kept honest: never down, never over `sent`.
+    acked: Cell<u64>,
+}
+
+impl Progress {
+    fn shown(&self) -> f64 {
+        self.acked.get().min(self.sent.get()) as f64
+    }
+}
+
+/// Reads the control stream up to the receiver's answer. A receiver can send
+/// progress as often as it likes; more than a few a second are dropped unread.
+async fn listen(
+    mut rx: noq::RecvStream,
+    progress: Rc<Progress>,
+    answer: Rc<RefCell<Option<Result<Control, JsError>>>>,
+) {
+    let mut gate = msg::RateGate::new(msg::PROGRESS_PER_SECOND, js_sys::Date::now() as u64);
+    loop {
+        match read(&mut rx).await.map(|m| m.0) {
+            Ok(Control::Progress { bytes, .. }) => {
+                // Not agreed: a receiver that sends it anyway is ignored.
+                if progress.reports && gate.take(js_sys::Date::now() as u64) {
+                    let honest = bytes.min(progress.sent.get());
+                    progress.acked.set(progress.acked.get().max(honest));
+                }
+            }
+            other => {
+                *answer.borrow_mut() = Some(other);
+                return;
+            }
+        }
     }
 }
 

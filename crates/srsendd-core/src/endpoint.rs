@@ -134,10 +134,10 @@ fn chacha_first() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
 }
 /// The relays used unless another one is named: Jakarta and Singapore. iroh
 /// takes the nearest one that answers.
-const OUR_RELAYS: [&str; 2] = [
-    "https://relay-jkt.sentrixgroup.id/",
-    "https://relay.sentrixgroup.id/",
-];
+///
+/// The list is the one a version 2 ticket stands for when it sets the
+/// default relays flag, so it lives in the ticket format and not here.
+const OUR_RELAYS: [&str; 2] = srsendd_proto::ticket::DEFAULT_RELAYS;
 /// How long to wait for a relay before falling back, and how long a sender
 /// waits before showing the ticket anyway, so that it also works without
 /// internet. Where UDP is blocked, iroh needs just over 3 s to settle on a

@@ -18,7 +18,7 @@ noscript = "This page needs JavaScript and WebAssembly to receive files."
 
 [msg]
 ticket_label = "Ticket or link"
-ticket_placeholder = "srs1endpoint... or a link"
+ticket_placeholder = "srs2endpoint... or a link"
 ticket_hint = "Paste what the sender gave you: the ticket from the program, or a link."
 connect = "Connect"
 bad_ticket = "That does not look like a srsendd ticket."

@@ -33,9 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `recv` tries again for about 90 seconds while the sender does not answer. A
   dial not through after 5 seconds is joined by one over the relay alone, which
   reaches a sender that can receive UDP and not send it.
-- The protocol version is in the ticket (`srs1...`) and checked in the handshake.
-  A ticket or a peer of another version stops with a message that says to
-  update srsendd. Tickets made by earlier builds no longer work.
+- The ticket carries its own version (`srs2...`, about 90 characters instead of
+  about 200), apart from the protocol version, which is checked in the
+  handshake. New builds read `srs1` tickets too; an older build given an `srs2`
+  ticket says it is from a newer srsendd and to update. The two srsendd relays
+  are one flag in the ticket, so that list is part of the format. A ticket or a
+  peer of another version stops with a message that says to update srsendd.
+  Tickets made before tickets had a version no longer work.
+- The sender shows what the receiver holds, not what it queued, when both sides
+  are new enough: the receiver reports twice a second and the sender does not
+  trust the number (never back, never past what was sent, rate limited). With an
+  older peer the sender shows what it handed to the network, as before.
 - `--no-mdns` and `--no-port-mapping` turn off local network discovery and the
   request to the router.
 - Fuzzing of tickets, and a weekly longer run of every fuzz target.

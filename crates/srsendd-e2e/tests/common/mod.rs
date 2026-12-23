@@ -10,8 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
-use iroh::{Endpoint, RelayMode};
-use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr};
 use srsendd_proto::hash::{self, Root};
 use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Item};
@@ -211,7 +210,7 @@ pub fn sender(sandbox: &Sandbox, args: &[&std::ffi::OsStr]) -> (Running, String)
     c.arg("-v").arg("send").args(args);
     let running = Running::start(c);
     let out = running.wait_for("Waiting for a receiver.");
-    let ticket = out.lines().find(|l| l.starts_with("srs1endpoint")).unwrap();
+    let ticket = out.lines().find(|l| l.starts_with("srs2endpoint")).unwrap();
     (running, ticket.to_string())
 }
 
@@ -266,9 +265,12 @@ impl Peer {
         while endpoint.addr().ip_addrs().next().is_none() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let ticket = srsendd_proto::ticket::wrap(&Ticket::encode_string(&EndpointTicket::new(
-            endpoint.addr(),
-        )));
+        let addr = endpoint.addr();
+        let ticket = srsendd_proto::ticket::encode(&srsendd_proto::ticket::Address {
+            id: *addr.id.as_bytes(),
+            addrs: addr.ip_addrs().copied().collect(),
+            relays: Vec::new(),
+        });
         Self { endpoint, ticket }
     }
 
@@ -287,6 +289,24 @@ impl Peer {
         self.accept_as(VERSION).await
     }
 
+    /// Like [`Peer::accept`], and the `Hello` announces progress messages, as
+    /// a current sender does. Returns whether the receiver announced them.
+    pub async fn accept_announcing(&self) -> (Session, bool) {
+        let conn = self.endpoint.accept().await.unwrap().await.unwrap();
+        let (tx, rx) = conn.accept_bi().await.unwrap();
+        let mut session = Session { conn, tx, rx };
+        let Some(Control::Hello { ext, .. }) = session.read().await else {
+            panic!("no Hello");
+        };
+        session
+            .send(&Control::Hello {
+                version: VERSION,
+                ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
+            })
+            .await;
+        (session, ext.contains_key(&msg::hello::PROGRESS))
+    }
+
     /// Accepts a receiver and greets it with this protocol version.
     pub async fn accept_as(&self, version: u32) -> Session {
         let conn = self.endpoint.accept().await.unwrap().await.unwrap();
@@ -303,7 +323,55 @@ impl Peer {
     }
 }
 
+/// A receiver written for the tests: dials the sender in `ticket` and greets
+/// it, announcing progress messages if asked to. The endpoint is returned so
+/// that it stays open.
+pub async fn dial(ticket: &str, announce: bool) -> (Endpoint, Session) {
+    let Ok(srsendd_proto::ticket::Parsed::Current(address)) = srsendd_proto::ticket::parse(ticket)
+    else {
+        panic!("not a version 2 ticket");
+    };
+    let endpoint = Endpoint::builder(presets::Minimal)
+        .relay_mode(RelayMode::Disabled)
+        .alpns(vec![ALPN.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let addr = EndpointAddr::from_parts(
+        EndpointId::from_bytes(&address.id).unwrap(),
+        address.addrs.iter().map(|a| TransportAddr::Ip(*a)),
+    );
+    let conn = endpoint.connect(addr, ALPN).await.unwrap();
+    let (tx, rx) = conn.open_bi().await.unwrap();
+    let mut session = Session { conn, tx, rx };
+    let ext = if announce {
+        Ext::from([(msg::hello::PROGRESS, vec![1])])
+    } else {
+        Ext::new()
+    };
+    session
+        .send(&Control::Hello {
+            version: VERSION,
+            ext,
+        })
+        .await;
+    (endpoint, session)
+}
+
 impl Session {
+    /// Reads `Hello` and the offer, accepts it and takes the data stream.
+    /// Returns what the sender announced in its `Hello`.
+    pub async fn accept_all(&mut self) -> (bool, RecvStream) {
+        let Some(Control::Hello { ext, .. }) = self.read().await else {
+            panic!("no Hello");
+        };
+        assert!(matches!(self.read().await, Some(Control::Offer { .. })));
+        assert!(matches!(self.read().await, Some(Control::Items { .. })));
+        self.send(&Control::Accept { ext: Ext::new() }).await;
+        let stream = self.conn.accept_uni().await.unwrap();
+        (ext.contains_key(&msg::hello::PROGRESS), stream)
+    }
+
     pub async fn send(&mut self, message: &Control) {
         let frame = msg::encode_frame(message).unwrap();
         let _ = self.tx.write_all(&frame).await;

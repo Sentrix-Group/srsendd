@@ -186,18 +186,37 @@ mod tests {
     /// what the terminal prints is what the app is known to read.
     #[test]
     fn the_fixture_the_app_scanner_reads_is_what_the_terminal_prints() {
-        let ticket = format!("srs1{}", "abcdefghij".repeat(20));
+        // Made up: a key of counting bytes and documentation addresses.
+        let ticket = srsendd_proto::ticket::encode(&srsendd_proto::ticket::Address {
+            id: core::array::from_fn(|i| i as u8),
+            addrs: vec![
+                "192.0.2.10:51000".parse().unwrap(),
+                "198.51.100.7:51000".parse().unwrap(),
+            ],
+            relays: srsendd_proto::ticket::DEFAULT_RELAYS
+                .iter()
+                .map(|r| r.to_string())
+                .collect(),
+        });
         let text = lines(&ticket, false).unwrap().join("\n") + "\n";
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qr-ticket.txt");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let (picture, words) = (dir.join("qr-ticket.txt"), dir.join("qr-ticket.ticket"));
         if std::env::var_os("SRSENDD_UPDATE_FIXTURE").is_some() {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, &text).unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&picture, &text).unwrap();
+            std::fs::write(&words, format!("{ticket}\n")).unwrap();
         }
         assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
+            std::fs::read_to_string(&picture).unwrap(),
             text,
             "run with SRSENDD_UPDATE_FIXTURE=1"
         );
+        assert_eq!(
+            std::fs::read_to_string(&words).unwrap().trim(),
+            ticket,
+            "run with SRSENDD_UPDATE_FIXTURE=1"
+        );
+        assert!(ticket.len() < 100, "{}", ticket.len());
+        assert_eq!(decode(&lines(&ticket, false).unwrap()), ticket);
     }
 }

@@ -16,11 +16,8 @@ Streams:
 
 ## Versions
 
-The protocol version is 1. It appears in three places:
+The protocol version is 1. It appears in two places:
 
-- the ticket: `srs1` in front of the endpoint ticket, so `srs1endpoint...`. A
-  receiver that reads another number, or a ticket of the first builds with no
-  number, stops before dialling and says to update srsendd.
 - the ALPN `srsendd/1`. A sender refuses a handshake for any ALPN it does not
   speak with the TLS alert `no_application_protocol`, after checking that the
   name starts with `srsendd/`; a receiver reports that as "update srsendd"
@@ -28,8 +25,74 @@ The protocol version is 1. It appears in three places:
 - `Hello { version }`. A different number ends the session with a message that
   says which side is newer.
 
-A change of any of the three that older builds cannot read raises the number in
-all of them.
+A change of either that older builds cannot read raises the number in both.
+
+The ticket has its own version, because what it holds can change without the
+protocol changing. See [Tickets](#tickets). Builds from before progress messages
+(below) speak the same protocol and work with current ones.
+
+## Tickets
+
+A ticket is `srs<version>endpoint<body>`. The word `endpoint` stays in front of
+every body, so that a build that only knows version 1 still sees the shape and
+says "newer srsendd" instead of "not a ticket". A receiver stops before dialling
+if it reads another number, or a ticket of the first builds with no number, and
+says to update srsendd.
+
+| Ticket version | Body | Read by |
+|---|---|---|
+| 1 | The network library's text form of the sender's address. 190 to 230 characters with both of our relays and two local addresses. | all builds |
+| 2 | The compact form below. About 90 characters with both of our relays and two local addresses. | builds from the one that introduced it |
+
+New builds write version 2 and read both. The program, the Android app and the
+browser page use one encoder and decoder, `srsendd_proto::ticket`.
+
+Version 2 body, lower case base32 (RFC 4648 alphabet, no padding, padding bits
+zero; upper case is read too):
+
+```text
+flags    1 byte    bit 0: the relays are exactly DEFAULT_RELAYS. Other bits are zero.
+id       32 bytes  the sender's public key, in full
+addrs    1 byte    count, then each: family (4 or 6), the address bytes, port (u16, big endian)
+relays   only when bit 0 is clear: 1 byte count, then each: 1 byte length, the URL (http or https)
+```
+
+Anything after the last field, a flag bit that is not defined, or a body that
+spells out `DEFAULT_RELAYS` instead of setting the flag is not a ticket: there is
+one text for one address.
+
+`DEFAULT_RELAYS` is part of the format: `https://relay-jkt.sentrixgroup.id/` and
+`https://relay.sentrixgroup.id/`. A ticket with the flag means these two for
+anyone who reads it, now or later, so the list never changes within a ticket
+version. The test `the_default_relays_are_part_of_the_format` fails if it
+does. Moving a relay means a new ticket version; the program's own default relay
+set is this list, so one edit cannot change one without the other.
+
+The flag is used only when the sender's relays are exactly that set. A sender
+with other relays names them in the body, one on n0's relays (`--relay n0`) names
+that one, and one with none names none (a browser cannot use that ticket and
+says so).
+
+## Progress messages
+
+A sender can only count what it handed to the network, and the stream window
+(8 MB) lets that run ahead of the receiver. To show what has arrived, the
+receiver tells the sender.
+
+- Both `Hello`s carry the key `1` in `ext` when the side takes and sends
+  `Progress`. A side sends `Progress` only if the other `Hello` had the key.
+  Builds from before it never announce it, so they never get one, and they
+  ignore the key in the other `Hello`.
+- `Progress { bytes }` goes from the receiver about twice a second while data
+  flows, and only when `bytes` changed. `bytes` counts the offer's bytes that
+  arrived in this connection plus the ones a resume already held, the number the
+  receiver's own percentage shows.
+- The sender does not trust it. It keeps the largest value seen, never lets it
+  pass what it handed to the network, takes at most 4 a second (2 seconds of
+  burst) and drops the rest unread, and ignores the message when not agreed. It
+  holds one byte back until `Complete`, as before.
+- After a lost connection the next one starts from the receiver's resume state:
+  the sender's number begins at the bytes the resume already holds.
 
 ## Control frames
 
@@ -38,13 +101,14 @@ A `u32` little-endian length followed by at most 64 KiB of payload, encoded with
 
 | Tag | Message | From | Meaning |
 |---|---|---|---|
-| 0 | `Hello { version }` | both | Opens the session. Version 1. |
+| 0 | `Hello { version }` | both | Opens the session. Version 1. `ext` key 1 announces progress messages. |
 | 1 | `Offer { count, total_bytes }` | sender | Announces an offer. |
 | 2 | `Items { items }` | sender | The next items, repeated until `count` is reached. |
 | 3 | `Resume { have }` | receiver | What is already stored. Zero or more, before `Accept`. |
 | 4 | `Accept` | receiver | Send the data. |
 | 5 | `Cancel { reason }` | either | 1: declined. 2: failed to verify or store. |
 | 6 | `Complete` | receiver | Everything is verified and stored. |
+| 7 | `Progress { bytes }` | receiver | Bytes that arrived, while data flows. Only when both sides announced it. |
 
 Every message has `ext: BTreeMap<u32, Vec<u8>>` for later additions. Unknown
 keys are ignored. An unknown tag or trailing bytes are errors.

@@ -12,14 +12,14 @@ mod tls;
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
-use iroh::{Endpoint, EndpointAddr, RelayMode, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, TransportAddr};
 use iroh_tickets::{Ticket, endpoint::EndpointTicket};
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
 use srsendd_proto::limits::{ALPN, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Item};
 use srsendd_proto::state::{Offer, OfferAssembler};
-use srsendd_proto::ticket::{TicketError, unwrap};
+use srsendd_proto::ticket::{Parsed, TicketError, parse};
 use wasm_bindgen::prelude::*;
 
 /// How long the sender gets to answer the dial.
@@ -72,32 +72,50 @@ pub(crate) fn fail(message: impl std::fmt::Display) -> JsError {
 /// A ticket's sender address with only its relays kept: a browser cannot send
 /// UDP, so the direct addresses would only slow the dial down.
 fn relay_only(ticket: &str) -> Result<EndpointAddr, JsError> {
-    let body = unwrap(ticket.trim()).map_err(|e| {
+    let not_ours = || fail("that is not a srsendd ticket");
+    let parsed = parse(ticket).map_err(|e| {
         fail(match e {
             TicketError::NotATicket => "that is not a srsendd ticket".to_string(),
             TicketError::Older => {
                 "that ticket is from an older srsendd: ask the sender to update srsendd".to_string()
             }
             TicketError::Newer(v) => {
-                format!("that ticket is from a newer srsendd (protocol {v}): update srsendd")
+                format!("that ticket is from a newer srsendd (ticket version {v}): update srsendd")
             }
         })
     })?;
-    let ticket: EndpointTicket =
-        Ticket::decode_string(body).map_err(|_| fail("that is not a srsendd ticket"))?;
-    let addr = ticket.endpoint_addr().clone();
-    let relays: Vec<TransportAddr> = addr
-        .addrs
-        .iter()
-        .filter(|a| a.is_relay())
-        .cloned()
-        .collect();
+    let (id, relays): (EndpointId, Vec<TransportAddr>) = match parsed {
+        Parsed::Legacy(body) => {
+            let ticket: EndpointTicket = Ticket::decode_string(body).map_err(|_| not_ours())?;
+            let addr = ticket.endpoint_addr().clone();
+            let relays = addr
+                .addrs
+                .iter()
+                .filter(|a| a.is_relay())
+                .cloned()
+                .collect();
+            (addr.id, relays)
+        }
+        Parsed::Current(address) => {
+            let id = EndpointId::from_bytes(&address.id).map_err(|_| not_ours())?;
+            let relays = address
+                .relays
+                .iter()
+                .map(|url| {
+                    url.parse::<RelayUrl>()
+                        .map(TransportAddr::Relay)
+                        .map_err(|_| not_ours())
+                })
+                .collect::<Result<_, _>>()?;
+            (id, relays)
+        }
+    };
     if relays.is_empty() {
         return Err(fail(
             "that ticket names no relay, and a browser can only use a relay",
         ));
     }
-    Ok(EndpointAddr::from_parts(addr.id, relays))
+    Ok(EndpointAddr::from_parts(id, relays))
 }
 
 pub(crate) async fn write(tx: &mut SendStream, message: &Control) -> Result<(), JsError> {
@@ -156,6 +174,8 @@ pub struct Receiver {
     tx: SendStream,
     offer: Offer,
     negotiated: String,
+    /// Both sides announced progress messages.
+    reports: bool,
 }
 
 #[wasm_bindgen]
@@ -193,19 +213,21 @@ impl Receiver {
             &mut tx,
             &Control::Hello {
                 version: VERSION,
-                ext: Ext::new(),
+                ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
             },
         )
         .await?;
-        match read(&mut rx).await?.0 {
-            Control::Hello { version, .. } if version == VERSION => {}
+        let reports = match read(&mut rx).await?.0 {
+            Control::Hello { version, ext } if version == VERSION => {
+                ext.contains_key(&msg::hello::PROGRESS)
+            }
             Control::Hello { version, .. } => {
                 return Err(fail(format!(
                     "the sender runs another srsendd (protocol {version}, this page {VERSION})"
                 )));
             }
             _ => return Err(fail("the sender did not greet us")),
-        }
+        };
         let offer = read_offer(&mut rx).await?;
         let negotiated = tls::negotiated(&conn);
         Ok(Receiver {
@@ -214,6 +236,7 @@ impl Receiver {
             tx,
             offer,
             negotiated,
+            reports,
         })
     }
 
@@ -326,6 +349,7 @@ impl Receiver {
             .map_err(|e| fail(format!("connection lost: {e}")))?;
         let mut seen = std::collections::BTreeSet::new();
         let mut moved: u64 = 0;
+        let mut told = js_sys::Date::now();
         loop {
             let mut header = [0; DataHeader::LEN];
             read_exact(&mut stream, &mut header).await?;
@@ -357,6 +381,19 @@ impl Receiver {
                 }
                 root.push(&actual);
                 moved += data.len() as u64;
+                // Twice a second at most, in whole frames between chunks.
+                if self.reports && js_sys::Date::now() - told >= 500.0 {
+                    told = js_sys::Date::now();
+                    let bytes = moved;
+                    let _ = write(
+                        &mut self.tx,
+                        &Control::Progress {
+                            bytes,
+                            ext: Ext::new(),
+                        },
+                    )
+                    .await;
+                }
                 sink.chunk(header.item, Uint8Array::from(data.as_slice()))
                     .await
                     .map_err(|e| fail(format!("cannot store the file: {}", describe(&e))))?;
