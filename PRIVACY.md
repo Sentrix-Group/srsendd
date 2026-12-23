@@ -3,7 +3,7 @@
 Last updated: 22 December 2026
 
 PT Sentrix Teknologi Digital ("we") is the controller for srsendd, its relays and
-<https://srsendd.sentrixgroup.id>. Contact: <hello@sentrixgroup.id>.
+<https://srsendd.com>. Contact: <hello@sentrixgroup.id>.
 
 ## In short
 

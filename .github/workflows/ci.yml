@@ -274,6 +274,9 @@ jobs:
       - name: The language redirect and the language link
         working-directory: crates/srsendd-wasm/browser
         run: node lang.mjs "$GITHUB_WORKSPACE/web/dist"
+      - name: Check the zip writer against a real unzipper, over 4 GiB too
+        working-directory: crates/srsendd-wasm/browser
+        run: node zip.mjs
       # Optimised builds on both ends, so that the numbers are about the engine.
       - run: cargo build --locked --release -p srsendd
       - run: cargo build --locked --release -p srsendd-core --example test_relay

@@ -620,7 +620,7 @@ private fun versionText(context: Context): String {
 
 private fun privacyUrl(context: Context): String {
     val id = context.resources.configuration.locales[0].language == "in" || context.resources.configuration.locales[0].language == "id"
-    return "https://srsendd.sentrixgroup.id/" + (if (id) "id/" else "") + "privacy/"
+    return "https://srsendd.com/" + (if (id) "id/" else "") + "privacy/"
 }
 
 private fun openLink(context: Context, url: String) {
