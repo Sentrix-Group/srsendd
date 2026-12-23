@@ -2,13 +2,41 @@ version: 2
 updates:
   - package-ecosystem: cargo
     directories: ["/", "/fuzz"]
+    target-branch: develop
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      # The network library and its two companions move together. A group is
+      # matched in order, so this one comes before the catch-all below.
+      iroh:
+        patterns:
+          - "iroh"
+          - "iroh-mdns-address-lookup"
+          - "iroh-tickets"
+      cargo-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: "/"
+    target-branch: develop
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: gradle
+    directory: "/apps/android"
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      gradle-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
