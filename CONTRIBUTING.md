@@ -4,9 +4,10 @@ srsendd is pre-alpha. Open an issue before starting anything large.
 
 ## License of contributions
 
-Inbound equals outbound: by submitting a contribution you agree that it is
-licensed under the [MIT license](LICENSE), the license of this project. There is
-no CLA and no sign-off requirement.
+Inbound equals outbound: srsendd is licensed under either of the
+[MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), at the
+user's option. By submitting a contribution you agree that it is licensed under
+both, with no additional terms. There is no CLA and no sign-off requirement.
 
 ## Before opening a pull request
 

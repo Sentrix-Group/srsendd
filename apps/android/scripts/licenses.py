@@ -43,7 +43,7 @@ WEB_FONTS = [
     ("Inter Tight", "Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)", "web/static/fonts/inter-tight-OFL.txt"),
     ("JetBrains Mono", "Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)", "web/static/fonts/jetbrains-mono-OFL.txt"),
 ]
-MIT_LINE = "MIT License. Copyright (c) 2026 PT Sentrix Teknologi Digital (Sentrix Group) and the srsendd contributors.\nhttps://github.com/Sentrix-Group/srsendd\n"
+MIT_LINE = "MIT OR Apache-2.0. Copyright (c) 2026 PT Sentrix Teknologi Digital (Sentrix Group) and the srsendd contributors.\nhttps://github.com/Sentrix-Group/srsendd\n"
 
 
 def run(*args):
