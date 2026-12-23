@@ -109,4 +109,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in
 
 ## License
 
-[MIT](LICENSE).
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+
+Unless you say otherwise, any contribution you submit is licensed as above, with no additional terms. See [CONTRIBUTING.md](CONTRIBUTING.md).
