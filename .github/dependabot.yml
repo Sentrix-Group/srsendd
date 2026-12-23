@@ -15,6 +15,13 @@ updates:
           - "iroh"
           - "iroh-mdns-address-lookup"
           - "iroh-tickets"
+      # The two capability crates must be the same major version: a Dir from one is
+      # used with the extension traits of the other.
+      cap-std:
+        patterns:
+          - "cap-std"
+          - "cap-fs-ext"
+          - "cap-*"
       cargo-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
