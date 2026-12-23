@@ -372,7 +372,7 @@ private fun AppRoot(incoming: String) {
             onPick = { tag ->
                 languageDialog = false
                 if (tag != Prefs.language) {
-                    Prefs.setLanguage(tag)
+                    Prefs.chooseLanguage(tag)
                     // The activity is rebuilt so every string, and the notification, is in the new language.
                     findActivity(context)?.recreate()
                 }
@@ -446,7 +446,7 @@ private fun AppRoot(incoming: String) {
                 onNotifications = { openNotificationSettings(context) },
                 onLocation = { openFolder(context, "") },
                 onKeepHistory = { on ->
-                    Prefs.setKeepHistory(on)
+                    Prefs.chooseHistory(on)
                     if (!on && History.entries.isNotEmpty()) historyOffDialog = true
                 },
                 onPrivacy = { openLink(context, privacyUrl(context)) },

@@ -29,7 +29,7 @@ class SettingsTest {
     fun clean() {
         compose.runOnUiThread {
             History.clear()
-            Prefs.setKeepHistory(true)
+            Prefs.chooseHistory(true)
         }
     }
 
@@ -37,8 +37,8 @@ class SettingsTest {
     fun restore() {
         compose.runOnUiThread {
             History.clear()
-            Prefs.setKeepHistory(true)
-            Prefs.setLanguage("")
+            Prefs.chooseHistory(true)
+            Prefs.chooseLanguage("")
         }
     }
 

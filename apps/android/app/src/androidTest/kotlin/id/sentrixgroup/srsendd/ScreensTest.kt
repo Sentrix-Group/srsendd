@@ -74,13 +74,13 @@ class ScreensTest {
 
     private fun shots(lang: String, tag: String, narrow: Boolean = false, fontScale: Float = 1f) {
         // The app itself runs in the language: its activity is localized from Settings, so dialogs are too.
-        Prefs.setLanguage(tag)
+        Prefs.chooseLanguage(tag)
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
             run(scenario, lang, narrow, fontScale)
         } finally {
             scenario.close()
-            Prefs.setLanguage("")
+            Prefs.chooseLanguage("")
         }
     }
 

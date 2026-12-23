@@ -27,12 +27,12 @@ object Prefs {
         language = sp.getString(LANGUAGE, "").orEmpty()
     }
 
-    fun setKeepHistory(value: Boolean) {
+    fun chooseHistory(value: Boolean) {
         keepHistory = value
         store?.edit()?.putBoolean(HISTORY, value)?.apply()
     }
 
-    fun setLanguage(tag: String) {
+    fun chooseLanguage(tag: String) {
         language = tag
         store?.edit()?.putString(LANGUAGE, tag)?.apply()
     }
