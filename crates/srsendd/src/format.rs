@@ -124,6 +124,12 @@ pub fn status(done: u64, total: u64, state: &str, path: &str, width: usize) -> S
     finish(line, path, width)
 }
 
+/// The average speed of one session: only the bytes it moved, not the ones a
+/// resume found already there.
+pub fn session_rate(done: u64, resumed: u64, elapsed: Duration) -> f64 {
+    done.saturating_sub(resumed) as f64 / elapsed.as_secs_f64().max(0.001)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +183,15 @@ mod tests {
     fn long_names_are_shortened_in_the_middle() {
         assert_eq!(shorten("abcdefghij", 7), "abc…hij");
         assert_eq!(shorten("short", 7), "short");
+    }
+
+    #[test]
+    fn a_resumed_session_is_timed_by_the_bytes_it_moved() {
+        let ten = Duration::from_secs(10);
+        // 210 MB in all, 130 MB already there: 80 MB in 10 s, not 210 MB.
+        assert_eq!(session_rate(210_000_000, 130_000_000, ten), 8_000_000.0);
+        assert_eq!(session_rate(100_000_000, 0, ten), 10_000_000.0);
+        // Nothing moved, nothing divided by zero.
+        assert_eq!(session_rate(5, 9, ten), 0.0);
     }
 }
