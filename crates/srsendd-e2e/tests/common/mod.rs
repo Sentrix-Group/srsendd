@@ -256,12 +256,26 @@ impl Peer {
 
     /// A peer that only speaks this ALPN.
     pub async fn speaking(alpn: &[u8]) -> Self {
-        let endpoint = Endpoint::builder(presets::Minimal)
+        Self::build(alpn, None).await
+    }
+
+    /// A peer that takes no more than `window` bytes on a stream before it
+    /// reads some: one that never reads fills it at once.
+    pub async fn stingy(window: u32) -> Self {
+        Self::build(ALPN, Some(window)).await
+    }
+
+    async fn build(alpn: &[u8], window: Option<u32>) -> Self {
+        let mut builder = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Disabled)
-            .alpns(vec![alpn.to_vec()])
-            .bind()
-            .await
-            .unwrap();
+            .alpns(vec![alpn.to_vec()]);
+        if let Some(window) = window {
+            let transport = iroh::endpoint::QuicTransportConfig::builder()
+                .stream_receive_window(window.into())
+                .build();
+            builder = builder.transport_config(transport);
+        }
+        let endpoint = builder.bind().await.unwrap();
         while endpoint.addr().ip_addrs().next().is_none() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
