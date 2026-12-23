@@ -55,7 +55,7 @@ impl Lang {
     }
 
     /// The `og:locale` value.
-    fn locale(self) -> &'static str {
+    pub fn locale(self) -> &'static str {
         match self {
             Lang::En => "en_US",
             Lang::Id => "id_ID",

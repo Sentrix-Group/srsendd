@@ -486,3 +486,55 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
     let sitemap = site_gen::sitemap();
     assert!(sitemap.contains("/licenses/") && sitemap.contains("/id/licenses/"));
 }
+
+#[test]
+fn app_pages_have_link_preview_tags_and_the_fragment_stays_in_the_browser() {
+    for l in Lang::ALL {
+        let app = load_app(l).unwrap();
+        for route in app::ROUTES {
+            let html = app::page(l, &app, route);
+            for tag in [
+                "property=\"og:title\"",
+                "property=\"og:description\"",
+                "property=\"og:image\" content=\"https://srsendd.sentrixgroup.id/assets/og-app.png\"",
+                "property=\"og:image:width\" content=\"1200\"",
+                "property=\"og:image:height\" content=\"630\"",
+                "name=\"twitter:card\" content=\"summary_large_image\"",
+            ] {
+                assert!(html.contains(tag), "{} {route}: {tag}", l.code());
+            }
+            // The address of the preview is the canonical page, never one with a fragment.
+            let og_url = html
+                .split("property=\"og:url\" content=\"")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            assert!(
+                og_url.starts_with("https://srsendd.sentrixgroup.id/") && !og_url.contains('#'),
+                "{og_url}"
+            );
+            assert_eq!(
+                html.contains("name=\"robots\" content=\"noindex\""),
+                route == "r",
+                "{route}"
+            );
+            assert!(html.contains("name=\"referrer\" content=\"no-referrer\""));
+            assert!(html.contains("Sentrix Group"), "the credit");
+        }
+    }
+}
+
+#[test]
+fn the_app_preview_image_is_1200_by_630_and_made_here() {
+    let (_, bytes) = art::files()
+        .unwrap()
+        .into_iter()
+        .find(|(n, _)| *n == "og-app.png")
+        .expect("og-app.png");
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    assert_eq!((width, height), (1200, 630));
+}

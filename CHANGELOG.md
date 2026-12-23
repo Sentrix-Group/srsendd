@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The web app pages (`/app/` and `/r/`, both languages) carry link preview tags (title, description, a 1200 by 630 picture made for a small thumbnail, Twitter card). `/r/` keeps noindex, the preview address is the page without any `#` part, and the footer says Made by Sentrix Group with the group's symbol, linking to sentrixgroup.id.
 - `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
 - `srsendd-android`, a JNI bridge for the Android app, and `apps/android`, a first app (Kotlin and Jetpack Compose, debug builds) that sends and receives files, folders and text. CI builds the APK and tests it on emulators against the command line.
 - Project skeleton: workspace, crate stubs, documentation and CI.
