@@ -22,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -287,12 +289,30 @@ private fun AppRoot(incoming: String) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
             )
-            View.Lost -> LostScreen(
-                percent = session.percent,
-                attempt = session.reconnecting,
-                onBack = { asking = true },
-                onNow = { Native.networkChanged() },
-            )
+            View.Lost -> {
+                var taps by remember { mutableIntStateOf(0) }
+                val kind = Link.lost(attempt = session.reconnecting)
+                LostScreen(
+                    percent = session.percent,
+                    attempt = session.reconnecting,
+                    kind = kind,
+                    taps = taps,
+                    onBack = { asking = true },
+                    onAction = {
+                        taps++
+                        if (kind == Lost.NoNetwork) {
+                            // Nothing the engine can do: the phone's own settings can.
+                            try {
+                                context.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        } else {
+                            Native.networkChanged()
+                        }
+                    },
+                )
+            }
             View.Done -> {
                 val received = !session.sending
                 val location = if (received) Storage.SHOWN_FOLDER else null
