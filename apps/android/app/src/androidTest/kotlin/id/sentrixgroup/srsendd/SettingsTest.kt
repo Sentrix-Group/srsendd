@@ -70,10 +70,13 @@ class SettingsTest {
         compose.onNodeWithTag("set-licenses").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("licenses").assertExists()
-        val text = context().assets.open("open-source-licenses.txt").bufferedReader().readText()
-        assertTrue(text.contains("iroh "))
-        assertTrue(text.contains("tokio "))
-        assertTrue(text.contains("SIL Open Font License"))
+        // By line: the file is large and an API 29 emulator's heap is 16 MB, which the
+        // screen itself already uses part of.
+        val wanted = mutableSetOf("iroh ", "tokio ", "SIL Open Font License")
+        context().assets.open("open-source-licenses.txt").bufferedReader().useLines { lines ->
+            lines.forEach { line -> wanted.removeAll { line.contains(it) } }
+        }
+        assertTrue("not found: $wanted", wanted.isEmpty())
     }
 
     private fun context() = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
