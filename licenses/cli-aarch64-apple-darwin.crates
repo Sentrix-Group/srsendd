@@ -21,9 +21,9 @@ block-buffer 0.12.3
 block2 0.6.2
 byteorder 1.5.1
 bytes 1.12.2
-cap-fs-ext 3.4.6
-cap-primitives 3.4.6
-cap-std 3.4.6
+cap-fs-ext 4.0.3
+cap-primitives 4.0.3
+cap-std 4.0.3
 cfg-if 1.0.5
 chacha20 0.10.2
 cipher 0.5.2
@@ -111,8 +111,9 @@ idna_adapter 1.2.2
 igd-next 0.18.0
 indexmap 2.15.0
 inout 0.2.6
-io-extras 0.18.4
+io-extras 0.19.1
 io-lifetimes 2.0.4
+io-lifetimes 3.0.2
 ipnet 2.12.3
 iroh 1.7.0
 iroh-base 1.7.0
