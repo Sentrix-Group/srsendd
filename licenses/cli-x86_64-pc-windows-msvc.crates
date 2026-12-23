@@ -173,7 +173,7 @@ potential_utf 0.1.6
 proc-macro-crate 3.5.0
 proc-macro-utils 0.10.0
 proc-macro2 1.0.107
-qrcode 0.14.1
+qrcode 0.15.0
 quote 1.0.47
 rand 0.10.5
 rand_core 0.10.1
