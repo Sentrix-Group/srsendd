@@ -104,7 +104,10 @@ object Updater : SelfUpdate {
     }
 
     override fun checkNow(context: Context) {
-        if (!enabled) return
+        if (!enabled) {
+            Log.i("srsendd-update", "check not queued: updates are off")
+            return
+        }
         state = UpdateState.Checking
         // Also on mobile data: the person asked, so the Wi-Fi rule does not apply.
         WorkManager.getInstance(context).enqueueUniqueWork(
@@ -142,13 +145,18 @@ object Updater : SelfUpdate {
 
     /** One check, from the worker: finds, downloads, verifies, and installs when idle. */
     fun run(context: Context): Boolean {
-        if (!enabled) return true
+        if (!enabled) {
+            Log.i("srsendd-update", "check skipped: updates are off")
+            return true
+        }
+        Log.i("srsendd-update", "check started")
         state = UpdateState.Checking
         return try {
             val release = fetchRelease(endpoint(context))
             val expected = UpdatePolicy.codeOf(release.version)
             val own = ownInfo(context)
             if (expected == null || expected <= own.first) {
+                Log.i("srsendd-update", "nothing newer: this build is ${own.first}, the release says ${expected ?: "nothing I understand"}")
                 state = UpdateState.UpToDate
                 version = null
                 return true
@@ -160,7 +168,7 @@ object Updater : SelfUpdate {
             val sums = String(download(release.sumsUrl, 1 shl 20), Charsets.UTF_8)
             val want = UpdatePolicy.hashFor(sums, release.apkName) ?: error("no hash for ${release.apkName}")
             if (!apk.isFile || sha256(apk) != want) {
-                apk.writeBytes(download(release.apkUrl, MAX_APK_BYTES))
+                downloadTo(release.apkUrl, apk, MAX_APK_BYTES)
             }
             if (sha256(apk) != want) {
                 apk.delete()
@@ -193,6 +201,11 @@ object Updater : SelfUpdate {
             Log.w("srsendd-update", "failed: ${e.message}")
             state = UpdateState.Failed
             false
+        } catch (e: OutOfMemoryError) {
+            // An Error, not an Exception: without this the check would end with no word at all.
+            Log.w("srsendd-update", "failed: out of memory")
+            state = UpdateState.Failed
+            false
         }
     }
 
@@ -216,7 +229,8 @@ object Updater : SelfUpdate {
         return Release(version, name, apk ?: error("no APK in the release"), sums ?: error("no SHA256SUMS in the release"))
     }
 
-    private fun download(url: String, limit: Long): ByteArray {
+    /** A connection to an https address (plain http only to the emulator's host, for the update test). */
+    private fun connect(url: String): HttpURLConnection {
         val link = URL(url)
         val local = link.host == "10.0.2.2" || link.host == "localhost"
         if (link.protocol != "https" && !(local && link.protocol == "http")) error("not https")
@@ -225,6 +239,38 @@ object Updater : SelfUpdate {
         connection.readTimeout = 60_000
         connection.setRequestProperty("User-Agent", "srsendd-android")
         connection.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream")
+        return connection
+    }
+
+    /** A large file goes to disk as it arrives: never the whole APK in memory (a phone's heap is small). */
+    private fun downloadTo(url: String, target: File, limit: Long) {
+        val part = File(target.path + ".part")
+        val connection = connect(url)
+        try {
+            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+            var total = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        if (total > limit) error("too large")
+                        out.write(buffer, 0, n)
+                    }
+                }
+            }
+            if (!part.renameTo(target)) error("cannot keep the download")
+        } finally {
+            connection.disconnect()
+            part.delete()
+        }
+    }
+
+    /** A small answer (release information, the checksum list), in memory. */
+    private fun download(url: String, limit: Long): ByteArray {
+        val connection = connect(url)
         try {
             if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
             val out = java.io.ByteArrayOutputStream()
