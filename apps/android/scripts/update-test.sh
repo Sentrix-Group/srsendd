@@ -21,6 +21,14 @@ fail() {
   echo "--- what the system knows about the install"
   adb shell dumpsys package "$pkg" | grep -E 'installerPackageName|installInitiatingPackageName|firstInstallTime|lastUpdateTime|versionCode=' | head -8 || true
   adb shell dumpsys notification --noredact 2>/dev/null | grep -iE 'pkg=id.sentrixgroup|updates_ready|Update ready' | head -4 || true
+  echo "--- the app's own log"
+  local pid
+  pid=$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)
+  if [ -n "$pid" ]; then adb logcat -d --pid="$pid" | tail -40 || true; else echo "(the app is not running)"; fi
+  echo "--- background jobs of the app"
+  adb shell dumpsys jobscheduler 2>/dev/null | grep -B1 -A12 "$pkg" | head -60 || true
+  echo "--- the local server's log"
+  tail -20 "$here/http.log" 2>/dev/null || true
   echo "--- the installer and crashes"
   adb logcat -d | grep -E 'PackageInstaller|AndroidRuntime|InstallInstalling|PackageManager.*(srsendd|Failure)' | tail -30 || true
   exit 1
@@ -42,6 +50,29 @@ JSON
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 
+# A fresh emulator says it has booted before it is ready: the user may still be
+# locked (the app's own storage is not there yet) and the system is busy. Wait
+# until the system answers and has been quiet for a few polls, and fail loudly
+# if that takes too long.
+wait_ready() {
+  local calm=0 boot anim unlocked pm
+  for _ in $(seq 120); do
+    boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+    anim=$(adb shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r' || true)
+    unlocked=$(adb shell dumpsys user 2>/dev/null | grep -c 'State: RUNNING_UNLOCKED' || true)
+    pm=$(adb shell pm path android 2>/dev/null | tr -d '\r' || true)
+    if [ "$boot" = 1 ] && [ "$anim" != running ] && [ "${unlocked:-0}" -ge 1 ] && [ -n "$pm" ]; then
+      calm=$((calm + 1))
+    else
+      calm=0
+    fi
+    [ "$calm" -ge 5 ] && { echo "the emulator is ready (booted, unlocked, quiet)"; return 0; }
+    sleep 2
+  done
+  fail "the emulator was not ready after 240 s (boot=$boot anim=$anim unlocked=$unlocked)"
+}
+wait_ready
+
 # The app is installed as if by the GitHub build's own installer, and may
 # install packages (the one-time "install unknown apps" permission). The system
 # only takes a name as the installer when that package exists, so the app is
@@ -56,10 +87,27 @@ start=$(code_of)
 echo "installed versionCode $start"
 adb shell "run-as $pkg sh -c 'mkdir -p files && echo http://10.0.2.2:$port/latest.json > files/update-endpoint.txt'"
 
-check() { # what
+check() { # starts the app, which turns updates on and checks at once
   adb logcat -c
   adb shell am force-stop "$pkg"
-  adb shell am start -n "$pkg/.MainActivity" --ez srsendd.update_test true > /dev/null
+  local out pid=""
+  out=$(adb shell am start -W -n "$pkg/.MainActivity" --ez srsendd.update_test true 2>&1 | tr -d '\r') || fail "am start failed: $out"
+  case "$out" in
+    *"Status: ok"*) ;;
+    *) fail "the app did not start: $out" ;;
+  esac
+  for _ in $(seq 10); do
+    pid=$(adb shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)
+    [ -n "$pid" ] && break
+    sleep 1
+  done
+  [ -n "$pid" ] || fail "the app started and is not running"
+  # The app says so when a check begins: if it never does, nothing below can be refused.
+  for _ in $(seq 45); do
+    [ -n "$(adb logcat -d -s srsendd-update:V | grep 'check started')" ] && return 0
+    sleep 2
+  done
+  fail "the app did not begin a check within 90 s"
 }
 refused() { # label version file reason
   publish "$2" "$3"

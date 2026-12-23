@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private fun updateTest(intent: Intent?) {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         if (intent?.getBooleanExtra("srsendd.update_test", false) != true) return
+        android.util.Log.i("srsendd-update", "update test: turning updates on and queueing a check")
         Dist.updates?.let {
             it.choose(this, true)
             it.checkNow(this)
