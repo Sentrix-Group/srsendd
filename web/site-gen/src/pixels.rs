@@ -52,6 +52,7 @@ impl Canvas {
         }
     }
 
+    /// The colour of a cell, or `None` where nothing is drawn.
     pub fn get(&self, x: i32, y: i32) -> Option<Color> {
         self.cells[(y * self.width + x) as usize]
     }
