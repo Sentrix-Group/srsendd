@@ -160,6 +160,10 @@ jobs:
             mkdir -p "apps/android/app/src/main/jniLibs/$abi"
             cp "target/$triple/release/libsrsendd_android.so" "apps/android/app/src/main/jniLibs/$abi/"
           done
+      - name: The licence list in the app is current
+        run: |
+          python3 apps/android/scripts/licenses.py
+          git diff --exit-code -- apps/android/app/src/main/assets/open-source-licenses.txt
       - name: Unit tests, the debug APK, the test APK and lint
         working-directory: apps/android
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug

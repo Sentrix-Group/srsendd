@@ -27,6 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,14 +86,22 @@ fun Frame(
 }
 
 @Composable
-fun RootHeader() {
+fun RootHeader(title: String? = null, onHistory: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = if (onHistory != null) 8.dp else 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Sprite(R.drawable.sprite_logo, 33.dp, 24.dp)
-        T(stringResource(R.string.app_name), size = 20.sp, weight = FontWeight.ExtraBold)
+        T(title ?: stringResource(R.string.app_name), Modifier.weight(1f).semantics { heading() }, size = 20.sp, weight = FontWeight.ExtraBold)
+        if (onHistory != null) {
+            val label = stringResource(R.string.history_open)
+            Box(
+                Modifier.size(48.dp).testTag("history-button").focusRing().clickable(role = Role.Button, onClick = onHistory)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) { PixelIcon(Icons.clock, Colors.Text, 24.dp) }
+        }
     }
 }
 
@@ -109,32 +121,40 @@ fun SubHeader(title: String, onBack: () -> Unit) {
     }
 }
 
-enum class Tab { Send, Receive }
+enum class Tab { Send, Receive, Settings }
 
 @Composable
-fun Tabs(selected: Tab, onSelect: (Tab) -> Unit) {
+fun Tabs(active: Tab, onSelect: (Tab) -> Unit) {
     val label = stringResource(R.string.main_navigation)
-    Row(
-        Modifier.fillMaxWidth().background(Colors.Panel).border(BorderStroke(1.dp, Colors.Dash)).padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp)
-            .semantics { contentDescription = label },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        for ((tab, icon, text) in listOf(
-            Triple(Tab.Send, Icons.up, stringResource(R.string.tab_send)),
-            Triple(Tab.Receive, Icons.down, stringResource(R.string.tab_receive)),
-        )) {
-            val on = tab == selected
-            Row(
-                Modifier.weight(1f).heightIn(min = 48.dp).testTag("tab-" + tab.name.lowercase())
-                    .background(if (on) Colors.Gold else Color.Transparent)
-                    .border(1.dp, if (on) Colors.Gold else Colors.Gray)
-                    .focusRing()
-                    .clickable(role = Role.Tab) { onSelect(tab) },
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PixelIcon(icon, if (on) Colors.Bg else Colors.Text, 16.dp)
-                T(text, weight = FontWeight.Bold, color = if (on) Colors.Bg else Colors.Text)
+    // The labels grow with the text size setting, but only up to 1.2 times: three
+    // tabs share the width, and a bar that overflows cannot be used at all.
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.2f))) {
+        Row(
+            Modifier.fillMaxWidth().background(Colors.Panel).border(BorderStroke(1.dp, Colors.Dash)).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)
+                .semantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((tab, icon, text) in listOf(
+                Triple(Tab.Send, Icons.up, stringResource(R.string.tab_send)),
+                Triple(Tab.Receive, Icons.down, stringResource(R.string.tab_receive)),
+                Triple(Tab.Settings, Icons.gear, stringResource(R.string.tab_settings)),
+            )) {
+                val on = tab == active
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp).testTag("tab-" + tab.name.lowercase())
+                        .background(if (on) Colors.Gold else Color.Transparent)
+                        .border(1.dp, if (on) Colors.Gold else Colors.Gray)
+                        .focusRing()
+                        .clickable(role = Role.Tab, onClick = { onSelect(tab) })
+                        .semantics { selected = on }
+                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                ) {
+                    PixelIcon(icon, if (on) Colors.Bg else Colors.Text, 16.dp)
+                    T(text, size = 11.sp, weight = FontWeight.Bold, color = if (on) Colors.Bg else Colors.Text, maxLines = 1, align = TextAlign.Center)
+                }
             }
         }
     }
@@ -165,9 +185,9 @@ fun Courier(modifier: Modifier = Modifier, moving: Boolean) {
 // ---- Home, check, text -------------------------------------------------
 
 @Composable
-fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, onText: () -> Unit, onTab: (Tab) -> Unit) {
+fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, onText: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}) {
     Frame(
-        header = { RootHeader() },
+        header = { RootHeader(onHistory = onHistory) },
         center = true,
         tabs = { Tabs(Tab.Send, onTab) },
         footer = {

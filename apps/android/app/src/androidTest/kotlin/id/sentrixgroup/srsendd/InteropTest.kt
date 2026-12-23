@@ -330,6 +330,7 @@ class InteropTest {
     fun sharedTextGoesStraightToTheLink() {
         ActivityScenario.launch<MainActivity>(shareText("a shared text")).use {
             waitForTicket(60)
+            compose.waitUntil(30_000) { Transfers.current?.offer != null }
             assertEquals(true, Transfers.current?.offer?.text)
             compose.onNodeWithTag("copy-link").assertIsDisplayed()
         }

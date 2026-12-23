@@ -120,6 +120,11 @@ object Transfers {
         return receive(context, ticket)
     }
 
+    /** Writes the end of [s] to the history (which skips it when the history is off). */
+    private fun remember(s: Session, published: List<String> = emptyList()) {
+        History.entryFor(s, History.outcomeOf(s), published)?.let { History.add(it) }
+    }
+
     /** Publishes what a finished receive left, off the main thread. */
     private fun publishAsync(session: Session) {
         val context = app ?: return
@@ -132,6 +137,7 @@ object Transfers {
             }
             onMain {
                 session.publishedNames = done.map { it.name }
+                remember(session, session.publishedNames)
                 session.published = done.mapNotNull { it.uri }
                 session.publishing = false
             }
@@ -361,6 +367,7 @@ object Transfers {
             override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
         currentItems = items
+        session.onEnded = { remember(it) }
         current = session
         app?.let { TransferService.start(it) }
         session.handle = engine.startSend(
@@ -404,6 +411,8 @@ object Transfers {
         lastTicket = ticket
         val session = Session(sending = false)
         session.onDone = { publishAsync(session) }
+        // A receive that went well is written after its files are in place, with where they are.
+        session.onEnded = { if (it.phase != Phase.Done) remember(it) }
         current = session
         session.handle = engine.startReceive(session, ticket, out, data)
         if (session.handle == 0L) {

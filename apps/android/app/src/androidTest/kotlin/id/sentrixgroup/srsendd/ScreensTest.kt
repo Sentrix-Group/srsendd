@@ -6,7 +6,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.activity.compose.setContent
+import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.res.stringResource
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -14,6 +16,14 @@ import java.io.File
 import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertTrue
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 
 /**
  * Takes a picture of every screen, with sample data, in Indonesian (the copy of
@@ -21,7 +31,7 @@ import org.junit.Test
  * them next to the design.
  */
 class ScreensTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createEmptyComposeRule()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -43,27 +53,72 @@ class ScreensTest {
     )
     private val link = "https://srsendd.sentrixgroup.id/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(6)
 
-    private fun shots(lang: String, tag: String) {
-        val locale = Locale.forLanguageTag(tag)
-        val config = Configuration(context.resources.configuration).apply { setLocale(locale) }
-        val localized = context.createConfigurationContext(config)
-        Locale.setDefault(locale)
+    private val clipped = ArrayList<String>()
+
+    /** Reports text that does not fit its box or sticks out of the screen. */
+    private fun checkClipping(name: String) {
+        // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
+        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none")
+        val rootRight = 320f * context.resources.displayMetrics.density
+        val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
+        for (n in nodes) {
+            val results = ArrayList<TextLayoutResult>()
+            n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+            val r = results.firstOrNull() ?: continue
+            val text = r.layoutInput.text.text.take(30)
+            // didOverflow* is true for every text here (the layouts are measured loosely), so ask the lines.
+            // File names are cut on purpose: two lines at most, then an ellipsis.
+            val isName = text.contains(".jpg") || text.startsWith("big-video")
+            if (!isName && (0 until r.lineCount).any { r.isLineEllipsized(it) }) clipped += "$name: \"$text\" ends in an ellipsis"
+            if (!dialog && n.boundsInRoot.right > rootRight + 1) clipped += "$name: \"$text\" sticks out of the screen"
+        }
+    }
+
+    private fun shots(lang: String, tag: String, narrow: Boolean = false, fontScale: Float = 1f) {
+        // The app itself runs in the language: its activity is localized from Settings, so dialogs are too.
+        Prefs.chooseLanguage(tag)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            run(scenario, lang, narrow, fontScale)
+        } finally {
+            scenario.close()
+            Prefs.chooseLanguage("")
+        }
+    }
+
+    private fun run(scenario: ActivityScenario<MainActivity>, lang: String, narrow: Boolean, fontScale: Float) {
+        lateinit var localized: android.content.Context
+        scenario.onActivity { localized = it }
         val dir = File(context.filesDir, "out/screens/$lang").apply { mkdirs() }
+        val real = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density, fontScale)
         var n = 0
         fun shot(name: String, content: @Composable () -> Unit) {
             current.value = {
-                CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides config) { content() }
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides real) {
+                    if (narrow) {
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier.width(320.dp).fillMaxHeight(),
+                        ) { content() }
+                    } else {
+                        content()
+                    }
+                }
             }
             compose.waitForIdle()
+            if (narrow) checkClipping(name)
             Thread.sleep(400)
             n++
             device.takeScreenshot(File(dir, "%02d-%s.png".format(n, name)))
         }
+        fun files(n: Int) = localized.resources.getQuantityString(R.plurals.files, n, n)
+        val size = Format.bytes(14_200_000)
+        val speed = localized.getString(R.string.speed, Format.bytes(2_000_000))
+        val left = localized.getString(R.string.time_left_seconds, 3)
         val lines = listOf(
             Line(localized.getString(R.string.log_connecting), localized.getString(R.string.log_ok), Colors.Green),
             Line(localized.getString(R.string.log_via), localized.getString(R.string.route_wifi), Colors.Text),
             Line("IMG_2041.jpg", localized.getString(R.string.log_ok), Colors.Green),
-            Line("3 files", "62%", Colors.Gold),
+            Line(files(3), "62%", Colors.Gold),
         )
         val problem = { p: Problem, kind: String ->
             shot("problem-$kind") {
@@ -78,20 +133,20 @@ class ScreensTest {
                 )
             }
         }
-        compose.setContent { current.value() }
+        scenario.onActivity { it.setContent { current.value() } }
         shot("home") { HomeScreen({}, {}, {}, {}, {}) }
         shot("check") { CheckScreen(photos, false, {}, {}, {}, {}) }
         shot("text") { TextScreen({}, {}) }
-        shot("waiting") { WaitingScreen("3 files", "14.2 MB", link, false, {}, {}, {}) }
+        shot("waiting") { WaitingScreen(files(3), size, link, false, {}, {}, {}) }
         shot("scan") { ScanScreen("", false, false, {}, {}) {} }
         shot("offer") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
-        shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, "2.0 MB/s", "3 s left", lines, {}, {}) }
+        shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}) }
         shot("lost") { LostScreen(62, 2, {}, {}) }
         shot("done-received") {
             DoneScreen(
                 true,
                 3,
-                listOf("Contents" to "3 files", "Size" to "14.2 MB", "Location" to Storage.SHOWN_FOLDER),
+                listOf(localized.getString(R.string.fact_contents) to files(3), localized.getString(R.string.fact_size) to size, localized.getString(R.string.fact_location) to Storage.SHOWN_FOLDER),
                 null,
                 true,
                 {},
@@ -99,8 +154,8 @@ class ScreensTest {
                 {},
             )
         }
-        shot("done-text") { DoneScreen(true, 0, listOf("Contents" to "1 text", "Size" to "21 B", "Location" to Storage.SHOWN_FOLDER), "a text from the phone", false, {}, {}, {}) }
-        shot("done-sent") { DoneScreen(false, 3, listOf("Contents" to "3 files", "Size" to "14.2 MB", "Via" to "WiFi"), null, false, {}, {}, {}) }
+        shot("done-text") { DoneScreen(true, 0, listOf(localized.getString(R.string.fact_contents) to localized.getString(R.string.one_text), localized.getString(R.string.fact_size) to Format.bytes(21), localized.getString(R.string.fact_location) to Storage.SHOWN_FOLDER), "a text from the phone", false, {}, {}, {}) }
+        shot("done-sent") { DoneScreen(false, 3, listOf(localized.getString(R.string.fact_contents) to files(3), localized.getString(R.string.fact_size) to size, localized.getString(R.string.fact_via) to localized.getString(R.string.route_wifi)), null, false, {}, {}, {}) }
         problem(Problem.Expired, "expired")
         problem(Problem.Full, "full")
         problem(Problem.Declined, "declined")
@@ -124,14 +179,58 @@ class ScreensTest {
             )
         }
         shot("moving-cancel") {
-            MovingScreen(localized.getString(R.string.receiving), 62, "2.0 MB/s", "3 s left", lines, {}, {})
+            MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {})
             CancelDialog(62, {}, {})
         }
+        shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0 (srsendd 0.1.0)", true, {}, {}, {}, {}, {}, {}, {}) }
+        shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {}) }
+        shot("language") {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
+            LanguageDialog("", {}, {})
+        }
+        shot("history") { HistoryScreen(sampleHistory, {}, {}, {}, {}) }
+        shot("history-empty") { HistoryScreen(emptyList(), {}, {}, {}, {}) }
+        shot("history-clear") {
+            HistoryScreen(sampleHistory, {}, {}, {}, {})
+            ClearHistoryDialog({}, {})
+        }
+        shot("history-off") {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {})
+            HistoryOffDialog({}, {})
+        }
+        shot("licenses") {
+            LicensesScreen(
+                context.assets.open("open-source-licenses.txt").bufferedReader().readLines().take(120),
+                {},
+            )
+        }
+        shot("unreadable") { UnreadableDialog(listOf("IMG_2043.jpg", "trip/<U+202E>gpj.exe", "notes.txt"), true, {}, {}) }
+        shot("unreadable-none") { UnreadableDialog(listOf("IMG_2043.jpg"), false, {}, {}) }
     }
+
+    private val sampleHistory: List<HistoryEntry>
+        get() {
+            val at = 1_766_400_000_000L
+            return listOf(
+                HistoryEntry(5, true, listOf("IMG_2041.jpg", "IMG_2042.jpg", "IMG_2045.jpg"), 3, 14_200_000, at, Outcome.Done, false, emptyList()),
+                HistoryEntry(4, false, listOf("Trip 2026"), 48, 311_000_000, at - 3_600_000, Outcome.Done, false, listOf("Trip 2026")),
+                HistoryEntry(3, false, emptyList(), 1, 21, at - 7_200_000, Outcome.Done, true, emptyList()),
+                HistoryEntry(2, true, listOf("big-video-with-a-very-long-name-that-goes-on.mp4"), 1, 1_900_000_000, at - 86_400_000, Outcome.Cancelled, false, emptyList()),
+                HistoryEntry(1, false, listOf("report.pdf"), 1, 2_400_000, at - 172_800_000, Outcome.Failed, false, emptyList()),
+            )
+        }
 
     @Test
     fun indonesian() = shots("id", "id")
 
     @Test
     fun english() = shots("en", "en")
+
+    /** Every screen at 320 dp wide with the text at 200 %: nothing may be cut off. */
+    @Test
+    fun narrowAndLarge() {
+        shots("id-320dp-200", "id", narrow = true, fontScale = 2f)
+        File(File(context.filesDir, "out/screens/id-320dp-200").apply { mkdirs() }, "clipping.txt").writeText(clipped.joinToString("\n"))
+        assertTrue("text is clipped at 320 dp and 200 %:\n" + clipped.joinToString("\n"), clipped.isEmpty())
+    }
 }

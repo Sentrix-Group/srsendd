@@ -141,4 +141,41 @@
     <string name="unreadable_go">Lanjut tanpa file ini</string>
     <string name="unreadable_none_title">Tidak ada file yang bisa dibaca</string>
     <string name="unreadable_none_text">File mungkin sudah dipindah atau dihapus, atau aplikasi sumbernya tidak mengizinkan. Ini yang gagal:</string>
+
+    <!-- Pengaturan, riwayat -->
+    <string name="tab_settings">Pengaturan</string>
+    <string name="settings_title">Pengaturan</string>
+    <string name="set_language">Bahasa</string>
+    <string name="lang_system">Ikut sistem</string>
+    <string name="lang_id">Indonesia</string>
+    <string name="lang_en">English</string>
+    <string name="set_notifications">Notifikasi</string>
+    <string name="set_notifications_hint">Buka pengaturan sistem</string>
+    <string name="set_location">Lokasi file</string>
+    <string name="set_history">Simpan riwayat</string>
+    <string name="set_privacy">Privasi</string>
+    <string name="set_licenses">Lisensi open source</string>
+    <string name="set_version">Versi</string>
+    <string name="state_on">Nyala</string>
+    <string name="state_off">Mati</string>
+    <string name="open_failed">Tidak ada aplikasi untuk membukanya.</string>
+    <string name="history_title">Riwayat</string>
+    <string name="history_open">Buka riwayat</string>
+    <string name="history_empty">Belum ada kiriman.</string>
+    <string name="history_note">Menghapus riwayat tidak menghapus file.</string>
+    <string name="history_clear_all">Hapus semua</string>
+    <string name="history_delete">Hapus</string>
+    <string name="history_sent">Dikirim</string>
+    <string name="history_received">Diterima</string>
+    <string name="outcome_done">selesai</string>
+    <string name="outcome_cancelled">dibatalkan</string>
+    <string name="outcome_failed">gagal</string>
+    <string name="history_more">+%d lagi</string>
+    <string name="history_clear_question">Hapus semua riwayat?</string>
+    <string name="history_clear_text">Hanya daftar ini yang dihapus. File yang sudah diterima tetap ada.</string>
+    <string name="history_gone">File ini sudah dipindah atau dihapus.</string>
+    <string name="history_off_question">Hapus riwayat yang ada?</string>
+    <string name="history_off_text">Riwayat tidak disimpan lagi. Mau hapus yang sudah ada? File tidak ikut terhapus.</string>
+    <string name="history_off_keep">Simpan</string>
+    <string name="licenses_title">Lisensi open source</string>
 </resources>

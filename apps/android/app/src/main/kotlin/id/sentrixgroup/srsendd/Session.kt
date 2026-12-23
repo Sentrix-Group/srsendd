@@ -91,6 +91,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** Set when the transfer ended well, to publish what arrived. */
     var onDone: (() -> Unit)? = null
 
+    /** Called once when the transfer has ended, well or not, for the history. */
+    var onEnded: ((Session) -> Unit)? = null
+
     /** Receiving: finished files are being copied into Download, then these are their URIs. */
     var publishing by mutableStateOf(false)
     var published by mutableStateOf<List<android.net.Uri>>(emptyList())
@@ -199,13 +202,23 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 reconnecting = 0
                 phase = Phase.Done
                 onDone?.invoke()
+                ended()
             }
             Native.FAILED -> {
                 failure = a
                 message = text
                 reconnecting = 0
                 phase = Phase.Failed
+                ended()
             }
         }
+    }
+
+    private var endedOnce = false
+
+    private fun ended() {
+        if (endedOnce) return
+        endedOnce = true
+        onEnded?.invoke(this)
     }
 }

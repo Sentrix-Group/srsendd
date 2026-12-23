@@ -208,6 +208,7 @@ object Icons {
     val disk = listOf("...XXXXXXXX.", "..XX......X.", ".XX.X.X.X.X.", ".X..X.X.X.X.", ".X..X.X.X.X.", ".X........X.", ".X.XXXXXX.X.", ".X.XXXXXX.X.", ".X.XXXXXX.X.", ".X.XXXXXX.X.", ".X........X.", ".XXXXXXXXXX.")
     val hand = listOf("...XXXXXX...", "..XX....XX..", ".XXXX....XX.", "XX.XXX....XX", "X...XXX....X", "X....XXX...X", "X.....XXX..X", "X......XXX.X", "XX......XXXX", ".XX......XX.", "..XX....XX..", "...XXXXXX...")
     val wifi = listOf("............", "..XXXXXXXX..", ".XX......XX.", "XX........XX", "...XXXXXX...", "..XX....XX..", "............", "....XXXX....", "...XX..XX...", "............", ".....XX.....", ".....XX.....")
+    val gear = listOf("....XXXX....", "..X.XXXX.X..", ".XXXXXXXXXX.", "..XXX..XXX..", "XXXX....XXXX", "XXX......XXX", "XXX......XXX", "XXXX....XXXX", "..XXX..XXX..", ".XXXXXXXXXX.", "..X.XXXX.X..", "....XXXX....")
     val camera = listOf("............", "...XXXXXX...", "..XX....XX..", "XXXXXXXXXXXX", "X..........X", "X...XXXX...X", "X..X....X..X", "X..X....X..X", "X...XXXX...X", "X..........X", "XXXXXXXXXXXX")
 }
 

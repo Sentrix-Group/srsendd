@@ -214,6 +214,30 @@ object Storage {
         }
     }
 
+    /** The URI of a file below Download/srsendd, if MediaStore knows it. */
+    fun uriOf(context: Context, name: String): Uri? {
+        val folder = name.substringBeforeLast('/', "")
+        val file = name.substringAfterLast('/')
+        val path = Environment.DIRECTORY_DOWNLOADS + "/srsendd/" + (if (folder.isEmpty()) "" else "$folder/")
+        return try {
+            context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                arrayOf(path, file),
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0)) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Whether [name] (a file or a folder below Download/srsendd) is still there. */
+    fun exists(context: Context, name: String): Boolean =
+        File(downloads(), name).exists() || uriOf(context, name) != null
+
     fun mime(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
         return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
