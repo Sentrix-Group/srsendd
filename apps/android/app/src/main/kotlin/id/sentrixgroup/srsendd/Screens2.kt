@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -243,6 +244,7 @@ fun LostScreen(percent: Int, attempt: Int, onBack: () -> Unit, onNow: () -> Unit
 @Composable
 fun DoneScreen(
     received: Boolean,
+    count: Int,
     facts: List<Pair<String, String>>,
     text: String?,
     canOpen: Boolean,
@@ -266,10 +268,17 @@ fun DoneScreen(
             Sprite(R.drawable.sprite_check, 63.dp, 49.dp, Modifier.align(Alignment.TopStart).padding(start = 42.dp))
         }
         H1(
-            stringResource(if (received) R.string.done_received else R.string.done_sent),
-            Modifier.padding(top = 28.dp, bottom = 8.dp).testTag("done"),
+            when {
+                received && text != null -> stringResource(R.string.done_text_received)
+                received -> pluralStringResource(R.plurals.done_received, count.coerceAtLeast(1), count)
+                else -> stringResource(R.string.done_sent)
+            },
+            Modifier.padding(top = 28.dp, bottom = if (received && text != null) 22.dp else 8.dp).testTag("done"),
         )
-        T(stringResource(if (received) R.string.done_received_text else R.string.done_sent_text), Modifier.padding(bottom = 22.dp), color = Colors.Body)
+        // A received text has no second line: there is no file to be complete or damaged.
+        if (!(received && text != null)) {
+            T(stringResource(if (received) R.string.done_received_text else R.string.done_sent_text), Modifier.padding(bottom = 22.dp), color = Colors.Body)
+        }
         if (text != null) {
             Panel(Modifier.padding(bottom = 16.dp)) {
                 T(Format.safe(text), Modifier.padding(16.dp).testTag("received-text"))

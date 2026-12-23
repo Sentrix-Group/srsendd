@@ -77,8 +77,11 @@
     <string name="reconnect_now">Sambungkan sekarang</string>
 
     <string name="done_bar">Selesai</string>
-    <string name="done_received">Diterima utuh</string>
-    <string name="done_received_text">Sudah dicek, isinya sama persis.</string>
+    <plurals name="done_received">
+        <item quantity="other">File sudah diterima</item>
+    </plurals>
+    <string name="done_text_received">Teks sudah diterima</string>
+    <string name="done_received_text">Lengkap dan tidak rusak.</string>
     <string name="done_sent">Terkirim</string>
     <string name="done_sent_text">Penerima sudah menyimpan semuanya.</string>
     <string name="fact_contents">Isi</string>

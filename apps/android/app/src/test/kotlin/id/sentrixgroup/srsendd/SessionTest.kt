@@ -23,14 +23,17 @@ class SessionTest {
     }
 
     @Test
-    fun theLogSaysTheRouteOnceAndAgainWhenItChanges() {
+    fun theLogKeepsOneRouteLineAndRewritesItWhenTheRouteChanges() {
         val s = Session(sending = false)
         s.apply(Native.PATH, null, null, 0, 0)
         s.apply(Native.PEER_NETWORK, null, null, 1, 0)
         s.apply(Native.PEER_NETWORK, null, null, 1, 0)
         assertEquals(1, s.log.count { it is Entry.Route })
+        s.apply(Native.FILE_DONE, "a.txt", null, 0, 0)
         s.apply(Native.PATH, null, null, 1, 0)
-        assertEquals(2, s.log.count { it is Entry.Route })
+        assertEquals(1, s.log.count { it is Entry.Route })
+        assertEquals(Session.Route.Relay, (s.log.first { it is Entry.Route } as Entry.Route).route)
+        assertEquals("the line stays where it was", 1, s.log.indexOfFirst { it is Entry.Route }.let { it + 1 })
     }
 
     @Test
