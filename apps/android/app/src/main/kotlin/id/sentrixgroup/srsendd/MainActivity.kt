@@ -108,7 +108,7 @@ private fun viewOf(s: Session): View = when (s.phase) {
         if (s.declinedHere) {
             if (s.neededBytes > 0) View.Problem(Problem.Full) else View.Closed
         } else {
-            problemFor(s.failure, s.connected, s.message)?.let { View.Problem(it) } ?: View.Closed
+            problemKind(s)?.let { View.Problem(it) } ?: View.Closed
         }
 }
 
@@ -350,7 +350,15 @@ private fun AppRoot(incoming: String) {
             CancelDialog(
                 percent = session.percent,
                 onKeep = { asking = false },
-                onStop = { closeSession(home) },
+                onStop = {
+                    if (!session.sending && session.accepted) {
+                        // The sender keeps waiting: stop, and offer to continue.
+                        asking = false
+                        Transfers.stop()
+                    } else {
+                        closeSession(home)
+                    }
+                },
             )
         }
         return
@@ -552,8 +560,9 @@ private fun logLines(s: Session): List<Line> {
 @Composable
 internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
     val close = stringResource(R.string.close)
-    val again = stringResource(R.string.try_again)
+    val again = stringResource(if (s.continuable()) R.string.continue_label else R.string.try_again)
     return when (kind) {
+        Problem.Stopped -> ProblemView(Icons.wifi, stringResource(R.string.stopped_title), stringResource(R.string.stopped_text), again, close)
         Problem.Expired -> ProblemView(Icons.clock, stringResource(R.string.expired_title), stringResource(R.string.expired_text), stringResource(R.string.scan_again), close)
         Problem.Full -> ProblemView(
             Icons.disk,

@@ -115,9 +115,15 @@ object Transfers {
 
     /** Dials the last ticket again: the core resumes what is already there. */
     fun retryReceive(context: Context): Boolean {
+        app = context.applicationContext
+        return retry(Storage.staging(context).path, Storage.data(context).path)
+    }
+
+    /** The ticket stays in memory only, never in the history or on disk, and is forgotten when the screen closes. */
+    internal fun retry(out: String, data: String): Boolean {
         val ticket = lastTicket ?: return false
         clear()
-        return receive(context, ticket)
+        return beginReceive(ticket, out, data)
     }
 
     /** Writes the end of [s] to the history (which skips it when the history is off). */
@@ -453,6 +459,7 @@ object Transfers {
 
     /** Ends the screen of a transfer and forgets what "Kirim lagi" would send. */
     fun clear() {
+        lastTicket = null
         drop()
         last = null
         sweep()

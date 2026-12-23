@@ -157,6 +157,7 @@ class ScreensTest {
         shot("done-text") { DoneScreen(true, 0, listOf(localized.getString(R.string.fact_contents) to localized.getString(R.string.one_text), localized.getString(R.string.fact_size) to Format.bytes(21), localized.getString(R.string.fact_location) to Storage.SHOWN_FOLDER), "a text from the phone", false, {}, {}, {}) }
         shot("done-sent") { DoneScreen(false, 3, listOf(localized.getString(R.string.fact_contents) to files(3), localized.getString(R.string.fact_size) to size, localized.getString(R.string.fact_via) to localized.getString(R.string.route_wifi)), null, false, {}, {}, {}) }
         problem(Problem.Expired, "expired")
+        problem(Problem.Stopped, "stopped")
         problem(Problem.Full, "full")
         problem(Problem.Declined, "declined")
         problem(Problem.NotFound, "notfound")

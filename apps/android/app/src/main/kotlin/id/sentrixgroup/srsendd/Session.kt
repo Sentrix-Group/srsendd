@@ -61,6 +61,21 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     enum class Route { WiFi, Internet, Relay }
 
     var handle = 0L
+
+    /** Whether the other side accepted: only then is there something to continue. */
+    var accepted by mutableStateOf(false)
+
+    /** When the transfer ended, in milliseconds. */
+    var endedAt = 0L
+
+    /**
+     * A receive that was stopped or lost after it began, while the sender is
+     * still waiting: it keeps its place for [CONTINUE_WINDOW_MS], which is the
+     * sender's own wait.
+     */
+    fun continuable(now: Long = System.currentTimeMillis()): Boolean =
+        !sending && accepted && phase == Phase.Failed && !declinedHere &&
+            (failure == Native.STOPPED || failure == Native.LOST) && now - endedAt <= CONTINUE_WINDOW_MS
     var phase by mutableStateOf(Phase.Starting)
     var ticket by mutableStateOf<String?>(null)
     var offer by mutableStateOf<Summary?>(summary)
@@ -154,6 +169,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 phase = Phase.Offered
             }
             Native.ACCEPTED -> {
+                accepted = true
                 phase = Phase.Running
                 reconnecting = 0
                 done = a
@@ -219,6 +235,12 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     private fun ended() {
         if (endedOnce) return
         endedOnce = true
+        endedAt = System.currentTimeMillis()
         onEnded?.invoke(this)
+    }
+
+    companion object {
+        /** How long a sender waits for its receiver to come back. */
+        const val CONTINUE_WINDOW_MS = 5 * 60 * 1000L
     }
 }

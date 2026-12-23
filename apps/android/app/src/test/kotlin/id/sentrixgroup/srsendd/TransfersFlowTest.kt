@@ -216,4 +216,59 @@ class TransfersFlowTest {
         assertEquals(2, engine.sent.size)
         assertTrue(dir.exists())
     }
+
+    // 4. A receive that was stopped or lost can be continued without the link.
+    private fun acceptedReceive(): Session {
+        Transfers.beginReceive("srs1abc", "/o", "/d")
+        val s = Transfers.current!!
+        s.apply(Native.ACCEPTED, null, null, 1000, 0)
+        return s
+    }
+
+    @Test
+    fun aStoppedReceiveCanBeContinuedWithTheSameTicket() {
+        val s = acceptedReceive()
+        s.apply(Native.FAILED, "stopped", null, Native.STOPPED, 0)
+        assertTrue(s.continuable())
+        assertEquals(Problem.Stopped, problemKind(s))
+        assertTrue(Transfers.retry("/o", "/d"))
+        assertEquals(listOf("srs1abc", "srs1abc"), engine.received)
+    }
+
+    @Test
+    fun aLostReceiveCanBeContinuedToo() {
+        val s = acceptedReceive()
+        s.apply(Native.CONNECTED, null, null, 0, 0)
+        s.apply(Native.FAILED, "connection lost", null, Native.LOST, 0)
+        assertTrue(s.continuable())
+    }
+
+    @Test
+    fun aReceiveIsNotContinuedAfterTheSenderStoppedWaiting() {
+        val s = acceptedReceive()
+        s.apply(Native.FAILED, "stopped", null, Native.STOPPED, 0)
+        val later = s.endedAt + Session.CONTINUE_WINDOW_MS + 1
+        assertTrue(!s.continuable(later))
+    }
+
+    @Test
+    fun aReceiveThatWasNeverAcceptedOrWasDeclinedIsNotContinued() {
+        Transfers.beginReceive("srs1abc", "/o", "/d")
+        val never = Transfers.current!!
+        never.apply(Native.FAILED, "lost", null, Native.LOST, 0)
+        assertTrue(!never.continuable())
+        Transfers.clear()
+        val s = acceptedReceive()
+        s.apply(Native.FAILED, "declined", null, Native.CANCELLED, 0)
+        assertTrue("the sender cancelled", !s.continuable())
+    }
+
+    @Test
+    fun theTicketIsForgottenWhenTheScreenIsClosed() {
+        val s = acceptedReceive()
+        s.apply(Native.FAILED, "stopped", null, Native.STOPPED, 0)
+        Transfers.clear()
+        assertTrue(!Transfers.retry("/o", "/d"))
+        assertEquals(1, engine.received.size)
+    }
 }
