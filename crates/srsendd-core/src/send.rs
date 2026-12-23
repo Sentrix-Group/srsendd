@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use iroh::Endpoint;
-use iroh::endpoint::{Connection, Incoming};
+use iroh::endpoint::{Connection, ConnectionError, Incoming};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
 use srsendd_proto::limits::{CHUNK, MAX_FRAME, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
@@ -122,6 +122,31 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 struct Reached {
     connected: bool,
     accepted: bool,
+    /// The receiver closed the connection itself, the way it does when it is stopped.
+    peer_stopped: bool,
+}
+
+/// "5 minutes", "1 minute" or "90 seconds".
+fn span(d: Duration) -> String {
+    let secs = d.as_secs();
+    let (n, unit) = if secs >= 60 && secs.is_multiple_of(60) {
+        (secs / 60, "minute")
+    } else {
+        (secs, "second")
+    };
+    format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
+/// What the sender says when it keeps waiting after an accepted transfer broke.
+fn waiting_line(e: &Error, reached: &Reached, wait: Duration) -> String {
+    if reached.accepted && reached.peer_stopped {
+        format!(
+            "The receiver stopped. Waiting up to {} for it to come back.",
+            span(wait)
+        )
+    } else {
+        format!("{e}; still waiting")
+    }
 }
 
 /// Offers the content, waits for a receiver and serves it. Returns after one
@@ -210,7 +235,7 @@ async fn serve_until_done(
                         if reached.accepted {
                             deadline = Some(Instant::now() + wait);
                         }
-                        let line = format!("{e}; still waiting");
+                        let line = waiting_line(&e, &reached, wait);
                         // A receiver dials two ways and drops the slower one,
                         // which never gets past the handshake here.
                         let _ = events.send(if reached.connected {
@@ -259,6 +284,15 @@ async fn session(
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
     watcher.abort();
+    // A close with the plain "done" code before the end is the receiver being stopped on purpose.
+    if matches!(result, Err(Error::Lost(_)))
+        && matches!(
+            conn.close_reason(),
+            Some(ConnectionError::ApplicationClosed(f)) if u32::try_from(f.error_code.into_inner()) == Ok(close::DONE)
+        )
+    {
+        reached.peer_stopped = true;
+    }
     let code = match &result {
         Ok(_) | Err(Error::Declined) => close::DONE,
         Err(Error::Cancelled) => close::CANCELLED,
@@ -583,5 +617,51 @@ mod tests {
         let (out, _kept) = mpsc::channel(4);
         let error = read_files(&[entry], &[None], &out).unwrap_err().to_string();
         assert!(error.contains("changed while sending"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use super::*;
+
+    #[test]
+    fn the_wait_is_named_in_minutes_or_seconds() {
+        assert_eq!(span(Duration::from_secs(300)), "5 minutes");
+        assert_eq!(span(Duration::from_secs(60)), "1 minute");
+        assert_eq!(span(Duration::from_secs(90)), "90 seconds");
+        assert_eq!(span(Duration::from_secs(1)), "1 second");
+    }
+
+    #[test]
+    fn a_stopped_receiver_is_not_a_lost_connection() {
+        let lost = Error::Lost("connection lost".to_string());
+        let wait = Duration::from_secs(300);
+        let stopped = Reached {
+            connected: true,
+            accepted: true,
+            peer_stopped: true,
+        };
+        assert_eq!(
+            waiting_line(&lost, &stopped, wait),
+            "The receiver stopped. Waiting up to 5 minutes for it to come back."
+        );
+        let broken = Reached {
+            connected: true,
+            accepted: true,
+            peer_stopped: false,
+        };
+        assert_eq!(
+            waiting_line(&lost, &broken, wait),
+            "connection lost; still waiting"
+        );
+        let early = Reached {
+            connected: true,
+            accepted: false,
+            peer_stopped: true,
+        };
+        assert_eq!(
+            waiting_line(&lost, &early, wait),
+            "connection lost; still waiting"
+        );
     }
 }
