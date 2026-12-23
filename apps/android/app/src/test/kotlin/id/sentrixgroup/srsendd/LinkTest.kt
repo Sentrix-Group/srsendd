@@ -1,0 +1,27 @@
+package id.sentrixgroup.srsendd
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class LinkTest {
+    @Test
+    fun noNetworkWinsOverEverythingElse() {
+        for (attempt in 1..9) assertEquals(Lost.NoNetwork, Link.lost(online = false, attempt = attempt))
+    }
+
+    @Test
+    fun withANetworkTheFirstAttemptsAreReconnectingAndLaterOnesGetNoAnswer() {
+        assertEquals(Lost.Reconnecting, Link.lost(online = true, attempt = 1))
+        assertEquals(Lost.Reconnecting, Link.lost(online = true, attempt = 2))
+        assertEquals(Lost.NoAnswer, Link.lost(online = true, attempt = Link.ATTEMPTS_BEFORE_NO_ANSWER))
+        assertEquals(Lost.NoAnswer, Link.lost(online = true, attempt = 40))
+    }
+
+    @Test
+    fun theDefaultReadsTheLiveValue() {
+        Link.online = false
+        assertEquals(Lost.NoNetwork, Link.lost(attempt = 1))
+        Link.online = true
+        assertEquals(Lost.Reconnecting, Link.lost(attempt = 1))
+    }
+}

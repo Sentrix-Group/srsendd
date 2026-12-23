@@ -15,7 +15,16 @@ serve="$here/serve"; mkdir -p "$serve"
 port=8765
 
 code_of() { adb shell dumpsys package "$pkg" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1; }
-fail() { echo "FAIL: $*"; adb logcat -d -s srsendd-update:V | tail -20; exit 1; }
+fail() {
+  echo "FAIL: $*"
+  adb logcat -d -s srsendd-update:V | tail -20
+  echo "--- what the system knows about the install"
+  adb shell dumpsys package "$pkg" | grep -E 'installerPackageName|installInitiatingPackageName|firstInstallTime|lastUpdateTime|versionCode=' | head -8 || true
+  adb shell dumpsys notification --noredact 2>/dev/null | grep -iE 'pkg=id.sentrixgroup|updates_ready|Update ready' | head -4 || true
+  echo "--- the installer and crashes"
+  adb logcat -d | grep -E 'PackageInstaller|AndroidRuntime|InstallInstalling|PackageManager.*(srsendd|Failure)' | tail -30 || true
+  exit 1
+}
 
 # What GitHub's "latest release" says for a given version and file.
 publish() { # version file
@@ -34,8 +43,13 @@ server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 
 # The app is installed as if by the GitHub build's own installer, and may
-# install packages (the one-time "install unknown apps" permission).
+# install packages (the one-time "install unknown apps" permission). The system
+# only takes a name as the installer when that package exists, so the app is
+# installed once and then installed again with its own name: this is the state
+# after its first update, the only one in which no tap is needed.
+adb install -r "$A" > /dev/null
 adb install -r -i "$pkg" "$A" > /dev/null
+[ -n "$(adb shell dumpsys package "$pkg" | grep "installerPackageName=$pkg")" ] || fail "the test setup did not make the app its own installer"
 adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow
 adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 start=$(code_of)
@@ -79,6 +93,6 @@ want=$(( start + 100 ))
 [ "$now" = "$want" ] || fail "versionCode is $now, wanted $want"
 echo "ok   updated from $start to $now with no one touching the screen"
 # The app is still ours, with the same data folder and signer.
-adb shell dumpsys package "$pkg" | grep -q "installerPackageName=$pkg" && echo "ok   still installed by itself"
+[ -n "$(adb shell dumpsys package "$pkg" | grep "installerPackageName=$pkg")" ] && echo "ok   still installed by itself"
 adb shell "run-as $pkg ls files" > /dev/null && echo "ok   the app data is still there"
 echo "update test passed"

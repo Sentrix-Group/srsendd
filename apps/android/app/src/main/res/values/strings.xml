@@ -80,6 +80,16 @@
     <string name="lost_bar">Disconnected</string>
     <string name="lost_title">Connection lost</string>
     <string name="lost_text">What already arrived is safe, so it does not start from zero.</string>
+    <string name="lost_title_no_network">No network</string>
+    <string name="lost_text_no_network">This phone is not connected to anything. Turn on Wi-Fi or mobile data and the transfer continues by itself. What already arrived is safe.</string>
+    <string name="lost_title_no_answer">The other device does not answer</string>
+    <string name="lost_text_no_answer">This phone is online, but the other device is not answering. Check that it is on and that srsendd is still open there, then try again. What already arrived is safe.</string>
+    <string name="lost_open_wifi">Open Wi-Fi settings</string>
+    <string name="lost_try_again">Try again</string>
+    <string name="lost_trying_now">Trying now. This takes a few seconds.</string>
+    <string name="lost_opened_settings">Wi-Fi settings opened. Come back here when you are connected.</string>
+    <string name="lost_waiting_network">waiting for a network</string>
+    <string name="lost_no_answer_attempts">no answer after %1$d attempts</string>
     <string name="stopped_at">Stopped at %1$d%%</string>
     <string name="reconnecting">reconnecting, attempt %1$d</string>
     <string name="reconnect_now">Reconnect now</string>
@@ -124,7 +134,7 @@
     <string name="open_settings">Open settings</string>
     <string name="paste_link">Paste link</string>
     <string name="notfound_title">Device not found</string>
-    <string name="notfound_text">Connect both phones to the same WiFi. No WiFi? Turn on a hotspot on one phone, then connect the other phone to it.</string>
+    <string name="notfound_text">The other device may already be done or closed. If so, ask for a new code or link. If it is still sending and there is no internet, connect both devices to the same Wi-Fi, or turn on a hotspot on one and connect the other to it.</string>
     <string name="cancelled_title">Cancelled</string>
     <string name="cancelled_text">The other side stopped the transfer.</string>
     <string name="damaged_title">Data did not match</string>
@@ -147,6 +157,9 @@
     <string name="notification_receiving">Receiving %1$s</string>
     <string name="notification_sending">Sending %1$s</string>
     <string name="notification_waiting">Waiting for the receiver</string>
+    <string name="notification_no_network">No network. Waiting to continue.</string>
+    <string name="notification_reconnecting">Connection lost. Reconnecting.</string>
+    <string name="notification_no_answer">The other device does not answer.</string>
     <string name="notification_open">Open</string>
     <string name="notification_cancel">Cancel</string>
     <string name="notification_timeout">Stopped by Android after a long transfer. What arrived is kept.</string>
@@ -194,6 +207,20 @@
     <string name="history_off_text">History is no longer kept. Delete what is there? The files are not deleted.</string>
     <string name="history_off_keep">Keep</string>
     <string name="licenses_title">Open source licenses</string>
+    <string name="set_about">About</string>
+    <string name="set_website">Website</string>
+    <string name="set_source">Source code</string>
+    <string name="set_problem">Report a problem</string>
+    <string name="made_by">Made by Sentrix Group</string>
+    <string name="fact_time">Time</string>
+    <string name="fact_average">Average speed</string>
+    <string name="time_taken_seconds">%1$d s</string>
+    <string name="time_taken_minutes">%1$d min %2$d s</string>
+    <string name="time_taken_hours">%1$d h %2$d min</string>
+    <string name="contacting_title">Contacting the sender</string>
+    <string name="contacting_text">Looking for the other device. This takes a few seconds.</string>
+    <string name="contacting_slow_title">No answer yet</string>
+    <string name="contacting_slow_text">The sender may be done or closed. If so, ask for a new code or link. It is still trying. If there is no internet, connect both devices to the same Wi-Fi or a hotspot.</string>
 
     <!-- Updates (GitHub build only) -->
     <string name="set_updates">Update automatically</string>

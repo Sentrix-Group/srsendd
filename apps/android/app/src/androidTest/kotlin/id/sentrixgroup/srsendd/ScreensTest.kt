@@ -51,7 +51,7 @@ class ScreensTest {
             TopEntry("IMG_2045.jpg", false, 1, 4_300_000),
         ),
     )
-    private val link = "https://srsendd.sentrixgroup.id/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(6)
+    private val link = "https://srsendd.com/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(6)
 
     private val clipped = ArrayList<String>()
 
@@ -141,7 +141,10 @@ class ScreensTest {
         shot("scan") { ScanScreen("", false, false, {}, {}) {} }
         shot("offer") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
         shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}) }
-        shot("lost") { LostScreen(62, 2, {}, {}) }
+        shot("contacting") { ContactingScreen({}, {}) }
+        shot("lost") { LostScreen(62, 2, Lost.Reconnecting, 0, {}, {}) }
+        shot("lost-no-network") { LostScreen(62, 2, Lost.NoNetwork, 0, {}, {}) }
+        shot("lost-no-answer") { LostScreen(62, 4, Lost.NoAnswer, 0, {}, {}) }
         shot("done-received") {
             DoneScreen(
                 true,

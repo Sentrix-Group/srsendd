@@ -108,6 +108,7 @@ input[type="text"]::placeholder { color: var(--muted); }
 .note { margin: 0; color: var(--muted); font-size: 12px; }
 .foot { margin: 0; color: var(--muted); font-size: 12px; }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; }
+.foot.made a { gap: 8px; }
 
 button.tab { cursor: pointer; }
 a.tab { cursor: default; }

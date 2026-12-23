@@ -122,7 +122,7 @@ jobs:
           mkdir -p dist package
           ext=""
           case "$TARGET" in *windows*) ext=".exe" ;; esac
-          cp "target/$TARGET/release/srsendd$ext" LICENSE README.md package/
+          cp "target/$TARGET/release/srsendd$ext" LICENSE-MIT LICENSE-APACHE README.md package/
           # The licences of the crates in this very binary. The crate list must be the
           # committed one, so that a changed dependency cannot ship unlisted.
           py=$(command -v python3 || command -v python)
@@ -183,9 +183,9 @@ jobs:
         env:
           EXPECTED: ${{ vars.SRSENDD_CERT_SHA256 }}
         run: |
-          apk=$(ls "$RUNNER_TEMP"/apk/*.apk)
+          apk=$(find "$RUNNER_TEMP/apk" -name '*.apk')
           sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
-          apksigner=$(ls "$sdk"/build-tools/*/apksigner | sort -V | tail -1)
+          apksigner=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)
           got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           echo "certificate SHA-256: $got" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -n "$EXPECTED" ] && [ "$got" != "$EXPECTED" ]; then
@@ -271,7 +271,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Files of the draft"
-            ls -l dist | sed 's/^/    /'
+            find dist -maxdepth 1 -type f -printf '%s bytes  %f\n' | sed 's/^/    /'
             [ -z "$missing" ] || echo "**Missing:** $missing"
             [ -z "$left_out" ] || echo "**Left out on purpose:** $left_out"
           } >> "$GITHUB_STEP_SUMMARY"

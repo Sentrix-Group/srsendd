@@ -183,6 +183,7 @@ object Updater : SelfUpdate {
             }
             ready = apk
             if (busy()) {
+                Log.i("srsendd-update", "ready, waiting for the transfer to end")
                 state = UpdateState.Waiting
             } else {
                 install(context, apk)
@@ -271,10 +272,12 @@ object Updater : SelfUpdate {
     /** Hands the checked APK to the system installer. */
     private fun install(context: Context, apk: File) {
         if (!context.packageManager.canRequestPackageInstalls()) {
+            Log.i("srsendd-update", "not allowed to install packages yet")
             state = UpdateState.NeedsPermission
             return
         }
         state = UpdateState.Installing
+        Log.i("srsendd-update", "handing ${apk.name} to the installer")
         try {
             val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
@@ -301,7 +304,8 @@ object Updater : SelfUpdate {
                 )
                 session.commit(pending.intentSender)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("srsendd-update", "install failed: ${e.javaClass.simpleName}: ${e.message}")
             state = UpdateState.Failed
         }
     }

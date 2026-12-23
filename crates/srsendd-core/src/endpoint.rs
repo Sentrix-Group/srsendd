@@ -629,6 +629,7 @@ mod tests {
 
     async fn sending_on(relays: Relays, port: Option<u16>) -> Sending {
         let config = SendConfig {
+            release: Default::default(),
             content: Content::Text("hello".to_string()),
             relay: Relay::Default,
             port,
@@ -758,6 +759,7 @@ mod tests {
         let (_up, url) = relay_server().await;
         let changes = NetworkChanges::new();
         let config = SendConfig {
+            release: Default::default(),
             content: Content::Items(items),
             relay: Relay::Default,
             port: None,

@@ -154,7 +154,7 @@ object Transfers {
     private var last: Pair<List<Pick>, String?>? = null
 
     /** The link shown to the person: opens the web page for the same ticket. */
-    fun link(ticket: String) = "https://srsendd.sentrixgroup.id/r/#$ticket"
+    fun link(ticket: String) = "https://srsendd.com/r/#$ticket"
 
     /** A ticket, from a bare ticket or from a link that carries one. */
     fun ticketIn(input: String): String? {

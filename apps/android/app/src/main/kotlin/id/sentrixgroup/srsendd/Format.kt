@@ -34,6 +34,15 @@ object Format {
     fun secondsLeft(remaining: Long, speed: Double): Long =
         if (speed < 1.0 || remaining < 0) -1 else Math.ceil(remaining / speed).toLong()
 
+    /** The average speed in bytes per second over the whole transfer, 0 when the time is too short to say. */
+    fun average(bytes: Long, millis: Long): Long = if (millis < 500 || bytes <= 0) 0 else bytes * 1000 / millis
+
+    /** How long a transfer took, split into hours, minutes and seconds (rounded to a second, never zero). */
+    fun parts(millis: Long): Triple<Int, Int, Int> {
+        val seconds = ((millis + 500) / 1000).coerceAtLeast(1)
+        return Triple((seconds / 3600).toInt(), ((seconds % 3600) / 60).toInt(), (seconds % 60).toInt())
+    }
+
     /** Text of a peer or a path with direction and control characters made visible. */
     fun safe(text: String): String = buildString {
         var i = 0
