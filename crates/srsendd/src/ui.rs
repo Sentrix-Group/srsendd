@@ -7,7 +7,7 @@ use srsendd_core::{Done, Error, Event, Path, Summary};
 use srsendd_proto::name::escape;
 
 use crate::color::Palette;
-use crate::format::{Meter, clock, count, progress, shorten, size, status};
+use crate::format::{Meter, clock, count, progress, session_rate, shorten, size, status};
 use crate::json::{self, Value};
 
 /// Top-level entries shown before the rest is only counted.
@@ -30,6 +30,8 @@ pub struct Ui {
     width: usize,
     path: Option<Path>,
     started: Option<Instant>,
+    /// Bytes that were already there when this session was accepted.
+    resumed: u64,
     /// When all bytes were done: closing the connection is not transfer time.
     ended: Option<Instant>,
     /// Whether a live line is on screen and must be ended before other output.
@@ -69,6 +71,7 @@ impl Ui {
             width,
             path: None,
             started: None,
+            resumed: 0,
             ended: None,
             live: false,
             printed: Instant::now(),
@@ -210,6 +213,7 @@ impl Ui {
             }
             Event::Accepted { resumed } => {
                 self.started = Some(Instant::now());
+                self.resumed = resumed;
                 self.meter = Meter::default();
                 self.stalled = None;
                 self.complete = false;
@@ -330,7 +334,7 @@ impl Ui {
         let quiet = quiet.filter(|_| !finished && !waiting);
         // At the end show the average, not the last instant.
         let rate = match self.started {
-            Some(t) if finished => done as f64 / t.elapsed().as_secs_f64().max(0.001),
+            Some(t) if finished => session_rate(done, self.resumed, t.elapsed()),
             _ => rate,
         };
         let width = if self.tty { self.width - 1 } else { self.width };
