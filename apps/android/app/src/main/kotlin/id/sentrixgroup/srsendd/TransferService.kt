@@ -81,6 +81,8 @@ class TransferService : Service() {
         val session = Transfers.current
         if (session == null || session.phase == Phase.Done || session.phase == Phase.Failed) {
             finish()
+            // Nothing is moving: a downloaded update may install now.
+            Dist.updates?.onIdle(applicationContext)
             return
         }
         getSystemService(NotificationManager::class.java).notify(ID, build(this, session))
@@ -151,7 +153,16 @@ class TransferService : Service() {
                         if (session.sending) R.string.notification_sending else R.string.notification_receiving,
                         what,
                     )
-                    if (session.phase == Phase.Running) {
+                    if (session.phase == Phase.Running && session.reconnecting > 0) {
+                        percent = session.percent
+                        text = ctx.getString(
+                            when (Link.lost(attempt = session.reconnecting)) {
+                                Lost.NoNetwork -> R.string.notification_no_network
+                                Lost.Reconnecting -> R.string.notification_reconnecting
+                                Lost.NoAnswer -> R.string.notification_no_answer
+                            },
+                        )
+                    } else if (session.phase == Phase.Running) {
                         percent = session.percent
                         text = Notices.detail(ctx, session.speed, session.total - session.done)
                     }

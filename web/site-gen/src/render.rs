@@ -63,7 +63,7 @@ impl Lang {
     }
 
     /// The `og:locale` value.
-    fn locale(self) -> &'static str {
+    pub fn locale(self) -> &'static str {
         match self {
             Lang::En => "en_US",
             Lang::Id => "id_ID",
@@ -188,7 +188,7 @@ fn header(lang: Lang, c: &Content) -> String {
 <a href="#faq">{faq}</a>
 <a class="pill pill-line pill-lang" href="{root}{dir}" hreflang="{code}" lang="{code}" data-lang="{code}">{native}</a>
 <a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
-<a class="pill pill-solid" href="{REPO}">{github}</a>
+<a class="pill pill-solid" href="{dir_here}app/">{github}</a>
 </nav>
 </header>
 "##,
@@ -207,6 +207,7 @@ fn header(lang: Lang, c: &Content) -> String {
         star_icon = star,
         star_text = esc(&n.star),
         github = esc(&n.github),
+        dir_here = lang.dir(),
     )
 }
 
@@ -264,7 +265,7 @@ fn card(c: &Content) -> String {
     )
 }
 
-fn hero(c: &Content) -> String {
+fn hero(lang: Lang, c: &Content) -> String {
     let h = &c.hero;
     let flyers: String = (1..=3)
         .map(|i| format!(r#"<span class="fly fly-{i}"><i></i><b></b></span>"#))
@@ -274,8 +275,9 @@ fn hero(c: &Content) -> String {
 <div class="hero-copy">
 <h1><span class="h1-first">{before} {logo}</span> <span>{after}</span></h1>
 <p class="lead">{lead}</p>
+<p class="hero-links"><a class="cta cta-solid" href="{dir}app/">{app} <span aria-hidden="true">→</span></a><a class="cta cta-line" href="#how">{how}</a></p>
+<p class="hero-note">{note}</p>
 <div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
-<p class="hero-links"><a class="accent" href="#how">{how} <span aria-hidden="true">→</span></a><a href="#status">{status}</a></p>
 </div>
 {card}</section>
 <div class="stage">
@@ -287,8 +289,10 @@ fn hero(c: &Content) -> String {
         after = esc(&h.title_after),
         lead = esc(&h.lead),
         soon = esc(&h.soon),
+        app = esc(&h.app),
+        note = esc(&h.note),
+        dir = lang.dir(),
         how = esc(&h.how),
-        status = esc(&h.status),
         card = card(c),
         strip = esc(&h.strip),
     )
@@ -552,7 +556,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
         head = head(lang, lang.root(), "", &c.meta.title, &c.meta.description),
         skip = esc(&c.nav.skip),
         header = header(lang, c),
-        hero = hero(c),
+        hero = hero(lang, c),
         stats = stats(c),
         how = how(c),
         why = why(c),

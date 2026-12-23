@@ -72,6 +72,16 @@
     <string name="lost_bar">Terputus</string>
     <string name="lost_title">Koneksi putus</string>
     <string name="lost_text">Yang sudah masuk aman, jadi tidak mulai dari nol.</string>
+    <string name="lost_title_no_network">Tidak ada jaringan</string>
+    <string name="lost_text_no_network">Ponsel ini tidak terhubung ke apa pun. Nyalakan Wi-Fi atau data seluler, lalu transfer lanjut sendiri. Yang sudah masuk aman.</string>
+    <string name="lost_title_no_answer">Perangkat lain tidak menjawab</string>
+    <string name="lost_text_no_answer">Ponsel ini online, tetapi perangkat lain tidak menjawab. Pastikan perangkat itu menyala dan srsendd masih terbuka di sana, lalu coba lagi. Yang sudah masuk aman.</string>
+    <string name="lost_open_wifi">Buka pengaturan Wi-Fi</string>
+    <string name="lost_try_again">Coba lagi</string>
+    <string name="lost_trying_now">Mencoba sekarang. Perlu beberapa detik.</string>
+    <string name="lost_opened_settings">Pengaturan Wi-Fi dibuka. Kembali ke sini setelah terhubung.</string>
+    <string name="lost_waiting_network">menunggu jaringan</string>
+    <string name="lost_no_answer_attempts">tidak ada jawaban setelah %1$d percobaan</string>
     <string name="stopped_at">Berhenti di %1$d%%</string>
     <string name="reconnecting">menyambung lagi, percobaan %1$d</string>
     <string name="reconnect_now">Sambungkan sekarang</string>
@@ -113,7 +123,7 @@
     <string name="open_settings">Buka pengaturan</string>
     <string name="paste_link">Tempel link</string>
     <string name="notfound_title">Perangkat tidak ketemu</string>
-    <string name="notfound_text">Sambungkan dua HP ke WiFi yang sama. Tidak ada WiFi? Nyalakan hotspot di satu HP, lalu sambungkan HP lainnya.</string>
+    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
     <string name="cancelled_title">Dibatalkan</string>
     <string name="cancelled_text">Pihak lain menghentikan transfer.</string>
     <string name="damaged_title">Isi tidak cocok</string>
@@ -134,6 +144,9 @@
     <string name="notification_receiving">Menerima %1$s</string>
     <string name="notification_sending">Mengirim %1$s</string>
     <string name="notification_waiting">Menunggu penerima</string>
+    <string name="notification_no_network">Tidak ada jaringan. Menunggu untuk lanjut.</string>
+    <string name="notification_reconnecting">Koneksi putus. Menyambung lagi.</string>
+    <string name="notification_no_answer">Perangkat lain tidak menjawab.</string>
     <string name="notification_open">Buka</string>
     <string name="notification_cancel">Batalkan</string>
     <string name="notification_timeout">Dihentikan Android setelah transfer panjang. Yang sudah masuk tetap tersimpan.</string>
@@ -181,4 +194,39 @@
     <string name="history_off_text">Riwayat tidak disimpan lagi. Mau hapus yang sudah ada? File tidak ikut terhapus.</string>
     <string name="history_off_keep">Simpan</string>
     <string name="licenses_title">Lisensi open source</string>
+    <string name="set_about">Tentang</string>
+    <string name="set_website">Situs web</string>
+    <string name="set_source">Kode sumber</string>
+    <string name="set_problem">Laporkan masalah</string>
+    <string name="made_by">Dibuat oleh Sentrix Group</string>
+    <string name="fact_time">Waktu</string>
+    <string name="fact_average">Kecepatan rata-rata</string>
+    <string name="time_taken_seconds">%1$d dtk</string>
+    <string name="time_taken_minutes">%1$d mnt %2$d dtk</string>
+    <string name="time_taken_hours">%1$d j %2$d mnt</string>
+    <string name="contacting_title">Menghubungi pengirim</string>
+    <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
+    <string name="contacting_slow_title">Belum ada jawaban</string>
+    <string name="contacting_slow_text">Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
+
+    <!-- Pembaruan (hanya build GitHub) -->
+    <string name="set_updates">Perbarui otomatis</string>
+    <string name="set_updates_hint">Cek sekali sehari, unduh lewat Wi-Fi, pasang saat tidak ada transfer</string>
+    <string name="updates_question_title">Perbarui srsendd otomatis?</string>
+    <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
+    <string name="updates_yes">Ya, perbarui</string>
+    <string name="updates_no">Tidak, nanti saja</string>
+    <string name="updates_check_now">Cek sekarang</string>
+    <string name="updates_allow">Izinkan memasang pembaruan</string>
+    <string name="updates_idle">Belum dicek</string>
+    <string name="updates_checking">Memeriksa</string>
+    <string name="updates_up_to_date">Ini versi terbaru</string>
+    <string name="updates_downloading">Mengunduh %1$s</string>
+    <string name="updates_waiting">%1$s siap dan dipasang saat tidak ada transfer</string>
+    <string name="updates_needs_permission">%1$s siap. Izinkan aplikasi ini memasang pembaruan, sekali saja, untuk melanjutkan</string>
+    <string name="updates_installing">Memasang %1$s</string>
+    <string name="updates_failed">Pembaruan gagal. Akan dicoba lagi</string>
+    <string name="updates_channel">Pembaruan</string>
+    <string name="updates_ready_title">Pembaruan siap</string>
+    <string name="updates_ready_text">Ketuk untuk memasang srsendd %1$s</string>
 </resources>

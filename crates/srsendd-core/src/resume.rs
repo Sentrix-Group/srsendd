@@ -36,8 +36,19 @@ impl Store {
         std::fs::create_dir_all(&dir).map_err(db)?;
         let id = chunk(out.as_os_str().as_encoded_bytes());
         let name: String = id[..8].iter().map(|b| format!("{b:02x}")).collect();
-        let store = Database::create(dir.join(format!("{name}.redb")))
-            .map_err(|e| failed("resume state (is another srsendd receiving here?)", e))?;
+        let file = dir.join(format!("{name}.redb"));
+        let store = match Database::create(&file) {
+            // A run that was killed while the file was being made leaves one that
+            // is no database. It holds no usable record: start it again.
+            Err(redb::DatabaseError::Storage(redb::StorageError::Io(e)))
+                if e.kind() == std::io::ErrorKind::InvalidData =>
+            {
+                std::fs::remove_file(&file).map_err(db)?;
+                Database::create(&file)
+            }
+            other => other,
+        }
+        .map_err(|e| failed("resume state (is another srsendd receiving here?)", e))?;
         let write = store.begin_write().map_err(db)?;
         write.open_table(CHUNKS).map_err(db)?;
         write.open_table(DONE).map_err(db)?;
@@ -145,5 +156,30 @@ mod tests {
         assert_eq!(store.done(&key).unwrap(), None);
         drop(store);
         let _ = std::fs::remove_dir_all(&data);
+    }
+}
+
+#[cfg(test)]
+mod made_by_a_killed_run {
+    use super::*;
+
+    #[test]
+    fn a_file_that_is_no_database_is_started_again() {
+        let dir = std::env::temp_dir().join(format!("srsendd-resume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let out = dir.join("out");
+        let first = Store::open(&dir, &out).unwrap();
+        drop(first);
+        let file = std::fs::read_dir(dir.join("resume"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        // The first bytes of a database never reached the disk.
+        std::fs::write(&file, vec![1u8; 64]).unwrap();
+        let again = Store::open(&dir, &out);
+        assert!(again.is_ok(), "{:?}", again.err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

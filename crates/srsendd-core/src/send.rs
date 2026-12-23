@@ -15,6 +15,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
+use crate::claim::{Check, Claims, Token};
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
@@ -80,9 +81,38 @@ pub enum ContentItem {
     },
 }
 
+/// Lets a front end take the transfer back from the device that holds it, so
+/// that another device can have it. Cheap to clone; all clones act together.
+#[derive(Debug, Clone)]
+pub struct Release(Arc<watch::Sender<u64>>);
+
+impl Default for Release {
+    fn default() -> Self {
+        Self(Arc::new(watch::channel(0).0))
+    }
+}
+
+impl Release {
+    /// A handle for one sender.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Frees the transfer now. Without a holder it does nothing.
+    pub fn now(&self) {
+        self.0.send_modify(|n| *n += 1);
+    }
+
+    fn watch(&self) -> watch::Receiver<u64> {
+        self.0.subscribe()
+    }
+}
+
 /// Settings of a sender.
 #[derive(Debug, Clone)]
 pub struct SendConfig {
+    /// Frees the transfer for another device.
+    pub release: Release,
     /// What to send.
     pub content: Content,
     /// Relays.
@@ -186,7 +216,7 @@ pub(crate) async fn send_on(
     let ticket = crate::ticket::encode(endpoint::address(&ep, &relays));
     let _ = events.send(Event::Ticket { ticket, summary });
 
-    let result = serve_until_done(&ep, &entries, &events, &mut stop).await;
+    let result = serve_until_done(&ep, &entries, &events, &mut stop, &config.release).await;
     ep.close().await;
     result
 }
@@ -196,11 +226,14 @@ async fn serve_until_done(
     entries: &Arc<Vec<Entry>>,
     events: &Sink,
     stop: &mut watch::Receiver<bool>,
+    release: &Release,
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
+    let wait = resume_wait();
+    let claims = Arc::new(Claims::new(wait));
+    let mut freed = release.watch();
     let flag = stop.clone();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(Reached, Result<Done, Error>)>();
-    let wait = resume_wait();
     // Set while an accepted transfer has lost its receiver.
     let mut deadline = None::<Instant>;
     loop {
@@ -219,9 +252,10 @@ async fn serve_until_done(
                 }
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
+                let claims = claims.clone();
                 tokio::spawn(async move {
                     let mut reached = Reached::default();
-                    let result = session(incoming, entries, events, stop, &mut reached).await;
+                    let result = session(incoming, entries, events, stop, &claims, &mut reached).await;
                     let _ = done.send((reached, result));
                 });
             }
@@ -230,6 +264,13 @@ async fn serve_until_done(
                 match result {
                     Ok(done) => return Ok(done),
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
+                    // Another device was turned away, or the holder was
+                    // released: the transfer is as it was before, waiting.
+                    Err(Error::Busy | Error::Released) => {
+                        if !claims.held() {
+                            deadline = None;
+                        }
+                    }
                     // The receiver may come back.
                     Err(e) => {
                         if reached.accepted {
@@ -244,6 +285,12 @@ async fn serve_until_done(
                             Event::Debug(line)
                         });
                     }
+                }
+            }
+            Ok(()) = freed.changed() => {
+                if claims.release() {
+                    deadline = None;
+                    let _ = events.send(Event::Released);
                 }
             }
             () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
@@ -270,6 +317,7 @@ async fn session(
     entries: Arc<Vec<Entry>>,
     events: Sink,
     mut stop: watch::Receiver<bool>,
+    claims: &Claims,
     reached: &mut Reached,
 ) -> Result<Done, Error> {
     let conn = tokio::time::timeout(HANDSHAKE, async { incoming.await })
@@ -280,7 +328,7 @@ async fn session(
     let _ = events.send(Event::Connected);
     let watcher = endpoint::watch_path(&conn, events.clone());
     let result = tokio::select! {
-        r = serve(&conn, entries, &events, &mut reached.accepted) => r.map_err(|e| wire::explain(&conn, e)),
+        r = serve(&conn, entries, &events, claims, &mut reached.accepted) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
     watcher.abort();
@@ -294,7 +342,7 @@ async fn session(
         reached.peer_stopped = true;
     }
     let code = match &result {
-        Ok(_) | Err(Error::Declined) => close::DONE,
+        Ok(_) | Err(Error::Declined | Error::Busy | Error::Released) => close::DONE,
         Err(Error::Cancelled) => close::CANCELLED,
         Err(Error::Lost(_)) => close::DONE,
         Err(_) => close::FAILED,
@@ -307,16 +355,19 @@ async fn serve(
     conn: &Connection,
     entries: Arc<Vec<Entry>>,
     events: &Sink,
+    claims: &Claims,
     accepted: &mut bool,
 ) -> Result<Done, Error> {
     let (mut tx, mut rx) = tokio::time::timeout(HANDSHAKE, conn.accept_bi())
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
         .map_err(lost)?;
-    let reports = match wire::read(&mut rx).await?.0 {
-        Control::Hello { version, ext } if version == VERSION => {
-            ext.contains_key(&msg::hello::PROGRESS)
-        }
+    let (reports, token) = match wire::read(&mut rx).await?.0 {
+        Control::Hello { version, ext } if version == VERSION => (
+            ext.contains_key(&msg::hello::PROGRESS),
+            ext.get(&msg::hello::CLAIM)
+                .and_then(|t| Token::try_from(t.as_slice()).ok()),
+        ),
         Control::Hello { version, .. } => return Err(wire::other_version(version, "receiver")),
         _ => return Err(Error::Failed("the receiver did not greet us".to_string())),
     };
@@ -329,6 +380,74 @@ async fn serve(
         },
     )
     .await?;
+    // Before the offer: a device that is turned away learns nothing about it.
+    let mut kick = None;
+    match claims.check(token) {
+        Check::Free => {}
+        Check::Own(rx) => kick = Some(rx),
+        Check::Busy => {
+            let _ = events.send(Event::OtherDeviceTried);
+            return turn_away(conn, &mut tx, msg::reason::BUSY, Error::Busy).await;
+        }
+        Check::Released => {
+            return turn_away(conn, &mut tx, msg::reason::RELEASED, Error::Released).await;
+        }
+    }
+    let result = serve_offer(
+        conn, tx, rx, entries, events, claims, token, kick, reports, accepted,
+    )
+    .await;
+    if kick_or_bound(claims, token, &result) {
+        claims.left(token);
+    }
+    result
+}
+
+/// What a front end needs to know about how a session of the holder ended.
+fn kick_or_bound(claims: &Claims, token: Option<Token>, result: &Result<Done, Error>) -> bool {
+    match result {
+        // Finished or declined: nobody holds it any more.
+        Ok(_) | Err(Error::Declined | Error::Verify(_)) => {
+            claims.end();
+            false
+        }
+        _ => token.is_some(),
+    }
+}
+
+/// Tells a receiver why it gets nothing, and waits for it to take that in.
+async fn turn_away(
+    conn: &Connection,
+    tx: &mut iroh::endpoint::SendStream,
+    why: u32,
+    error: Error,
+) -> Result<Done, Error> {
+    wire::write(
+        tx,
+        &Control::Cancel {
+            reason: why,
+            ext: Ext::new(),
+        },
+    )
+    .await?;
+    let _ = tx.finish();
+    let _ = tokio::time::timeout(Duration::from_secs(3), conn.closed()).await;
+    Err(error)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn serve_offer(
+    conn: &Connection,
+    mut tx: iroh::endpoint::SendStream,
+    mut rx: iroh::endpoint::RecvStream,
+    entries: Arc<Vec<Entry>>,
+    events: &Sink,
+    claims: &Claims,
+    token: Option<Token>,
+    mut kick: Option<watch::Receiver<u64>>,
+    reports: bool,
+    accepted: &mut bool,
+) -> Result<Done, Error> {
     let total_bytes: u64 = entries.iter().map(|e| e.item.size()).sum();
     wire::write(
         &mut tx,
@@ -378,6 +497,16 @@ async fn serve(
         }
     }
 
+    // The transfer is this receiver's from here on. Two receivers that both
+    // saw the offer: the first to accept keeps it.
+    match claims.bind(token, kick.is_some()) {
+        Ok(Some(rx)) => kick = Some(rx),
+        Ok(None) => {}
+        Err(()) => {
+            let _ = events.send(Event::OtherDeviceTried);
+            return turn_away(conn, &mut tx, msg::reason::BUSY, Error::Busy).await;
+        }
+    }
     let text = matches!(entries.first().map(|e| &e.item), Some(Item::Text { .. }));
     let resumed: u64 = entries
         .iter()
@@ -395,43 +524,55 @@ async fn serve(
         .filter(|e| matches!(e.item, Item::File { .. }))
         .count() as u64;
 
-    let mut moved = 0;
-    // Short of the total until the receiver confirms: queued is not received.
-    let mut ticker = None;
-    let done = Arc::new(AtomicU64::new(resumed));
-    let acked = Arc::new(AtomicU64::new(resumed));
-    let listener = tokio::spawn(listen(rx, reports, done.clone(), acked.clone()));
-    if !text {
-        let held = total_bytes.saturating_sub(1);
-        // What the percentage shows: what the receiver says it holds if it
-        // says so, else what was handed to the network.
-        let shown = if reports { acked } else { done.clone() };
-        ticker = Some(progress(shown, held, total_bytes, events.clone()));
-        moved = send_data(conn, entries.clone(), have, events, &done).await?;
-    }
+    let transfer = async {
+        let mut moved = 0;
+        // Short of the total until the receiver confirms: queued is not received.
+        let mut ticker = None;
+        let done = Arc::new(AtomicU64::new(resumed));
+        let acked = Arc::new(AtomicU64::new(resumed));
+        let listener = tokio::spawn(listen(rx, reports, done.clone(), acked.clone()));
+        if !text {
+            let held = total_bytes.saturating_sub(1);
+            // What the percentage shows: what the receiver says it holds if it
+            // says so, else what was handed to the network.
+            let shown = if reports { acked } else { done.clone() };
+            ticker = Some(progress(shown, held, total_bytes, events.clone()));
+            moved = send_data(conn, entries.clone(), have, events, &done).await?;
+        }
 
-    let answer = listener
-        .await
-        .map_err(|e| failed("listening stopped", e))??;
-    drop(ticker);
-    match answer {
-        // The transfer ends when the receiver has verified it.
-        Control::Complete { .. } => {
-            let _ = events.send(Event::Progress {
-                done: total_bytes,
-                total: total_bytes,
-            });
+        let answer = listener
+            .await
+            .map_err(|e| failed("listening stopped", e))??;
+        drop(ticker);
+        match answer {
+            // The transfer ends when the receiver has verified it.
+            Control::Complete { .. } => {
+                let _ = events.send(Event::Progress {
+                    done: total_bytes,
+                    total: total_bytes,
+                });
+            }
+            Control::Cancel { .. } => {
+                return Err(Error::Verify("the receiver rejected the data".to_string()));
+            }
+            _ => return Err(Error::Failed("unexpected message".to_string())),
         }
-        Control::Cancel { .. } => {
-            return Err(Error::Verify("the receiver rejected the data".to_string()));
-        }
-        _ => return Err(Error::Failed("unexpected message".to_string())),
+        Ok(Done {
+            files,
+            bytes: total_bytes,
+            moved: if text { total_bytes } else { moved },
+        })
+    };
+    tokio::select! {
+        r = transfer => r,
+        // Taken over by the same receiver coming back, or released.
+        () = async {
+            match &mut kick {
+                Some(k) => { let _ = k.changed().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => Err(Error::Released),
     }
-    Ok(Done {
-        files,
-        bytes: total_bytes,
-        moved: if text { total_bytes } else { moved },
-    })
 }
 
 /// Reads the receiver while the data flows, up to its answer. Progress it

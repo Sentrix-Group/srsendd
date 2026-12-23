@@ -7,6 +7,8 @@ import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -45,6 +47,12 @@ class InteropTest {
 
     @Before fun fresh() = Transfers.clear()
 
+    /** The screen as the test sees it, with anything that looks like a ticket blanked out. */
+    private fun screenTree(): String =
+        runCatching { compose.onRoot().printToString(maxDepth = 8) }
+            .getOrElse { "no tree: $it" }
+            .replace(Regex("srs\\d*endpoint[A-Za-z0-9]+"), "<ticket>")
+
     private fun wait(tag: String, seconds: Long = 120) {
         try {
             compose.waitUntil(seconds * 1000) {
@@ -53,16 +61,22 @@ class InteropTest {
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             // Say what the app was doing, so that a timeout is not a mystery. No ticket is printed.
             val s = Transfers.current
-            val state = if (s == null) "no transfer" else
+            val state = if (s == null) "no transfer (badLink=${Transfers.badLink}, tab=${compose.onAllNodes(androidx.compose.ui.test.hasTestTag("receive")).fetchSemanticsNodes().isNotEmpty()})" else
                 "phase=${s.phase} connected=${s.connected} reconnecting=${s.reconnecting} offer=${s.offer != null} done=${s.done} total=${s.total} failure=${s.failure} " +
                     "log=${s.log.joinToString(",") { it::class.simpleName.toString() }}"
-            throw AssertionError("no \"$tag\" after $seconds s; the app: $state", e)
+            throw AssertionError("no \"$tag\" after $seconds s; the app: $state\n${screenTree()}", e)
         }
     }
 
     /** The link is not text on the screen (a QR is), so read it from the transfer. */
     private fun waitForTicket(seconds: Long = 120): String {
-        compose.waitUntil(seconds * 1000) { Transfers.current?.ticket != null }
+        try {
+            compose.waitUntil(seconds * 1000) { Transfers.current?.ticket != null }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            // What the screen showed, so that a silent timeout is not a mystery.
+            val s = Transfers.current
+            throw AssertionError("no ticket after $seconds s; transfer=${if (s == null) "none" else "phase=${s.phase} failure=${s.failure}"}\n${screenTree()}", e)
+        }
         return Transfers.link(Transfers.current!!.ticket!!)
     }
 

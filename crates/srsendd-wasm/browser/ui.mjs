@@ -445,7 +445,7 @@ async function browserToProgram(type, label) {
       if (!got || got.length !== file.size || sha(got) !== file.sha) fail(where, `${file.name} differs`);
       else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
     }
-    await page.getByText("SENT").waitFor({ timeout: 30_000 });
+    await page.getByText("SENT", { exact: true }).waitFor({ timeout: 30_000 });
     await checkAgreed(page, `${where} encryption`, false);
     if (problems.length) fail(where, `policy problems: ${problems.join(" | ")}`);
     await context.close();
@@ -475,7 +475,7 @@ async function browserToBrowser(from, to, label) {
       if (got.length !== file.size || sha(got) !== file.sha) fail(where, `${file.name} differs`);
       else console.log(`ok   ${where}: ${file.name} ${file.size} bytes`);
     }
-    await a.page.getByText("SENT").waitFor({ timeout: 30_000 });
+    await a.page.getByText("SENT", { exact: true }).waitFor({ timeout: 30_000 });
     for (const x of [a, b]) if (x.problems.length) fail(where, `policy problems: ${x.problems.join(" | ")}`);
     await a.context.close();
     await b.context.close();

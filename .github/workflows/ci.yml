@@ -50,6 +50,18 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: cargo test --workspace --locked
+      - name: A real transfer through the full screen (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo build -p srsendd --locked
+          python3 tests/tui/transfer.py target/debug/srsendd
+      - name: A real transfer into the full screen (Windows, ConPTY)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build -p srsendd --locked
+          python -m pip install --disable-pip-version-check pywinpty
+          python tests/tui/transfer_windows.py target/debug/srsendd.exe
 
   deny:
     runs-on: ubuntu-latest
@@ -332,3 +344,20 @@ jobs:
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
+
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A workflow that GitHub rejects (a bad expression, a wrong key) fails at once
+      # on every push; this finds it before. Pinned by version and hash.
+      - name: Check every workflow file
+        run: |
+          v=1.7.12
+          f="actionlint_${v}_linux_amd64.tar.gz"
+          curl -sSfL -o "$f" "https://github.com/rhysd/actionlint/releases/download/v${v}/$f"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $f" | sha256sum -c -
+          tar xzf "$f" actionlint
+          ./actionlint -color
