@@ -82,7 +82,7 @@ async function run(type, label) {
     const { page, context } = await visit("id-ID", "/");
     check(at(page) === "/id/", `${label}: starts on /id/`);
     const link = page.locator('a[data-lang="en"]').first();
-    check((await link.textContent()).trim() === "English", `${label}: the link on the Indonesian page says English`);
+    check((await link.textContent()).trim() === "EN" && (await link.getAttribute("aria-label")) === "English", `${label}: the link on the Indonesian page is EN, named English`);
     if (await link.isHidden()) await page.getByRole("button", { name: /menu|menu/i }).click();
     await link.click();
     await settle(page);
@@ -94,7 +94,7 @@ async function run(type, label) {
       const { page: other } = await visit("id-ID", p, { context });
       check(at(other) === p, `${label}: after the click, ${p} stays English`);
       const there = other.locator('a[data-lang="id"]');
-      check((await there.first().textContent()).trim() === "Bahasa Indonesia", `${label}: the link on ${p} says Bahasa Indonesia`);
+      check((await there.first().textContent()).trim() === "ID" && (await there.first().getAttribute("aria-label")) === "Bahasa Indonesia", `${label}: the link on ${p} is ID, named Bahasa Indonesia`);
       await other.close();
     }
     await context.close();
@@ -122,6 +122,45 @@ async function run(type, label) {
     const box = await link.boundingBox();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     check(box && box.x >= 0 && box.x + box.width <= 360 && wide <= 360, `${label}: the language link fits at 360 px on ${url}`);
+    await context.close();
+  }
+
+  // The two buttons that open the web app, on both home pages, on a phone and on a desktop.
+  for (const [url, home, saved] of [["/", "/", "en"], ["/id/", "/id/", "id"]]) {
+    for (const [width, kind] of [[360, "phone"], [1280, "desktop"]]) {
+      for (const which of ["hero", "nav"]) {
+        const context = await browser.newContext({ locale: "en-US", viewport: { width, height: 800 } });
+        await context.addInitScript((v) => { try { localStorage.setItem("lang", v); } catch (e) {} }, saved);
+        const page = await context.newPage();
+        const answers = [];
+        page.on("response", (r) => { if (r.request().isNavigationRequest()) answers.push(r.status()); });
+        await page.goto(origin + url);
+        await settle(page);
+        if (which === "hero") {
+          await page.locator(".hero-links a.cta-solid").click();
+        } else {
+          if (!(await page.locator("#menu a.pill-solid").isVisible())) await page.getByRole("button", { name: /menu/i }).click();
+          await page.locator("#menu a.pill-solid").click();
+        }
+        await settle(page);
+        const want = home + "app/";
+        check(at(page) === want && !answers.includes(404), `${label}: the ${which} button on ${url} at ${kind} width lands on ${want} (got ${at(page)})`);
+        check((await page.locator("#screen, .tabs").count()) > 0 && (await page.locator("h1").first().textContent()).trim().length > 0, `${label}: ${want} is a working app page after the ${which} button`);
+        await context.close();
+      }
+    }
+  }
+
+  // The switch on a phone: ID | EN in that order on every page, tap targets of 44 px.
+  for (const url of ["/", "/app/", "/r/", "/privacy/", "/licenses/", "/id/", "/id/app/", "/id/r/", "/id/privacy/", "/id/licenses/"]) {
+    const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
+    const now = page.locator('.lang-switch [aria-current="true"]');
+    const go = page.locator("a[data-lang]");
+    if (await go.isHidden()) await page.getByRole("button", { name: /menu/i }).click();
+    const [a, b] = [await now.boundingBox(), await go.boundingBox()];
+    const order = a && b ? (a.x < b.x ? (await now.textContent()) + (await go.textContent()) : (await go.textContent()) + (await now.textContent())) : "?";
+    check(order === "IDEN", `${label}: the switch reads ID | EN on ${url}`);
+    check((await page.locator("a[data-lang]").count()) === 1 && b && b.width >= 44 && b.height >= 44, `${label}: one language link of at least 44 px on ${url}`);
     await context.close();
   }
   await browser.close();

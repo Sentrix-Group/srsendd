@@ -110,7 +110,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 }
 .pill-line { border-color: var(--sx-line); background: var(--sx-surface-raised); }
 .pill-solid { background: var(--sx-btn); color: var(--sx-btn-ink); }
-.pill-lang { font-size: var(--sx-text-sm); font-weight: var(--sx-weight-medium); }
+/* The language switch, "ID | EN": the current language is bold text, the other one the link. */
+.lang-switch { display: inline-flex; align-items: center; font-size: var(--sx-text-sm); }
+.lang-switch .lang-now, .lang-switch .lang-go { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding-inline: var(--sx-space-1); }
+.lang-switch .lang-now { font-weight: var(--sx-weight-bold); color: var(--sx-ink); }
+.lang-switch .lang-go { font-weight: var(--sx-weight-medium); color: var(--sx-ink); text-decoration: underline; text-underline-offset: 3px; }
+.lang-switch .lang-sep { color: var(--sx-line); }
 .pill-large { min-height: calc(var(--sx-space-12) - 2px); margin-top: var(--sx-space-5); padding-inline: var(--sx-space-6); }
 
 .hero { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sx-space-10); padding-block: var(--section-gap) var(--sx-space-10); }
@@ -277,8 +282,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .faq p { margin-top: var(--sx-space-2); }
 .chev { color: var(--sx-focus); transition: transform var(--sx-duration-normal) var(--sx-ease); }
 .faq details[open] .chev { transform: rotate(45deg); }
-.cta { padding-bottom: var(--sx-space-10); }
-.cta h2 { max-width: 520px; }
 
 /* Footer */
 .outro { padding-top: var(--sx-space-10); background: linear-gradient(180deg, rgba(212, 180, 131, 0) 0%, rgba(212, 180, 131, 0.18) 55%, rgba(212, 180, 131, 0.3) 100%); }
@@ -347,7 +350,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   .faq { margin-top: var(--sx-space-4); }
   .faq details { padding-block: var(--sx-space-3); }
   .terminal pre { padding: 18px; font-size: calc(var(--sx-text-base) * 0.8125); line-height: 1.7; }
-  .cta { padding-bottom: var(--sx-space-6); }
   .outro { padding-top: var(--sx-space-6); }
   .giant { width: 50%; margin-inline: auto; }
   .footer-inner { column-gap: var(--sx-space-4); }

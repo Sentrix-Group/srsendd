@@ -27,7 +27,7 @@ tables! {
     Licenses { title: String, description: String, intro: Vec<String>, back: String }
     Content {
         meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
-        cli: Cli, status: Status, faq: Faq, cta: Cta, footer: Footer,
+        cli: Cli, status: Status, faq: Faq, footer: Footer,
     }
     Meta { title: String, description: String }
     Nav {
@@ -70,7 +70,6 @@ tables! {
     StatusCard { label: String, text: String }
     Faq { title: String, items: Vec<FaqItem> }
     FaqItem { q: String, a: String }
-    Cta { title: String, text: String, button: String }
     Footer { privacy: String, licenses: String,
         line: String, group: String, github: String, license: String, theme: String, system: String,
         built_with: String, built_and: String, reliakit_url: String,

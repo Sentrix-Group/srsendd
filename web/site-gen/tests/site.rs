@@ -491,7 +491,7 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
 fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
     for (lang, label, href) in [
         (Lang::En, "Open the web app", "app/"),
-        (Lang::Id, "Buka aplikasi web", "id/app/"),
+        (Lang::Id, "Buka aplikasi web", "app/"),
     ] {
         let html = page(lang, &load(lang).unwrap());
         let links = html
@@ -593,13 +593,8 @@ fn the_app_preview_image_is_1200_by_630_and_made_here() {
 }
 
 #[test]
-fn the_language_script_is_first_in_every_head_and_the_link_names_its_language() {
+fn the_language_script_is_first_in_every_head() {
     for lang in [Lang::En, Lang::Id] {
-        let other = if lang == Lang::En {
-            "Bahasa Indonesia"
-        } else {
-            "English"
-        };
         let html = page(lang, &load(lang).unwrap());
         let script = html.find("assets/lang-init.js").expect("language script");
         // After the policy, before any other script, and not deferred.
@@ -611,18 +606,159 @@ fn the_language_script_is_first_in_every_head_and_the_link_names_its_language() 
             !html[script - 40..script + 60].contains("defer")
                 && !html[script - 40..script + 60].contains("module")
         );
-        assert!(
-            html.contains(&format!(
-                "data-lang=\"{}\">{other}</a>",
-                if lang == Lang::En { "id" } else { "en" }
-            )),
-            "{}",
-            lang.code()
-        );
         // hreflang alternates stay.
         assert!(
             html.contains("rel=\"alternate\" hreflang=\"en\"")
                 && html.contains("rel=\"alternate\" hreflang=\"id\"")
         );
     }
+}
+
+/// Every page of the site in both languages, as (URL path, HTML).
+fn every_page() -> Vec<(String, String)> {
+    let mut pages = Vec::new();
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        pages.push((format!("/{}", l.dir()), page(l, &c)));
+        pages.push((
+            format!("/{}privacy/", l.dir()),
+            privacy(l, &c, &load_privacy(l).unwrap()),
+        ));
+        pages.push((
+            format!("/{}licenses/", l.dir()),
+            licenses(l, &c, &load_licenses(l).unwrap(), "texts"),
+        ));
+        let copy = load_app(l).unwrap();
+        for route in app::ROUTES {
+            pages.push((format!("/{}{route}/", l.dir()), app::page(l, &copy, route)));
+        }
+    }
+    pages
+}
+
+#[test]
+fn the_language_switch_is_id_then_en_on_every_page_with_one_link() {
+    for (url, html) in every_page() {
+        assert_eq!(
+            html.matches("data-lang=").count(),
+            1,
+            "{url}: one a[data-lang]"
+        );
+        let switch = html
+            .split("<span class=\"lang-switch\">")
+            .nth(1)
+            .and_then(|rest| rest.split("</span></span>").next())
+            .unwrap_or_else(|| panic!("{url}: no switch"));
+        let id = switch
+            .find(">ID<")
+            .unwrap_or_else(|| panic!("{url}: no ID"));
+        let en = switch
+            .find(">EN<")
+            .unwrap_or_else(|| panic!("{url}: no EN"));
+        assert!(id < en, "{url}: ID comes first in both languages");
+        let here = if url.starts_with("/id/") { "id" } else { "en" };
+        let (now, go, name) = if here == "id" {
+            ("ID", "EN", "English")
+        } else {
+            ("EN", "ID", "Bahasa Indonesia")
+        };
+        assert!(
+            switch.contains(&format!("lang=\"{here}\" aria-current=\"true\">{now}</b>")),
+            "{url}: the current language is bold text with aria-current"
+        );
+        assert!(
+            switch.contains(&format!("aria-label=\"{name}\">{go}</a>"))
+                && switch.contains(&format!("hreflang=\"{}\"", go.to_lowercase())),
+            "{url}: the link names the other language"
+        );
+        assert!(!html.contains("Bahasa Indonesia</a>") && !html.contains(">English</a>"));
+    }
+}
+
+/// The path a reference reaches from a page, or `None` for references that leave the site.
+fn resolve(page: &str, reference: &str) -> Option<String> {
+    let site = "https://srsendd.com";
+    let reference = reference.trim();
+    let absolute = if let Some(rest) = reference.strip_prefix(site) {
+        rest.to_string()
+    } else if reference.contains(':') || reference.starts_with("//") {
+        return None; // https:, mailto:, data: and the like
+    } else if reference.starts_with('/') {
+        reference.to_string()
+    } else {
+        // The page is a folder with an index.html: its directory is its own URL.
+        let dir = page.trim_end_matches(|c| c != '/');
+        format!("{dir}{reference}")
+    };
+    let absolute = absolute.split(['?', '#']).next().unwrap().to_string();
+    let mut out: Vec<&str> = Vec::new();
+    for part in absolute.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                out.pop();
+            }
+            p => out.push(p),
+        }
+    }
+    let mut path = format!("/{}", out.join("/"));
+    if absolute.ends_with('/') || absolute.is_empty() || out.is_empty() {
+        if !path.ends_with('/') {
+            path.push('/');
+        }
+        path.push_str("index.html");
+    }
+    Some(path)
+}
+
+/// Each value of `attribute="..."` in a page.
+fn values<'a>(html: &'a str, attribute: &str) -> Vec<&'a str> {
+    let key = format!("{attribute}=\"");
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find(&key) {
+        let before = rest[..at].chars().last();
+        let after = &rest[at + key.len()..];
+        let end = after.find('"').unwrap();
+        if before.is_some_and(char::is_whitespace) {
+            out.push(&after[..end]);
+        }
+        rest = &after[end..];
+    }
+    out
+}
+
+#[test]
+fn every_internal_link_and_source_of_every_page_reaches_a_file_that_exists() {
+    let dir = std::env::temp_dir().join(format!("site-links-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    generate(&dir).unwrap();
+    let mut checked = 0;
+    for (url, html) in every_page() {
+        for attribute in ["href", "src", "content"] {
+            for value in values(&html, attribute) {
+                // `content` also holds plain words: only the site's own addresses count.
+                if attribute == "content" && !value.starts_with("https://srsendd.com/") {
+                    continue;
+                }
+                if let Some(id) = value.strip_prefix('#') {
+                    assert!(
+                        html.contains(&format!("id=\"{id}\"")),
+                        "{url}: #{id} is not on the page"
+                    );
+                    checked += 1;
+                    continue;
+                }
+                let Some(target) = resolve(&url, value) else {
+                    continue;
+                };
+                assert!(
+                    dir.join(target.trim_start_matches('/')).is_file(),
+                    "{url}: {attribute}=\"{value}\" reaches {target}, which the site does not have"
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 200, "only {checked} references were looked at");
 }

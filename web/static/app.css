@@ -43,8 +43,13 @@ a:hover { color: var(--gold-light); }
 .brand { display: flex; align-items: center; min-height: 44px; gap: 10px; color: var(--text); text-decoration: none; font-weight: 800; font-size: 19px; }
 .brand svg { image-rendering: pixelated; width: 27px; height: 20px; }
 .top nav { display: flex; align-items: center; gap: 12px; }
-.lang { border: 1px solid var(--text); padding: 6px 10px; color: var(--text); text-decoration: none; min-height: 36px; display: inline-flex; align-items: center; }
-.lang:hover { color: var(--gold-light); border-color: var(--gold-light); }
+/* The language switch, "ID | EN": the current language is bold text, the other one the link. */
+.lang-switch { display: inline-flex; align-items: center; font-size: 15px; }
+.lang-switch .lang-now, .lang-switch .lang-go { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding-inline: 4px; }
+.lang-switch .lang-now { font-weight: 800; color: var(--text); }
+.lang-switch .lang-go { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.lang-switch .lang-go:hover { color: var(--gold-light); }
+.lang-switch .lang-sep { color: var(--muted); }
 
 h1 { margin: 0; font-weight: 800; font-size: 26px; line-height: 1.15; letter-spacing: -0.02em; }
 @media (min-width: 720px) { h1 { font-size: 40px; } }

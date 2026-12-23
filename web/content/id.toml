@@ -153,11 +153,6 @@ a = "Ya. Berlisensi MIT atau Apache-2.0, tanpa akun dan tanpa iklan."
 q = "File saya pergi ke mana?"
 a = "Hanya ke perangkat tujuan. Kalau perlu relay, relay meneruskan data terenkripsi dan tidak menyimpan file."
 
-[cta]
-title = "Gratis, open source, dan terbuka."
-text = "Berlisensi MIT atau Apache-2.0. Satu star membantu orang lain menemukannya."
-button = "Beri star di GitHub"
-
 [footer]
 privacy = "Privasi"
 licenses = "Lisensi open source"
