@@ -81,6 +81,8 @@ class TransferService : Service() {
         val session = Transfers.current
         if (session == null || session.phase == Phase.Done || session.phase == Phase.Failed) {
             finish()
+            // Nothing is moving: a downloaded update may install now.
+            Dist.updates?.onIdle(applicationContext)
             return
         }
         getSystemService(NotificationManager::class.java).notify(ID, build(this, session))

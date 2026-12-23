@@ -52,7 +52,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handle(intent)
+        updateTest(intent)
         setContent { AppRoot(incoming) }
+    }
+
+    /** For the update test only: a debuggable build can be told to turn updates on and check at once. */
+    private fun updateTest(intent: Intent?) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (intent?.getBooleanExtra("srsendd.update_test", false) != true) return
+        Dist.updates?.let {
+            it.choose(this, true)
+            it.checkNow(this)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -427,6 +438,10 @@ private fun AppRoot(incoming: String) {
             onDismiss = { languageDialog = false },
         )
     }
+    // The GitHub build asks once whether it may update itself.
+    Dist.updates?.let { u ->
+        if (!u.asked) UpdateQuestionDialog { u.choose(context, it) }
+    }
     if (historyOffDialog) {
         HistoryOffDialog(
             onClear = {
@@ -503,6 +518,16 @@ private fun AppRoot(incoming: String) {
                 onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
                 onProblem = { openLink(context, "https://github.com/Sentrix-Group/srsendd/issues") },
                 onMadeBy = { openLink(context, "https://sentrixgroup.id") },
+                updates = Dist.updates?.let { u ->
+                    UpdatesRow(
+                        enabled = u.enabled,
+                        status = updateStatus(context, u),
+                        needsPermission = u.state == UpdateState.NeedsPermission,
+                        onToggle = { u.choose(context, it) },
+                        onCheck = { u.checkNow(context) },
+                        onAllow = { u.allowInstalls(context) },
+                    )
+                },
             )
         }
         Page.Licenses -> {
@@ -645,6 +670,17 @@ private fun findActivity(context: Context): android.app.Activity? {
         c = c.baseContext
     }
     return null
+}
+
+private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.state) {
+    UpdateState.Idle -> context.getString(R.string.updates_idle)
+    UpdateState.Checking -> context.getString(R.string.updates_checking)
+    UpdateState.UpToDate -> context.getString(R.string.updates_up_to_date)
+    UpdateState.Downloading -> context.getString(R.string.updates_downloading, u.version ?: "")
+    UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
+    UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
+    UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
+    UpdateState.Failed -> context.getString(R.string.updates_failed)
 }
 
 private fun versionText(context: Context): String {

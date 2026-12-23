@@ -208,4 +208,25 @@
     <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
     <string name="contacting_slow_title">Belum ada jawaban</string>
     <string name="contacting_slow_text">Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
+
+    <!-- Pembaruan (hanya build GitHub) -->
+    <string name="set_updates">Perbarui otomatis</string>
+    <string name="set_updates_hint">Cek sekali sehari, unduh lewat Wi-Fi, pasang saat tidak ada transfer</string>
+    <string name="updates_question_title">Perbarui srsendd otomatis?</string>
+    <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
+    <string name="updates_yes">Ya, perbarui</string>
+    <string name="updates_no">Tidak, nanti saja</string>
+    <string name="updates_check_now">Cek sekarang</string>
+    <string name="updates_allow">Izinkan memasang pembaruan</string>
+    <string name="updates_idle">Belum dicek</string>
+    <string name="updates_checking">Memeriksa</string>
+    <string name="updates_up_to_date">Ini versi terbaru</string>
+    <string name="updates_downloading">Mengunduh %1$s</string>
+    <string name="updates_waiting">%1$s siap dan dipasang saat tidak ada transfer</string>
+    <string name="updates_needs_permission">%1$s siap. Izinkan aplikasi ini memasang pembaruan, sekali saja, untuk melanjutkan</string>
+    <string name="updates_installing">Memasang %1$s</string>
+    <string name="updates_failed">Pembaruan gagal. Akan dicoba lagi</string>
+    <string name="updates_channel">Pembaruan</string>
+    <string name="updates_ready_title">Pembaruan siap</string>
+    <string name="updates_ready_text">Ketuk untuk memasang srsendd %1$s</string>
 </resources>
