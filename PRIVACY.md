@@ -70,7 +70,7 @@ you receive can name any relay, and srsendd will connect to it.
 
 The site is static and hosted on GitHub Pages. It sets no cookies, has no
 analytics and loads nothing from other sites. If you pick a light or dark theme,
-your browser remembers it (local storage). GitHub logs visitors' IP addresses
+or a language with the language link, your browser remembers it (local storage). GitHub logs visitors' IP addresses
 for security; it does not say for how long.
 
 ## The web app
@@ -81,7 +81,8 @@ command line tool: both endpoint ids, IP addresses, times and the amount of
 data, and it carries data it cannot read. A link carries the ticket after the #
 sign, which a browser never sends to a server, and the page removes it from the
 address bar at once. The page sends nothing else anywhere, sets no cookies and
-does not use local storage. Files you accept go to the place you choose. In a
+uses local storage only to remember the language you picked with the language
+link (the page /app/, not /r/). Files you accept go to the place you choose. In a
 browser that cannot write to your disk they are held in the browser's private
 storage until you press Delete or close the tab; if the tab is closed in the
 middle, what was already written can stay in the site's data until you clear it.

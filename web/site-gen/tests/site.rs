@@ -486,3 +486,38 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
     let sitemap = site_gen::sitemap();
     assert!(sitemap.contains("/licenses/") && sitemap.contains("/id/licenses/"));
 }
+
+#[test]
+fn the_language_script_is_first_in_every_head_and_the_link_names_its_language() {
+    for lang in [Lang::En, Lang::Id] {
+        let other = if lang == Lang::En {
+            "Bahasa Indonesia"
+        } else {
+            "English"
+        };
+        let html = page(lang, &load(lang).unwrap());
+        let script = html.find("assets/lang-init.js").expect("language script");
+        // After the policy, before any other script, and not deferred.
+        assert!(html.find("Content-Security-Policy").unwrap() < script);
+        assert!(
+            script < html.find("theme-init.js").unwrap() && script < html.find("boot.js").unwrap()
+        );
+        assert!(
+            !html[script - 40..script + 60].contains("defer")
+                && !html[script - 40..script + 60].contains("module")
+        );
+        assert!(
+            html.contains(&format!(
+                "data-lang=\"{}\">{other}</a>",
+                if lang == Lang::En { "id" } else { "en" }
+            )),
+            "{}",
+            lang.code()
+        );
+        // hreflang alternates stay.
+        assert!(
+            html.contains("rel=\"alternate\" hreflang=\"en\"")
+                && html.contains("rel=\"alternate\" hreflang=\"id\"")
+        );
+    }
+}

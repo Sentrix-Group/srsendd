@@ -172,6 +172,57 @@ async function receiveThroughStorage(type, label) {
   }
 }
 
+// The language script runs before app.js reads the ticket in the hash: a link with a ticket
+// opened by an Indonesian browser lands on /id/r/ with the ticket intact and the
+// transfer works; and switching the language in the middle asks first, then starts
+// the same transfer again in the other language.
+async function receiveAcrossLanguages(type, label) {
+  const where = `${label} language switch`;
+  let held = null;
+  try {
+    // 1. An Indonesian browser: /r/#ticket becomes /id/r/ and the file arrives.
+    const s = await sender([files[2]]);
+    const { context, page } = await open(type, noPickers, { locale: "id-ID" });
+    held = context;
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.waitForURL(/\/id\/r\/$/, { timeout: 30_000 });
+    if (/srs\d/.test(page.url())) fail(where, `the ticket is in the address bar: ${page.url()}`);
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: /^Y\s*Terima$/ }).click();
+    await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
+    console.log(`ok   ${where}: id-ID opened /r/#ticket as /id/r/ and the transfer worked`);
+    await context.close();
+    await context.browser()?.close();
+
+    // 2. Switch in the middle (at the offer): a question first, then the same ticket again.
+    const t = await sender([files[2]]);
+    const second = await open(type, noPickers, { locale: "en-US" });
+    held = second.context;
+    const p = second.page;
+    await p.goto(`${origin}/r/#${t.ticket}`);
+    await p.getByRole("button", { name: /Accept/ }).waitFor({ timeout: 60_000 });
+    let asked = 0;
+    p.once("dialog", (d) => { asked++; d.dismiss(); });
+    await p.locator("a[data-lang]").click();
+    if (asked !== 1 || new URL(p.url()).pathname !== "/r/") fail(where, `no question, or it moved after "cancel" (${p.url()})`);
+    const stored = await p.evaluate(() => localStorage.getItem("lang"));
+    if (stored) fail(where, `a cancelled click was saved as a choice: ${stored}`);
+    p.once("dialog", (d) => { asked++; d.accept(); });
+    await p.locator("a[data-lang]").click();
+    await p.waitForURL(/\/id\/r\/$/, { timeout: 30_000 });
+    await p.getByRole("button", { name: /^Y\s*Terima$/ }).waitFor({ timeout: 60_000 });
+    await p.getByRole("button", { name: /^Y\s*Terima$/ }).click();
+    await p.getByText("VERIFIED").waitFor({ timeout: 120_000 });
+    console.log(`ok   ${where}: switching in the middle asks, keeps the ticket and the transfer completes`);
+    await second.context.close();
+    await second.context.browser()?.close();
+    held = null;
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
 async function receiveIntoFolder(type, label) {
   const where = `${label} chosen folder`;
     try {
@@ -454,12 +505,20 @@ async function badTicket(type, label) {
   }
 }
 
+if (process.env.ONLY_TEST === "lang") {
+  for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) await receiveAcrossLanguages(type, label);
+  server.close();
+  console.log(failures ? `${failures} failed` : "all passed");
+  process.exit(failures ? 1 : 0);
+}
+
 for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) {
   await badTicket(type, label);
   await sweepLeftovers(type, label);
   await accessibility(type, label);
   if (type === chromium) await overTheLimit(type, label);
   await receiveThroughStorage(type, label);
+  await receiveAcrossLanguages(type, label);
   await decline(type, label);
   await text(type, label);
   await browserToProgram(type, label);

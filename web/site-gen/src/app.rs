@@ -109,6 +109,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
+{lang_script}
 <meta name="referrer" content="no-referrer">
 {robots}<title>{title}</title>
 <link rel="canonical" href="{canonical}">
@@ -127,7 +128,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <a class="brand" href="{root}{dir}">{logo}srsendd</a>
 <nav aria-label="{back}">
 <a href="{root}{dir}">{back}</a>
-<a class="lang" href="{other_link}" hreflang="{other_code}" lang="{other_code}">{other_upper}</a>
+<a class="lang" href="{other_link}" hreflang="{other_code}" lang="{other_code}" data-lang="{other_code}">{other_name}</a>
 </nav>
 </header>
 <h1>{h1}</h1>
@@ -149,6 +150,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 </body>
 </html>
 "##,
+        lang_script = format!("<script src=\"{root}assets/lang-init.js\"></script>\n"),
         code = lang.code(),
         csp = policy(),
         title = esc(&app.meta.title),
@@ -158,7 +160,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         logo = art::logo().svg_inline(r#"aria-hidden="true""#),
         back = esc(&p.back),
         other_code = other.code(),
-        other_upper = other.code().to_uppercase(),
+        other_name = other.native(),
         h1 = esc(&p.title),
         tabs_label = esc(&p.tabs_label),
         send = tab(&p.send, "send", route == "app", false),

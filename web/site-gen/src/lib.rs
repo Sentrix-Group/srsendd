@@ -30,6 +30,7 @@ pub const ASSETS: &[(&str, &str)] = &[
     ),
     ("static/og.png", "assets/og.png"),
     ("static/theme-init.js", "assets/theme-init.js"),
+    ("static/lang-init.js", "assets/lang-init.js"),
     ("static/boot.js", "assets/boot.js"),
     ("static/app.css", "assets/app.css"),
     ("static/app.js", "assets/app.js"),

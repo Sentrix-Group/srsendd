@@ -478,6 +478,21 @@ if (fragment) {
   // else runs.
   history.replaceState(null, "", location.pathname + location.search);
 }
+// The language link on a page that was opened from a link with a ticket: while
+// something is in progress, ask first (the page reloads); then the ticket goes along
+// in the address of the other language, so the transfer can start again from it.
+const langLink = document.querySelector("a[data-lang]");
+if (langLink && fragment) {
+  const ticketForSwitch = findTicket(fragment);
+  langLink.addEventListener("click", (event) => {
+    if (screen.querySelector("[data-idle]") || !ticketForSwitch) return;
+    if (!confirm(T("lang_switch"))) {
+      event.preventDefault();
+      return;
+    }
+    langLink.href = langLink.href.split("#")[0] + "#" + ticketForSwitch;
+  });
+}
 let decoded = fragment;
 try {
   decoded = decodeURIComponent(fragment);
