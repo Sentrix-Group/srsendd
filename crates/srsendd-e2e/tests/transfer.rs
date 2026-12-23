@@ -265,7 +265,13 @@ fn ctrl_c_on_the_receiver_keeps_the_transfer_for_a_resume() {
     let (send, ticket) = sender(&s, &[src.as_os_str()]);
     let out = stop_mid_transfer(&s, &ticket);
     assert!(out.contains("within 5 min"), "{out}");
-    send.wait_for("still waiting");
+    // A receiver that stopped on purpose is not a lost connection.
+    let seen = send.wait_for("The receiver stopped.");
+    assert!(
+        seen.contains("The receiver stopped. Waiting up to 5 minutes for it to come back."),
+        "{seen}"
+    );
+    assert!(!seen.contains("connection lost"), "{seen}");
 
     let (code, out) = receiver(&s, &ticket, &["-v"]).tap_yes().finish();
     assert_eq!(code, 0, "{out}");
