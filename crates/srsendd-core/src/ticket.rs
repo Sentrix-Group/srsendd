@@ -27,7 +27,24 @@ pub(crate) fn encode(addr: EndpointAddr) -> String {
     write(&address)
 }
 
+/// The ticket in what a person pasted: the ticket itself, or a link that
+/// carries it after the `#` (`https://srsendd.sentrixgroup.id/r/#srs2...`), with
+/// any spaces, line breaks or quotes around it.
+pub fn plain(text: &str) -> &str {
+    let text = text
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'' || c == '<' || c == '>')
+        .trim();
+    if text.starts_with("https://") || text.starts_with("http://") {
+        if let Some((_, fragment)) = text.split_once('#') {
+            return fragment.trim();
+        }
+    }
+    text
+}
+
 pub(crate) fn decode(text: &str) -> Result<EndpointAddr, Error> {
+    let text = plain(text);
     let not_ours = || Error::Failed("that is not a srsendd ticket".to_string());
     match parse(text).map_err(|e| {
         Error::Failed(match e {
@@ -72,6 +89,26 @@ mod tests {
                 TransportAddr::Relay("https://relay-jkt.sentrixgroup.id/".parse().unwrap()),
             ],
         )
+    }
+
+    #[test]
+    fn a_link_or_a_padded_ticket_is_read_as_the_ticket() {
+        let ticket = "srs2endpointABCDEF";
+        for text in [
+            ticket.to_string(),
+            format!("  {ticket}\n"),
+            format!("https://srsendd.sentrixgroup.id/r/#{ticket}"),
+            format!("  https://srsendd.sentrixgroup.id/r/#{ticket}  \n"),
+            format!("\"https://srsendd.sentrixgroup.id/id/r/#{ticket}\""),
+            format!("<https://srsendd.sentrixgroup.id/r/#{ticket}>"),
+        ] {
+            assert_eq!(super::plain(&text), ticket, "{text:?}");
+        }
+        // A link without a fragment is not a ticket and is left for the parser to refuse.
+        assert_eq!(
+            super::plain("https://srsendd.sentrixgroup.id/r/"),
+            "https://srsendd.sentrixgroup.id/r/"
+        );
     }
 
     #[test]
