@@ -71,6 +71,8 @@ android {
 }
 
 dependencies {
+    // The daily update check exists only in the GitHub build.
+    "githubImplementation"("androidx.work:work-runtime:2.12.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

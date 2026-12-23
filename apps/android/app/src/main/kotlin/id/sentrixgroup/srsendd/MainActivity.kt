@@ -388,6 +388,10 @@ private fun AppRoot(incoming: String) {
             onDismiss = { languageDialog = false },
         )
     }
+    // The GitHub build asks once whether it may update itself.
+    Dist.updates?.let { u ->
+        if (!u.asked) UpdateQuestionDialog { u.choose(context, it) }
+    }
     if (historyOffDialog) {
         HistoryOffDialog(
             onClear = {
@@ -460,6 +464,16 @@ private fun AppRoot(incoming: String) {
                 onPrivacy = { openLink(context, privacyUrl(context)) },
                 onLicenses = { page = Page.Licenses },
                 onTab = ::goTab,
+                updates = Dist.updates?.let { u ->
+                    UpdatesRow(
+                        enabled = u.enabled,
+                        status = updateStatus(context, u),
+                        needsPermission = u.state == UpdateState.NeedsPermission,
+                        onToggle = { u.choose(context, it) },
+                        onCheck = { u.checkNow(context) },
+                        onAllow = { u.allowInstalls(context) },
+                    )
+                },
             )
         }
         Page.Licenses -> {
@@ -602,6 +616,17 @@ private fun findActivity(context: Context): android.app.Activity? {
         c = c.baseContext
     }
     return null
+}
+
+private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.state) {
+    UpdateState.Idle -> context.getString(R.string.updates_idle)
+    UpdateState.Checking -> context.getString(R.string.updates_checking)
+    UpdateState.UpToDate -> context.getString(R.string.updates_up_to_date)
+    UpdateState.Downloading -> context.getString(R.string.updates_downloading, u.version ?: "")
+    UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
+    UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
+    UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
+    UpdateState.Failed -> context.getString(R.string.updates_failed)
 }
 
 private fun versionText(context: Context): String {

@@ -13,6 +13,7 @@ class SrsenddApp : Application() {
         Transfers.init(this)
         Prefs.init(this)
         History.init(filesDir)
+        Dist.updates?.start(this)
         // Tells the engine when the phone changes network, so a transfer finds
         // a new path without waiting for a timeout.
         val manager = getSystemService(ConnectivityManager::class.java)

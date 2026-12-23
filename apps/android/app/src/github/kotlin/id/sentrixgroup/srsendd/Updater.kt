@@ -1,0 +1,335 @@
+package id.sentrixgroup.srsendd
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+
+/**
+ * The self update of the GitHub build.
+ *
+ * Asked once, off until the person says yes, and it can be turned off in
+ * Settings. Once a day, on an unmetered network (Wi-Fi), it reads the latest
+ * release of the project, downloads the APK, checks its hash against the
+ * release's SHA256SUMS, checks that it is this app, signed by this app's key
+ * and newer ([UpdatePolicy]), and installs it only when no transfer is running.
+ * On Android 12 and later the install needs no tap when this app installed
+ * itself the last time; on 10 and 11 the system asks.
+ */
+object Updater : SelfUpdate {
+    private const val FILE = "updates"
+    private const val ENABLED = "enabled"
+    private const val ASKED = "asked"
+    private const val WORK = "updates"
+    private const val CHANNEL = "updates"
+    private const val NOTIFICATION = 3
+    private const val RELEASES = "https://api.github.com/repos/Sentrix-Group/srsendd/releases/latest"
+    private const val MAX_APK_BYTES = 200L * 1024 * 1024
+
+    override var enabled by mutableStateOf(false)
+        private set
+    override var asked by mutableStateOf(false)
+        private set
+    override var state by mutableStateOf(UpdateState.Idle)
+        private set
+    override var version by mutableStateOf<String?>(null)
+        private set
+
+    /** The checked APK waiting for a moment without a transfer. */
+    @Volatile private var ready: File? = null
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    override fun start(context: Context) {
+        val sp = prefs(context)
+        enabled = sp.getBoolean(ENABLED, false)
+        asked = sp.getBoolean(ASKED, false)
+        schedule(context)
+    }
+
+    override fun choose(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(ENABLED, on).putBoolean(ASKED, true).apply()
+        enabled = on
+        asked = true
+        if (!on) {
+            state = UpdateState.Idle
+            version = null
+            ready = null
+            File(context.cacheDir, "updates").deleteRecursively()
+        }
+        schedule(context)
+    }
+
+    private fun schedule(context: Context) {
+        val work = WorkManager.getInstance(context)
+        if (!enabled) {
+            work.cancelUniqueWork(WORK)
+            return
+        }
+        // The download is large: Wi-Fi only (an unmetered network), and not on a low battery.
+        val rules = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.UNMETERED)
+            .setRequiresBatteryNotLow(true)
+            .build()
+        work.enqueueUniquePeriodicWork(
+            WORK,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS).setConstraints(rules).build(),
+        )
+    }
+
+    override fun checkNow(context: Context) {
+        if (!enabled) return
+        state = UpdateState.Checking
+        // Also on mobile data: the person asked, so the Wi-Fi rule does not apply.
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "$WORK-now",
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<UpdateWorker>().build(),
+        )
+    }
+
+    override fun onIdle(context: Context) {
+        val file = ready ?: return
+        if (enabled && !busy()) install(context, file)
+    }
+
+    override fun allowInstalls(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    private fun busy(): Boolean {
+        val s = Transfers.current ?: return false
+        return s.phase != Phase.Done && s.phase != Phase.Failed
+    }
+
+    /** Where the release information comes from. A debuggable build may read another one (tests). */
+    private fun endpoint(context: Context): String {
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            val override = File(context.filesDir, "update-endpoint.txt")
+            if (override.isFile) return override.readText().trim()
+        }
+        return RELEASES
+    }
+
+    /** One check, from the worker: finds, downloads, verifies, and installs when idle. */
+    fun run(context: Context): Boolean {
+        if (!enabled) return true
+        state = UpdateState.Checking
+        return try {
+            val release = fetchRelease(endpoint(context))
+            val expected = UpdatePolicy.codeOf(release.version)
+            val own = ownInfo(context)
+            if (expected == null || expected <= own.first) {
+                state = UpdateState.UpToDate
+                version = null
+                return true
+            }
+            version = release.version
+            state = UpdateState.Downloading
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val apk = File(dir, release.apkName)
+            val sums = String(download(release.sumsUrl, 1 shl 20), Charsets.UTF_8)
+            val want = UpdatePolicy.hashFor(sums, release.apkName) ?: error("no hash for ${release.apkName}")
+            if (!apk.isFile || sha256(apk) != want) {
+                apk.writeBytes(download(release.apkUrl, MAX_APK_BYTES))
+            }
+            if (sha256(apk) != want) {
+                apk.delete()
+                error("the hash of the download does not match")
+            }
+            val archive = context.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+            val refusal = UpdatePolicy.judge(
+                ownPackage = context.packageName,
+                ownCode = own.first,
+                ownSigners = own.second,
+                apkPackage = archive?.packageName,
+                apkCode = archive?.longVersionCode ?: 0,
+                apkSigners = signers(archive),
+                expectedCode = expected,
+            )
+            if (refusal != null) {
+                apk.delete()
+                error("refused: $refusal")
+            }
+            ready = apk
+            if (busy()) {
+                state = UpdateState.Waiting
+            } else {
+                install(context, apk)
+            }
+            true
+        } catch (_: Exception) {
+            state = UpdateState.Failed
+            false
+        }
+    }
+
+    private class Release(val version: String, val apkName: String, val apkUrl: String, val sumsUrl: String)
+
+    private fun fetchRelease(url: String): Release {
+        val json = JSONObject(String(download(url, 4L shl 20), Charsets.UTF_8))
+        if (json.optBoolean("draft") || json.optBoolean("prerelease")) error("not a release")
+        val version = UpdatePolicy.versionOfTag(json.getString("tag_name")) ?: error("not a plain version")
+        val name = "srsendd-$version-android.apk"
+        var apk: String? = null
+        var sums: String? = null
+        val assets = json.getJSONArray("assets")
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            when (a.getString("name")) {
+                name -> apk = a.getString("browser_download_url")
+                "SHA256SUMS" -> sums = a.getString("browser_download_url")
+            }
+        }
+        return Release(version, name, apk ?: error("no APK in the release"), sums ?: error("no SHA256SUMS in the release"))
+    }
+
+    private fun download(url: String, limit: Long): ByteArray {
+        val link = URL(url)
+        val local = link.host == "10.0.2.2" || link.host == "localhost"
+        if (link.protocol != "https" && !(local && link.protocol == "http")) error("not https")
+        val connection = link.openConnection() as HttpURLConnection
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 60_000
+        connection.setRequestProperty("User-Agent", "srsendd-android")
+        connection.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream")
+        try {
+            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+            val out = java.io.ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    if (out.size() > limit) error("too large")
+                }
+            }
+            return out.toByteArray()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return hex(digest.digest())
+    }
+
+    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+
+    private fun signers(info: android.content.pm.PackageInfo?): Set<String> {
+        val list = info?.signingInfo?.apkContentsSigners ?: return emptySet()
+        return list.map { hex(MessageDigest.getInstance("SHA-256").digest(it.toByteArray())) }.toSet()
+    }
+
+    /** The versionCode and signers of this app. */
+    private fun ownInfo(context: Context): Pair<Long, Set<String>> {
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        return info.longVersionCode to signers(info)
+    }
+
+    /** Hands the checked APK to the system installer. */
+    private fun install(context: Context, apk: File) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            state = UpdateState.NeedsPermission
+            return
+        }
+        state = UpdateState.Installing
+        try {
+            val installer = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            params.setAppPackageName(context.packageName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Android 12 and later: no tap when this app was the installer last time.
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+            val id = installer.createSession(params)
+            installer.openSession(id).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("srsendd.apk", 0, apk.length()).use { out ->
+                        input.copyTo(out)
+                        session.fsync(out)
+                    }
+                }
+                val intent = Intent(context, InstallStatusReceiver::class.java).setPackage(context.packageName)
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    id,
+                    intent,
+                    // The system adds the confirmation intent to it: it has to be mutable.
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                )
+                session.commit(pending.intentSender)
+            }
+        } catch (_: Exception) {
+            state = UpdateState.Failed
+        }
+    }
+
+    /** From the receiver: the system wants a tap (Android 10 and 11, or a first install by another app). */
+    internal fun confirm(context: Context, intent: Intent) {
+        val channel = NotificationChannel(CHANNEL, context.getString(R.string.updates_channel), NotificationManager.IMPORTANCE_DEFAULT)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(channel)
+        val tap = PendingIntent.getActivity(
+            context,
+            NOTIFICATION,
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val note = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(context.getString(R.string.updates_ready_title))
+            .setContentText(context.getString(R.string.updates_ready_text, version ?: ""))
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(NOTIFICATION, note)
+        try {
+            // In the foreground the system may open it at once.
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    internal fun installFailed() {
+        state = UpdateState.Failed
+    }
+}

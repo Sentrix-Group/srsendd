@@ -130,7 +130,7 @@ def android_text():
     out.append("JetBrains Mono (font)\n=====================\nCopyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono). SIL Open Font License 1.1.\n")
     with open(FONT_OFL, "r", encoding="utf-8") as f:
         out.append(f.read().strip("\n") + "\n")
-    out.append("Android libraries\n=================\nAndroidX (core, activity, lifecycle, documentfile, camera), Jetpack Compose, Kotlin coroutines and ZXing core are used under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The Apache License text is included below with the Rust crates that use it.\n")
+    out.append("Android libraries\n=================\nAndroidX (core, activity, lifecycle, documentfile, camera, and WorkManager in the GitHub build), Jetpack Compose, Kotlin coroutines and ZXing core are used under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The Apache License text is included below with the Rust crates that use it.\n")
     out += crates_section(groups, lone, "the app")
     return out, len(groups), len(lone)
 
