@@ -35,10 +35,10 @@ pub fn plain(text: &str) -> &str {
         .trim()
         .trim_matches(|c| c == '"' || c == '\'' || c == '<' || c == '>')
         .trim();
-    if text.starts_with("https://") || text.starts_with("http://") {
-        if let Some((_, fragment)) = text.split_once('#') {
-            return fragment.trim();
-        }
+    if (text.starts_with("https://") || text.starts_with("http://"))
+        && let Some((_, fragment)) = text.split_once('#')
+    {
+        return fragment.trim();
     }
     text
 }
