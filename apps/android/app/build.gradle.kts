@@ -38,6 +38,19 @@ android {
         }
     }
 
+    // The same app in two builds. "github" is the APK published on GitHub: it can
+    // update itself (asks once, can be turned off). "store" has no updater code at
+    // all, for a place that updates apps itself. Both are the same application id.
+    flavorDimensions += "dist"
+    productFlavors {
+        create("store") {
+            dimension = "dist"
+        }
+        create("github") {
+            dimension = "dist"
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"

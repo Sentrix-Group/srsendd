@@ -17,14 +17,14 @@ cargo build --release -p srsendd-android --target x86_64-linux-android
 mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/x86_64
 cp ../../target/aarch64-linux-android/release/libsrsendd_android.so app/src/main/jniLibs/arm64-v8a/
 cp ../../target/x86_64-linux-android/release/libsrsendd_android.so app/src/main/jniLibs/x86_64/
-./gradlew assembleDebug
+./gradlew assembleGithubDebug   # or assembleStoreDebug
 ```
 
 Debug builds only. There is no signing key in this repository.
 
 ## Tests
 
-`./gradlew connectedDebugAndroidTest` runs on a device or emulator. The interop
+`./gradlew connectedStoreDebugAndroidTest` runs on a device or emulator. The interop
 tests need a Linux `srsendd` binary on the other side; `scripts/interop.sh`
 starts it and runs them in both directions.
 
