@@ -72,6 +72,16 @@
     <string name="lost_bar">Terputus</string>
     <string name="lost_title">Koneksi putus</string>
     <string name="lost_text">Yang sudah masuk aman, jadi tidak mulai dari nol.</string>
+    <string name="lost_title_no_network">Tidak ada jaringan</string>
+    <string name="lost_text_no_network">Ponsel ini tidak terhubung ke apa pun. Nyalakan Wi-Fi atau data seluler, lalu transfer lanjut sendiri. Yang sudah masuk aman.</string>
+    <string name="lost_title_no_answer">Perangkat lain tidak menjawab</string>
+    <string name="lost_text_no_answer">Ponsel ini online, tetapi perangkat lain tidak menjawab. Pastikan perangkat itu menyala dan srsendd masih terbuka di sana, lalu coba lagi. Yang sudah masuk aman.</string>
+    <string name="lost_open_wifi">Buka pengaturan Wi-Fi</string>
+    <string name="lost_try_again">Coba lagi</string>
+    <string name="lost_trying_now">Mencoba sekarang. Perlu beberapa detik.</string>
+    <string name="lost_opened_settings">Pengaturan Wi-Fi dibuka. Kembali ke sini setelah terhubung.</string>
+    <string name="lost_waiting_network">menunggu jaringan</string>
+    <string name="lost_no_answer_attempts">tidak ada jawaban setelah %1$d percobaan</string>
     <string name="stopped_at">Berhenti di %1$d%%</string>
     <string name="reconnecting">menyambung lagi, percobaan %1$d</string>
     <string name="reconnect_now">Sambungkan sekarang</string>
@@ -134,6 +144,9 @@
     <string name="notification_receiving">Menerima %1$s</string>
     <string name="notification_sending">Mengirim %1$s</string>
     <string name="notification_waiting">Menunggu penerima</string>
+    <string name="notification_no_network">Tidak ada jaringan. Menunggu untuk lanjut.</string>
+    <string name="notification_reconnecting">Koneksi putus. Menyambung lagi.</string>
+    <string name="notification_no_answer">Perangkat lain tidak menjawab.</string>
     <string name="notification_open">Buka</string>
     <string name="notification_cancel">Batalkan</string>
     <string name="notification_timeout">Dihentikan Android setelah transfer panjang. Yang sudah masuk tetap tersimpan.</string>

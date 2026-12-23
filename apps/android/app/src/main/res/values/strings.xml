@@ -80,6 +80,16 @@
     <string name="lost_bar">Disconnected</string>
     <string name="lost_title">Connection lost</string>
     <string name="lost_text">What already arrived is safe, so it does not start from zero.</string>
+    <string name="lost_title_no_network">No network</string>
+    <string name="lost_text_no_network">This phone is not connected to anything. Turn on Wi-Fi or mobile data and the transfer continues by itself. What already arrived is safe.</string>
+    <string name="lost_title_no_answer">The other device does not answer</string>
+    <string name="lost_text_no_answer">This phone is online, but the other device is not answering. Check that it is on and that srsendd is still open there, then try again. What already arrived is safe.</string>
+    <string name="lost_open_wifi">Open Wi-Fi settings</string>
+    <string name="lost_try_again">Try again</string>
+    <string name="lost_trying_now">Trying now. This takes a few seconds.</string>
+    <string name="lost_opened_settings">Wi-Fi settings opened. Come back here when you are connected.</string>
+    <string name="lost_waiting_network">waiting for a network</string>
+    <string name="lost_no_answer_attempts">no answer after %1$d attempts</string>
     <string name="stopped_at">Stopped at %1$d%%</string>
     <string name="reconnecting">reconnecting, attempt %1$d</string>
     <string name="reconnect_now">Reconnect now</string>
@@ -147,6 +157,9 @@
     <string name="notification_receiving">Receiving %1$s</string>
     <string name="notification_sending">Sending %1$s</string>
     <string name="notification_waiting">Waiting for the receiver</string>
+    <string name="notification_no_network">No network. Waiting to continue.</string>
+    <string name="notification_reconnecting">Connection lost. Reconnecting.</string>
+    <string name="notification_no_answer">The other device does not answer.</string>
     <string name="notification_open">Open</string>
     <string name="notification_cancel">Cancel</string>
     <string name="notification_timeout">Stopped by Android after a long transfer. What arrived is kept.</string>

@@ -215,10 +215,41 @@ fun MovingScreen(
 }
 
 @Composable
-fun LostScreen(percent: Int, attempt: Int, onBack: () -> Unit, onNow: () -> Unit) {
+fun LostScreen(
+    percent: Int,
+    attempt: Int,
+    kind: Lost,
+    taps: Int,
+    onBack: () -> Unit,
+    onAction: () -> Unit,
+) {
+    // Every tap shows something for a moment, also when the engine has nothing new to say.
+    var answered by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(taps) {
+        if (taps > 0) {
+            answered = true
+            kotlinx.coroutines.delay(3_000)
+            answered = false
+        }
+    }
+    val title = when (kind) {
+        Lost.NoNetwork -> R.string.lost_title_no_network
+        Lost.Reconnecting -> R.string.lost_title
+        Lost.NoAnswer -> R.string.lost_title_no_answer
+    }
+    val text = when (kind) {
+        Lost.NoNetwork -> R.string.lost_text_no_network
+        Lost.Reconnecting -> R.string.lost_text
+        Lost.NoAnswer -> R.string.lost_text_no_answer
+    }
+    val button = when (kind) {
+        Lost.NoNetwork -> R.string.lost_open_wifi
+        Lost.Reconnecting -> R.string.reconnect_now
+        Lost.NoAnswer -> R.string.lost_try_again
+    }
     Frame(
         header = { SubHeader(stringResource(R.string.lost_bar), onBack) },
-        footer = { PrimaryButton(stringResource(R.string.reconnect_now), onNow, Modifier.testTag("reconnect")) },
+        footer = { PrimaryButton(stringResource(button), onAction, Modifier.testTag("reconnect")) },
     ) {
         Box(Modifier.fillMaxWidth().height(84.dp)) {
             Sprite(R.drawable.sprite_phone, 42.dp, 78.dp, Modifier.align(Alignment.TopStart).padding(top = 6.dp))
@@ -227,13 +258,20 @@ fun LostScreen(percent: Int, attempt: Int, onBack: () -> Unit, onNow: () -> Unit
             DottedLine(Modifier.align(Alignment.TopEnd).padding(end = 62.dp, top = 44.dp).width(66.dp))
             Sprite(R.drawable.sprite_x_orange, 40.dp, 40.dp, Modifier.align(Alignment.TopCenter).padding(top = 27.dp))
         }
-        H1(stringResource(R.string.lost_title), Modifier.padding(top = 26.dp, bottom = 8.dp))
-        T(stringResource(R.string.lost_text), color = Colors.Body)
+        H1(stringResource(title), Modifier.padding(top = 26.dp, bottom = 8.dp).testTag("lost_title"))
+        T(stringResource(text), color = Colors.Body)
         Blocks(percent, 20.dp, Modifier.padding(top = 24.dp, bottom = 12.dp), label = stringResource(R.string.progress_description))
         T(stringResource(R.string.stopped_at, percent))
         Box(Modifier.padding(top = 22.dp)) {
+            val line = when {
+                answered && kind == Lost.NoNetwork -> stringResource(R.string.lost_opened_settings)
+                answered -> stringResource(R.string.lost_trying_now)
+                kind == Lost.NoNetwork -> stringResource(R.string.lost_waiting_network)
+                kind == Lost.NoAnswer -> stringResource(R.string.lost_no_answer_attempts, attempt)
+                else -> stringResource(R.string.reconnecting, attempt)
+            }
             LogPanel(
-                listOf(Line(stringResource(R.string.reconnecting, attempt), "", Colors.Text)),
+                listOf(Line(line, "", Colors.Text)),
                 minHeight = 0.dp,
                 // The design draws this one as a plain box.
                 dither = false,
