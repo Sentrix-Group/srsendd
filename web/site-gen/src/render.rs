@@ -37,6 +37,14 @@ impl Lang {
         }
     }
 
+    /// The language's name in itself, which is what the link to it says.
+    pub fn native(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Id => "Bahasa Indonesia",
+        }
+    }
+
     /// Directory of the page below the site root.
     pub fn dir(self) -> &'static str {
         match self {
@@ -124,6 +132,7 @@ fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> St
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<script src="{root}assets/lang-init.js"></script>
 <title>{title}</title>
 <meta name="description" content="{description}">
 <link rel="canonical" href="{url}">
@@ -164,7 +173,6 @@ fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> St
 fn header(lang: Lang, c: &Content) -> String {
     let n = &c.nav;
     let other = lang.other();
-    let upper = lang.code().to_uppercase();
     let star = line_icon(
         16,
         r#"<path d="M12 2l3 6.5 7 .8-5.2 4.7 1.5 7L12 17.5 5.7 21l1.5-7L2 9.3l7-.8z"/>"#,
@@ -178,7 +186,7 @@ fn header(lang: Lang, c: &Content) -> String {
 <a href="#why">{security}</a>
 <a href="#status">{status}</a>
 <a href="#faq">{faq}</a>
-<a class="pill pill-line pill-lang" href="{root}{dir}" hreflang="{code}" aria-label="{upper}, {language}">{upper}</a>
+<a class="pill pill-line pill-lang" href="{root}{dir}" hreflang="{code}" lang="{code}" data-lang="{code}">{native}</a>
 <a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
 <a class="pill pill-solid" href="{dir_here}app/">{github}</a>
 </nav>
@@ -195,7 +203,7 @@ fn header(lang: Lang, c: &Content) -> String {
         root = lang.root(),
         dir = other.dir(),
         code = other.code(),
-        language = esc(&n.language),
+        native = other.native(),
         star_icon = star,
         star_text = esc(&n.star),
         github = esc(&n.github),
@@ -593,7 +601,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
 <a class="skip" href="#main">{skip}</a>
 <header class="header wide">
 <a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
-<a class="pill pill-line pill-lang" href="{root}{other_dir}privacy/" hreflang="{other_code}" aria-label="{upper}, {language}">{upper}</a>
+<a class="pill pill-line pill-lang" href="{root}{other_dir}privacy/" hreflang="{other_code}" lang="{other_code}" data-lang="{other_code}">{native}</a>
 </header>
 <main id="main" class="wide prose">
 <h1>{title}</h1>
@@ -617,8 +625,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
         logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
         other_dir = other.dir(),
         other_code = other.code(),
-        upper = lang.code().to_uppercase(),
-        language = esc(&c.nav.language),
+        native = lang.other().native(),
         title = esc(&p.title),
         updated = esc(&p.updated),
         intro = esc(&p.intro),
@@ -646,7 +653,7 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
 <a class="skip" href="#main">{skip}</a>
 <header class="header wide">
 <a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
-<a class="pill pill-line pill-lang" href="{root}{other_dir}licenses/" hreflang="{other_code}" aria-label="{upper}, {language}">{upper}</a>
+<a class="pill pill-line pill-lang" href="{root}{other_dir}licenses/" hreflang="{other_code}" lang="{other_code}" data-lang="{other_code}">{native}</a>
 </header>
 <main id="main" class="wide prose">
 <h1>{title}</h1>
@@ -669,8 +676,7 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
         logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
         other_dir = other.dir(),
         other_code = other.code(),
-        upper = lang.code().to_uppercase(),
-        language = esc(&c.nav.language),
+        native = lang.other().native(),
         title = esc(&l.title),
         back = esc(&l.back),
         texts = esc(texts),
