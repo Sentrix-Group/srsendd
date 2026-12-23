@@ -95,17 +95,28 @@ object Storage {
     /** The public folder the person reads as Download/srsendd. */
     fun downloads(): File = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "srsendd")
 
-    /** Whether finished files can be moved into [downloads]: Android 11 or later, same volume, writable. */
+    /** Why the last move failed, for the tests and the CI log; never shown to anyone. */
+    @Volatile
+    internal var lastMoveError: String? = null
+
+    /**
+     * Whether finished files can be moved into [downloads]: Android 11 or later,
+     * and a real move of a small probe file works. The probe does what the
+     * publish does, so the room we ask for is the room that is needed.
+     */
     fun canMove(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 30) return false
+        val probe = File(staging(context), ".move-probe-${System.nanoTime()}")
         return try {
+            probe.writeText("probe")
             val target = downloads()
-            target.mkdirs()
-            if (!target.isDirectory) return false
-            val probe = File.createTempFile(".srsendd-", null, target)
+            val moved = moveInto(probe, File(target, ".probe"))
+            moved.delete()
+            moved.parentFile?.delete()
+            true
+        } catch (e: Exception) {
+            lastMoveError = e.javaClass.simpleName + ": " + e.message
             probe.delete()
-            android.system.Os.stat(staging(context).path).st_dev == android.system.Os.stat(target.path).st_dev
-        } catch (_: Exception) {
             false
         }
     }
@@ -143,8 +154,9 @@ object Storage {
                     val target = moveInto(file, File(downloads(), folder))
                     moved += (folder + target.name) to target
                     continue
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // Falls back to a copy below.
+                    lastMoveError = e.javaClass.simpleName + ": " + e.message
                 }
             }
             copyIn(context, file, folder)?.let { out += it }
@@ -182,7 +194,10 @@ object Storage {
             resolver.openOutputStream(uri)!!.use { output -> file.inputStream().use { it.copyTo(output) } }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             file.delete()
-            Published(folder + file.name, uri)
+            // MediaStore renames a name that is taken ("a (1).txt"): report the name it kept.
+            val kept = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: file.name
+            Published(folder + kept, uri)
         } catch (_: Exception) {
             resolver.delete(uri, null, null)
             null

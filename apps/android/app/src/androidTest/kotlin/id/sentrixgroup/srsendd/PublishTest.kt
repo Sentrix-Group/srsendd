@@ -46,7 +46,7 @@ class PublishTest {
         assertTrue("a different name", two.name != "sub/probe.txt")
         val texts = Storage.downloads().walkTopDown().filter { it.isFile }.map { it.readText() }.toList()
         if (move) assertEquals(setOf("first", "second"), texts.toSet())
-        val line = "PUBLISH move=$move api=${android.os.Build.VERSION.SDK_INT} second=${two.name}"
+        val line = "PUBLISH move=$move api=${android.os.Build.VERSION.SDK_INT} second=${two.name} moveError=${Storage.lastMoveError}"
         println(line)
         File(File(context.filesDir, "out").apply { mkdirs() }, "publish.txt").writeText(line + "\n")
     }
