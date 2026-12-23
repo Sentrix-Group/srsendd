@@ -113,7 +113,7 @@
     <string name="open_settings">Buka pengaturan</string>
     <string name="paste_link">Tempel link</string>
     <string name="notfound_title">Perangkat tidak ketemu</string>
-    <string name="notfound_text">Sambungkan dua HP ke WiFi yang sama. Tidak ada WiFi? Nyalakan hotspot di satu HP, lalu sambungkan HP lainnya.</string>
+    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
     <string name="cancelled_title">Dibatalkan</string>
     <string name="cancelled_text">Pihak lain menghentikan transfer.</string>
     <string name="damaged_title">Isi tidak cocok</string>

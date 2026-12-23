@@ -124,7 +124,7 @@
     <string name="open_settings">Open settings</string>
     <string name="paste_link">Paste link</string>
     <string name="notfound_title">Device not found</string>
-    <string name="notfound_text">Connect both phones to the same WiFi. No WiFi? Turn on a hotspot on one phone, then connect the other phone to it.</string>
+    <string name="notfound_text">The other device may already be done or closed. If so, ask for a new code or link. If it is still sending and there is no internet, connect both devices to the same Wi-Fi, or turn on a hotspot on one and connect the other to it.</string>
     <string name="cancelled_title">Cancelled</string>
     <string name="cancelled_text">The other side stopped the transfer.</string>
     <string name="damaged_title">Data did not match</string>
