@@ -188,11 +188,16 @@ mod tests {
     fn the_fixture_the_app_scanner_reads_is_what_the_terminal_prints() {
         let ticket = format!("srs1{}", "abcdefghij".repeat(20));
         let text = lines(&ticket, false).unwrap().join("\n") + "\n";
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qr-ticket.txt");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qr-ticket.txt");
         if std::env::var_os("SRSENDD_UPDATE_FIXTURE").is_some() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &text).unwrap();
         }
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "run with SRSENDD_UPDATE_FIXTURE=1");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            text,
+            "run with SRSENDD_UPDATE_FIXTURE=1"
+        );
     }
 }
