@@ -4,6 +4,7 @@
 mod color;
 mod format;
 mod json;
+mod qr;
 mod ui;
 
 use std::io::{IsTerminal, Read};
@@ -56,6 +57,9 @@ enum Command {
         /// Listen on this UDP port, to allow it through a firewall
         #[arg(long, value_name = "UDP", value_parser = clap::value_parser!(u16).range(1..))]
         port: Option<u16>,
+        /// Do not draw the ticket as a QR code
+        #[arg(long)]
+        no_qr: bool,
     },
     /// Receive what a ticket offers
     Recv {
@@ -152,7 +156,13 @@ async fn run(cli: Cli, command: Command) -> u8 {
 
     let mut yes = false;
     let transfer: tokio::task::JoinHandle<Result<Done, Error>> = match command {
-        Command::Send { paths, text, port } => {
+        Command::Send {
+            paths,
+            text,
+            port,
+            no_qr,
+        } => {
+            ui.show_qr(!no_qr);
             let content = match content(paths, text) {
                 Ok(c) => c,
                 Err(e) => return ui.result(Err(e)),

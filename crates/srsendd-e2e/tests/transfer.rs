@@ -408,3 +408,20 @@ fn output_fits_40_columns() {
         );
     }
 }
+
+#[test]
+fn no_qr_code_is_drawn_when_output_is_not_a_terminal() {
+    let s = Sandbox::new("noqr");
+    let src = s.file("src/a.bin", 1024);
+    for flag in [None, Some("--no-qr")] {
+        let mut c = s.command();
+        c.arg("send");
+        c.args(flag);
+        c.arg(&src);
+        let out = Running::start(c).wait_for("Waiting for a receiver.");
+        assert!(
+            !out.contains('\u{2580}') && !out.contains('\u{2588}'),
+            "{out}"
+        );
+    }
+}
