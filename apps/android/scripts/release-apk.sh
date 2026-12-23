@@ -32,7 +32,10 @@ for pair in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
   cp "$root/target/$triple/release/libsrsendd_android.so" "$root/apps/android/app/src/main/jniLibs/$abi/"
 done
 
-(cd "$root/apps/android" && ./gradlew --no-daemon -PversionCodeExtra="$extra" assembleGithubRelease)
+# Only the update test builds a debuggable release (see build.gradle.kts).
+test_flag=()
+[ "${SRSENDD_UPDATE_TEST:-}" = 1 ] && test_flag=(-PupdateTest=true)
+(cd "$root/apps/android" && ./gradlew --no-daemon -PversionCodeExtra="$extra" "${test_flag[@]}" assembleGithubRelease)
 apk="$root/apps/android/app/build/outputs/apk/github/release/app-github-release.apk"
 [ -f "$apk" ] || { echo "no release APK was built (unsigned?)"; exit 1; }
 
@@ -49,6 +52,11 @@ badge=$("$aapt2" dump badging "$apk" | sed -n "s/^package: //p")
 echo "$badge" | grep -q "name='id.sentrixgroup.srsendd'" || { echo "wrong package: $badge"; exit 1; }
 echo "$badge" | grep -q "versionCode='$code'" || { echo "wrong versionCode, wanted $code: $badge"; exit 1; }
 echo "$badge" | grep -q "versionName='$version'" || { echo "wrong versionName, wanted $version: $badge"; exit 1; }
+
+# A release for people is never debuggable.
+if [ "${SRSENDD_UPDATE_TEST:-}" != 1 ] && "$aapt2" dump badging "$apk" | grep -q "application-debuggable"; then
+  echo "the release APK is debuggable"; exit 1
+fi
 
 # The self update is in this build and the GitHub permission with it.
 "$aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES || { echo "the github build lacks the install permission"; exit 1; }

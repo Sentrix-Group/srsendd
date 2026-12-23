@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# The self update on a running emulator: builds A (installed), B (newer, same
+# key), C (newer, another key) and a debug build (another package), all made by
+# the workflow with throwaway keys. A local server plays GitHub's releases.
+#
+#   update-test.sh A.apk B.apk C.apk DEBUG.apk
+#
+# Expected: C, the debug build and an old build are all refused and the
+# installed version stays; B is installed without anyone touching the screen.
+set -euo pipefail
+A=$1; B=$2; C=$3; D=$4
+pkg=id.sentrixgroup.srsendd
+here=$(mktemp -d)
+serve="$here/serve"; mkdir -p "$serve"
+port=8765
+
+code_of() { adb shell dumpsys package "$pkg" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1; }
+fail() { echo "FAIL: $*"; adb logcat -d -s srsendd-update:V | tail -20; exit 1; }
+
+# What GitHub's "latest release" says for a given version and file.
+publish() { # version file
+  local version=$1 file=$2 name="srsendd-$1-android.apk"
+  cp "$file" "$serve/$name"
+  (cd "$serve" && sha256sum "$name" > SHA256SUMS)
+  cat > "$serve/latest.json" <<JSON
+{"tag_name":"v$version","draft":false,"prerelease":false,"assets":[
+ {"name":"$name","browser_download_url":"http://10.0.2.2:$port/$name"},
+ {"name":"SHA256SUMS","browser_download_url":"http://10.0.2.2:$port/SHA256SUMS"}]}
+JSON
+}
+
+(cd "$serve" && python3 -m http.server "$port" --bind 0.0.0.0 > "$here/http.log" 2>&1) &
+server=$!
+trap 'kill $server 2>/dev/null || true' EXIT
+
+# The app is installed as if by the GitHub build's own installer, and may
+# install packages (the one-time "install unknown apps" permission).
+adb install -r -i "$pkg" "$A" > /dev/null
+adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow
+adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+start=$(code_of)
+echo "installed versionCode $start"
+adb shell "run-as $pkg sh -c 'mkdir -p files && echo http://10.0.2.2:$port/latest.json > files/update-endpoint.txt'"
+
+check() { # what
+  adb logcat -c
+  adb shell am force-stop "$pkg"
+  adb shell am start -n "$pkg/.MainActivity" --ez srsendd.update_test true > /dev/null
+}
+refused() { # label version file reason
+  publish "$2" "$3"
+  check
+  for _ in $(seq 60); do
+    adb logcat -d -s srsendd-update:V | grep -q "refused: $4" && break
+    sleep 2
+  done
+  adb logcat -d -s srsendd-update:V | grep -q "refused: $4" || fail "$1: no refusal ($4)"
+  [ "$(code_of)" = "$start" ] || fail "$1: the installed version changed"
+  echo "ok   $1 was refused ($4), versionCode still $start"
+}
+
+# Other signer: the right package and a newer code, signed with another key.
+refused "another signer" 0.1.1 "$C" OtherSigner
+# Another package: the debug build is a different application.
+refused "another package" 0.1.2 "$D" OtherPackage
+# Not what the release says: version 0.1.2 announced, an older APK delivered.
+refused "an older build" 0.1.2 "$A" 'Not\|Wrong'
+
+# The real update: same package, same key, newer.
+publish 0.1.1 "$B"
+check
+for _ in $(seq 90); do
+  [ "$(code_of)" != "$start" ] && break
+  sleep 2
+done
+now=$(code_of)
+[ "$now" != "$start" ] || fail "the update was not installed"
+want=$(( start + 100 ))
+[ "$now" = "$want" ] || fail "versionCode is $now, wanted $want"
+echo "ok   updated from $start to $now with no one touching the screen"
+# The app is still ours, with the same data folder and signer.
+adb shell dumpsys package "$pkg" | grep -q "installerPackageName=$pkg" && echo "ok   still installed by itself"
+adb shell "run-as $pkg ls files" > /dev/null && echo "ok   the app data is still there"
+echo "update test passed"

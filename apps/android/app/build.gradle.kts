@@ -75,6 +75,10 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // Only the update test (a throwaway key, never the release workflow) makes a
+            // release build debuggable, so that it can read a test endpoint. release-apk.sh
+            // refuses a debuggable APK unless it is told this is the test.
+            if (project.hasProperty("updateTest")) isDebuggable = true
             if (!keystore.isNullOrEmpty()) signingConfig = signingConfigs.getByName("release")
         }
     }

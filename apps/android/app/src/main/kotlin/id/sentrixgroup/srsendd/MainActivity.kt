@@ -50,7 +50,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handle(intent)
+        updateTest(intent)
         setContent { AppRoot(incoming) }
+    }
+
+    /** For the update test only: a debuggable build can be told to turn updates on and check at once. */
+    private fun updateTest(intent: Intent?) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (intent?.getBooleanExtra("srsendd.update_test", false) != true) return
+        Dist.updates?.let {
+            it.choose(this, true)
+            it.checkNow(this)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

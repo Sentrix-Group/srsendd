@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.util.Log
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
@@ -177,6 +178,7 @@ object Updater : SelfUpdate {
             )
             if (refusal != null) {
                 apk.delete()
+                Log.w("srsendd-update", "refused: $refusal")
                 error("refused: $refusal")
             }
             ready = apk
@@ -186,7 +188,8 @@ object Updater : SelfUpdate {
                 install(context, apk)
             }
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("srsendd-update", "failed: ${e.message}")
             state = UpdateState.Failed
             false
         }
