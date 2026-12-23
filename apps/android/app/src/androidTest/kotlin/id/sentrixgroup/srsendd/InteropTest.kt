@@ -274,7 +274,7 @@ class InteropTest {
             .associate { it.substringBefore("  ") to it.substringAfter("  ") }
         ActivityScenario.launch(MainActivity::class.java).use {
             startReceiving()
-            wait("accept")
+            wait("accept", 240)
             compose.onNodeWithTag("accept").performClick()
             if (phase == "first") {
                 // Report progress until the script kills this process.

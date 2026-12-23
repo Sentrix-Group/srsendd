@@ -12,7 +12,9 @@ import java.io.File
 /**
  * Where received files live. The core writes, renames and syncs into a folder
  * of the app's own storage (the staging folder), because the core needs a path
- * it can rename in. Finished files then go to Download/srsendd:
+ * it can rename in. Finished files then go to Download/srsendd. (The folder
+ * under Android/data cannot be renamed into Download: the emulator answers
+ * "Cross-device link", so the staging folder is Android/media on API 30+.)
  *
  * - On Android 11 and later, and when Download is on the same volume, they are
  *   moved there with a rename: no second copy, so the room needed is the size
@@ -32,9 +34,17 @@ object Storage {
     /** What the person reads as the folder. */
     const val SHOWN_FOLDER = "Download/srsendd"
 
-    fun staging(context: Context): File =
-        File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "srsendd")
+    /**
+     * Where the core writes. On Android 11 and later this is the app's media
+     * folder (Android/media/<app>): unlike Android/data it is on the same
+     * mount as Download, so a finished file can be renamed into Download
+     * instead of copied. Elsewhere it is the app's own external folder.
+     */
+    fun staging(context: Context): File {
+        val base = if (Build.VERSION.SDK_INT >= 30) context.externalMediaDirs.firstOrNull() else null
+        return File(base ?: context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "srsendd")
             .apply { mkdirs() }
+    }
 
     /** The core's resume state: it must survive the app being killed. */
     fun data(context: Context): File = File(context.filesDir, "resume").apply { mkdirs() }
