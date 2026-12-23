@@ -96,6 +96,9 @@
     <string name="publishing">Menyimpan ke Download…</string>
 
     <string name="close">Tutup</string>
+    <string name="continue_label">Lanjutkan</string>
+    <string name="stopped_title">Penerimaan dihentikan</string>
+    <string name="stopped_text">Pengirim masih menunggu sampai 5 menit. Lanjutkan dari bagian yang sudah ada, tanpa menempel link lagi.</string>
     <string name="try_again">Coba lagi</string>
     <string name="expired_title">Link sudah tidak berlaku</string>
     <string name="expired_text">Pengirim sudah menutup kirimannya. Minta link atau QR yang baru.</string>

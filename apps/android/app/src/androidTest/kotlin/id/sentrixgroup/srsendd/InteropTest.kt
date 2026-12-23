@@ -244,8 +244,14 @@ class InteropTest {
             compose.onNodeWithTag("stop").performClick()
             wait("confirm-cancel")
             compose.onNodeWithTag("confirm-cancel").performClick()
-            compose.waitUntil(30_000) { Transfers.current == null }
+            // The sender may still be waiting: the app offers to continue instead of going home.
+            wait("problem-title")
+            val session = Transfers.current!!
+            assertEquals(Native.STOPPED, session.failure)
+            assertTrue("it can be continued", session.continuable())
             assertEquals("no finished file", emptyList<File>(), staged())
+            compose.onNodeWithTag("problem-other").performClick()
+            compose.waitUntil(30_000) { Transfers.current == null }
         }
     }
 

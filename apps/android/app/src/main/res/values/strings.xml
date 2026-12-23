@@ -107,6 +107,9 @@
 
     <!-- Problems -->
     <string name="close">Close</string>
+    <string name="continue_label">Continue</string>
+    <string name="stopped_title">Receiving stopped</string>
+    <string name="stopped_text">The sender keeps waiting for up to 5 minutes. Continue from where it stopped, without pasting the link again.</string>
     <string name="try_again">Try again</string>
     <string name="expired_title">Link is no longer valid</string>
     <string name="expired_text">The sender closed the transfer. Ask for a new link or QR.</string>

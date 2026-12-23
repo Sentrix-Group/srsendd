@@ -1,7 +1,7 @@
 package id.sentrixgroup.srsendd
 
 /** The problem screens. */
-enum class Problem { Expired, Full, Declined, Camera, NotFound, Cancelled, Damaged, Failed, BadLink }
+enum class Problem { Stopped, Expired, Full, Declined, Camera, NotFound, Cancelled, Damaged, Failed, BadLink }
 
 /**
  * Maps what the core reported to a screen. The core's words are English and
@@ -32,3 +32,11 @@ fun problemFor(failure: Long, connected: Boolean, message: String?): Problem? {
         else -> Problem.Failed
     }
 }
+
+/** The screen for a failed [Session]: a receive the person stopped gets one that offers to continue. */
+fun problemKind(s: Session): Problem? =
+    if (!s.sending && s.accepted && s.failure == Native.STOPPED && !s.declinedHere) {
+        Problem.Stopped
+    } else {
+        problemFor(s.failure, s.connected, s.message)
+    }
