@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -80,5 +81,16 @@ class LostTest {
         // Back to normal when data flows again.
         session.apply(Native.PROGRESS, null, null, 2_000, 10_000)
         check(text(R.string.notification_no_answer) !in shown())
+    }
+
+    @Test
+    fun contactingTheSenderShowsNoPercentAndAdmitsItAfterAWhile() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { ContactingScreen({}, {}) }
+        compose.onNodeWithText(text(R.string.contacting_title)).assertExists()
+        compose.onNodeWithTag("progress").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy((SLOW_CONTACT_SECONDS + 1) * 1000L)
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.contacting_slow_title)).assertExists()
     }
 }

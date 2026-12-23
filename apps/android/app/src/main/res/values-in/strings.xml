@@ -194,4 +194,18 @@
     <string name="history_off_text">Riwayat tidak disimpan lagi. Mau hapus yang sudah ada? File tidak ikut terhapus.</string>
     <string name="history_off_keep">Simpan</string>
     <string name="licenses_title">Lisensi open source</string>
+    <string name="set_about">Tentang</string>
+    <string name="set_website">Situs web</string>
+    <string name="set_source">Kode sumber</string>
+    <string name="set_problem">Laporkan masalah</string>
+    <string name="made_by">Dibuat oleh Sentrix Group</string>
+    <string name="fact_time">Waktu</string>
+    <string name="fact_average">Kecepatan rata-rata</string>
+    <string name="time_taken_seconds">%1$d dtk</string>
+    <string name="time_taken_minutes">%1$d mnt %2$d dtk</string>
+    <string name="time_taken_hours">%1$d j %2$d mnt</string>
+    <string name="contacting_title">Menghubungi pengirim</string>
+    <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
+    <string name="contacting_slow_title">Belum ada jawaban</string>
+    <string name="contacting_slow_text">Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
 </resources>

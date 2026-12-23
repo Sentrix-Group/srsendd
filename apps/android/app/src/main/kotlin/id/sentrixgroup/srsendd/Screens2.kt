@@ -214,6 +214,30 @@ fun MovingScreen(
     }
 }
 
+/** The receiver is looking for the sender and nothing has been offered yet: no percent, no speed. */
+@Composable
+fun ContactingScreen(onBack: () -> Unit, onCancel: () -> Unit) {
+    var seconds by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1_000)
+            seconds++
+        }
+    }
+    val slow = seconds >= SLOW_CONTACT_SECONDS
+    Frame(
+        header = { SubHeader(stringResource(R.string.receive_title), onBack) },
+        footer = { OutlineButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth().testTag("stop")) },
+    ) {
+        Courier(Modifier.padding(top = 14.dp, bottom = 22.dp), moving = true)
+        H1(stringResource(if (slow) R.string.contacting_slow_title else R.string.contacting_title), Modifier.padding(bottom = 8.dp).testTag("contacting-title"))
+        T(stringResource(if (slow) R.string.contacting_slow_text else R.string.contacting_text), Modifier.testTag("contacting-text"), color = Colors.Body)
+    }
+}
+
+/** After this long without an answer the screen says the sender may be done or closed. */
+const val SLOW_CONTACT_SECONDS = 12
+
 @Composable
 fun LostScreen(
     percent: Int,

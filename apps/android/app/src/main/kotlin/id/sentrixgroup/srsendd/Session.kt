@@ -68,6 +68,12 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** When the transfer ended, in milliseconds. */
     var endedAt = 0L
 
+    /** When the first byte moved, for the time taken and the average speed. 0 until then. */
+    var dataStartedAt = 0L
+
+    /** How long the data took to move, from the first byte to the end, in milliseconds; 0 when unknown. */
+    fun tookMillis(): Long = if (dataStartedAt == 0L || endedAt <= dataStartedAt) 0 else endedAt - dataStartedAt
+
     /**
      * A receive that was stopped or lost after it began, while the sender is
      * still waiting: it keeps its place for [CONTINUE_WINDOW_MS], which is the
@@ -186,6 +192,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.PROGRESS -> {
                 phase = Phase.Running
                 reconnecting = 0
+                if (dataStartedAt == 0L) dataStartedAt = System.currentTimeMillis()
                 val now = SystemClock.elapsedRealtime()
                 if (sampleAt != 0L && now - sampleAt >= 500 && a >= sampleDone) {
                     speed = Format.smooth(speed, (a - sampleDone) * 1000.0 / (now - sampleAt))

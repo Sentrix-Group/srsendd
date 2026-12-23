@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.rule.GrantPermissionRule
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,17 +59,27 @@ class SettingsTest {
         compose.onNodeWithTag("tab-receive").assertIsDisplayed()
         compose.onNodeWithTag("tab-settings").assertIsDisplayed()
         openSettings()
-        compose.onNodeWithTag("version").assertIsDisplayed()
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
-        compose.onNodeWithTag("set-privacy").assertIsDisplayed()
-        compose.onNodeWithTag("set-licenses").assertIsDisplayed()
+        // The About group is below the fold on a small screen.
+        for (tag in listOf("about-title", "set-website", "set-source", "set-problem", "set-privacy", "set-licenses", "version", "made-by")) {
+            compose.onNodeWithTag(tag).assertExists()
+        }
+    }
+
+    @Test
+    fun theAppShowsOneVersionAndTheCredit() {
+        openSettings()
+        val version = compose.onNodeWithTag("version").performScrollTo().fetchSemanticsNode().config
+            .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("").orEmpty()
+        assertTrue("one version, no second one in brackets: $version", Regex("""\d+\.\d+\.\d+""").matches(version.trim()))
+        compose.onNodeWithTag("made-by").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun theLicenceListOpensAndHasTheRustCratesAndTheFont() {
         openSettings()
-        compose.onNodeWithTag("set-licenses").performClick()
+        compose.onNodeWithTag("set-licenses").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("licenses").assertExists()
         // By line: the file is large and an API 29 emulator's heap is 16 MB, which the

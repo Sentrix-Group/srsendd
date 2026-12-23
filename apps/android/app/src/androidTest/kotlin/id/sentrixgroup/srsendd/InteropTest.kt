@@ -53,7 +53,7 @@ class InteropTest {
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             // Say what the app was doing, so that a timeout is not a mystery. No ticket is printed.
             val s = Transfers.current
-            val state = if (s == null) "no transfer" else
+            val state = if (s == null) "no transfer (badLink=${Transfers.badLink}, tab=${compose.onAllNodes(androidx.compose.ui.test.hasTestTag("receive")).fetchSemanticsNodes().isNotEmpty()})" else
                 "phase=${s.phase} connected=${s.connected} reconnecting=${s.reconnecting} offer=${s.offer != null} done=${s.done} total=${s.total} failure=${s.failure} " +
                     "log=${s.log.joinToString(",") { it::class.simpleName.toString() }}"
             throw AssertionError("no \"$tag\" after $seconds s; the app: $state", e)

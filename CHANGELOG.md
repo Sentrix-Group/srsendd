@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android: the lost connection screen tells apart no network (opens the Wi-Fi settings), reconnecting, and the other device not answering, and every tap answers; the notification says the same. A receiver contacting the sender shows Contacting the sender, not Receiving 0 percent, and admits after 12 seconds that the sender may be done. The finished screen shows the route, the time taken and the average speed also when receiving. Settings has an About group (website, source code, report a problem, privacy, licences, one version) and Made by Sentrix Group with the group's symbol; values of Language and File location sit against their arrows.
 - `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
 - `srsendd-android`, a JNI bridge for the Android app, and `apps/android`, a first app (Kotlin and Jetpack Compose, debug builds) that sends and receives files, folders and text. CI builds the APK and tests it on emulators against the command line.
 - Project skeleton: workspace, crate stubs, documentation and CI.
