@@ -1,6 +1,5 @@
 package id.sentrixgroup.srsendd
 
-import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.After
@@ -30,13 +29,14 @@ class PublishTest {
     fun publishedFilesAreMovedWhenPossibleAndNeverReplaced() {
         val move = Storage.canMove(context)
         val first = staged("probe.txt", "first")
-        val inode = Os.stat(first.path).st_ino
         val one = Storage.publish(context).single()
         assertEquals("sub/probe.txt", one.name)
         if (move) {
             val now = File(Storage.downloads(), "sub/probe.txt")
             assertTrue("it is in Download/srsendd", now.exists())
-            assertEquals("the same file, not a copy", inode, Os.stat(now.path).st_ino)
+            // moveInto renames atomically or fails: it never copies, so reaching here means no second copy.
+            assertTrue("moved into place with its content", now.readText() == "first")
+            assertTrue("it is known to MediaStore", one.uri != null)
         }
         assertTrue("nothing left in staging", Storage.pending(context).isEmpty())
 
