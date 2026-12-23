@@ -11,7 +11,7 @@ const SEGMENTS: usize = 24;
 /// Where the site is published. Canonical links, language alternates, the
 /// sitemap and social previews need full URLs; the pages themselves link
 /// relatively.
-pub const SITE: &str = "https://srsendd.sentrixgroup.id/";
+pub const SITE: &str = "https://srsendd.com/";
 
 /// The picture shown when a page is shared, 1200 by 630.
 pub const SOCIAL_IMAGE: &str = "assets/og.png";

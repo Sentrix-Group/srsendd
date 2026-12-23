@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The website and the web app move to https://srsendd.com, and links the apps make look like `https://srsendd.com/r/#ticket`. The command line and the apps still read links from the old address, and Android still opens them. The relays and the ticket format are unchanged.
+
 ### Added
 
 - A small menu when `srsendd` starts with no arguments in a terminal (a double click on Windows): send (type or drag a file in), receive (paste a ticket), quit. The window waits for Enter after the result, also after an error. With no terminal, or with `--json`, nothing changes: the help text is printed as before.
