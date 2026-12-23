@@ -7,7 +7,7 @@ exclude = ["fuzz"]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.91"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/Sentrix-Group/srsendd"
 
 # Every dependency version lives here. Add one only when code uses it.
