@@ -12,7 +12,7 @@ says what checks it, so a row never claims more than that.
 | macOS (Apple silicon, Intel) | yes (release workflow) | CI tests on each push to `main` | No pull request runs them. |
 | Windows x86_64 | yes | CI on every pull request, end to end | Reserved names (`CON`, `NUL`), trailing dots and long paths are covered by `names.rs`. |
 | Android with Termux | yes (aarch64 build in the release workflow) | by hand on a phone, not in CI | Narrow terminals get a shorter progress bar. |
-| iPhone and iPad | no | no | A web receiver is planned; there is no app yet. |
+| iPhone and iPad | no | no | The web app runs in Safari (tested in WebKit only, see below); there is no iOS app yet. |
 
 There is no release yet. Install from source, see the README.
 

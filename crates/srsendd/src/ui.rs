@@ -228,6 +228,25 @@ impl Ui {
             Event::Ticket { ticket, summary } => self.offer(&summary, Some(&ticket)),
             // Answered by the caller, which shows it with [`Ui::offer`].
             Event::Offer { .. } => {}
+            Event::OtherDeviceTried => {
+                if self.json {
+                    self.json("other_device_tried", vec![]);
+                } else {
+                    let line = self.palette.warn(
+                        "Another device tried this transfer and was turned away. \
+                         Type f and Enter to free it for another device.",
+                    );
+                    self.out(&line);
+                }
+            }
+            Event::Released => {
+                if self.json {
+                    self.json("released", vec![]);
+                } else {
+                    let line = self.palette.warn("Freed. Waiting for any device again.");
+                    self.out(&line);
+                }
+            }
             Event::Connected => {
                 if !self.json && self.verbose {
                     self.out("Connected.");
@@ -402,6 +421,7 @@ impl Ui {
             Err(error) => {
                 let (word, code) = match &error {
                     Error::Declined | Error::Cancelled | Error::Stopped => ("CANCELLED", 3),
+                    Error::Busy | Error::Released => ("REFUSED", 5),
                     Error::Verify(_) => ("FAILED", 4),
                     Error::Failed(_) | Error::Lost(_) => ("FAILED", 1),
                 };
@@ -431,6 +451,10 @@ impl Ui {
                     }
                     (Error::Stopped, _) => Some("Tip: run it again while it waits."),
                     (Error::Failed(_), _) => Some("Tip: run with -v to see more."),
+                    (Error::Busy, _) => {
+                        Some("Tip: ask the sender to free it, or wait until it is done.")
+                    }
+                    (Error::Released, _) => Some("Tip: ask the sender for a new code."),
                     _ => None,
                 };
                 if let Some(tip) = tip {

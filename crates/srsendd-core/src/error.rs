@@ -16,6 +16,10 @@ pub enum Error {
     Failed(String),
     /// A lost or stalled connection: worth another attempt.
     Lost(String),
+    /// The sender is already sending to another device.
+    Busy,
+    /// The sender took the transfer back, to give it to another device.
+    Released,
 }
 
 impl std::fmt::Display for Error {
@@ -24,6 +28,8 @@ impl std::fmt::Display for Error {
             Self::Declined => f.write_str("the receiver declined"),
             Self::Cancelled => f.write_str("cancelled"),
             Self::Stopped => f.write_str("stopped"),
+            Self::Busy => f.write_str("the sender is already sending to another device"),
+            Self::Released => f.write_str("the sender gave this transfer to another device"),
             Self::Verify(m) => write!(f, "verification failed: {m}"),
             Self::Failed(m) => f.write_str(m),
             Self::Lost(m) => {
