@@ -41,6 +41,9 @@ object Prefs {
     fun languageOf(context: Context): String =
         context.applicationContext?.getSharedPreferences(FILE, Context.MODE_PRIVATE)?.getString(LANGUAGE, "").orEmpty()
 
+    /** The locale the system gave the process, to go back to when the setting follows the system. */
+    internal val systemLocale: Locale = Locale.getDefault()
+
     private const val FILE = "settings"
     private const val HISTORY = "history"
     private const val LANGUAGE = "language"
@@ -49,8 +52,14 @@ object Prefs {
 /** [context] in the language the person chose in Settings, or unchanged when it follows the system. */
 fun localized(context: Context): Context {
     val tag = Prefs.languageOf(context)
-    if (tag.isEmpty()) return context
+    if (tag.isEmpty()) {
+        Locale.setDefault(Prefs.systemLocale)
+        return context
+    }
+    val locale = Locale.forLanguageTag(tag)
+    // Sizes, dates and numbers follow the chosen language too, not only the texts.
+    Locale.setDefault(locale)
     val config = Configuration(context.resources.configuration)
-    config.setLocale(Locale.forLanguageTag(tag))
+    config.setLocale(locale)
     return context.createConfigurationContext(config)
 }
