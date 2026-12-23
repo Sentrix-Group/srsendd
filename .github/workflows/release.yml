@@ -34,22 +34,41 @@ permissions:
   contents: read
 
 jobs:
+  # The list of builds is made first, because a job level `if` cannot read the
+  # matrix. A macOS runner that is not asked for is left out here, and said so
+  # at the end.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.make.outputs.matrix }}
+    steps:
+      - id: make
+        env:
+          MACOS: ${{ inputs.macos }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          include = [
+              # Linux: static, with no libc to match on the other side.
+              {"target": "x86_64-unknown-linux-musl", "os": "ubuntu-22.04", "musl": True, "run": True},
+              {"target": "aarch64-unknown-linux-musl", "os": "ubuntu-22.04-arm", "musl": True, "run": True},
+              {"target": "aarch64-apple-darwin", "os": "macos-latest", "musl": False, "run": True},
+              {"target": "x86_64-apple-darwin", "os": "macos-latest", "musl": False, "run": False},
+              {"target": "x86_64-pc-windows-msvc", "os": "windows-latest", "musl": False, "run": True},
+              # Android, for Termux: needs a device to run, so it is only built.
+              {"target": "aarch64-linux-android", "os": "ubuntu-latest", "musl": False, "run": False},
+          ]
+          if os.environ["MACOS"] != "true":
+              include = [i for i in include if not i["os"].startswith("macos")]
+          print("matrix=" + json.dumps({"include": include}))
+          PY
+
   build:
     name: build (${{ matrix.target }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # Linux: static, with no libc to match on the other side.
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-22.04, musl: true, run: true }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-22.04-arm, musl: true, run: true }
-          - { target: aarch64-apple-darwin, os: macos-latest, run: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, run: false }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest, run: true }
-          # Android, for Termux: needs a device to run, so it is only built.
-          - { target: aarch64-linux-android, os: ubuntu-latest, run: false }
-    # A macOS runner that is not asked for is left out, and said so at the end.
-    if: ${{ !startsWith(matrix.os, 'macos') || inputs.macos }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
