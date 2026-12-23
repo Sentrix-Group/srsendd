@@ -1,0 +1,7 @@
+title = "Open source licences"
+description = "The third party software in the srsendd website and web app, with its licences."
+intro = [
+  "srsendd is MIT licensed. This page lists the open source crates and fonts that are inside the WebAssembly files and the fonts this website and the web app download to your browser, with the licence text that each one ships.",
+  "The licence texts are shown as their authors wrote them, in English, and are not translated.",
+]
+back = "Back to srsendd"

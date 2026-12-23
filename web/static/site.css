@@ -351,3 +351,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .prose h2 { font-size: var(--sx-text-2xl); margin-top: var(--sx-space-10); }
 .prose p, .prose ul { margin-top: var(--sx-space-3); }
 .prose ul { padding-left: 1.25rem; list-style: disc; }
+
+/* The licence list: long, plain, wrapped, and focusable so it can be scrolled by keyboard. */
+.licenses { margin-top: var(--sx-space-6); padding: var(--sx-space-4); border: 1px solid var(--line, currentColor); border-radius: 4px; font-family: var(--sx-font-mono, monospace); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; overflow: auto; }

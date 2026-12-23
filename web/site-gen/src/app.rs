@@ -141,7 +141,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <div class="dither" aria-hidden="true"></div>
 <div id="screen" tabindex="-1"><noscript>{noscript}</noscript></div>
 </section>
-<p class="foot">{note}</p>
+<p class="foot">{note} <a href="{root}{dir}licenses/">{licenses}</a></p>
 </div>
 <script type="application/json" id="strings">{json}</script>
 <script type="application/json" id="relays">{relays}</script>
@@ -169,6 +169,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         relays = relays_json(),
         noscript = esc(&p.noscript),
         note = esc(&p.note),
+        licenses = esc(&p.licenses),
         json = strings(app),
     )
 }
