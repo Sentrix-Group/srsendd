@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The web receiver offers Download all as one zip when it holds more than one file in the browser's private storage. The zip keeps the folders, stores the files without compressing them, and is written piece by piece from the stored files, so its memory use does not grow with the transfer. Single downloads stay. Checked against Python's zipfile, over 4 GiB and with 70000 entries, and through the real page in Chromium and Firefox.
 - A small menu when `srsendd` starts with no arguments in a terminal (a double click on Windows): send (type or drag a file in), receive (paste a ticket), quit. The window waits for Enter after the result, also after an error. With no terminal, or with `--json`, nothing changes: the help text is printed as before.
 - `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
 - `srsendd-android`, a JNI bridge for the Android app, and `apps/android`, a first app (Kotlin and Jetpack Compose, debug builds) that sends and receives files, folders and text. CI builds the APK and tests it on emulators against the command line.
