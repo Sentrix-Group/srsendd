@@ -95,6 +95,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     var publishing by mutableStateOf(false)
     var published by mutableStateOf<List<android.net.Uri>>(emptyList())
 
+    /** Their names below Download/srsendd, also for files whose URI is not known. */
+    var publishedNames by mutableStateOf<List<String>>(emptyList())
+
     /** Finished files, as the core names them (relative to the folder it received into). */
     val received = mutableStateListOf<String>()
     val log = mutableStateListOf<Entry>()

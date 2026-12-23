@@ -134,4 +134,11 @@
     <string name="notification_open">Buka</string>
     <string name="notification_cancel">Batalkan</string>
     <string name="notification_timeout">Dihentikan Android setelah transfer panjang. Yang sudah masuk tetap tersimpan.</string>
+    <string name="busy_toast">Masih ada transfer yang berjalan. Selesaikan atau batalkan dulu.</string>
+    <string name="unreadable_title">Sebagian file tidak bisa dibaca</string>
+    <string name="unreadable_text">File ini tidak ikut dikirim:</string>
+    <string name="unreadable_more">dan %d lagi</string>
+    <string name="unreadable_go">Lanjut tanpa file ini</string>
+    <string name="unreadable_none_title">Tidak ada file yang bisa dibaca</string>
+    <string name="unreadable_none_text">File mungkin sudah dipindah atau dihapus, atau aplikasi sumbernya tidak mengizinkan. Ini yang gagal:</string>
 </resources>

@@ -343,3 +343,30 @@ fun CancelDialog(percent: Int, onKeep: () -> Unit, onStop: () -> Unit) {
         }
     }
 }
+
+/** Which files cannot be read, before anything is offered. [canGo] is false when nothing could be read. */
+@Composable
+fun UnreadableDialog(names: List<String>, canGo: Boolean, onGo: () -> Unit, onDrop: () -> Unit) {
+    Dialog(onDismissRequest = onDrop, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(if (canGo) R.string.unreadable_title else R.string.unreadable_none_title), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(
+                stringResource(if (canGo) R.string.unreadable_text else R.string.unreadable_none_text),
+                Modifier.padding(top = 8.dp, bottom = 10.dp),
+                color = Colors.Body,
+            )
+            names.take(5).forEach { T(Format.safe(it), Modifier.padding(bottom = 2.dp), color = Colors.Orange) }
+            if (names.size > 5) T(stringResource(R.string.unreadable_more, names.size - 5), color = Colors.Body)
+            Spacer(Modifier.height(20.dp))
+            if (canGo) PrimaryButton(stringResource(R.string.unreadable_go), onGo, Modifier.padding(bottom = 10.dp).testTag("unreadable-go"))
+            OutlineButton(
+                stringResource(if (canGo) R.string.cancel else R.string.close),
+                onDrop,
+                Modifier.fillMaxWidth().testTag("unreadable-drop"),
+                color = if (canGo) Colors.Orange else Colors.Text,
+            )
+        }
+    }
+}
