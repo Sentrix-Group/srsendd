@@ -3,8 +3,10 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use site_gen::render::{Lang, page, privacy};
-use site_gen::{ASSETS, app, art, generate, load, load_app, load_privacy, web_dir};
+use site_gen::render::{Lang, licenses, page, privacy};
+use site_gen::{
+    ASSETS, app, art, generate, licence_texts, load, load_app, load_licenses, load_privacy, web_dir,
+};
 
 fn keys(value: &toml::Value, prefix: &str, out: &mut BTreeSet<String>) {
     match value {
@@ -286,10 +288,12 @@ fn the_sitemap_lists_every_page_and_robots_points_to_it() {
         "https://srsendd.sentrixgroup.id/id/privacy/",
         "https://srsendd.sentrixgroup.id/app/",
         "https://srsendd.sentrixgroup.id/id/app/",
+        "https://srsendd.sentrixgroup.id/licenses/",
+        "https://srsendd.sentrixgroup.id/id/licenses/",
     ] {
         assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
     }
-    assert_eq!(sitemap.matches("<url>").count(), 6);
+    assert_eq!(sitemap.matches("<url>").count(), 8);
     assert!(sitemap.contains("hreflang=\"x-default\""));
     let robots = site_gen::robots();
     assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));
@@ -417,4 +421,68 @@ fn the_logo_files_match_the_logo_in_art_rs() {
             "{path} differs from LOGO: run `cargo run -p site-gen -- brand`"
         );
     }
+}
+
+/// The list is shown as written: not run through the text checks of the other
+/// pages (the licence texts say "phase", use dashes and name other sites).
+#[test]
+fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
+    let texts = licence_texts().unwrap();
+    // What the wasm build really contains, with the licence texts in their own words.
+    for needle in [
+        "iroh 1.",
+        "Apache License",
+        "Permission is hereby granted",
+        "SIL OPEN FONT LICENSE",
+        "JetBrains Mono (font)",
+    ] {
+        assert!(texts.contains(needle), "{needle}");
+    }
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let notes = load_licenses(l).unwrap();
+        let html = licenses(l, &c, &notes, &texts);
+        assert!(
+            html.contains(&format!("<h1>{}</h1>", notes.title)),
+            "{html:.200}"
+        );
+        assert!(html.contains("<pre class=\"licenses\" lang=\"en\" tabindex=\"0\">"));
+        assert!(html.contains("Apache License"));
+        // Linked from the footer of the home page and of the privacy page, and from the app.
+        let home = page(l, &c);
+        assert!(
+            home.contains(&format!("licenses/\">{}</a>", c.footer.licenses)),
+            "{} home",
+            l.code()
+        );
+        let privacy_page = privacy(l, &c, &load_privacy(l).unwrap());
+        assert!(privacy_page.contains(&format!("licenses/\">{}</a>", c.footer.licenses)));
+        let app_copy = load_app(l).unwrap();
+        for route in app::ROUTES {
+            let html = app::page(l, &app_copy, route);
+            assert!(
+                html.contains(&format!("licenses/\">{}</a>", app_copy.page.licenses)),
+                "{route}"
+            );
+        }
+        // The words around the list carry no dash that reads as machine text.
+        for line in notes
+            .intro
+            .iter()
+            .chain([&notes.title, &notes.description, &notes.back])
+        {
+            assert!(
+                !line.contains('\u{2014}') && !line.contains('\u{2013}'),
+                "{line}"
+            );
+            assert!(!line.to_lowercase().contains("phase"));
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("site-licences-{}", std::process::id()));
+    generate(&dir).unwrap();
+    for sub in ["licenses/index.html", "id/licenses/index.html"] {
+        assert!(dir.join(sub).exists(), "{sub}");
+    }
+    let sitemap = site_gen::sitemap();
+    assert!(sitemap.contains("/licenses/") && sitemap.contains("/id/licenses/"));
 }

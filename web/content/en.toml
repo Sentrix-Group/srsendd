@@ -160,6 +160,7 @@ button = "Star on GitHub"
 
 [footer]
 privacy = "Privacy"
+licenses = "Open source licences"
 line = "© 2026 Sentrix Group"
 group = "Sentrix Group, operated by PT Sentrix Teknologi Digital"
 github = "GitHub"

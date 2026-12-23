@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--no-mdns` and `--no-port-mapping` turn off local network discovery and the
   request to the router.
 - Fuzzing of tickets, and a weekly longer run of every fuzz target.
+- Third party licences: every release archive holds `THIRD-PARTY-LICENSES.txt` for the crates of that
+  build, and the website has a licences page (English and Indonesian) for the crates and fonts of the
+  WebAssembly build, linked from the footer and the web app. CI fails when a list is out of date.
 - `release` workflow, by hand only: static Linux, macOS, Windows and Android
   binaries with `SHA256SUMS` and build attestations. Nothing is published.
 - `deploy/relay/`: how to run your own relay.

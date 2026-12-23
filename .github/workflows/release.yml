@@ -84,6 +84,13 @@ jobs:
           ext=""
           case "$TARGET" in *windows*) ext=".exe" ;; esac
           cp "target/$TARGET/release/srsendd$ext" LICENSE README.md package/
+          # The licences of the crates in this very binary. The crate list must be the
+          # committed one, so that a changed dependency cannot ship unlisted.
+          py=$(command -v python3 || command -v python)
+          "$py" apps/android/scripts/licenses.py crates --target "$TARGET" --out "$RUNNER_TEMP/crates.txt"
+          diff -u "licenses/cli-$TARGET.crates" "$RUNNER_TEMP/crates.txt" \
+            || { echo "::error::licenses/cli-$TARGET.crates is out of date: run licenses.py regenerate"; exit 1; }
+          "$py" apps/android/scripts/licenses.py cli --target "$TARGET" --out package/THIRD-PARTY-LICENSES.txt
           case "$TARGET" in
             *windows*) (cd package && 7z a "../dist/srsendd-$TARGET.zip" . > /dev/null) ;;
             *) tar -czf "dist/srsendd-$TARGET.tar.gz" -C package . ;;

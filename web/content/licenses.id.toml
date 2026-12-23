@@ -1,0 +1,7 @@
+title = "Lisensi open source"
+description = "Perangkat lunak pihak ketiga di situs dan aplikasi web srsendd, beserta lisensinya."
+intro = [
+  "srsendd berlisensi MIT. Halaman ini mendaftar crate dan font open source yang ada di dalam berkas WebAssembly serta font yang diunduh situs dan aplikasi web ini ke peramban Anda, lengkap dengan teks lisensi yang disertakan masing-masing.",
+  "Teks lisensi ditampilkan seperti yang ditulis penciptanya, dalam bahasa Inggris, dan tidak diterjemahkan.",
+]
+back = "Kembali ke srsendd"

@@ -14,6 +14,7 @@ store = "Store files"
 receive = "Receive files"
 ssh = "SSH"
 soon = "soon"
+licenses = "Open source licences"
 noscript = "This page needs JavaScript and WebAssembly to receive files."
 
 [msg]

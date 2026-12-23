@@ -1,7 +1,7 @@
 //! The page template, shared by every language.
 
 use crate::art::{self, Icon};
-use crate::content::{Content, Privacy};
+use crate::content::{Content, Licenses, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 
@@ -503,6 +503,7 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
 <a href="{REPO}">{github}</a>
 <span class="bright">{license}</span>
 <a href="{root}{dir}privacy/">{privacy}</a>
+<a href="{root}{dir}licenses/">{licenses}</a>
 <div class="switch" role="group" aria-label="{theme}" data-theme-switch hidden>{themes}</div>
 </div>
 </footer>
@@ -513,6 +514,7 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
         root = root,
         dir = lang.dir(),
         privacy = esc(&f.privacy),
+        licenses = esc(&f.licenses),
         line = esc(&f.line),
         github = esc(&f.github),
         license = esc(&f.license),
@@ -618,6 +620,56 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
         intro = esc(&p.intro),
         contact = esc(&p.contact),
         back = esc(&p.back),
+        footer = footer(&root, lang, c),
+    )
+}
+
+/// Renders the page of third party licences of one language. The notice around
+/// the list is translated; the licence texts below it are not.
+pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
+    let root = format!("../{}", lang.root());
+    let other = lang.other();
+    let intro: String = l
+        .intro
+        .iter()
+        .map(|t| format!("<p>{}</p>\n", esc(t)))
+        .collect();
+    format!(
+        r##"<!doctype html>
+<html lang="{code}">
+{head}
+<body>
+<a class="skip" href="#main">{skip}</a>
+<header class="header wide">
+<a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
+<a class="pill pill-line pill-lang" href="{root}{other_dir}licenses/" hreflang="{other_code}" aria-label="{upper}, {language}">{upper}</a>
+</header>
+<main id="main" class="wide prose">
+<h1>{title}</h1>
+{intro}<p><a href="{root}{dir}">{back}</a></p>
+<pre class="licenses" lang="en" tabindex="0">{texts}</pre>
+</main>
+{footer}</body>
+</html>
+"##,
+        code = lang.code(),
+        head = head(
+            lang,
+            &root,
+            "licenses/",
+            &format!("{} · srsendd", l.title),
+            &l.description
+        ),
+        skip = esc(&c.nav.skip),
+        dir = lang.dir(),
+        logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
+        other_dir = other.dir(),
+        other_code = other.code(),
+        upper = lang.code().to_uppercase(),
+        language = esc(&c.nav.language),
+        title = esc(&l.title),
+        back = esc(&l.back),
+        texts = esc(texts),
         footer = footer(&root, lang, c),
     )
 }

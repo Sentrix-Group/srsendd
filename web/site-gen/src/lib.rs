@@ -11,7 +11,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use content::{App, Content, Privacy};
+use content::{App, Content, Licenses, Privacy};
 use render::Lang;
 
 /// The `web/` directory of this repository.
@@ -83,6 +83,22 @@ pub fn load_privacy(lang: Lang) -> Result<Privacy, Box<dyn Error>> {
     Ok(toml::from_str(&fs::read_to_string(path)?)?)
 }
 
+/// Loads the words around the licence list of one language.
+pub fn load_licenses(lang: Lang) -> Result<Licenses, Box<dyn Error>> {
+    let path = web_dir()
+        .join("content")
+        .join(format!("licenses.{}.toml", lang.code()));
+    Ok(toml::from_str(&fs::read_to_string(path)?)?)
+}
+
+/// The licence list itself, written by `apps/android/scripts/licenses.py web`.
+/// Its texts stay in the language they were written in.
+pub fn licence_texts() -> Result<String, Box<dyn Error>> {
+    Ok(fs::read_to_string(
+        web_dir().join("content/third-party-licenses.txt"),
+    )?)
+}
+
 /// Writes the pages, pictures and static files into `out`.
 pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
     for lang in Lang::ALL {
@@ -101,6 +117,9 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
         fs::create_dir_all(dir.join("privacy"))?;
         let privacy = render::privacy(lang, &content, &load_privacy(lang)?);
         fs::write(dir.join("privacy/index.html"), privacy)?;
+        fs::create_dir_all(dir.join("licenses"))?;
+        let licences = render::licenses(lang, &content, &load_licenses(lang)?, &licence_texts()?);
+        fs::write(dir.join("licenses/index.html"), licences)?;
     }
     fs::create_dir_all(out.join("assets/fonts"))?;
     for (name, bytes) in art::files()? {
@@ -129,7 +148,7 @@ pub fn sitemap() -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
     );
-    for sub in ["", "app/", "privacy/"] {
+    for sub in ["", "app/", "privacy/", "licenses/"] {
         for lang in Lang::ALL {
             xml.push_str(&format!(
                 "<url>\n<loc>{}{}{sub}</loc>\n",
