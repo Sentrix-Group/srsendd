@@ -28,7 +28,7 @@ def run(*args):
 
 def shipped():
     out = run("cargo", "tree", "-p", "srsendd-android", "-e", "normal", "--target", TARGET,
-              "--prefix", "none", "--format", "{p}", "--offline")
+              "--prefix", "none", "--format", "{p}")
     names = set()
     for line in out.splitlines():
         parts = line.split()
@@ -51,7 +51,7 @@ def texts(directory):
 
 def main():
     wanted = shipped()
-    meta = json.loads(run("cargo", "metadata", "--format-version", "1", "--offline", "--filter-platform", TARGET))
+    meta = json.loads(run("cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET))
     groups = {}
     lone = []
     for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
