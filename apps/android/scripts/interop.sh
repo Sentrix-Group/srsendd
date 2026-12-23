@@ -24,7 +24,7 @@ cleanup() {
 trap cleanup EXIT
 
 # What went wrong on the phone, when it did. The app never logs a ticket.
-phone_log() { adb logcat -d 2>/dev/null | grep -iE 'srsendd|FATAL|ANR in|ActivityTaskManager|AndroidRuntime|MediaProvider.*(denied|Denied)|SecurityException' | tail -n 80 || true; }
+phone_log() { adb logcat -d 2>/dev/null | grep -v 'GC freed' | grep -iE 'srsendd|FATAL|ANR in|ActivityTaskManager|AndroidRuntime|MediaProvider.*(denied|Denied)|SecurityException' | tail -n 80 || true; }
 
 ticket_of() { grep -o '"ticket":"[^"]*"' "$1" | head -n1 | cut -d'"' -f4; }
 
@@ -116,8 +116,18 @@ expect_of() { # expect_of <dir> -> hash  name lines
 }
 flag() { adb shell "touch /data/local/tmp/srsendd-$1 && chmod 644 /data/local/tmp/srsendd-$1"; }
 unflag() { adb shell rm -f "/data/local/tmp/srsendd-$1" /data/local/tmp/srsendd-ticket /data/local/tmp/srsendd-expect /data/local/tmp/srsendd-phase; }
+# What every CLI sender in this run said, with the tickets taken out, so that a
+# failed check shows both sides.
+cli_log() {
+  local f
+  for f in "$work"/*.jsonl "$work"/*.err; do
+    [ -s "$f" ] || continue
+    echo "--- the CLI side: $(basename "$f")"
+    sed 's/"ticket":"[^"]*"/"ticket":"<removed>"/g' "$f" | tail -n 60
+  done
+}
 check() { # check <label> <test> <out>
-  passed "$3" || { cat "$3"; phone_log; echo "FAIL: $1"; exit 1; }
+  passed "$3" || { cat "$3"; cli_log; phone_log; echo "FAIL: $1"; exit 1; }
   echo "PASS: $1"
 }
 
@@ -186,6 +196,7 @@ sleep 3
 adb shell "echo second > /data/local/tmp/srsendd-phase"
 instrument aTransferResumesAfterTheAppIsKilled "$work/resume2.out"
 unflag resume
+passed "$work/resume2.out" || { echo "--- the first run of the app (killed)"; cat "$work/resume1.out"; }
 check "resumed after the app was killed, hashes match" x "$work/resume2.out"
 echo "resumed from $(adb shell run-as "$pkg" cat files/out/resumed-from | tr -d '\r') bytes"
 kill "$CLI_PID" 2>/dev/null || true
