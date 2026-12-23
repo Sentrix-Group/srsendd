@@ -125,10 +125,8 @@ class PixelsTest {
             val path = android.graphics.Path().apply { addRoundRect(0f, 0f, size.toFloat(), size.toFloat(), radius, radius, android.graphics.Path.Direction.CW) }
             canvas.save()
             canvas.clipPath(path)
-            // The adaptive icon draws 108 dp with the outer 18 dp cut off by the mask; scale so the visible 72 dp fill the picture.
-            val full = size * 108 / 72
-            val off = -(full - size) / 2
-            icon.setBounds(off, off, off + full, off + full)
+            // An adaptive icon is drawn into the visible 72 dp; its layers reach 18 dp beyond that on each side.
+            icon.setBounds(0, 0, size, size)
             icon.draw(canvas)
             canvas.restore()
             java.io.FileOutputStream(java.io.File(dir, "launcher-$name.png")).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
