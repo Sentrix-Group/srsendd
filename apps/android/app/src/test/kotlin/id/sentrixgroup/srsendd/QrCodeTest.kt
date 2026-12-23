@@ -20,7 +20,7 @@ class QrCodeTest {
 
     @Test
     fun aLinkSurvivesDrawingAndReading() {
-        val link = "https://srsendd.sentrixgroup.id/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(8)
+        val link = "https://srsendd.com/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(8)
         val (pixels, w, h) = frame(QrCode.modules(link), 4)
         assertEquals(link, QrCode.decode(pixels, w, h))
         assertEquals(link, Transfers.link(Transfers.ticketIn(QrCode.decode(pixels, w, h)!!)!!))

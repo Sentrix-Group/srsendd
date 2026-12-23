@@ -16,7 +16,7 @@ tables! {
     App { meta: Meta, page: AppPage, msg: std::collections::BTreeMap<String, String> }
     AppPage {
         skip: String, title: String, back: String, language: String, tabs_label: String,
-        note: String, licenses: String, send: String, store: String, receive: String, ssh: String, soon: String,
+        note: String, licenses: String, made_by: String, send: String, store: String, receive: String, ssh: String, soon: String,
         noscript: String,
     }
     Privacy {
@@ -35,8 +35,8 @@ tables! {
         language: String, star: String, github: String, menu: String,
     }
     Hero {
-        title_before: String, title_after: String, lead: String, soon: String, how: String,
-        status: String, strip: String,
+        title_before: String, title_after: String, lead: String, soon: String, app: String, note: String, how: String,
+        strip: String,
     }
     Card {
         label: String, incoming: String, receiving: String, received: String, path: String,

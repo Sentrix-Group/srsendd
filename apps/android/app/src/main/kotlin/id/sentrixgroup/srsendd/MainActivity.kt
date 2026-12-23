@@ -499,7 +499,7 @@ private fun AppRoot(incoming: String) {
                 onPrivacy = { openLink(context, privacyUrl(context)) },
                 onLicenses = { page = Page.Licenses },
                 onTab = ::goTab,
-                onWebsite = { openLink(context, "https://srsendd.sentrixgroup.id/" + if (isIndonesian(context)) "id/" else "") },
+                onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
                 onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
                 onProblem = { openLink(context, "https://github.com/Sentrix-Group/srsendd/issues") },
                 onMadeBy = { openLink(context, "https://sentrixgroup.id") },
@@ -661,7 +661,7 @@ private fun isIndonesian(context: Context): Boolean =
     context.resources.configuration.locales[0].language.let { it == "in" || it == "id" }
 
 private fun privacyUrl(context: Context): String =
-    "https://srsendd.sentrixgroup.id/" + (if (isIndonesian(context)) "id/" else "") + "privacy/"
+    "https://srsendd.com/" + (if (isIndonesian(context)) "id/" else "") + "privacy/"
 
 private fun openLink(context: Context, url: String) {
     try {

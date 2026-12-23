@@ -51,7 +51,7 @@ class ScreensTest {
             TopEntry("IMG_2045.jpg", false, 1, 4_300_000),
         ),
     )
-    private val link = "https://srsendd.sentrixgroup.id/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(6)
+    private val link = "https://srsendd.com/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(6)
 
     private val clipped = ArrayList<String>()
 
