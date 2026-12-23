@@ -28,9 +28,13 @@ class SettingsTest {
     @Before
     fun clean() {
         compose.runOnUiThread {
+            // The earlier tests of this process may have left a transfer on the screen.
+            Transfers.clear()
+            Transfers.clearPicks()
             History.clear()
             Prefs.chooseHistory(true)
         }
+        compose.waitForIdle()
     }
 
     @After

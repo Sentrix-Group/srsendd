@@ -15,6 +15,8 @@ trap 'rm -f "$log"' EXIT
 adb shell run-as "$pkg" rm -rf files/out/screens || true
 adb shell am instrument -w "$runner" >"$log" 2>&1 || true
 cat "$log" | grep -vE '^INSTRUMENTATION_(STATUS|STATUS_CODE)' | tail -n 40
+# Every failure by name, not only the last ones.
+grep -E -A3 '^[0-9]+\) ' "$log" | head -n 120 || true
 mkdir -p "$out"
 adb exec-out run-as "$pkg" tar -c -C files/out/screens . | tar -x -C "$out" || true
 adb shell run-as "$pkg" cat files/out/directwrite.txt 2>/dev/null | tr -d '\r' || true
