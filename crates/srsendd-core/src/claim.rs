@@ -30,24 +30,28 @@ fn file(data: &Path, out: &Path, sender: &[u8]) -> PathBuf {
     data.join("claims").join(name)
 }
 
-/// The token for this sender and output folder: read from disk, or made and
-/// written first. Written before anything is asked of the sender, so a receiver
-/// that is killed at once comes back as itself.
-pub(crate) fn load_or_create(data: &Path, out: &Path, sender: &[u8]) -> Result<Token, Error> {
-    let path = file(data, out, sender);
-    if let Ok(bytes) = std::fs::read(&path)
+/// The token for this sender and output folder: read from disk if an earlier run
+/// of this transfer kept one, otherwise a new one. Nothing is written here.
+pub(crate) fn load_or_new(data: &Path, out: &Path, sender: &[u8]) -> Token {
+    if let Ok(bytes) = std::fs::read(file(data, out, sender))
         && let Ok(token) = Token::try_from(bytes.as_slice())
     {
-        return Ok(token);
+        return token;
     }
     let mut token = Token::default();
     token.copy_from_slice(&iroh::SecretKey::generate().to_bytes()[..CLAIM_LEN]);
+    token
+}
+
+/// Keeps the token on disk, written whole under another name and then moved:
+/// never half a token. Called when the offer is accepted, before the sender is told.
+pub(crate) fn save(data: &Path, out: &Path, sender: &[u8], token: &Token) -> Result<(), Error> {
+    let path = file(data, out, sender);
     std::fs::create_dir_all(path.parent().unwrap_or(data)).map_err(|e| failed("claim", e))?;
-    // Written whole under another name, then moved: never half a token.
     let partial = path.with_extension("tmp");
     std::fs::write(&partial, token).map_err(|e| failed("claim", e))?;
     std::fs::rename(&partial, &path).map_err(|e| failed("claim", e))?;
-    Ok(token)
+    Ok(())
 }
 
 /// The transfer is over, declined or refused: the next one starts with a new token.
@@ -308,26 +312,32 @@ mod tests {
     }
 
     #[test]
-    fn the_token_is_kept_on_disk_until_it_is_forgotten() {
+    fn the_token_is_kept_on_disk_once_saved_until_it_is_forgotten() {
         let dir = std::env::temp_dir().join(format!("srsendd-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let out = dir.join("out");
-        let first = load_or_create(&dir, &out, b"sender").unwrap();
+        let first = load_or_new(&dir, &out, b"sender");
+        assert!(!dir.exists(), "asking for a token writes nothing");
+        assert_ne!(
+            load_or_new(&dir, &out, b"sender"),
+            first,
+            "unsaved, it is new each time"
+        );
+        save(&dir, &out, b"sender", &first).unwrap();
         assert_eq!(
-            load_or_create(&dir, &out, b"sender").unwrap(),
+            load_or_new(&dir, &out, b"sender"),
             first,
             "a restart keeps it"
         );
-        assert_ne!(load_or_create(&dir, &out, b"other sender").unwrap(), first);
-        assert_ne!(
-            load_or_create(&dir, &dir.join("elsewhere"), b"sender").unwrap(),
-            first
-        );
+        assert_ne!(load_or_new(&dir, &out, b"other sender"), first);
+        assert_ne!(load_or_new(&dir, &dir.join("elsewhere"), b"sender"), first);
         forget(&dir, &out, b"sender");
         assert_ne!(
-            load_or_create(&dir, &out, b"sender").unwrap(),
+            load_or_new(&dir, &out, b"sender"),
             first,
             "a new transfer, a new token"
         );
+        assert!(!dir.exists(), "forgetting leaves no folder behind");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

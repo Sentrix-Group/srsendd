@@ -86,10 +86,12 @@ pub(crate) async fn receive_on(
     mut stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
     let addr = crate::ticket::decode(&config.ticket)?;
-    // Written before anything is asked of the sender: stopped or killed at once,
-    // this receiver comes back as itself and is not locked out.
+    // The token of an earlier run of this transfer, or a new one. It is written to
+    // disk when the offer is accepted, before the sender is told: nothing is written
+    // while the question is open, and a receiver that is killed after accepting comes
+    // back as itself and is not locked out.
     let sender = addr.id.as_bytes().to_vec();
-    let token = claim::load_or_create(&config.data, &config.out, &sender)?;
+    let token = claim::load_or_new(&config.data, &config.out, &sender);
     let ep = endpoint::bind(&relays, false, None).await?;
     let _follow = endpoint::follow(&ep, config.changes.as_ref());
     let relayed = relays.relayed();
@@ -132,6 +134,7 @@ pub(crate) async fn receive_on(
                 &moved,
                 &mut cancel,
                 token,
+                &sender,
             )
             .await
             .map_err(|e| wire::explain(&conn, e));
@@ -367,6 +370,7 @@ async fn session(
     moved: &AtomicU64,
     stop: &mut watch::Receiver<bool>,
     token: claim::Token,
+    sender: &[u8],
 ) -> Result<Done, Error> {
     // Nothing is written to disk before this returns, so it can be dropped.
     let (mut tx, offer, reports) = tokio::select! {
@@ -374,6 +378,8 @@ async fn session(
         () = wait_stop(stop) => return Err(Error::Stopped),
         r = agree(conn, events, accepted, token) => r?,
     };
+    // Accepted: the token is kept before the sender hears it.
+    claim::save(&config.data, &config.out, sender, &token)?;
     receive_accepted(conn, &mut tx, offer, reports, config, events, moved, stop).await
 }
 
