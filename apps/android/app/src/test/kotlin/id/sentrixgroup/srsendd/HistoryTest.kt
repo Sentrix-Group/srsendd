@@ -1,0 +1,149 @@
+package id.sentrixgroup.srsendd
+
+import java.io.File
+import java.nio.file.Files
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class HistoryTest {
+    private lateinit var dir: File
+    private lateinit var file: File
+    private var now = 1_000_000L
+    private var on = true
+
+    @Before
+    fun setUp() {
+        dir = Files.createTempDirectory("srsendd-history").toFile()
+        file = File(dir, "history.bin")
+        History.clock = { now++ }
+        History.enabled = { on }
+        on = true
+        History.use(file)
+        History.clear()
+    }
+
+    @After
+    fun tearDown() {
+        History.enabled = { Prefs.keepHistory }
+        dir.deleteRecursively()
+    }
+
+    private fun entry(name: String = "a.jpg", sent: Boolean = true, outcome: Outcome = Outcome.Done, text: Boolean = false) =
+        HistoryEntry(now++, sent, if (text) emptyList() else listOf(name), 1, 10, now, outcome, text, if (sent) emptyList() else listOf(name))
+
+    @Test
+    fun anEntryIsSavedAndComesBackAfterARestart() {
+        History.add(entry("one.jpg"))
+        History.add(entry("two.jpg", sent = false, outcome = Outcome.Failed))
+        History.use(file)
+        assertEquals(listOf("two.jpg", "one.jpg"), History.entries.map { it.names.single() })
+        assertEquals(Outcome.Failed, History.entries[0].outcome)
+        assertFalse(History.entries[0].sent)
+        assertEquals(listOf("two.jpg"), History.entries[0].paths)
+    }
+
+    @Test
+    fun onlyTheLastHundredAreKept() {
+        repeat(130) { History.add(entry("f$it")) }
+        assertEquals(100, History.entries.size)
+        assertEquals("f129", History.entries.first().names.single())
+        assertEquals("f30", History.entries.last().names.single())
+        History.use(file)
+        assertEquals(100, History.entries.size)
+    }
+
+    @Test
+    fun oneEntryCanBeDeleted() {
+        History.add(entry("a"))
+        History.add(entry("b"))
+        History.delete(History.entries[0].id)
+        assertEquals(listOf("a"), History.entries.map { it.names.single() })
+        History.use(file)
+        assertEquals(1, History.entries.size)
+    }
+
+    @Test
+    fun everythingCanBeDeleted() {
+        History.add(entry("a"))
+        History.clear()
+        assertTrue(History.entries.isEmpty())
+        History.use(file)
+        assertTrue(History.entries.isEmpty())
+    }
+
+    @Test
+    fun withTheSwitchOffNothingIsWritten() {
+        on = false
+        History.add(entry("a"))
+        assertTrue(History.entries.isEmpty())
+        History.use(file)
+        assertTrue(History.entries.isEmpty())
+        on = true
+        History.add(entry("b"))
+        assertEquals(1, History.entries.size)
+    }
+
+    @Test
+    fun aDamagedFileGivesAnEmptyHistory() {
+        file.writeBytes(byteArrayOf(1, 2, 3))
+        History.use(file)
+        assertTrue(History.entries.isEmpty())
+    }
+
+    // The privacy rule: no ticket, link, address, device id or text content, anywhere in what is stored.
+    @Test
+    fun noTicketLinkAddressOrTextContentIsEverStored() {
+        val ticket = "srs1endpointabcdefg234567secretticketvalue"
+        val s = Session(sending = true)
+        s.ticket = ticket
+        s.offer = Summary(1, 21, true, emptyList())
+        s.receivedText = "the secret words of the text"
+        s.message = "failed to reach 192.168.1.20:4433 for $ticket"
+        s.phase = Phase.Failed
+        s.failure = Native.FAILURE
+        val e = History.entryFor(s, Outcome.Failed)
+        assertNotNull(e)
+        History.add(e!!)
+        val stored = String(file.readBytes(), Charsets.ISO_8859_1)
+        assertFalse(stored.contains(ticket))
+        assertFalse(stored.contains("srs1"))
+        assertFalse(stored.contains("secret words"))
+        assertFalse(stored.contains("192.168"))
+        assertFalse(stored.contains(Transfers.link(ticket)))
+        assertTrue(History.entries[0].text)
+        assertTrue("a text has no names", History.entries[0].names.isEmpty())
+    }
+
+    @Test
+    fun aSessionWithoutAnOfferLeavesNoEntry() {
+        assertNull(History.entryFor(Session(sending = false), Outcome.Failed))
+    }
+
+    @Test
+    fun cancelledMeansThePersonStoppedOrDeclined() {
+        val declined = Session(sending = false).apply { phase = Phase.Failed; declinedHere = true }
+        assertEquals(Outcome.Cancelled, History.outcomeOf(declined))
+        val stopped = Session(sending = false).apply { phase = Phase.Failed; failure = Native.STOPPED }
+        assertEquals(Outcome.Cancelled, History.outcomeOf(stopped))
+        val lost = Session(sending = false).apply { phase = Phase.Failed; failure = Native.LOST }
+        assertEquals(Outcome.Failed, History.outcomeOf(lost))
+        val done = Session(sending = false).apply { phase = Phase.Done }
+        assertEquals(Outcome.Done, History.outcomeOf(done))
+    }
+
+    @Test
+    fun receivedFilesRememberTheirTopLevelPlace() {
+        val s = Session(sending = false)
+        s.offer = Summary(3, 30, false, listOf(TopEntry("photos", true, 3, 30)))
+        s.phase = Phase.Done
+        val e = History.entryFor(s, Outcome.Done, listOf("photos/a.jpg", "photos/b.jpg", "photos/sub/c.jpg"))!!
+        assertEquals(listOf("photos"), e.paths)
+        assertEquals(listOf("photos"), e.names)
+    }
+}

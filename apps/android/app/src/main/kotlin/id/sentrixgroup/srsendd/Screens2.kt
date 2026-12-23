@@ -53,11 +53,12 @@ fun ScanScreen(
     cameraAllowed: Boolean,
     onOpen: (String) -> Unit,
     onTab: (Tab) -> Unit,
+    onHistory: () -> Unit = {},
     camera: @Composable (Modifier) -> Unit,
 ) {
     var link by remember(initial) { mutableStateOf(initial) }
     Frame(
-        header = { RootHeader() },
+        header = { RootHeader(onHistory = onHistory) },
         tabs = { Tabs(Tab.Receive, onTab) },
     ) {
         Box(

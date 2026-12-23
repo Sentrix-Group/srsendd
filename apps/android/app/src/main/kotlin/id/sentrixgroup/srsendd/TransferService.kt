@@ -66,8 +66,8 @@ class TransferService : Service() {
         Transfers.stop()
         val note = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentText(getString(R.string.notification_timeout))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(getString(R.string.notification_timeout)))
+            .setContentText(localized(this).getString(R.string.notification_timeout))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(localized(this).getString(R.string.notification_timeout)))
             .setContentIntent(open(this))
             .setAutoCancel(true)
             .build()
@@ -135,23 +135,25 @@ class TransferService : Service() {
 
         /** The notification for a session: files, percent, speed, time left, Open and Cancel. */
         fun build(context: Context, session: Session?): Notification {
+            // In the language chosen in Settings, which the service context does not know.
+            val ctx = localized(context)
             val title: String
             var percent = -1
             var text: String? = null
             when {
-                session == null -> title = context.getString(R.string.app_name)
+                session == null -> title = ctx.getString(R.string.app_name)
                 session.phase == Phase.Waiting || session.phase == Phase.Starting && session.sending ->
-                    title = context.getString(R.string.notification_waiting)
+                    title = ctx.getString(R.string.notification_waiting)
                 else -> {
                     val offer = session.offer
-                    val what = if (offer == null) "" else Notices.what(context, offer.files, offer.text)
-                    title = context.getString(
+                    val what = if (offer == null) "" else Notices.what(ctx, offer.files, offer.text)
+                    title = ctx.getString(
                         if (session.sending) R.string.notification_sending else R.string.notification_receiving,
                         what,
                     )
                     if (session.phase == Phase.Running) {
                         percent = session.percent
-                        text = Notices.detail(context, session.speed, session.total - session.done)
+                        text = Notices.detail(ctx, session.speed, session.total - session.done)
                     }
                 }
             }
@@ -163,10 +165,10 @@ class TransferService : Service() {
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .addAction(0, context.getString(R.string.notification_open), open(context))
+                .addAction(0, ctx.getString(R.string.notification_open), open(context))
                 .addAction(
                     0,
-                    context.getString(R.string.notification_cancel),
+                    ctx.getString(R.string.notification_cancel),
                     PendingIntent.getService(
                         context,
                         1,

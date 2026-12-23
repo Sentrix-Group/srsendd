@@ -33,10 +33,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import java.io.File
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
 
 class MainActivity : ComponentActivity() {
     /** A link that opened the app, to show in the receive field. */
     private var incoming by mutableStateOf("")
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(localized(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,7 +79,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Scan, Camera }
+private enum class Page { Home, Text, Check, Scan, Camera, Settings, History, Licenses }
 
 private sealed interface View {
     data object Waiting : View
@@ -124,6 +132,10 @@ private fun AppRoot(incoming: String) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
     var prefill by rememberSaveable { mutableStateOf("") }
+    var historyFrom by rememberSaveable { mutableStateOf(Page.Home) }
+    var languageDialog by rememberSaveable { mutableStateOf(false) }
+    var historyOffDialog by rememberSaveable { mutableStateOf(false) }
+    var clearAllDialog by rememberSaveable { mutableStateOf(false) }
     val session = Transfers.current
 
     // A share or a ticket that arrived while a transfer runs does not replace it; say so once.
@@ -206,7 +218,16 @@ private fun AppRoot(incoming: String) {
     val folder = { pickFolder.launch(null) }
 
     fun goTab(tab: Tab) {
-        page = if (tab == Tab.Send) Page.Home else Page.Scan
+        page = when (tab) {
+            Tab.Send -> Page.Home
+            Tab.Receive -> Page.Scan
+            Tab.Settings -> Page.Settings
+        }
+    }
+
+    fun openHistory() {
+        historyFrom = if (page == Page.Scan) Page.Scan else Page.Home
+        page = Page.History
     }
 
     fun closeSession(toPage: Page) {
@@ -338,13 +359,47 @@ private fun AppRoot(incoming: String) {
     BackHandler(enabled = page != Page.Home) {
         page = when (page) {
             Page.Camera -> Page.Scan
-            Page.Scan, Page.Text, Page.Check -> Page.Home
+            Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
+            Page.History -> historyFrom
+            Page.Licenses -> Page.Settings
             Page.Home -> Page.Home
         }
         if (page == Page.Home && Transfers.picks.isNotEmpty()) Transfers.clearPicks()
     }
+    if (languageDialog) {
+        LanguageDialog(
+            current = Prefs.language,
+            onPick = { tag ->
+                languageDialog = false
+                if (tag != Prefs.language) {
+                    Prefs.setLanguage(tag)
+                    // The activity is rebuilt so every string, and the notification, is in the new language.
+                    findActivity(context)?.recreate()
+                }
+            },
+            onDismiss = { languageDialog = false },
+        )
+    }
+    if (historyOffDialog) {
+        HistoryOffDialog(
+            onClear = {
+                History.clear()
+                historyOffDialog = false
+            },
+            onKeep = { historyOffDialog = false },
+        )
+    }
+    if (clearAllDialog) {
+        ClearHistoryDialog(
+            onClear = {
+                History.clear()
+                clearAllDialog = false
+            },
+            onKeep = { clearAllDialog = false },
+        )
+    }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab)
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onHistory = ::openHistory)
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -371,7 +426,52 @@ private fun AppRoot(incoming: String) {
             cameraAllowed = cameraAllowed,
             onOpen = { Transfers.receive(context, it) },
             onTab = ::goTab,
+            onHistory = ::openHistory,
             camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
+        )
+        Page.Settings -> {
+            val keep = Prefs.keepHistory
+            SettingsScreen(
+                languageName = stringResource(
+                    when (Prefs.language) {
+                        "id" -> R.string.lang_id
+                        "en" -> R.string.lang_en
+                        else -> R.string.lang_system
+                    },
+                ),
+                location = Storage.SHOWN_FOLDER,
+                version = versionText(context),
+                keepHistory = keep,
+                onLanguage = { languageDialog = true },
+                onNotifications = { openNotificationSettings(context) },
+                onLocation = { openFolder(context, "") },
+                onKeepHistory = { on ->
+                    Prefs.setKeepHistory(on)
+                    if (!on && History.entries.isNotEmpty()) historyOffDialog = true
+                },
+                onPrivacy = { openLink(context, privacyUrl(context)) },
+                onLicenses = { page = Page.Licenses },
+                onTab = ::goTab,
+            )
+        }
+        Page.Licenses -> {
+            val lines by produceState(emptyList<String>()) {
+                value = withContext(Dispatchers.IO) {
+                    try {
+                        context.assets.open("open-source-licenses.txt").bufferedReader().readLines()
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            }
+            LicensesScreen(lines, onBack = { page = Page.Settings })
+        }
+        Page.History -> HistoryScreen(
+            entries = History.entries,
+            onBack = { page = historyFrom },
+            onOpen = { openEntry(context, it) },
+            onDelete = { History.delete(it.id) },
+            onClearAll = { clearAllDialog = true },
         )
         Page.Camera -> ProblemScreen(
             barTitle = stringResource(R.string.receive_title),
@@ -483,5 +583,87 @@ private fun openPublished(context: Context, uris: List<Uri>) {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun findActivity(context: Context): android.app.Activity? {
+    var c = context
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+private fun versionText(context: Context): String {
+    val name = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
+    } catch (_: Exception) {
+        "?"
+    }
+    val core = try {
+        Native.version()
+    } catch (_: Throwable) {
+        null
+    }
+    return if (core.isNullOrEmpty()) name else "$name ($core)"
+}
+
+private fun privacyUrl(context: Context): String {
+    val id = context.resources.configuration.locales[0].language == "in" || context.resources.configuration.locales[0].language == "id"
+    return "https://srsendd.sentrixgroup.id/" + (if (id) "id/" else "") + "privacy/"
+}
+
+private fun openLink(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.open_failed, Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.open_failed, Toast.LENGTH_LONG).show()
+    }
+}
+
+/** Opens Download/srsendd (or a folder below it) in the files app, or the downloads list. */
+private fun openFolder(context: Context, below: String) {
+    val path = "Download/srsendd" + if (below.isEmpty()) "" else "/$below"
+    val document = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$path")
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(document, "vnd.android.document/directory")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        context.startActivity(view)
+    } catch (_: Exception) {
+        try {
+            context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(context, R.string.open_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+/** A received entry opens its file, or its folder when there are several; says so if it is gone. */
+private fun openEntry(context: Context, entry: HistoryEntry) {
+    val there = entry.paths.filter { Storage.exists(context, it) }
+    if (there.isEmpty()) {
+        Toast.makeText(context, R.string.history_gone, Toast.LENGTH_LONG).show()
+        return
+    }
+    val single = entry.files == 1 && there.size == 1
+    val uri = if (single) Storage.uriOf(context, there[0]) else null
+    if (uri != null) {
+        openPublished(context, listOf(uri))
+    } else {
+        // One folder received opens that folder; anything else opens Download/srsendd.
+        val folder = there.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()
+        openFolder(context, folder)
     }
 }
