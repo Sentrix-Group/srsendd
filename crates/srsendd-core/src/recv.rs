@@ -167,10 +167,13 @@ pub(crate) async fn receive_on(
     };
     // Over for good: the next transfer from this sender starts afresh. Stopped
     // or lost is not over: this receiver is the one the sender waits for.
+    // A refusal before anything was accepted (a bad offer) binds nothing at the
+    // sender either, so it is over as well.
     if matches!(
         result,
         Ok(_) | Err(Error::Declined | Error::Busy | Error::Released | Error::Verify(_))
-    ) {
+    ) || (accepted.is_none() && matches!(result, Err(Error::Failed(_))))
+    {
         claim::forget(&config.data, &config.out, &sender);
     }
     fallback.abort();

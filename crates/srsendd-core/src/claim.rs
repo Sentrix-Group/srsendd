@@ -52,7 +52,14 @@ pub(crate) fn load_or_create(data: &Path, out: &Path, sender: &[u8]) -> Result<T
 
 /// The transfer is over, declined or refused: the next one starts with a new token.
 pub(crate) fn forget(data: &Path, out: &Path, sender: &[u8]) {
-    let _ = std::fs::remove_file(file(data, out, sender));
+    let path = file(data, out, sender);
+    let _ = std::fs::remove_file(&path);
+    // Folders made only for the token go with it, so a refused session leaves
+    // nothing behind. `remove_dir` fails, harmlessly, when they hold anything.
+    if let Some(claims) = path.parent() {
+        let _ = std::fs::remove_dir(claims);
+    }
+    let _ = std::fs::remove_dir(data);
 }
 
 // ---- the sender: who holds the transfer
