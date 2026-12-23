@@ -16982,7 +16982,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 Used by:
-  qrcode 0.14.1  (MIT OR Apache-2.0)  https://github.com/kennytm/qrcode-rust
+  qrcode 0.15.0  (MIT OR Apache-2.0)  https://github.com/kennytm/qrcode-rust
 
 [LICENSE-APACHE.txt]
                                  Apache License
