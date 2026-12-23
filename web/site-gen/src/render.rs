@@ -180,7 +180,7 @@ fn header(lang: Lang, c: &Content) -> String {
 <a href="#faq">{faq}</a>
 <a class="pill pill-line pill-lang" href="{root}{dir}" hreflang="{code}" aria-label="{upper}, {language}">{upper}</a>
 <a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
-<a class="pill pill-solid" href="{REPO}">{github}</a>
+<a class="pill pill-solid" href="{dir_here}app/">{github}</a>
 </nav>
 </header>
 "##,
@@ -199,6 +199,7 @@ fn header(lang: Lang, c: &Content) -> String {
         star_icon = star,
         star_text = esc(&n.star),
         github = esc(&n.github),
+        dir_here = lang.dir(),
     )
 }
 
@@ -266,8 +267,9 @@ fn hero(lang: Lang, c: &Content) -> String {
 <div class="hero-copy">
 <h1><span class="h1-first">{before} {logo}</span> <span>{after}</span></h1>
 <p class="lead">{lead}</p>
+<p class="hero-links"><a class="cta cta-solid" href="{dir}app/">{app} <span aria-hidden="true">→</span></a><a class="cta cta-line" href="#how">{how}</a></p>
+<p class="hero-note">{note}</p>
 <div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
-<p class="hero-links"><a class="accent" href="{dir}app/">{app} <span aria-hidden="true">→</span></a><a href="#how">{how}</a></p>
 </div>
 {card}</section>
 <div class="stage">
@@ -280,6 +282,7 @@ fn hero(lang: Lang, c: &Content) -> String {
         lead = esc(&h.lead),
         soon = esc(&h.soon),
         app = esc(&h.app),
+        note = esc(&h.note),
         dir = lang.dir(),
         how = esc(&h.how),
         card = card(c),

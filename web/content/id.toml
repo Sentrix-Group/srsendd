@@ -11,7 +11,7 @@ status = "Status"
 faq = "Tanya jawab"
 language = "English"
 star = "Beri star"
-github = "Lihat di GitHub"
+github = "Buka aplikasi web"
 menu = "Menu"
 
 [hero]
@@ -19,7 +19,8 @@ title_before = "Kirim file"
 title_after = "langsung ke perangkat lain."
 lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan tiket yang ditempel."
 soon = "segera"
-app = "Kirim lewat browser"
+app = "Buka aplikasi web"
+note = "Tanpa pasang. Jalan di HP dan laptop."
 how = "Cara kerja"
 strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 

@@ -490,8 +490,8 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
 #[test]
 fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
     for (lang, label, href) in [
-        (Lang::En, "Send from the browser", "app/"),
-        (Lang::Id, "Kirim lewat browser", "id/app/"),
+        (Lang::En, "Open the web app", "app/"),
+        (Lang::Id, "Buka aplikasi web", "id/app/"),
     ] {
         let html = page(lang, &load(lang).unwrap());
         let links = html
@@ -509,6 +509,10 @@ fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
         );
         assert!(links[..second].contains(label), "{}", lang.code());
         assert!(links[second..].contains("#how"), "{}", lang.code());
+        // The nav button opens the app too, and the note and the command follow the buttons.
+        assert!(html.contains(&format!("<a class=\"pill pill-solid\" href=\"{href}\">{label}</a>")), "{}", lang.code());
+        let at = |needle: &str| html.find(needle).expect(needle);
+        assert!(at("class=\"hero-links\"") < at("class=\"hero-note\"") && at("class=\"hero-note\"") < at("class=\"command\""));
     }
 }
 

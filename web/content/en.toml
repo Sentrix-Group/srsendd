@@ -11,7 +11,7 @@ status = "Status"
 faq = "FAQ"
 language = "Bahasa Indonesia"
 star = "Star"
-github = "View on GitHub"
+github = "Open the web app"
 menu = "Menu"
 
 [hero]
@@ -19,7 +19,8 @@ title_before = "Send files"
 title_after = "straight to another device."
 lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a ticket you paste."
 soon = "soon"
-app = "Send from the browser"
+app = "Open the web app"
+note = "Nothing to install. Works on phones and computers."
 how = "How it works"
 strip = "Pixel parcels on the ground, a few flying to the right"
 
