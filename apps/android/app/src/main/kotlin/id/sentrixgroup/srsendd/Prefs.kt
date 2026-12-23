@@ -1,0 +1,56 @@
+package id.sentrixgroup.srsendd
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.Locale
+
+/** The few settings of the app. Nothing here is technical: no relay, no network options. */
+object Prefs {
+    private var store: SharedPreferences? = null
+
+    /** Whether finished transfers are written to the history. On by default. */
+    var keepHistory by mutableStateOf(true)
+        private set
+
+    /** "" follows the system; otherwise a language tag: "id" or "en". */
+    var language by mutableStateOf("")
+        private set
+
+    fun init(context: Context) {
+        val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        store = sp
+        keepHistory = sp.getBoolean(HISTORY, true)
+        language = sp.getString(LANGUAGE, "").orEmpty()
+    }
+
+    fun setKeepHistory(value: Boolean) {
+        keepHistory = value
+        store?.edit()?.putBoolean(HISTORY, value)?.apply()
+    }
+
+    fun setLanguage(tag: String) {
+        language = tag
+        store?.edit()?.putString(LANGUAGE, tag)?.apply()
+    }
+
+    /** The chosen language read straight from disk, for before the app has started. */
+    fun languageOf(context: Context): String =
+        context.applicationContext?.getSharedPreferences(FILE, Context.MODE_PRIVATE)?.getString(LANGUAGE, "").orEmpty()
+
+    private const val FILE = "settings"
+    private const val HISTORY = "history"
+    private const val LANGUAGE = "language"
+}
+
+/** [context] in the language the person chose in Settings, or unchanged when it follows the system. */
+fun localized(context: Context): Context {
+    val tag = Prefs.languageOf(context)
+    if (tag.isEmpty()) return context
+    val config = Configuration(context.resources.configuration)
+    config.setLocale(Locale.forLanguageTag(tag))
+    return context.createConfigurationContext(config)
+}
