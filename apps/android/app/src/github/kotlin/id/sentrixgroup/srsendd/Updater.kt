@@ -104,7 +104,10 @@ object Updater : SelfUpdate {
     }
 
     override fun checkNow(context: Context) {
-        if (!enabled) return
+        if (!enabled) {
+            Log.i("srsendd-update", "check not queued: updates are off")
+            return
+        }
         state = UpdateState.Checking
         // Also on mobile data: the person asked, so the Wi-Fi rule does not apply.
         WorkManager.getInstance(context).enqueueUniqueWork(
@@ -142,13 +145,18 @@ object Updater : SelfUpdate {
 
     /** One check, from the worker: finds, downloads, verifies, and installs when idle. */
     fun run(context: Context): Boolean {
-        if (!enabled) return true
+        if (!enabled) {
+            Log.i("srsendd-update", "check skipped: updates are off")
+            return true
+        }
+        Log.i("srsendd-update", "check started")
         state = UpdateState.Checking
         return try {
             val release = fetchRelease(endpoint(context))
             val expected = UpdatePolicy.codeOf(release.version)
             val own = ownInfo(context)
             if (expected == null || expected <= own.first) {
+                Log.i("srsendd-update", "nothing newer: this build is ${own.first}, the release says ${expected ?: "nothing I understand"}")
                 state = UpdateState.UpToDate
                 version = null
                 return true
