@@ -172,14 +172,17 @@ adb shell run-as "$pkg" rm -f files/out/progress || true
 instrument aTransferResumesAfterTheAppIsKilled "$work/resume1.out" &
 FIRST=$!
 pids+=($FIRST)
+# Past several checkpoints (the app records resume state every 64 MiB written, and the
+# disk side runs behind the network by up to a few chunks): killing at 8 percent of 900 MiB
+# could land before the first one, and then there is rightly nothing to resume from.
 percent=0
 for _ in $(seq 240); do
   percent=$(adb shell run-as "$pkg" cat files/out/progress 2>/dev/null | tr -d '\r\n ' || true)
-  [ "${percent:-0}" -ge 8 ] 2>/dev/null && break
+  [ "${percent:-0}" -ge 20 ] 2>/dev/null && break
   sleep 1
 done
 echo "killing the app at ${percent:-0}%"
-[ "${percent:-0}" -ge 8 ] 2>/dev/null || { echo "FAIL: no progress to kill at"; phone_log; exit 1; }
+[ "${percent:-0}" -ge 20 ] 2>/dev/null || { echo "FAIL: no progress to kill at"; phone_log; exit 1; }
 adb shell am force-stop "$pkg"
 kill "$FIRST" 2>/dev/null || true
 sleep 3
