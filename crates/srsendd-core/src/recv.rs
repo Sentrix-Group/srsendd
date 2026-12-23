@@ -362,6 +362,7 @@ fn check_identity(expected: EndpointId, actual: EndpointId) -> Result<(), Error>
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn session(
     conn: &Connection,
     config: &ReceiveConfig,
