@@ -18,7 +18,7 @@ noscript = "Halaman ini butuh JavaScript dan WebAssembly untuk menerima file."
 
 [msg]
 ticket_label = "Tiket atau tautan"
-ticket_placeholder = "srs1endpoint... atau tautan"
+ticket_placeholder = "srs2endpoint... atau tautan"
 ticket_hint = "Tempel yang diberikan pengirim: tiket dari program, atau tautan."
 connect = "Sambungkan"
 bad_ticket = "Ini tidak terlihat seperti tiket srsendd."

@@ -11,13 +11,13 @@ import org.junit.Test
  * Light is the glyph and dark is the terminal's background, as the CLI draws it without colour.
  */
 class QrFixtureTest {
-    private val ticket = "srs1" + "abcdefghij".repeat(20)
-
-    private fun fixture(): List<String> {
-        val file = listOf("../../crates/srsendd/tests/fixtures/qr-ticket.txt", "../../../crates/srsendd/tests/fixtures/qr-ticket.txt")
+    private fun fixtureFile(name: String): File =
+        listOf("../../crates/srsendd/tests/fixtures/$name", "../../../crates/srsendd/tests/fixtures/$name")
             .map { File(it) }.first { it.exists() }
-        return file.readLines().filter { it.isNotEmpty() }
-    }
+
+    private val ticket = fixtureFile("qr-ticket.ticket").readText().trim()
+
+    private fun fixture(): List<String> = fixtureFile("qr-ticket.txt").readLines().filter { it.isNotEmpty() }
 
     private fun luminance(lines: List<String>, scale: Int): Triple<ByteArray, Int, Int> {
         val cols = lines.first().length

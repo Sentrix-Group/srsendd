@@ -313,16 +313,19 @@ async fn serve(
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
         .map_err(lost)?;
-    match wire::read(&mut rx).await?.0 {
-        Control::Hello { version, .. } if version == VERSION => {}
+    let reports = match wire::read(&mut rx).await?.0 {
+        Control::Hello { version, ext } if version == VERSION => {
+            ext.contains_key(&msg::hello::PROGRESS)
+        }
         Control::Hello { version, .. } => return Err(wire::other_version(version, "receiver")),
         _ => return Err(Error::Failed("the receiver did not greet us".to_string())),
-    }
+    };
+    // Announced to everyone: a receiver that does not know the key ignores it.
     wire::write(
         &mut tx,
         &Control::Hello {
             version: VERSION,
-            ext: Ext::new(),
+            ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
         },
     )
     .await?;
@@ -395,14 +398,21 @@ async fn serve(
     let mut moved = 0;
     // Short of the total until the receiver confirms: queued is not received.
     let mut ticker = None;
+    let done = Arc::new(AtomicU64::new(resumed));
+    let acked = Arc::new(AtomicU64::new(resumed));
+    let listener = tokio::spawn(listen(rx, reports, done.clone(), acked.clone()));
     if !text {
-        let done = Arc::new(AtomicU64::new(resumed));
         let held = total_bytes.saturating_sub(1);
-        ticker = Some(progress(done.clone(), held, total_bytes, events.clone()));
+        // What the percentage shows: what the receiver says it holds if it
+        // says so, else what was handed to the network.
+        let shown = if reports { acked } else { done.clone() };
+        ticker = Some(progress(shown, held, total_bytes, events.clone()));
         moved = send_data(conn, entries.clone(), have, events, &done).await?;
     }
 
-    let answer = wire::read(&mut rx).await?.0;
+    let answer = listener
+        .await
+        .map_err(|e| failed("listening stopped", e))??;
     drop(ticker);
     match answer {
         // The transfer ends when the receiver has verified it.
@@ -422,6 +432,31 @@ async fn serve(
         bytes: total_bytes,
         moved: if text { total_bytes } else { moved },
     })
+}
+
+/// Reads the receiver while the data flows, up to its answer. Progress it
+/// reports is not trusted: it never goes down, never passes what was sent, and
+/// more than [`msg::PROGRESS_PER_SECOND`] a second are dropped unread.
+async fn listen(
+    mut rx: iroh::endpoint::RecvStream,
+    agreed: bool,
+    sent: Arc<AtomicU64>,
+    acked: Arc<AtomicU64>,
+) -> Result<Control, Error> {
+    let start = Instant::now();
+    let mut gate = msg::RateGate::new(msg::PROGRESS_PER_SECOND, 0);
+    loop {
+        match wire::read(&mut rx).await?.0 {
+            Control::Progress { bytes, .. } => {
+                // Not agreed: a receiver that sends it anyway is ignored.
+                if agreed && gate.take(start.elapsed().as_millis() as u64) {
+                    // Never above what was sent, never back.
+                    acked.fetch_max(bytes.min(sent.load(Relaxed)), Relaxed);
+                }
+            }
+            other => return Ok(other),
+        }
+    }
 }
 
 /// Splits the offer into frames that each stay under the frame limit.

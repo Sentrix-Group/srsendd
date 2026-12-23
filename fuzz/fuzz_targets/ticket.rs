@@ -2,12 +2,15 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use srsendd_proto::ticket::{unwrap, wrap};
+use srsendd_proto::ticket::{Parsed, encode, parse};
 
 fuzz_target!(|text: &str| {
-    if let Ok(body) = unwrap(text) {
-        assert!(body.starts_with("endpoint"));
-        assert_eq!(wrap(body), text.trim());
+    match parse(text) {
+        // A version 2 ticket has one text: writing what was read gives the text back.
+        Ok(Parsed::Current(address)) => {
+            assert_eq!(encode(&address), text.trim().to_ascii_lowercase());
+        }
+        Ok(Parsed::Legacy(body)) => assert!(body.starts_with("endpoint")),
+        Err(_) => {}
     }
-    assert_eq!(unwrap(&wrap(text)).is_ok(), text.starts_with("endpoint"));
 });

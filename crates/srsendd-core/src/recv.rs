@@ -344,12 +344,12 @@ async fn session(
     stop: &mut watch::Receiver<bool>,
 ) -> Result<Done, Error> {
     // Nothing is written to disk before this returns, so it can be dropped.
-    let (mut tx, offer) = tokio::select! {
+    let (mut tx, offer, reports) = tokio::select! {
         biased;
         () = wait_stop(stop) => return Err(Error::Stopped),
         r = agree(conn, events, accepted) => r?,
     };
-    receive_accepted(conn, &mut tx, offer, config, events, moved, stop).await
+    receive_accepted(conn, &mut tx, offer, reports, config, events, moved, stop).await
 }
 
 /// Greets the sender, reads the offer and gets the user's answer.
@@ -357,21 +357,23 @@ async fn agree(
     conn: &Connection,
     events: &Sink,
     accepted: &mut Option<Hash>,
-) -> Result<(iroh::endpoint::SendStream, Offer), Error> {
+) -> Result<(iroh::endpoint::SendStream, Offer, bool), Error> {
     let (mut tx, mut rx) = conn.open_bi().await.map_err(lost)?;
     wire::write(
         &mut tx,
         &Control::Hello {
             version: VERSION,
-            ext: Ext::new(),
+            ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
         },
     )
     .await?;
-    match wire::read(&mut rx).await?.0 {
-        Control::Hello { version, .. } if version == VERSION => {}
+    let reports = match wire::read(&mut rx).await?.0 {
+        Control::Hello { version, ext } if version == VERSION => {
+            ext.contains_key(&msg::hello::PROGRESS)
+        }
         Control::Hello { version, .. } => return Err(wire::other_version(version, "sender")),
         _ => return Err(Error::Failed("the sender did not greet us".to_string())),
-    }
+    };
     let offer = read_offer(&mut rx).await?;
     let id = offer.id();
     match accepted {
@@ -407,14 +409,16 @@ async fn agree(
             *accepted = Some(id);
         }
     }
-    Ok((tx, offer))
+    Ok((tx, offer, reports))
 }
 
 /// The accepted part, which may write to disk.
+#[allow(clippy::too_many_arguments)]
 async fn receive_accepted(
     conn: &Connection,
     tx: &mut iroh::endpoint::SendStream,
     offer: Offer,
+    reports: bool,
     config: &ReceiveConfig,
     events: &Sink,
     moved: &AtomicU64,
@@ -432,7 +436,18 @@ async fn receive_accepted(
             moved: offer.total_bytes,
         }
     } else {
-        match receive_files(conn, tx, config, events, Arc::new(offer), moved, stop).await {
+        match receive_files(
+            conn,
+            tx,
+            reports,
+            config,
+            events,
+            Arc::new(offer),
+            moved,
+            stop,
+        )
+        .await
+        {
             Ok(done) => done,
             Err(e @ (Error::Verify(_) | Error::Failed(_))) => {
                 let cancel = Control::Cancel {
@@ -563,9 +578,11 @@ enum Work {
     End { root: Hash },
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn receive_files(
     conn: &Connection,
     tx: &mut iroh::endpoint::SendStream,
+    reports: bool,
     config: &ReceiveConfig,
     events: &Sink,
     offer: Arc<Offer>,
@@ -675,10 +692,30 @@ async fn receive_files(
             }
         }
     };
-    let network = tokio::select! {
-        biased;
-        () = wait_stop(stop) => Err(Error::Stopped),
-        r = network => r,
+    // Tells the sender twice a second how many bytes are here, if it asked. The
+    // write is never inside a select arm that can be dropped: a frame cut in
+    // half would break the control stream that `Complete` still has to use.
+    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last = u64::MAX;
+    let network = {
+        tokio::pin!(network);
+        loop {
+            tokio::select! {
+                biased;
+                () = wait_stop(stop) => break Err(Error::Stopped),
+                r = &mut network => break r,
+                _ = tick.tick(), if reports => {
+                    let bytes = done.load(Relaxed);
+                    if bytes != last {
+                        last = bytes;
+                        let message = Control::Progress { bytes, ext: Ext::new() };
+                        // Best effort: a failed write shows on the data stream.
+                        let _ = wire::write(tx, &message).await;
+                    }
+                }
+            }
+        }
     };
     drop(work);
     // The writer finishes what arrived even if the network failed or the

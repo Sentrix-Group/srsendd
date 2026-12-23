@@ -1,0 +1,185 @@
+//! A build from before progress messages and version 2 tickets, against this
+//! one, in both directions. Set `SRSENDD_OLD_BIN` to that build's `srsendd`;
+//! without it these tests do nothing.
+
+mod common;
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use common::{Running, Sandbox};
+use iroh::{EndpointAddr, EndpointId, TransportAddr};
+use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+use srsendd_proto::ticket::{Parsed, parse};
+
+const SIZE: usize = 96 * 1024 * 1024;
+
+fn old() -> Option<PathBuf> {
+    std::env::var_os("SRSENDD_OLD_BIN").map(PathBuf::from)
+}
+
+/// The ticket of a running sender, from its `--json` output.
+fn ticket_of(send: &Running) -> String {
+    let out = send.wait_for("\"ticket\":\"");
+    out.split("\"ticket\":\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+/// What an old receiver can read: the same sender in a version 1 ticket.
+fn as_version_1(ticket: &str) -> String {
+    let Ok(Parsed::Current(a)) = parse(ticket) else {
+        panic!("not version 2");
+    };
+    let addr = EndpointAddr::from_parts(
+        EndpointId::from_bytes(&a.id).unwrap(),
+        a.addrs.iter().map(|s| TransportAddr::Ip(*s)),
+    );
+    format!("srs1{}", Ticket::encode_string(&EndpointTicket::new(addr)))
+}
+
+fn sender(binary: &std::path::Path, s: &Sandbox, src: &std::path::Path) -> (Running, String) {
+    let mut c = Command::new(binary);
+    c.current_dir(&s.0)
+        .env("HOME", s.path("home-send"))
+        .env("XDG_DATA_HOME", s.path("data-send"))
+        .env("XDG_STATE_HOME", s.path("state-send"))
+        .args(["--json", "send"])
+        .arg(src);
+    let send = Running::start(c);
+    let ticket = ticket_of(&send);
+    (send, ticket)
+}
+
+fn receiver(binary: &std::path::Path, s: &Sandbox, ticket: &str, answer: bool) -> Running {
+    let mut c = Command::new(binary);
+    c.current_dir(&s.0)
+        .env("HOME", s.path("home-recv"))
+        .env("XDG_DATA_HOME", s.path("data-recv"))
+        .env("XDG_STATE_HOME", s.path("state-recv"))
+        .arg("recv")
+        .arg(ticket)
+        .arg("--out")
+        .arg(s.path("out"));
+    if answer {
+        c.arg("--yes");
+    }
+    Running::start(c)
+}
+
+fn same(a: &std::path::Path, b: &std::path::Path) -> bool {
+    std::fs::read(a).unwrap() == std::fs::read(b).unwrap()
+}
+
+fn each_way(run: impl Fn(&str, &std::path::Path, &std::path::Path, &Sandbox)) {
+    let Some(old) = old() else { return };
+    let new = common::bin().to_path_buf();
+    for (name, sender, receiver) in [("old-to-new", &old, &new), ("new-to-old", &new, &old)] {
+        let s = Sandbox::new(&format!("compat-{name}"));
+        let _ = s.file("src/a.bin", SIZE);
+        run(name, sender, receiver, &s);
+    }
+}
+
+#[test]
+fn a_transfer_works_between_an_old_and_a_new_build() {
+    each_way(|name, sender_bin, receiver_bin, s| {
+        let src = s.path("src/a.bin");
+        let (send, ticket) = sender(sender_bin, s, &src);
+        let ticket = if ticket.starts_with("srs2") {
+            as_version_1(&ticket)
+        } else {
+            ticket
+        };
+        let (code, out) = receiver(receiver_bin, s, &ticket, true).finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        let (code, out) = send.finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        assert!(same(&src, &s.path("out/a.bin")), "{name}");
+    });
+}
+
+#[test]
+fn a_receiver_that_stops_resumes_between_an_old_and_a_new_build() {
+    each_way(|name, sender_bin, receiver_bin, s| {
+        let src = s.path("src/a.bin");
+        let (send, ticket) = sender(sender_bin, s, &src);
+        let ticket = if ticket.starts_with("srs2") {
+            as_version_1(&ticket)
+        } else {
+            ticket
+        };
+        let mut c = Command::new(receiver_bin);
+        c.current_dir(&s.0)
+            .env("HOME", s.path("home-recv"))
+            .env("XDG_DATA_HOME", s.path("data-recv"))
+            .env("XDG_STATE_HOME", s.path("state-recv"))
+            .env("SRSENDD_CHECKPOINT_BYTES", (8 * 1024 * 1024).to_string())
+            .args(["recv", &ticket, "--yes", "--out"])
+            .arg(s.path("out"));
+        let first = Running::start(c);
+        // Let part of it through, then kill the receiver.
+        let start = std::time::Instant::now();
+        while !s
+            .part("out", "a.bin")
+            .metadata()
+            .is_ok_and(|m| m.len() >= 24 * 1024 * 1024)
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(120),
+                "{name}: {}",
+                first.output()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(first);
+        let (code, out) = receiver(receiver_bin, s, &ticket, true).finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        let (code, out) = send.finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        assert!(same(&src, &s.path("out/a.bin")), "{name}");
+    });
+}
+
+#[test]
+fn declining_ends_both_between_an_old_and_a_new_build() {
+    each_way(|name, sender_bin, receiver_bin, s| {
+        let src = s.path("src/a.bin");
+        let (send, ticket) = sender(sender_bin, s, &src);
+        let ticket = if ticket.starts_with("srs2") {
+            as_version_1(&ticket)
+        } else {
+            ticket
+        };
+        let mut recv = receiver(receiver_bin, s, &ticket, false);
+        recv.wait_for("Accept? [y/N]");
+        recv.answer("n");
+        let (code, out) = recv.finish();
+        assert_ne!(code, 0, "{name}: {out}");
+        let (code, out) = send.finish();
+        assert_ne!(code, 0, "{name}: {out}");
+        assert!(!s.path("out/a.bin").exists(), "{name}");
+    });
+}
+
+/// The reason for the next test: an old build cannot read the new ticket and
+/// says so, it does not fail some other way.
+#[test]
+fn an_old_receiver_given_a_version_2_ticket_says_to_update() {
+    let Some(old) = old() else { return };
+    let s = Sandbox::new("compat-ticket");
+    let (send, ticket) = sender(common::bin(), &s, &s.file("src/a.bin", 1000));
+    assert!(ticket.starts_with("srs2endpoint"));
+    let (code, out) = receiver(&old, &s, &ticket, true).finish();
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("newer srsendd") && out.contains("update srsendd"),
+        "{out}"
+    );
+    drop(send);
+}
