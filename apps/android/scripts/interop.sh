@@ -67,7 +67,7 @@ for _ in $(seq 120); do
 done
 [ -s "$work/link" ] || { echo "the app wrote no link"; cat "$work/send.out"; phone_log; exit 1; }
 mkdir -p "$work/got"
-"$bin" recv "$(tr -d '\r\n' <"$work/link" | sed 's/.*#//')" --out "$work/got" --yes >"$work/recv-cli.out" 2>&1 || { cat "$work/recv-cli.out"; echo "FAIL: CLI receive"; exit 1; }
+"$bin" -v recv "$(tr -d '\r\n' <"$work/link" | sed 's/.*#//')" --out "$work/got" --yes >"$work/recv-cli.out" 2>&1 || { cat "$work/recv-cli.out"; echo "--- the app's side"; cat "$work/send.out"; phone_log; echo "FAIL: CLI receive"; exit 1; }
 wait "${pids[0]}" || true; pids=()
 adb shell rm -f /data/local/tmp/srsendd-send
 passed "$work/send.out" || { cat "$work/send.out"; echo "FAIL: the app did not finish"; exit 1; }
