@@ -122,7 +122,7 @@ fn only_allowed_external_urls() {
                 // The footer credits the two projects srsendd is built with.
                 "github.com/n0-computer/iroh",
                 "reliakit.satyakwok.dev",
-                "srsendd.sentrixgroup.id",
+                "srsendd.com",
                 // Named in the app pages' connect-src: the relays.
                 "relay-jkt.sentrixgroup.id",
                 "relay.sentrixgroup.id",
@@ -282,21 +282,21 @@ fn the_social_image_is_1200_by_630() {
 fn the_sitemap_lists_every_page_and_robots_points_to_it() {
     let sitemap = site_gen::sitemap();
     for page in [
-        "https://srsendd.sentrixgroup.id/",
-        "https://srsendd.sentrixgroup.id/id/",
-        "https://srsendd.sentrixgroup.id/privacy/",
-        "https://srsendd.sentrixgroup.id/id/privacy/",
-        "https://srsendd.sentrixgroup.id/app/",
-        "https://srsendd.sentrixgroup.id/id/app/",
-        "https://srsendd.sentrixgroup.id/licenses/",
-        "https://srsendd.sentrixgroup.id/id/licenses/",
+        "https://srsendd.com/",
+        "https://srsendd.com/id/",
+        "https://srsendd.com/privacy/",
+        "https://srsendd.com/id/privacy/",
+        "https://srsendd.com/app/",
+        "https://srsendd.com/id/app/",
+        "https://srsendd.com/licenses/",
+        "https://srsendd.com/id/licenses/",
     ] {
         assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
     }
     assert_eq!(sitemap.matches("<url>").count(), 8);
     assert!(sitemap.contains("hreflang=\"x-default\""));
     let robots = site_gen::robots();
-    assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));
+    assert!(robots.contains("Sitemap: https://srsendd.com/sitemap.xml"));
     assert!(!robots.contains("Disallow"));
 }
 
@@ -488,6 +488,59 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
 }
 
 #[test]
+fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
+    for (lang, label, href) in [
+        (Lang::En, "Open the web app", "app/"),
+        (Lang::Id, "Buka aplikasi web", "id/app/"),
+    ] {
+        let html = page(lang, &load(lang).unwrap());
+        let links = html
+            .split("<p class=\"hero-links\">")
+            .nth(1)
+            .and_then(|rest| rest.split("</p>").next())
+            .expect("hero links");
+        let first = links.find("href=\"").expect("first link");
+        let second = links[first + 1..].find("href=\"").expect("second link") + first + 1;
+        assert!(
+            links[first..].starts_with(&format!("href=\"{href}\"")),
+            "{}: {}",
+            lang.code(),
+            &links[first..first + 30]
+        );
+        assert!(links[..second].contains(label), "{}", lang.code());
+        assert!(links[second..].contains("#how"), "{}", lang.code());
+        // The nav button opens the app too, and the note and the command follow the buttons.
+        assert!(
+            html.contains(&format!(
+                "<a class=\"pill pill-solid\" href=\"{href}\">{label}</a>"
+            )),
+            "{}",
+            lang.code()
+        );
+        let at = |needle: &str| html.find(needle).expect(needle);
+        assert!(
+            at("class=\"hero-links\"") < at("class=\"hero-note\"")
+                && at("class=\"hero-note\"") < at("class=\"command\"")
+        );
+    }
+}
+
+#[test]
+fn nothing_calls_the_browser_app_planned_or_soon() {
+    for l in Lang::ALL {
+        let html = page(l, &load(l).unwrap()).to_lowercase();
+        for stale in [
+            "web receiver",
+            "browser</p>\n<p class=\"soon",
+            "preview of the planned",
+            "yang direncanakan",
+        ] {
+            assert!(!html.contains(stale), "{}: {stale}", l.code());
+        }
+    }
+}
+
+#[test]
 fn app_pages_have_link_preview_tags_and_the_fragment_stays_in_the_browser() {
     for l in Lang::ALL {
         let app = load_app(l).unwrap();
@@ -496,7 +549,7 @@ fn app_pages_have_link_preview_tags_and_the_fragment_stays_in_the_browser() {
             for tag in [
                 "property=\"og:title\"",
                 "property=\"og:description\"",
-                "property=\"og:image\" content=\"https://srsendd.sentrixgroup.id/assets/og-app.png\"",
+                "property=\"og:image\" content=\"https://srsendd.com/assets/og-app.png\"",
                 "property=\"og:image:width\" content=\"1200\"",
                 "property=\"og:image:height\" content=\"630\"",
                 "name=\"twitter:card\" content=\"summary_large_image\"",
@@ -512,7 +565,7 @@ fn app_pages_have_link_preview_tags_and_the_fragment_stays_in_the_browser() {
                 .next()
                 .unwrap();
             assert!(
-                og_url.starts_with("https://srsendd.sentrixgroup.id/") && !og_url.contains('#'),
+                og_url.starts_with("https://srsendd.com/") && !og_url.contains('#'),
                 "{og_url}"
             );
             assert_eq!(

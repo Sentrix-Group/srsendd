@@ -38,7 +38,7 @@ and English wordlists.
 
 **Later: app.** Flutter for Android, Windows, macOS, Linux, and iOS last.
 
-**Later: web.** Browser receiver over a relay.
+**Web.** The browser sends and receives over a relay; it exists.
 
 Not created yet:
 
