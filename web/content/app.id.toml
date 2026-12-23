@@ -15,6 +15,7 @@ receive = "Terima file"
 ssh = "SSH"
 soon = "segera"
 licenses = "Lisensi open source"
+made_by = "Dibuat oleh Sentrix Group"
 noscript = "Halaman ini butuh JavaScript dan WebAssembly untuk menerima file."
 
 [msg]
