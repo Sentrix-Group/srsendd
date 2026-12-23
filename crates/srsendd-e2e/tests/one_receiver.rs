@@ -1,0 +1,216 @@
+//! One transfer, one receiver: real processes, one sender and several receivers.
+
+mod common;
+
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use common::{Running, Sandbox, sender};
+
+const SIZE: usize = 256 * 1024 * 1024;
+
+/// A receiver of its own: its own data folder and its own output folder.
+fn receiver_of(s: &Sandbox, who: &str, ticket: &str, extra: &[&str]) -> Running {
+    let mut c = Command::new(common::bin());
+    c.args(["--relay", "off"])
+        .env("SRSENDD_DATA_DIR", s.path(&format!("data-{who}")))
+        .env("SRSENDD_CHECKPOINT_BYTES", (8 * 1024 * 1024).to_string())
+        .arg("recv")
+        .arg(ticket)
+        .args(extra)
+        .arg("--out")
+        .arg(s.path(&format!("out-{who}")));
+    Running::start(c)
+}
+
+/// Waits until `who` holds at least `bytes` of the file in its output folder.
+fn until_stored(s: &Sandbox, who: &str, bytes: u64, run: &Running) {
+    let start = Instant::now();
+    let dir = format!("out-{who}");
+    while !s
+        .part(&dir, "a.bin")
+        .metadata()
+        .is_ok_and(|m| m.len() >= bytes)
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "{who} stores nothing:\n{}",
+            run.output()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn same(s: &Sandbox, who: &str) -> bool {
+    std::fs::read(s.path("src/a.bin")).unwrap()
+        == std::fs::read(s.path(&format!("out-{who}/a.bin"))).unwrap()
+}
+
+const BUSY: &str = "already sending to another device";
+
+#[test]
+fn a_second_receiver_is_turned_away_before_it_sees_the_offer() {
+    let s = Sandbox::new("one-busy");
+    let src = s.file("src/a.bin", SIZE);
+    let (send, ticket) = sender(&s, &[src.as_os_str()]);
+    let first = receiver_of(&s, "a", &ticket, &["--yes"]);
+    until_stored(&s, "a", 16 * 1024 * 1024, &first);
+
+    let second = receiver_of(&s, "b", &ticket, &[]);
+    let (code, out) = second.finish();
+    assert_eq!(code, 5, "{out}");
+    assert!(out.contains(BUSY), "{out}");
+    // Before the offer: no name, no size, no question.
+    assert!(
+        !out.contains("a.bin") && !out.contains("Accept?") && !out.contains("256"),
+        "{out}"
+    );
+    assert!(!s.path("out-b/a.bin").exists());
+
+    let (code, out) = first.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&s, "a"));
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("turned away"),
+        "the sender says that someone tried:\n{out}"
+    );
+}
+
+#[test]
+fn the_first_receiver_killed_comes_back_while_the_second_is_trying() {
+    let s = Sandbox::new("one-killed");
+    let src = s.file("src/a.bin", SIZE);
+    let (send, ticket) = sender(&s, &[src.as_os_str()]);
+    let first = receiver_of(&s, "a", &ticket, &["--yes"]);
+    until_stored(&s, "a", 24 * 1024 * 1024, &first);
+    // Killed, not stopped: nothing is said to the sender.
+    drop(first);
+
+    // The second tries while the first is away: it is not given the transfer.
+    let (code, out) = receiver_of(&s, "b", &ticket, &["--yes"]).finish();
+    assert_eq!(code, 5, "{out}");
+    assert!(out.contains(BUSY), "{out}");
+    assert!(!s.path("out-b/a.bin").exists());
+
+    // The first comes back, with a new identity, and finishes.
+    let (code, out) = receiver_of(&s, "a", &ticket, &["--yes"]).finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&s, "a"));
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_receiver_killed_before_its_first_byte_is_not_locked_out() {
+    let s = Sandbox::new("one-early");
+    let src = s.file("src/a.bin", SIZE);
+    let (send, ticket) = sender(&s, &[src.as_os_str()]);
+    let first = receiver_of(&s, "a", &ticket, &["--yes"]);
+    // The claim is on disk as soon as the receiver runs, before any byte.
+    let claims = s.path("data-a/claims");
+    let start = Instant::now();
+    let token = loop {
+        if let Some(e) = std::fs::read_dir(&claims).ok().and_then(|mut d| d.next()) {
+            break std::fs::read(e.unwrap().path()).unwrap();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(30),
+            "{}",
+            first.output()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    drop(first);
+    // The second device, meanwhile, may get it: the first never accepted.
+    // So the first must not depend on being asked: it comes back as the same
+    // receiver, and finishes.
+    let again = receiver_of(&s, "a", &ticket, &["--yes"]);
+    let kept = std::fs::read_dir(&claims)
+        .unwrap()
+        .next()
+        .map(|e| std::fs::read(e.unwrap().path()).unwrap());
+    let (code, out) = again.finish();
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(kept, Some(token), "the same token after a restart");
+    assert!(same(&s, "a"));
+    // Finished: the claim is gone.
+    assert!(std::fs::read_dir(&claims).map_or(true, |mut d| d.next().is_none()));
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn freeing_it_gives_it_to_another_device_and_the_old_one_is_told() {
+    let s = Sandbox::new("one-free");
+    let src = s.file("src/a.bin", SIZE);
+    let (mut send, ticket) = sender(&s, &[src.as_os_str()]);
+    let first = receiver_of(&s, "a", &ticket, &["--yes"]);
+    until_stored(&s, "a", 16 * 1024 * 1024, &first);
+    send.answer("f");
+    send.wait_for("Freed");
+    // The first learns that it no longer has it, whatever it tries.
+    let (code, out) = first.finish();
+    assert_eq!(code, 5, "{out}");
+    assert!(
+        out.contains("gave this transfer to another device"),
+        "{out}"
+    );
+    // Another device has it now.
+    let (code, out) = receiver_of(&s, "b", &ticket, &["--yes"]).finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&s, "b"));
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn two_receivers_that_both_see_the_offer_do_not_both_get_it() {
+    let s = Sandbox::new("one-both");
+    let src = s.file("src/a.bin", SIZE);
+    let (send, ticket) = sender(&s, &[src.as_os_str()]);
+    let mut a = receiver_of(&s, "a", &ticket, &[]);
+    let mut b = receiver_of(&s, "b", &ticket, &[]);
+    a.wait_for("Accept? [y/N]");
+    b.wait_for("Accept? [y/N]");
+    a.answer("y");
+    until_stored(&s, "a", 8 * 1024 * 1024, &a);
+    b.answer("y");
+    let (code, out) = b.finish();
+    assert_eq!(code, 5, "{out}");
+    assert!(out.contains(BUSY), "{out}");
+    let (code, out) = a.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&s, "a"));
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_holder_that_never_comes_back_loses_it_after_the_wait() {
+    let s = Sandbox::new("one-timeout");
+    let src = s.file("src/a.bin", SIZE);
+    let mut c = s.command();
+    c.env("SRSENDD_RESUME_WAIT_SECS", "3")
+        .arg("-v")
+        .arg("send")
+        .arg(&src);
+    let send = Running::start(c);
+    let out = send.wait_for("Waiting for a receiver.");
+    let ticket = out
+        .lines()
+        .find(|l| l.starts_with("srs2endpoint"))
+        .unwrap()
+        .to_string();
+    let first = receiver_of(&s, "a", &ticket, &["--yes"]);
+    until_stored(&s, "a", 16 * 1024 * 1024, &first);
+    drop(first);
+    // Within the wait: turned away.
+    let (code, out) = receiver_of(&s, "b", &ticket, &["--yes"]).finish();
+    assert_eq!(code, 5, "{out}");
+    // The sender gives up on the holder after its wait and ends.
+    let (code, out) = send.finish_within(Duration::from_secs(150));
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("did not come back"), "{out}");
+}
