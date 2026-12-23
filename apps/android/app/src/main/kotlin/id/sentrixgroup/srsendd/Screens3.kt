@@ -114,8 +114,8 @@ fun SettingsScreen(
         SettingRow(stringResource(R.string.set_privacy), Modifier.testTag("set-privacy"), onClick = onPrivacy)
         SettingRow(stringResource(R.string.set_licenses), Modifier.testTag("set-licenses"), onClick = onLicenses)
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(stringResource(R.string.set_version), Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium)
-            T(version, Modifier.testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
+            T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
+            T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
         }
     }
 }
