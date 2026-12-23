@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The full screen paints the whole terminal in its background colour, also in a big window, and a problem on the receiving side is titled "Receive".
 - The website and the web app move to https://srsendd.com, and links the apps make look like `https://srsendd.com/r/#ticket`. The command line and the apps still read links from the old address, and Android still opens them. The relays and the ticket format are unchanged.
 
 ### Added
