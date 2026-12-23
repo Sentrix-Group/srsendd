@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 
-# Each commit on main gets its own group, so that a macOS job still waiting for a
-# runner does not hold back the run of the next one.
+# macOS tests are in their own workflow (macos.yml), so that a missing runner does
+# not turn this one red.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,19 +51,6 @@ jobs:
       - run: rustup toolchain install
       - run: cargo test --workspace --locked
 
-  # GitHub often has no macOS runner to give, so pull requests do not wait for
-  # one. No job needs this one and the branch rules do not require it.
-  test-macos:
-    name: test (macos-latest)
-    if: github.event_name == 'push'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: cargo test --workspace --locked
-
   deny:
     runs-on: ubuntu-latest
     steps:
@@ -82,6 +69,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: python3 apps/android/scripts/licenses.py check
+      # One version for every manifest, and a versionCode that always rises.
+      - run: python3 apps/android/scripts/version.py check
+      - run: python3 apps/android/scripts/version.py test
 
   msrv:
     runs-on: ubuntu-latest
@@ -177,7 +167,7 @@ jobs:
           git diff --exit-code -- apps/android/app/src/main/assets/open-source-licenses.txt
       - name: Unit tests, the debug APK, the test APK and lint
         working-directory: apps/android
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
+        run: ./gradlew --no-daemon testStoreDebugUnitTest testGithubDebugUnitTest assembleStoreDebug assembleGithubDebug assembleStoreDebugAndroidTest lintStoreDebug lintGithubDebug
       - name: Every native library fits 16 KB pages
         run: |
           readelf="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
@@ -190,25 +180,31 @@ jobs:
         run: cargo build --locked --release -p srsendd
       - name: Show the size and the hash of the APK
         run: |
-          apk=apps/android/app/build/outputs/apk/debug/app-debug.apk
           {
-            echo "### Debug APK"
+            echo "### Debug APKs"
             echo '```'
-            ls -l "$apk"
-            sha256sum "$apk"
+            for apk in apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk apps/android/app/build/outputs/apk/store/debug/app-store-debug.apk; do
+              ls -l "$apk"
+              sha256sum "$apk"
+            done
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: srsendd-debug-apk
-          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          path: apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: srsendd-debug-apk-store
+          path: apps/android/app/build/outputs/apk/store/debug/app-store-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-test-inputs
           path: |
-            apps/android/app/build/outputs/apk/debug/app-debug.apk
-            apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            apps/android/app/build/outputs/apk/store/debug/app-store-debug.apk
+            apps/android/app/build/outputs/apk/androidTest/store/debug/app-store-debug-androidTest.apk
             apps/android/scripts/interop.sh
             apps/android/scripts/device-tests.sh
             target/release/srsendd
@@ -241,8 +237,8 @@ jobs:
           disable-animations: true
           script: |
             chmod +x target/release/srsendd apps/android/scripts/interop.sh apps/android/scripts/device-tests.sh
-            adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
-            adb install -r apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb install -r apps/android/app/build/outputs/apk/store/debug/app-store-debug.apk
+            adb install -r apps/android/app/build/outputs/apk/androidTest/store/debug/app-store-debug-androidTest.apk
             apps/android/scripts/interop.sh target/release/srsendd 200
             apps/android/scripts/device-tests.sh screens-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,0 +1,34 @@
+name: macos
+
+# The macOS tests have a workflow of their own. GitHub often has no macOS runner
+# to give, and a job that never starts would turn ci red. Here a missing runner
+# shows as a cancelled or queued run of this workflow only; a failing test still
+# shows as failed.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test-macos:
+    name: test (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo test --workspace --locked
