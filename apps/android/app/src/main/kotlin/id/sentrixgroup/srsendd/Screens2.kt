@@ -169,7 +169,7 @@ private fun LogPanel(lines: List<Line>, minHeight: androidx.compose.ui.unit.Dp =
             for (line in lines) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     T(">", color = Colors.Gold, size = 14.sp, lineHeight = 26f / 14f)
-                    T(line.label, Modifier.weight(1f), size = 14.sp, lineHeight = 26f / 14f, maxLines = 2)
+                    T(line.label, Modifier.weight(1f), size = 14.sp, lineHeight = 26f / 14f, maxLines = 4)
                     if (line.value.isNotEmpty()) {
                         T(line.value, size = 14.sp, weight = FontWeight.Bold, color = line.color, lineHeight = 26f / 14f)
                     }
