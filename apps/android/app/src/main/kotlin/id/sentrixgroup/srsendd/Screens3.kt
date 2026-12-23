@@ -52,8 +52,11 @@ private fun SettingRow(
         modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(label, Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium)
-            if (value != null) T(value, color = Colors.Gold, size = 14.sp, align = TextAlign.End, modifier = Modifier.weight(1f, fill = false))
+            T(label, size = 16.sp, weight = FontWeight.Medium)
+            // The value takes what the label leaves and sits against the arrow.
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                if (value != null) T(value, color = Colors.Gold, size = 14.sp, align = TextAlign.End)
+            }
             T(">", color = Colors.Gray, size = 16.sp)
         }
         if (hint != null) T(hint, Modifier.padding(top = 2.dp), size = 12.sp, color = Colors.Body)
@@ -72,6 +75,30 @@ fun PixelSwitch(on: Boolean) {
     }
 }
 
+/** The self update row of Settings; only the GitHub build passes one. */
+class UpdatesRow(
+    val enabled: Boolean,
+    val status: String,
+    val needsPermission: Boolean,
+    val onToggle: (Boolean) -> Unit,
+    val onCheck: () -> Unit,
+    val onAllow: () -> Unit,
+)
+
+@Composable
+fun UpdateQuestionDialog(onAnswer: (Boolean) -> Unit) {
+    Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp).testTag("update-question"),
+        ) {
+            T(stringResource(R.string.updates_question_title), Modifier.padding(bottom = 12.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            T(stringResource(R.string.updates_question_text), Modifier.padding(bottom = 18.dp), color = Colors.Body)
+            PrimaryButton(stringResource(R.string.updates_yes), { onAnswer(true) }, Modifier.padding(bottom = 10.dp).testTag("update-yes"))
+            OutlineButton(stringResource(R.string.updates_no), { onAnswer(false) }, Modifier.fillMaxWidth().testTag("update-no"))
+        }
+    }
+}
+
 @Composable
 fun SettingsScreen(
     languageName: String,
@@ -85,6 +112,11 @@ fun SettingsScreen(
     onPrivacy: () -> Unit,
     onLicenses: () -> Unit,
     onTab: (Tab) -> Unit,
+    onWebsite: () -> Unit = {},
+    onSource: () -> Unit = {},
+    onProblem: () -> Unit = {},
+    onMadeBy: () -> Unit = {},
+    updates: UpdatesRow? = null,
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
@@ -110,12 +142,54 @@ fun SettingsScreen(
             T(stateText, color = Colors.Body, size = 14.sp)
             PixelSwitch(keepHistory)
         }
+        if (updates != null) {
+            val on = stringResource(if (updates.enabled) R.string.state_on else R.string.state_off)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-updates").focusRing()
+                    .toggleable(updates.enabled, role = Role.Switch, onValueChange = updates.onToggle)
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    T(stringResource(R.string.set_updates), size = 16.sp, weight = FontWeight.Medium)
+                    T(stringResource(R.string.set_updates_hint), color = Colors.Body, size = 13.sp)
+                }
+                T(on, color = Colors.Body, size = 14.sp)
+                PixelSwitch(updates.enabled)
+            }
+            if (updates.enabled) {
+                T(updates.status, Modifier.padding(horizontal = 4.dp).testTag("updates-status"), color = Colors.Body, size = 14.sp)
+                OutlineButton(stringResource(R.string.updates_check_now), updates.onCheck, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-check"))
+                if (updates.needsPermission) {
+                    OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
+                }
+            }
+        }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+        T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+        SettingRow(stringResource(R.string.set_website), Modifier.testTag("set-website"), onClick = onWebsite)
+        SettingRow(stringResource(R.string.set_source), Modifier.testTag("set-source"), onClick = onSource)
+        SettingRow(stringResource(R.string.set_problem), Modifier.testTag("set-problem"), onClick = onProblem)
         SettingRow(stringResource(R.string.set_privacy), Modifier.testTag("set-privacy"), onClick = onPrivacy)
         SettingRow(stringResource(R.string.set_licenses), Modifier.testTag("set-licenses"), onClick = onLicenses)
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
             T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 18.dp).focusRing().clickable(role = Role.Button, onClick = onMadeBy).testTag("made-by").padding(horizontal = 4.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(R.drawable.sentrix_group),
+                contentDescription = null,
+                modifier = Modifier.size(width = 23.dp, height = 22.dp),
+            )
+            T(stringResource(R.string.made_by), size = 14.sp, color = Colors.Body)
         }
     }
 }

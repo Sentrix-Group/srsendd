@@ -383,13 +383,12 @@ fn qr_modules(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
 }
 
 fn link(app: &App, s: &mut Surface, n: bool) {
-    frame(
-        s,
-        "Send",
-        &[("c", "copy link"), ("Esc", "cancel")],
-        false,
-        false,
-    );
+    let keys: &[(&str, &str)] = if app.other_tried > 0 {
+        &[("c", "copy link"), ("f", "free it"), ("Esc", "cancel")]
+    } else {
+        &[("c", "copy link"), ("Esc", "cancel")]
+    };
+    frame(s, "Send", keys, false, false);
     let Some(link) = app.link() else {
         s.put(
             3,
@@ -408,6 +407,13 @@ fn link(app: &App, s: &mut Surface, n: bool) {
     let status = |s: &mut Surface, y: i32, x: i32| {
         if copied {
             s.put(x, y, "✓ Copied", GR, false, None);
+        } else if app.other_tried > 0 {
+            let text = if n {
+                "Another device tried. f frees it"
+            } else {
+                "Another device tried. Press f to free the transfer for it."
+            };
+            s.put(x, y, text, OR, false, None);
         } else {
             s.put(
                 x,
@@ -493,10 +499,14 @@ fn link(app: &App, s: &mut Surface, n: bool) {
             3,
             y + 1,
             &shorten(
-                &format!("Waiting for the other device{}", dots(app)),
+                &if app.other_tried > 0 {
+                    "Another device tried. Press f to free the transfer for it.".to_string()
+                } else {
+                    format!("Waiting for the other device{}", dots(app))
+                },
                 text_w.max(10) as usize,
             ),
-            MU,
+            if app.other_tried > 0 { OR } else { MU },
             false,
             None,
         );
@@ -646,6 +656,8 @@ fn route(app: &App) -> &'static str {
 fn moving(app: &App, s: &mut Surface, n: bool) {
     let keys: &[(&str, &str)] = if app.ask_stop {
         &[("Y", "yes, stop"), ("N", "no, go on")]
+    } else if app.role == Role::Send {
+        &[("f", "free it"), ("Esc", "stop")]
     } else {
         &[("Esc", "stop")]
     };
@@ -912,6 +924,20 @@ fn problem(app: &App, s: &mut Surface) {
             vec![
                 "Copy the whole link again,".into(),
                 "from the first letter to the last.".into(),
+            ],
+        ),
+        Trouble::Busy => (
+            "The sender is busy",
+            vec![
+                "It is sending to another device.".into(),
+                "Ask them to free it, then try again.".into(),
+            ],
+        ),
+        Trouble::Released => (
+            "The transfer went to another device",
+            vec![
+                "The sender gave it to someone else.".into(),
+                "Ask for a new link if you still need it.".into(),
             ],
         ),
         Trouble::Declined => (

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use srsendd_core::{
-    Content, Done, Error, Event, Network, Path, ReceiveConfig, Relay, SendConfig, Summary,
+    Content, Done, Error, Event, Network, Path, ReceiveConfig, Relay, Release, SendConfig, Summary,
 };
 use srsendd_proto::name::escape;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -44,6 +44,8 @@ pub enum Role {
 pub enum Trouble {
     NotFound,
     BadLink,
+    Busy,
+    Released,
     Declined,
     Damaged,
     Failed(String),
@@ -87,6 +89,8 @@ pub struct App {
     pub ticket: Option<String>,
     pub copied_at: Option<Instant>,
     pub accepted: bool,
+    /// Other devices that tried to take the transfer while it was held.
+    pub other_tried: u32,
     // Both.
     pub summary: Summary,
     pub offer_reply: Option<oneshot::Sender<bool>>,
@@ -113,6 +117,7 @@ pub struct App {
     pub note: Option<String>,
     // Control of the running transfer.
     stop: Option<watch::Sender<bool>>,
+    release: Option<Release>,
     pub start: Option<Running>,
     pub quit: bool,
     /// What to print after the screen closes.
@@ -145,6 +150,7 @@ impl App {
             ticket: None,
             copied_at: None,
             accepted: false,
+            other_tried: 0,
             summary: Summary::default(),
             offer_reply: None,
             connected: false,
@@ -167,6 +173,7 @@ impl App {
             saved: PathBuf::new(),
             note: None,
             stop: None,
+            release: None,
             start: None,
             quit: false,
             outcome: Outcome::default(),
@@ -206,6 +213,7 @@ impl App {
         self.ticket = None;
         self.copied_at = None;
         self.accepted = false;
+        self.other_tried = 0;
         self.summary = Summary::default();
         self.offer_reply = None;
         self.connected = false;
@@ -250,7 +258,10 @@ impl App {
         self.reset_transfer();
         self.role = Role::Send;
         self.names = names;
+        let release = Release::new();
+        self.release = Some(release.clone());
         let config = SendConfig {
+            release,
             content,
             relay: self.relay(),
             port: None,
@@ -351,6 +362,16 @@ impl App {
             Event::FileDone { .. } => {}
             Event::Text(body) => self.received_text = Some(body),
             Event::Warning(message) => self.warn = Some(clean(&message)),
+            Event::OtherDeviceTried => self.other_tried += 1,
+            Event::Released => {
+                // The sender took the transfer back: it waits for a device again.
+                self.other_tried = 0;
+                self.accepted = false;
+                self.connected = false;
+                self.done = 0;
+                self.lost = false;
+                self.go(Screen::Link);
+            }
             Event::Debug(_) => {}
         }
         if !self.direct && self.accepted {
@@ -361,6 +382,7 @@ impl App {
     /// The transfer's task ended with this result.
     pub fn finished(&mut self, result: Result<Done, Error>) {
         self.stop = None;
+        self.release = None;
         self.start = None;
         self.offer_reply = None;
         let name = self.names.first().cloned().unwrap_or_default();
@@ -417,6 +439,8 @@ impl App {
                     self.go(Screen::Home);
                 }
             }
+            Err(Error::Busy) => self.trouble(Trouble::Busy),
+            Err(Error::Released) => self.trouble(Trouble::Released),
             Err(Error::Verify(_)) => self.trouble(Trouble::Damaged),
             Err(Error::Lost(_)) if !self.connected && self.role == Role::Recv => {
                 self.trouble(Trouble::NotFound)
@@ -443,6 +467,8 @@ impl App {
             match &t {
                 Trouble::NotFound => "device not found".to_string(),
                 Trouble::BadLink => "that is not a complete srsendd link".to_string(),
+                Trouble::Busy => "the sender is sending to another device".to_string(),
+                Trouble::Released => "the sender gave this transfer to another device".to_string(),
                 Trouble::Declined => "declined".to_string(),
                 Trouble::Damaged => "the data did not check out".to_string(),
                 Trouble::Failed(m) => m.clone(),
@@ -518,6 +544,8 @@ impl App {
             Screen::Move => {
                 if key.code == KeyCode::Esc {
                     self.ask_stop = true;
+                } else if key.code == KeyCode::Char('f') && self.role == Role::Send {
+                    self.free();
                 }
             }
             Screen::Done => match key.code {
@@ -574,6 +602,13 @@ impl App {
             self.ask_stop = true;
         } else {
             self.go(Screen::Home);
+        }
+    }
+
+    /// The sender takes the transfer back from the device that holds it.
+    fn free(&mut self) {
+        if let Some(release) = &self.release {
+            release.now();
         }
     }
 
@@ -680,6 +715,7 @@ impl App {
     fn key_link(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => self.leave_or_ask(),
+            KeyCode::Char('f' | 'F') => self.free(),
             KeyCode::Char('c' | 'C') => {
                 if let Some(link) = self.link() {
                     super::clip::copy(&link);

@@ -292,18 +292,19 @@ class OpfsSink {
     // The session is alive while this tab holds its lock; a tab that starts
     // later can then tell what an earlier, closed tab left behind.
     navigator.locks?.request(`srsendd-session-${this.session}`, () => new Promise(() => {}));
-    this.worker = new Worker(new URL("./worker.js", import.meta.url));
+    this.worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
     this.worker.onmessage = ({ data }) => {
       const wait = this.waiting.get(data.id);
+      if (data.progress !== undefined) return wait?.progress?.(data.progress);
       this.waiting.delete(data.id);
       if (data.error) wait.reject(new Error(data.error));
       else wait.resolve();
     };
   }
-  call(message, transfer = []) {
+  call(message, transfer = [], progress = null) {
     return new Promise((resolve, reject) => {
       const id = ++this.count;
-      this.waiting.set(id, { resolve, reject });
+      this.waiting.set(id, { resolve, reject, progress });
       this.worker.postMessage({ ...message, id, session: this.session }, transfer);
     });
   }
@@ -321,7 +322,7 @@ class OpfsSink {
   async done() {
     const top = await navigator.storage.getDirectory();
     const root = await top.getDirectoryHandle("srsendd-receive");
-    const session = await root.getDirectoryHandle(this.session);
+    const session = await (await root.getDirectoryHandle(this.session)).getDirectoryHandle("files");
     const out = [];
     for (const path of this.paths.values()) {
       let dir = session;
@@ -333,6 +334,15 @@ class OpfsSink {
     }
     return out;
   }
+  // All the files in one zip, with their folders, written in the same private
+  // storage. Resolves to a File, which a link can then save.
+  async zip(progress) {
+    const files = [...this.paths.values()].map((path) => ({ path }));
+    await this.call({ op: "zip", files }, [], progress);
+    const top = await navigator.storage.getDirectory();
+    const dir = await (await (await top.getDirectoryHandle("srsendd-receive")).getDirectoryHandle(this.session)).getDirectoryHandle("zip");
+    return (await dir.getFileHandle("srsendd.zip")).getFile();
+  }
   async discard() {
     await this.call({ op: "clear" }).catch(() => {});
     this.worker.terminate();
@@ -340,6 +350,38 @@ class OpfsSink {
   close() {
     this.worker.terminate();
   }
+}
+
+// One button for what was received into private storage when there is more
+// than one file: a zip with the folders kept. It is built from the files held
+// here, piece by piece, and offered like any other download.
+function zipAll(sink) {
+  const note = el("p", { class: "muted", role: "status" });
+  const slot = el("div", { class: "buttons" });
+  const button = el("button", { type: "button", class: "button solid" }, T("download_all"));
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    note.textContent = T("zip_working", { percent: 0 });
+    try {
+      const file = await sink.zip((share) => {
+        note.textContent = T("zip_working", { percent: Math.floor(share * 100) });
+      });
+      const link = el(
+        "a",
+        { href: URL.createObjectURL(file), download: "srsendd.zip", class: "button solid", "data-zip": true },
+        T("zip_save"),
+        ` (${size(file.size)})`,
+      );
+      slot.replaceChildren(link);
+      note.textContent = T("zip_ready");
+      link.focus();
+    } catch (error) {
+      button.disabled = false;
+      note.textContent = error?.name === "QuotaExceededError" ? T("zip_no_room") : T("zip_failed", { why: String(error?.message ?? error) });
+    }
+  });
+  slot.append(button);
+  return [slot, note];
 }
 
 // ---------------------------------------------------------------- transfer
@@ -415,6 +457,8 @@ function finished(items, saved, sink) {
       }
     }
     out.push(list);
+    // Only where the files are held here to be downloaded one by one.
+    if (sink.kind === "opfs" && saved.length > 1) out.push(...zipAll(sink));
   }
   for (const item of items.filter((i) => i.kind === "text")) {
     out.push(

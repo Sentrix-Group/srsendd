@@ -169,7 +169,10 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 Ok(c) => c,
                 Err(e) => return ui.result(Err(e)),
             };
+            let release = srsendd_core::Release::new();
+            watch_for_free(&release);
             let config = SendConfig {
+                release,
                 content,
                 relay,
                 port,
@@ -234,6 +237,22 @@ async fn run(cli: Cli, command: Command) -> u8 {
         .await
         .unwrap_or_else(|e| Err(Error::Failed(format!("internal error: {e}"))));
     ui.result(result)
+}
+
+/// `f` and Enter frees the transfer for another device. Ctrl+C always cancels,
+/// held or not.
+fn watch_for_free(release: &srsendd_core::Release) {
+    let release = release.clone();
+    // A plain thread: a blocked read must not keep the program alive.
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        while std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0) {
+            if matches!(line.trim().to_ascii_lowercase().as_str(), "f" | "free") {
+                release.now();
+            }
+            line.clear();
+        }
+    });
 }
 
 /// Runs the full screen. `None` when it cannot start, so the plain menu can be shown instead.

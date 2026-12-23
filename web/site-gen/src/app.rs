@@ -114,6 +114,21 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <link rel="canonical" href="{canonical}">
 {alternates}<link rel="alternate" hreflang="x-default" href="{SITE}app/">
 <meta name="description" content="{description}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="srsendd">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{description}">
+<meta property="og:url" content="{canonical}">
+<meta property="og:locale" content="{locale}">
+<meta property="og:image" content="{SITE}assets/og-app.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="srsendd">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{description}">
+<meta name="twitter:image" content="{SITE}assets/og-app.png">
 <link rel="icon" href="{root}assets/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
@@ -142,6 +157,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <div id="screen" tabindex="-1"><noscript>{noscript}</noscript></div>
 </section>
 <p class="foot">{note} <a href="{root}{dir}licenses/">{licenses}</a></p>
+<p class="foot made"><a href="https://sentrixgroup.id/"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt="">{made_by}</a></p>
 </div>
 <script type="application/json" id="strings">{json}</script>
 <script type="application/json" id="relays">{relays}</script>
@@ -150,6 +166,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 </html>
 "##,
         code = lang.code(),
+        locale = lang.locale(),
         csp = policy(),
         title = esc(&app.meta.title),
         description = esc(&app.meta.description),
@@ -170,6 +187,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         noscript = esc(&p.noscript),
         note = esc(&p.note),
         licenses = esc(&p.licenses),
+        made_by = esc(&p.made_by),
         json = strings(app),
     )
 }

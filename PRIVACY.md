@@ -1,13 +1,15 @@
 # Privacy
 
-Last updated: 22 December 2026
+Last updated: 23 December 2026
 
 PT Sentrix Teknologi Digital ("we") is the controller for srsendd, its relays and
-<https://srsendd.sentrixgroup.id>. Contact: <hello@sentrixgroup.id>.
+<https://srsendd.com>. Contact: <hello@sentrixgroup.id>.
 
 ## In short
 
-- No account, no ads, no analytics, no crash reports, no update checks.
+- No account, no ads, no analytics, no crash reports. The only update check is the
+  one in the GitHub build of the Android app, and only if you say yes (see The
+  Android app).
 - Files and messages go to the person you send them to, encrypted end to end. We
   do not store them.
 - Relays help two devices connect. They see IP addresses and connection details,
@@ -33,6 +35,27 @@ DNS services of Cloudflare, Google or Quad9.
 While receiving, srsendd records its progress on your device, including file
 paths, so that an interrupted transfer can continue. The record is removed when
 the transfer completes. After an interruption it stays, with the partial files.
+
+## The Android app
+
+The app uses the same engine as the command line tool, so the sections above and
+below apply to it too.
+
+The build published on GitHub can update itself. It asks once, and it does
+nothing until you say yes. You can turn it off in Settings at any time. When it
+is on, once a day and only on an unmetered network (Wi-Fi), the app asks GitHub
+for the latest release of srsendd (api.github.com) and, when there is a newer
+one, downloads the APK and its checksums from GitHub. GitHub sees your IP address
+and an app name in the request, as for any download; the app sends no device id,
+no account and no list of your files. The APK is checked against the published
+SHA-256 hash and installed only if it is this app, signed with the same key as
+the installed one, and has a higher version number. It installs only when no
+transfer is running. On Android 12 and later it installs without a tap when this
+app installed the previous version, and Android asks you once to allow the app to
+install updates. On Android 10 and 11 Android asks for a tap each time.
+
+Builds made for an app store have no update code and no permission to install
+apps.
 
 ## Relays
 

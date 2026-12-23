@@ -355,6 +355,33 @@ pub fn wordmark() -> Canvas {
     c
 }
 
+/// The picture a link to the web app shows: the logo large over the name, on
+/// the dark ground, with nothing small in it, so that it reads as a thumbnail
+/// of 150 pixels. 120 by 63 cells of 10 pixels: 1200 by 630.
+pub fn app_card() -> Result<Vec<u8>, png::EncodingError> {
+    let mut c = Canvas::new(120, 63);
+    // The logo, each of its cells 5 by 5 cells, centred above the name.
+    for (x, y, color) in LOGO {
+        for dy in 0..5 {
+            for dx in 0..5 {
+                c.set(48 + x * 5 + dx, 8 + y * 5 + dy, color);
+            }
+        }
+    }
+    // The name at double size.
+    let name = wordmark();
+    for y in 0..7 {
+        for x in 0..41 {
+            if let Some(color) = name.get(x, y) {
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    c.set(19 + x * 2 + dx, 40 + y * 2 + dy, color);
+                }
+            }
+        }
+    }
+    c.png(10, 0, Some("#0a0a0a"))
+}
+
 /// The files of the output that are drawn here: name and bytes.
 pub fn files() -> Result<Vec<(&'static str, Vec<u8>)>, png::EncodingError> {
     let logo = logo();
@@ -385,6 +412,7 @@ pub fn files() -> Result<Vec<(&'static str, Vec<u8>)>, png::EncodingError> {
         ),
         // Phones paint a transparent touch icon black, so it gets its own ground.
         ("apple-touch-icon.png", logo.png(28, 20, Some(OUTLINE))?),
+        ("og-app.png", app_card()?),
     ])
 }
 

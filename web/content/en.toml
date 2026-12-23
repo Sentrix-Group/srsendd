@@ -11,7 +11,7 @@ status = "Status"
 faq = "FAQ"
 language = "Bahasa Indonesia"
 star = "Star"
-github = "View on GitHub"
+github = "Open the web app"
 menu = "Menu"
 
 [hero]
@@ -19,8 +19,9 @@ title_before = "Send files"
 title_after = "straight to another device."
 lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a ticket you paste."
 soon = "soon"
+app = "Open the web app"
+note = "Nothing to install. Works on phones and computers."
 how = "How it works"
-status = "Not released yet. See where it stands"
 strip = "Pixel parcels on the ground, a few flying to the right"
 
 [card]
@@ -39,7 +40,7 @@ nothing = "Nothing is saved until you accept."
 decline = "Decline"
 accept = "Accept"
 saved = "Verified, saved to Downloads"
-preview = "Preview of the planned app"
+preview = "Preview of the app"
 
 [[stats]]
 value = "0"
@@ -69,9 +70,8 @@ tag = "short codes soon: 7-apple-river-stone"
 
 [[how.cards]]
 title = "Nothing to install"
-text = "Planned: if the receiver has no app, you send a link and they receive in the browser."
+text = "Open the web app in a browser, pick files or paste a ticket, and send or receive. In the browser the files go through a relay that only forwards encrypted bytes and keeps nothing."
 tag = "browser"
-soon = true
 
 [why]
 title = "Why srsendd"
@@ -128,18 +128,18 @@ text = "Between a server and a phone: a direct connection and one through a rela
 
 [[status.cards]]
 label = "Works, not released"
-text = "The command line tool: send and receive files, folders and text, resume, and a fixed UDP port. Our own relays are running, in Singapore and Jakarta. There is no release yet, so no install command works."
+text = "The web app, which you can open now. The command line tool and the Android app: send and receive files, folders and text, and resume. Our own relays are running, in Singapore and Jakarta. The command line and the app have no release yet, so no install command works."
 
 [[status.cards]]
 label = "Planned"
-text = "Short codes in English and Indonesian, apps for Android, Windows, macOS and Linux, the browser, then iOS."
+text = "Short codes in English and Indonesian, a Windows, macOS and Linux app, then iOS."
 
 [faq]
 title = "Questions"
 
 [[faq.items]]
 q = "Can I use it today?"
-a = "Not yet. Star or watch the repo on GitHub to hear when the first build is out."
+a = "In the browser, yes: the web app is open now. The command line tool and the Android app are not released yet. Star or watch the repo on GitHub to hear when the first build is out."
 
 [[faq.items]]
 q = "Does it need internet?"

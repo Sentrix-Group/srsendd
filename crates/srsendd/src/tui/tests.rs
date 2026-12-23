@@ -393,6 +393,8 @@ fn problems_have_their_own_words() {
     for (t, word) in [
         (Trouble::NotFound, "Device not found"),
         (Trouble::BadLink, "not complete"),
+        (Trouble::Busy, "sending to another device"),
+        (Trouble::Released, "gave it to someone else"),
         (Trouble::Declined, "declined"),
         (Trouble::Damaged, "did not check out"),
         (Trouble::Failed("boom".into()), "boom"),
@@ -478,4 +480,18 @@ fn wide_characters_keep_the_columns_in_place() {
         "60.0 MB",
         "{line}"
     );
+}
+
+#[test]
+fn a_sender_that_was_tried_by_another_device_can_free_the_transfer() {
+    let mut a = at(Screen::Link);
+    assert!(!text(&a, 80, 24).contains("Another device tried"));
+    a.on_event(srsendd_core::Event::OtherDeviceTried);
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("Another device tried") && shown.contains("free it"),
+        "{shown}"
+    );
+    let small = text(&a, 40, 20);
+    assert!(small.contains("Another device tried"), "{small}");
 }
