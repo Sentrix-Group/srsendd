@@ -64,8 +64,11 @@ Not adopted:
 
 ## License
 
-MIT only, inbound equals outbound, no CLA, no DCO. Dual MIT and Apache-2.0 is
-common among Rust libraries and would add an explicit patent grant. tokio shows
-that MIT alone is workable, and nothing in the comparison forces a change.
-Revisit before the first release if patent terms become a concern, since
-relicensing gets harder with each outside contributor.
+MIT or Apache-2.0, at the user's option, inbound equals outbound, no CLA, no
+DCO. The first draft of this ADR chose MIT only and said to revisit before the
+first release. It was revisited then: dual MIT and Apache-2.0 is what iroh, the
+library srsendd is built on, and most Rust libraries use, and it adds an
+explicit patent grant for those who want one while MIT stays available for those
+who do not. The copyright holder is unchanged. The files are `LICENSE-MIT` and
+`LICENSE-APACHE`; contributions are accepted under both (see CONTRIBUTING.md).
+Relicensing is cheap now, with no outside contributors yet, and harder later.
