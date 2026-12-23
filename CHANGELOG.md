@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- One transfer goes to one receiver. A device that is not the one receiving is turned away before it is shown what is offered, and the receiver that was killed or lost its network comes back as itself and resumes, with a 5 minute wait. The sender can free the transfer at once: type `f` and Enter. New events `OtherDeviceTried` and `Released`; docs/protocol.md and the threat model describe it. A build from before this keeps working on its own.
 - `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
 - `srsendd-android`, a JNI bridge for the Android app, and `apps/android`, a first app (Kotlin and Jetpack Compose, debug builds) that sends and receives files, folders and text. CI builds the APK and tests it on emulators against the command line.
 - Project skeleton: workspace, crate stubs, documentation and CI.

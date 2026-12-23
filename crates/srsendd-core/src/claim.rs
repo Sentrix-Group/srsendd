@@ -1,0 +1,326 @@
+//! One transfer, one receiver.
+//!
+//! A receiver has a new network identity every time it starts, so the sender
+//! cannot tell a receiver that comes back from another device by its identity.
+//! The receiver therefore keeps a random token for the transfer it is working
+//! on, on disk, from the moment it starts, and sends it in its greeting. The
+//! sender gives the transfer to the first token that accepts. Anyone else is
+//! turned away before the offer is sent, so a second device never learns what
+//! is being sent.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use srsendd_proto::hash::chunk;
+use srsendd_proto::msg::CLAIM_LEN;
+use tokio::sync::watch;
+
+use crate::error::{Error, failed};
+
+pub(crate) type Token = [u8; CLAIM_LEN];
+
+// ---- the receiver: a token that survives a restart
+
+fn file(data: &Path, out: &Path, sender: &[u8]) -> PathBuf {
+    let mut id = out.as_os_str().as_encoded_bytes().to_vec();
+    id.push(0);
+    id.extend_from_slice(sender);
+    let name: String = chunk(&id)[..8].iter().map(|b| format!("{b:02x}")).collect();
+    data.join("claims").join(name)
+}
+
+/// The token for this sender and output folder: read from disk, or made and
+/// written first. Written before anything is asked of the sender, so a receiver
+/// that is killed at once comes back as itself.
+pub(crate) fn load_or_create(data: &Path, out: &Path, sender: &[u8]) -> Result<Token, Error> {
+    let path = file(data, out, sender);
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(token) = Token::try_from(bytes.as_slice())
+    {
+        return Ok(token);
+    }
+    let mut token = Token::default();
+    token.copy_from_slice(&iroh::SecretKey::generate().to_bytes()[..CLAIM_LEN]);
+    std::fs::create_dir_all(path.parent().unwrap_or(data)).map_err(|e| failed("claim", e))?;
+    // Written whole under another name, then moved: never half a token.
+    let partial = path.with_extension("tmp");
+    std::fs::write(&partial, token).map_err(|e| failed("claim", e))?;
+    std::fs::rename(&partial, &path).map_err(|e| failed("claim", e))?;
+    Ok(token)
+}
+
+/// The transfer is over, declined or refused: the next one starts with a new token.
+pub(crate) fn forget(data: &Path, out: &Path, sender: &[u8]) {
+    let _ = std::fs::remove_file(file(data, out, sender));
+}
+
+// ---- the sender: who holds the transfer
+
+/// What a new connection finds.
+pub(crate) enum Check {
+    /// Nobody holds the transfer.
+    Free,
+    /// The holder is back. Resolves when a newer session of the same holder
+    /// takes over, or the sender releases the transfer: this one must end.
+    Own(watch::Receiver<u64>),
+    /// Someone else holds it.
+    Busy,
+    /// This token held it and the sender took it back.
+    Released,
+}
+
+struct Owner {
+    token: Token,
+    /// Sessions of the holder that are running.
+    sessions: u32,
+    /// When the last of them ended, while the holder is away.
+    left_at: Option<Instant>,
+}
+
+struct State {
+    owner: Option<Owner>,
+    /// Tokens the sender took the transfer back from.
+    released: Vec<Token>,
+    /// Counts up whenever a running session must end.
+    kick: watch::Sender<u64>,
+}
+
+pub(crate) struct Claims {
+    state: Mutex<State>,
+    /// How long a holder may be away before another device may take over.
+    wait: Duration,
+}
+
+impl Claims {
+    pub(crate) fn new(wait: Duration) -> Self {
+        Self {
+            state: Mutex::new(State {
+                owner: None,
+                released: Vec::new(),
+                kick: watch::channel(0).0,
+            }),
+            wait,
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Decides about a connection from its greeting, before the offer.
+    pub(crate) fn check(&self, token: Option<Token>) -> Check {
+        let mut s = self.state();
+        if token.is_some_and(|t| s.released.contains(&t)) {
+            return Check::Released;
+        }
+        let Some(owner) = &mut s.owner else {
+            return Check::Free;
+        };
+        if token == Some(owner.token) {
+            // The holder, back: the older connection of it is over.
+            owner.sessions += 1;
+            owner.left_at = None;
+            let kick = s.kick.clone();
+            kick.send_modify(|n| *n += 1);
+            return Check::Own(s.kick.subscribe());
+        }
+        let away_too_long =
+            owner.sessions == 0 && owner.left_at.is_some_and(|t| t.elapsed() >= self.wait);
+        if away_too_long {
+            s.owner = None;
+            return Check::Free;
+        }
+        Check::Busy
+    }
+
+    /// The receiver accepted: the transfer is its. False when another token
+    /// got there first (two receivers that both saw the offer).
+    pub(crate) fn bind(
+        &self,
+        token: Option<Token>,
+        own: bool,
+    ) -> Result<Option<watch::Receiver<u64>>, ()> {
+        let Some(token) = token else {
+            return Ok(None);
+        };
+        let mut s = self.state();
+        match &s.owner {
+            None => {
+                s.owner = Some(Owner {
+                    token,
+                    sessions: 1,
+                    left_at: None,
+                });
+                Ok(Some(s.kick.subscribe()))
+            }
+            // Already counted by check().
+            Some(o) if o.token == token && own => Ok(None),
+            Some(o) if o.token == token => {
+                if let Some(o) = &mut s.owner {
+                    o.sessions += 1;
+                    o.left_at = None;
+                }
+                Ok(Some(s.kick.subscribe()))
+            }
+            Some(_) => Err(()),
+        }
+    }
+
+    /// A session of the holder ended.
+    pub(crate) fn left(&self, token: Option<Token>) {
+        let mut s = self.state();
+        if let (Some(owner), Some(token)) = (&mut s.owner, token)
+            && owner.token == token
+        {
+            owner.sessions = owner.sessions.saturating_sub(1);
+            if owner.sessions == 0 {
+                owner.left_at = Some(Instant::now());
+            }
+        }
+    }
+
+    /// The holder declined or finished: nobody holds the transfer any more.
+    pub(crate) fn end(&self) {
+        self.state().owner = None;
+    }
+
+    /// The sender takes the transfer back at once. The running session of the
+    /// holder ends, and the holder is told so if it dials again.
+    pub(crate) fn release(&self) -> bool {
+        let mut s = self.state();
+        let Some(owner) = s.owner.take() else {
+            return false;
+        };
+        s.released.push(owner.token);
+        s.kick.send_modify(|n| *n += 1);
+        true
+    }
+
+    /// Whether a device holds the transfer.
+    pub(crate) fn held(&self) -> bool {
+        self.state().owner.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: Token = [1; CLAIM_LEN];
+    const B: Token = [2; CLAIM_LEN];
+
+    fn claims() -> Claims {
+        Claims::new(Duration::from_millis(60))
+    }
+
+    #[test]
+    fn the_first_to_accept_holds_it_and_another_is_turned_away() {
+        let c = claims();
+        assert!(matches!(c.check(Some(A)), Check::Free));
+        assert!(
+            matches!(c.check(Some(B)), Check::Free),
+            "nothing is held before an accept"
+        );
+        assert!(c.bind(Some(A), false).is_ok());
+        assert!(matches!(c.check(Some(B)), Check::Busy));
+        assert!(
+            matches!(c.check(None), Check::Busy),
+            "an older receiver too"
+        );
+        assert!(
+            c.bind(Some(B), false).is_err(),
+            "both saw the offer, A accepted first"
+        );
+    }
+
+    #[test]
+    fn the_holder_comes_back_with_the_same_token_whatever_its_identity() {
+        let c = claims();
+        c.bind(Some(A), false).unwrap();
+        c.left(Some(A));
+        assert!(
+            matches!(c.check(Some(B)), Check::Busy),
+            "gone, but not for long"
+        );
+        assert!(matches!(c.check(Some(A)), Check::Own(_)));
+    }
+
+    #[test]
+    fn the_older_session_of_the_holder_is_ended_when_it_comes_back() {
+        let c = claims();
+        let old = c.bind(Some(A), false).unwrap().unwrap();
+        assert!(!old.has_changed().unwrap());
+        assert!(matches!(c.check(Some(A)), Check::Own(_)));
+        assert!(old.has_changed().unwrap());
+    }
+
+    #[test]
+    fn a_holder_away_for_the_whole_wait_loses_it() {
+        let c = claims();
+        c.bind(Some(A), false).unwrap();
+        c.left(Some(A));
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(matches!(c.check(Some(B)), Check::Free));
+        assert!(!c.held());
+    }
+
+    #[test]
+    fn a_holder_with_a_session_running_is_not_timed_out() {
+        let c = claims();
+        c.bind(Some(A), false).unwrap();
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(matches!(c.check(Some(B)), Check::Busy));
+    }
+
+    #[test]
+    fn ending_it_frees_it_at_once() {
+        let c = claims();
+        c.bind(Some(A), false).unwrap();
+        c.end();
+        assert!(matches!(c.check(Some(B)), Check::Free));
+    }
+
+    #[test]
+    fn releasing_frees_it_ends_the_running_session_and_refuses_the_old_holder() {
+        let c = claims();
+        let running = c.bind(Some(A), false).unwrap().unwrap();
+        assert!(c.release());
+        assert!(running.has_changed().unwrap());
+        assert!(matches!(c.check(Some(A)), Check::Released));
+        assert!(matches!(c.check(Some(B)), Check::Free));
+        assert!(!c.release(), "nothing to release twice");
+    }
+
+    #[test]
+    fn a_receiver_without_a_token_never_holds_anything() {
+        let c = claims();
+        assert!(c.bind(None, false).unwrap().is_none());
+        assert!(!c.held());
+        assert!(matches!(c.check(None), Check::Free));
+    }
+
+    #[test]
+    fn the_token_is_kept_on_disk_until_it_is_forgotten() {
+        let dir = std::env::temp_dir().join(format!("srsendd-claim-{}", std::process::id()));
+        let out = dir.join("out");
+        let first = load_or_create(&dir, &out, b"sender").unwrap();
+        assert_eq!(
+            load_or_create(&dir, &out, b"sender").unwrap(),
+            first,
+            "a restart keeps it"
+        );
+        assert_ne!(load_or_create(&dir, &out, b"other sender").unwrap(), first);
+        assert_ne!(
+            load_or_create(&dir, &dir.join("elsewhere"), b"sender").unwrap(),
+            first
+        );
+        forget(&dir, &out, b"sender");
+        assert_ne!(
+            load_or_create(&dir, &out, b"sender").unwrap(),
+            first,
+            "a new transfer, a new token"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

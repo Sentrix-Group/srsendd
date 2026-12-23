@@ -17,6 +17,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use srsendd_proto::state::{Offer, OfferAssembler};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::claim;
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
@@ -85,6 +86,10 @@ pub(crate) async fn receive_on(
     mut stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
     let addr = crate::ticket::decode(&config.ticket)?;
+    // Written before anything is asked of the sender: stopped or killed at once,
+    // this receiver comes back as itself and is not locked out.
+    let sender = addr.id.as_bytes().to_vec();
+    let token = claim::load_or_create(&config.data, &config.out, &sender)?;
     let ep = endpoint::bind(&relays, false, None).await?;
     let _follow = endpoint::follow(&ep, config.changes.as_ref());
     let relayed = relays.relayed();
@@ -119,9 +124,17 @@ pub(crate) async fn receive_on(
             };
             let _ = events.send(Event::Connected);
             let watcher = endpoint::watch_path(&conn, events.clone());
-            let result = session(&conn, &config, &events, &mut accepted, &moved, &mut cancel)
-                .await
-                .map_err(|e| wire::explain(&conn, e));
+            let result = session(
+                &conn,
+                &config,
+                &events,
+                &mut accepted,
+                &moved,
+                &mut cancel,
+                token,
+            )
+            .await
+            .map_err(|e| wire::explain(&conn, e));
             watcher.abort();
             // Stopping is not cancelling: the sender keeps waiting.
             let code = match &result {
@@ -152,6 +165,14 @@ pub(crate) async fn receive_on(
             other => break other,
         }
     };
+    // Over for good: the next transfer from this sender starts afresh. Stopped
+    // or lost is not over: this receiver is the one the sender waits for.
+    if matches!(
+        result,
+        Ok(_) | Err(Error::Declined | Error::Busy | Error::Released | Error::Verify(_))
+    ) {
+        claim::forget(&config.data, &config.out, &sender);
+    }
     fallback.abort();
     dialer.close().await;
     ep.close().await;
@@ -342,12 +363,13 @@ async fn session(
     accepted: &mut Option<Hash>,
     moved: &AtomicU64,
     stop: &mut watch::Receiver<bool>,
+    token: claim::Token,
 ) -> Result<Done, Error> {
     // Nothing is written to disk before this returns, so it can be dropped.
     let (mut tx, offer, reports) = tokio::select! {
         biased;
         () = wait_stop(stop) => return Err(Error::Stopped),
-        r = agree(conn, events, accepted) => r?,
+        r = agree(conn, events, accepted, token) => r?,
     };
     receive_accepted(conn, &mut tx, offer, reports, config, events, moved, stop).await
 }
@@ -357,13 +379,17 @@ async fn agree(
     conn: &Connection,
     events: &Sink,
     accepted: &mut Option<Hash>,
+    token: claim::Token,
 ) -> Result<(iroh::endpoint::SendStream, Offer, bool), Error> {
     let (mut tx, mut rx) = conn.open_bi().await.map_err(lost)?;
     wire::write(
         &mut tx,
         &Control::Hello {
             version: VERSION,
-            ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
+            ext: Ext::from([
+                (msg::hello::PROGRESS, vec![1]),
+                (msg::hello::CLAIM, token.to_vec()),
+            ]),
         },
     )
     .await?;
@@ -472,11 +498,16 @@ async fn receive_accepted(
 
 async fn read_offer(rx: &mut iroh::endpoint::RecvStream) -> Result<Offer, Error> {
     let refused = |e| failed("bad peer", e);
-    let Control::Offer {
-        count, total_bytes, ..
-    } = wire::read(rx).await?.0
-    else {
-        return Err(Error::Failed("the sender made no offer".to_string()));
+    let (count, total_bytes) = match wire::read(rx).await?.0 {
+        Control::Offer {
+            count, total_bytes, ..
+        } => (count, total_bytes),
+        // Turned away before any of the offer was sent.
+        Control::Cancel { reason, .. } if reason == msg::reason::BUSY => return Err(Error::Busy),
+        Control::Cancel { reason, .. } if reason == msg::reason::RELEASED => {
+            return Err(Error::Released);
+        }
+        _ => return Err(Error::Failed("the sender made no offer".to_string())),
     };
     let mut offer = OfferAssembler::new(count, total_bytes).map_err(refused)?;
     loop {

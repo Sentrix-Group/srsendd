@@ -94,6 +94,42 @@ receiver tells the sender.
 - After a lost connection the next one starts from the receiver's resume state:
   the sender's number begins at the bytes the resume already holds.
 
+## One transfer, one receiver
+
+A receiver has a new network identity every time it starts, so a sender cannot
+tell one that comes back from another device by identity. Without more, whoever
+dialled first and last would win, and a second device could take over a
+transfer, or be shown what is offered, while the first one is still there.
+
+- The receiver keeps a random 16 byte token for each sender and output folder,
+  written to its data folder when it starts, before it dials, and removed when
+  the transfer is finished, declined or refused. It sends the token in its
+  `Hello`, `ext` key `2`.
+- The sender gives the transfer to the first token that sends `Accept`. From
+  then on that token holds it. Nothing is held before an `Accept`, so several
+  devices can look at the offer.
+- A `Hello` that arrives while the transfer is held, with another token or none,
+  is answered with the sender's `Hello` and then `Cancel` with reason 3 (busy),
+  before the `Offer`. The device learns nothing about what is offered. A second
+  token that accepts after both saw the offer gets reason 3 too.
+- The holder coming back with the same token, from a new identity, takes over:
+  the older connection of that token is closed. This is how a receiver that was
+  killed before its first checkpoint, or that lost its network, resumes.
+- The holder is away when no connection of it is running. After the sender's
+  wait (5 minutes) it no longer holds the transfer, and any device may have it.
+  The transfer also ends for the holder at once when it finishes, declines, or
+  fails verification.
+- The sender can free it at any time (the command line: `f` and Enter; the app
+  and the page: a button). The running connection of the holder is closed and
+  the holder's token is refused afterwards with `Cancel` reason 4 (released).
+  Cancelling the whole send is always possible, held or not.
+- A receiver without a token is an older build. It is served as before while
+  nothing is held, and turned away like any other device while something is.
+  Its first message after `Hello` is then a `Cancel`, which it reports as a
+  failed offer.
+- A sender that is older than this never sends reason 3 or 4 and ignores the
+  token: it takes anyone, as before.
+
 ## Control frames
 
 A `u32` little-endian length followed by at most 64 KiB of payload, encoded with
@@ -101,12 +137,12 @@ A `u32` little-endian length followed by at most 64 KiB of payload, encoded with
 
 | Tag | Message | From | Meaning |
 |---|---|---|---|
-| 0 | `Hello { version }` | both | Opens the session. Version 1. `ext` key 1 announces progress messages. |
+| 0 | `Hello { version }` | both | Opens the session. Version 1. `ext` key 1 announces progress messages, key 2 (receiver) holds the claim token. |
 | 1 | `Offer { count, total_bytes }` | sender | Announces an offer. |
 | 2 | `Items { items }` | sender | The next items, repeated until `count` is reached. |
 | 3 | `Resume { have }` | receiver | What is already stored. Zero or more, before `Accept`. |
 | 4 | `Accept` | receiver | Send the data. |
-| 5 | `Cancel { reason }` | either | 1: declined. 2: failed to verify or store. |
+| 5 | `Cancel { reason }` | either | 1: declined. 2: failed to verify or store. 3: busy, the sender serves another device (sender, before the offer). 4: released, the sender took the transfer back (sender). |
 | 6 | `Complete` | receiver | Everything is verified and stored. |
 | 7 | `Progress { bytes }` | receiver | Bytes that arrived, while data flows. Only when both sides announced it. |
 

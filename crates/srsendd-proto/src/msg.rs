@@ -80,6 +80,12 @@ pub mod reason {
     pub const DECLINED: u32 = 1;
     /// The receiver could not verify or store the data.
     pub const FAILED: u32 = 2;
+    /// The sender is already sending to another receiver. Sent before the
+    /// offer, so that this receiver learns nothing about what is offered.
+    pub const BUSY: u32 = 3;
+    /// The sender took the transfer back from this receiver, to give it to
+    /// another device.
+    pub const RELEASED: u32 = 4;
 }
 
 /// Keys of [`Control::Hello`]'s `ext`: what a side offers beyond version 1.
@@ -88,7 +94,17 @@ pub mod hello {
     /// only when the other announced it too; a peer that does not know the key
     /// ignores it, which is how builds from before it keep working.
     pub const PROGRESS: u32 = 1;
+    /// From the receiver: a random [`CLAIM_LEN`] byte token that stays the same
+    /// when the receiver comes back after being stopped or killed, with a new
+    /// identity. The sender gives the transfer to the first token that accepts
+    /// and turns every other away with [`super::reason::BUSY`]. A receiver that
+    /// sends none is an older build: it is served as before while nobody holds
+    /// the transfer.
+    pub const CLAIM: u32 = 2;
 }
+
+/// Length of the token in [`hello::CLAIM`].
+pub const CLAIM_LEN: usize = 16;
 
 /// Most [`Control::Progress`] messages a sender takes per second, on average.
 pub const PROGRESS_PER_SECOND: u32 = 4;
