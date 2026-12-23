@@ -72,6 +72,7 @@ tables! {
     Cta { title: String, text: String, button: String }
     Footer { privacy: String,
         line: String, group: String, github: String, license: String, theme: String, system: String,
+        built_with: String, built_and: String, reliakit_url: String,
         light: String, dark: String,
     }
 }

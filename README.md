@@ -72,7 +72,8 @@ neither does, only direct connections work; `--relay n0` also allows
 
 srsendd moves files directly between two devices. It is written in Rust, built on
 [iroh](https://github.com/n0-computer/iroh) 1.7 (QUIC), and uses its own transfer
-protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay.
+protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay. It uses the
+[reliakit](https://reliakit.satyakwok.dev/) crates (`reliakit-*`) for encoding, retries, timeouts and limits.
 
 ## Planned features
 

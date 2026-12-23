@@ -117,6 +117,9 @@ fn only_allowed_external_urls() {
             let allowed = [
                 "github.com/Sentrix-Group/srsendd",
                 "sentrixgroup.id",
+                // The footer credits the two projects srsendd is built with.
+                "github.com/n0-computer/iroh",
+                "reliakit.satyakwok.dev",
                 "srsendd.sentrixgroup.id",
                 // Named in the app pages' connect-src: the relays.
                 "relay-jkt.sentrixgroup.id",
@@ -135,6 +138,31 @@ fn only_allowed_external_urls() {
             );
         }
     }
+}
+
+#[test]
+fn the_footer_credits_iroh_and_reliakit_in_each_language() {
+    let pages = [
+        "index.html",
+        "id/index.html",
+        "privacy/index.html",
+        "id/privacy/index.html",
+    ];
+    let mut seen = 0;
+    for (name, text) in output()
+        .into_iter()
+        .filter(|(n, _)| pages.contains(&n.as_str()))
+    {
+        seen += 1;
+        let id = name.starts_with("id/");
+        let want = if id {
+            ("Dibangun dengan", "https://reliakit.satyakwok.dev/id/\"")
+        } else {
+            ("Built with", "https://reliakit.satyakwok.dev/\"")
+        };
+        assert!(text.contains(&format!("<p class=\"built\">{} <a href=\"https://github.com/n0-computer/iroh\">iroh</a> {} <a href=\"{}>reliakit</a></p>", want.0, if id { "dan" } else { "and" }, want.1)), "{name}");
+    }
+    assert_eq!(seen, 4);
 }
 
 #[test]

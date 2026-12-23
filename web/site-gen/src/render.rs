@@ -499,6 +499,7 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
 <div class="footer-inner wide">
 <a class="group" href="https://sentrixgroup.id/" aria-label="{group}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>
 <p>{line}</p>
+<p class="built">{built_with} <a href="https://github.com/n0-computer/iroh">iroh</a> {built_and} <a href="{reliakit_url}">reliakit</a></p>
 <a href="{REPO}">{github}</a>
 <span class="bright">{license}</span>
 <a href="{root}{dir}privacy/">{privacy}</a>
@@ -516,6 +517,9 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
         github = esc(&f.github),
         license = esc(&f.license),
         theme = esc(&f.theme),
+        built_with = esc(&f.built_with),
+        built_and = esc(&f.built_and),
+        reliakit_url = esc(&f.reliakit_url),
     )
 }
 
