@@ -7,7 +7,7 @@ all-features = true
 yanked = "deny"
 
 [licenses]
-# Permissive licenses compatible with MIT only. Do not add copyleft licenses.
+# Permissive licenses compatible with MIT OR Apache-2.0. Do not add copyleft licenses.
 allow = [
     "MIT",
     "Apache-2.0",
