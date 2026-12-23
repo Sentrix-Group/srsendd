@@ -289,6 +289,15 @@ object Transfers {
         } catch (_: Exception) {
             return Read.Bad(path ?: uri.lastPathSegment ?: "file")
         }
+        // The size column of a media provider can lag behind a file that was just written, and the
+        // sender fails a file whose length differs from the offer. The descriptor knows the real one.
+        try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
+                if (fd.statSize >= 0) size = fd.statSize
+            }
+        } catch (_: Exception) {
+            // Keep what the column said; the open for sending reports a real problem.
+        }
         val shown = path ?: name ?: uri.lastPathSegment ?: "file"
         if (size < 0) {
             // A pipe or a provider that does not say: the sender must know the
