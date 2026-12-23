@@ -126,10 +126,10 @@ enum class Tab { Send, Receive, Settings }
 @Composable
 fun Tabs(active: Tab, onSelect: (Tab) -> Unit) {
     val label = stringResource(R.string.main_navigation)
-    // The labels grow with the text size setting, but only up to 1.3 times: three
+    // The labels grow with the text size setting, but only up to 1.2 times: three
     // tabs share the width, and a bar that overflows cannot be used at all.
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.3f))) {
+    CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.2f))) {
         Row(
             Modifier.fillMaxWidth().background(Colors.Panel).border(BorderStroke(1.dp, Colors.Dash)).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)
                 .semantics { contentDescription = label },
@@ -153,7 +153,7 @@ fun Tabs(active: Tab, onSelect: (Tab) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
                     PixelIcon(icon, if (on) Colors.Bg else Colors.Text, 16.dp)
-                    T(text, size = 12.sp, weight = FontWeight.Bold, color = if (on) Colors.Bg else Colors.Text, maxLines = 1, align = TextAlign.Center)
+                    T(text, size = 11.sp, weight = FontWeight.Bold, color = if (on) Colors.Bg else Colors.Text, maxLines = 1, align = TextAlign.Center)
                 }
             }
         }

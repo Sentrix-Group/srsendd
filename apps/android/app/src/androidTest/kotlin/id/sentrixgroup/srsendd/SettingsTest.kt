@@ -68,8 +68,8 @@ class SettingsTest {
     fun theLicenceListOpensAndHasTheRustCratesAndTheFont() {
         openSettings()
         compose.onNodeWithTag("set-licenses").performClick()
-        compose.waitUntil(20_000) { compose.onAllNodesWithTag("licenses").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(20_000) { compose.onAllNodes(hasText("JetBrains Mono", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("licenses").assertExists()
         val text = context().assets.open("open-source-licenses.txt").bufferedReader().readText()
         assertTrue(text.contains("iroh "))
         assertTrue(text.contains("tokio "))

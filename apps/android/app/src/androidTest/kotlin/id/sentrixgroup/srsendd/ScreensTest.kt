@@ -66,8 +66,8 @@ class ScreensTest {
             n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
             val r = results.firstOrNull() ?: continue
             val text = r.layoutInput.text.text.take(30)
-            if (r.didOverflowWidth) clipped += "$name: \"$text\" is cut off at the side"
-            if (r.didOverflowHeight) clipped += "$name: \"$text\" is cut off at the bottom"
+            // didOverflow* is true for every text here (the layouts are measured loosely), so ask the lines.
+            if ((0 until r.lineCount).any { r.isLineEllipsized(it) }) clipped += "$name: \"$text\" ends in an ellipsis"
             if (!dialog && n.boundsInRoot.right > rootRight + 1) clipped += "$name: \"$text\" sticks out of the screen"
         }
     }
