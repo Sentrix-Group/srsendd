@@ -8,11 +8,33 @@ still change.
 
 ![srsendd receiving a folder](docs/images/receive.svg)
 
-## Use
+## Install
+
+There is no release yet. Build it from source (Rust 1.91 or newer):
 
 ```sh
-srsendd send photos/ report.pdf      # prints a ticket and waits
-srsendd recv <ticket> --out inbox    # shows the offer, asks, receives
+cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
+```
+
+A `release` workflow that builds static Linux (x86_64, aarch64), macOS (Intel,
+Apple silicon), Windows and Android/Termux binaries, with `SHA256SUMS` and build
+attestations, is in the repository and is started by hand. Its output is not
+published anywhere yet.
+
+## Use
+
+Two commands, on two devices:
+
+```sh
+srsendd send photos/            # prints a ticket and waits
+srsendd recv <ticket>           # shows the offer, asks, receives
+```
+
+More:
+
+```sh
+srsendd send photos/ report.pdf      # several files and folders
+srsendd recv <ticket> --out inbox    # into a folder
 srsendd send --text "hello"          # or: echo hello | srsendd send
 ```
 
@@ -41,22 +63,26 @@ Details and more screenshots:
 
 When two devices cannot reach each other directly, the data goes through a
 relay. srsendd uses two of its own, `relay-jkt.sentrixgroup.id` (Jakarta) and
-`relay.sentrixgroup.id` (Singapore), and takes the nearest one that answers. The
-public n0 relays are used if neither does. To run your own, follow
+`relay.sentrixgroup.id` (Singapore), and takes the nearest one that answers. If
+neither does, only direct connections work; `--relay n0` also allows
+[n0](https://n0.computer)'s public relays. To run your own, follow
 [deploy/relay/README.md](deploy/relay/README.md).
 
 ## What it is
 
 srsendd moves files directly between two devices. It is written in Rust, built on
 [iroh](https://github.com/n0-computer/iroh) 1.7 (QUIC), and uses its own transfer
-protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay.
+protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay. It uses the
+[reliakit](https://reliakit.satyakwok.dev/) crates (`reliakit-*`) for encoding, retries, timeouts and limits.
 
 ## Planned features
 
 - Short codes with a PAKE, a self-hostable rendezvous server and relay
-- Apps for Android, Windows, macOS, Linux and later iOS, and a web receiver
+- Apps for Android, Windows, macOS, Linux and later iOS, and a web sender (a web receiver exists, see [docs/devices.md](docs/devices.md))
 
 The order is in [docs/architecture.md](docs/architecture.md).
+
+What runs on which system, and how the connection is made: [docs/devices.md](docs/devices.md).
 
 ## Measurement
 

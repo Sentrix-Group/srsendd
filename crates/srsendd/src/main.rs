@@ -4,6 +4,7 @@
 mod color;
 mod format;
 mod json;
+mod qr;
 mod ui;
 
 use std::io::{IsTerminal, Read};
@@ -12,7 +13,7 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use color::{ColorChoice, Palette};
-use srsendd_core::{Content, Done, Error, Event, ReceiveConfig, Relay, SendConfig};
+use srsendd_core::{Content, Done, Error, Event, Network, ReceiveConfig, Relay, SendConfig};
 use srsendd_proto::limits::MAX_TEXT;
 use tokio::sync::{mpsc, watch};
 use ui::{Role, Ui};
@@ -23,12 +24,18 @@ use ui::{Role, Ui};
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
-    /// Use only this relay, or "off" for none
+    /// Use only this relay, "off" for none, or "n0" to also allow n0's public relays
     #[arg(long, global = true, value_name = "URL")]
     relay: Option<String>,
     /// When to use color
     #[arg(long, global = true, value_enum, default_value_t)]
     color: ColorChoice,
+    /// Do not announce or look up devices on the local network (mDNS)
+    #[arg(long, global = true)]
+    no_mdns: bool,
+    /// Do not ask the router to open a port (UPnP, NAT-PMP, PCP)
+    #[arg(long, global = true)]
+    no_port_mapping: bool,
     /// Print one JSON event per line
     #[arg(long, global = true)]
     json: bool,
@@ -50,6 +57,9 @@ enum Command {
         /// Listen on this UDP port, to allow it through a firewall
         #[arg(long, value_name = "UDP", value_parser = clap::value_parser!(u16).range(1..))]
         port: Option<u16>,
+        /// Do not draw the ticket as a QR code
+        #[arg(long)]
+        no_qr: bool,
     },
     /// Receive what a ticket offers
     Recv {
@@ -125,7 +135,12 @@ async fn run(cli: Cli, command: Command) -> u8 {
     let relay = match cli.relay.as_deref() {
         None => Relay::Default,
         Some("off") => Relay::Off,
+        Some("n0") => Relay::N0,
         Some(url) => Relay::Url(url.to_string()),
+    };
+    let network = Network {
+        mdns: !cli.no_mdns,
+        port_mapping: !cli.no_port_mapping,
     };
     let (events, mut inbox) = mpsc::unbounded_channel();
     let (stop, stopped) = watch::channel(false);
@@ -141,7 +156,13 @@ async fn run(cli: Cli, command: Command) -> u8 {
 
     let mut yes = false;
     let transfer: tokio::task::JoinHandle<Result<Done, Error>> = match command {
-        Command::Send { paths, text, port } => {
+        Command::Send {
+            paths,
+            text,
+            port,
+            no_qr,
+        } => {
+            ui.show_qr(!no_qr);
             let content = match content(paths, text) {
                 Ok(c) => c,
                 Err(e) => return ui.result(Err(e)),
@@ -150,6 +171,8 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 content,
                 relay,
                 port,
+                network,
+                changes: None,
             };
             tokio::spawn(srsendd_core::send(config, events, stopped.clone()))
         }
@@ -168,6 +191,8 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 out,
                 data,
                 relay,
+                network,
+                changes: None,
             };
             tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
         }

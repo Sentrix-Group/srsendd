@@ -13,7 +13,7 @@ use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
 use srsendd_proto::name::PART_SUFFIX;
 
-/// Longest final component that still gets its own name in front of the suffix.
+/// Longest part of the final component that goes in front of the hash and suffix.
 const PART_STEM: usize = 200;
 
 /// The output directory.
@@ -31,12 +31,12 @@ pub(crate) struct Place {
 }
 
 impl Place {
-    /// Name of the partial file.
+    /// Name of the partial file. It carries a hash of the exact name, so that
+    /// two names that differ only in case (`Case.txt`, `case.txt`) never share
+    /// a partial file on a system that ignores case, and so that a long name
+    /// still fits.
     pub(crate) fn part(&self) -> String {
-        if self.name.len() <= PART_STEM {
-            return format!("{}{PART_SUFFIX}", self.name);
-        }
-        let mut end = PART_STEM;
+        let mut end = self.name.len().min(PART_STEM);
         while !self.name.is_char_boundary(end) {
             end -= 1;
         }
@@ -255,6 +255,16 @@ mod tests {
         assert_eq!(place.reserve().unwrap(), "a.tar (1).gz");
         assert_eq!(place.reserve().unwrap(), "a.tar (2).gz");
         assert_eq!(std::fs::read(d.join("x/a.tar.gz")).unwrap(), b"mine");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn partial_names_differ_when_only_the_case_does() {
+        let d = temp("case");
+        let out = Output::create(&d).unwrap();
+        let upper = out.place("Case.txt").unwrap().part();
+        let lower = out.place("case.txt").unwrap().part();
+        assert_ne!(upper.to_lowercase(), lower.to_lowercase());
         let _ = std::fs::remove_dir_all(&d);
     }
 

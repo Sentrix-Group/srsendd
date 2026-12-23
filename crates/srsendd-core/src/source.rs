@@ -8,12 +8,22 @@ use srsendd_proto::name;
 use srsendd_proto::state::OfferAssembler;
 
 use crate::error::{Error, failed};
+use crate::send::{ContentItem, Opener};
 use crate::sink::unix_seconds;
+
+/// Where the bytes of a file are.
+pub(crate) enum Local {
+    /// A path, which is checked again when the file is read.
+    Path(PathBuf),
+    /// A front end opens it when the file is read, so that a folder of
+    /// thousands of files holds no descriptors before its turn.
+    Open(Opener),
+}
 
 /// One item and, for files, where its bytes are.
 pub(crate) struct Entry {
     pub(crate) item: Item,
-    pub(crate) local: PathBuf,
+    pub(crate) local: Local,
 }
 
 /// Everything to offer, plus what was left out.
@@ -38,7 +48,7 @@ pub(crate) fn text(body: String) -> Result<Source, Error> {
     Ok(Source {
         entries: vec![Entry {
             item,
-            local: PathBuf::new(),
+            local: Local::Path(PathBuf::new()),
         }],
         skipped: Vec::new(),
     })
@@ -63,6 +73,53 @@ pub(crate) fn paths(paths: &[PathBuf]) -> Result<Source, Error> {
         let top = top.to_str().ok_or_else(|| not_unicode(path))?;
         walk(path, top.to_string(), 0, &mut source)?;
     }
+    checked(source)
+}
+
+/// Offers items a front end lists itself: no path is read here, only the
+/// names and sizes it gives, and each file is opened when its turn comes.
+pub(crate) fn items(items: Vec<ContentItem>) -> Result<Source, Error> {
+    let mut source = Source {
+        entries: Vec::new(),
+        skipped: Vec::new(),
+    };
+    for item in items {
+        if source.entries.len() >= MAX_ITEMS as usize {
+            return Err(Error::Failed(format!(
+                "more than {MAX_ITEMS} files and folders"
+            )));
+        }
+        source.entries.push(match item {
+            ContentItem::File {
+                path,
+                size,
+                mtime,
+                open,
+            } => Entry {
+                item: Item::File {
+                    path: name::path(&path)
+                        .map_err(|e| failed(&format!("cannot send {path}"), e))?,
+                    size,
+                    mtime,
+                    ext: Ext::new(),
+                },
+                local: Local::Open(open),
+            },
+            ContentItem::Folder { path } => Entry {
+                item: Item::Folder {
+                    path: name::path(&path)
+                        .map_err(|e| failed(&format!("cannot send {path}"), e))?,
+                    ext: Ext::new(),
+                },
+                local: Local::Path(PathBuf::new()),
+            },
+        });
+    }
+    checked(source)
+}
+
+/// What every source must satisfy before it is offered.
+fn checked(source: Source) -> Result<Source, Error> {
     if source.entries.is_empty() {
         return Err(Error::Failed("nothing to send".to_string()));
     }
@@ -104,7 +161,7 @@ fn walk(local: &Path, wire: String, depth: usize, source: &mut Source) -> Result
                 mtime,
                 ext: Ext::new(),
             },
-            local: local.to_path_buf(),
+            local: Local::Path(local.to_path_buf()),
         });
     } else if meta.is_dir() {
         if depth >= MAX_DEPTH {
@@ -124,7 +181,7 @@ fn walk(local: &Path, wire: String, depth: usize, source: &mut Source) -> Result
                     path,
                     ext: Ext::new(),
                 },
-                local: local.to_path_buf(),
+                local: Local::Path(local.to_path_buf()),
             });
         }
         for child in children {

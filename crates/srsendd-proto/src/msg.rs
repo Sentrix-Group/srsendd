@@ -82,6 +82,55 @@ pub mod reason {
     pub const FAILED: u32 = 2;
 }
 
+/// Keys of [`Control::Hello`]'s `ext`: what a side offers beyond version 1.
+pub mod hello {
+    /// This side takes and sends [`super::Control::Progress`]. A side sends it
+    /// only when the other announced it too; a peer that does not know the key
+    /// ignores it, which is how builds from before it keep working.
+    pub const PROGRESS: u32 = 1;
+}
+
+/// Most [`Control::Progress`] messages a sender takes per second, on average.
+pub const PROGRESS_PER_SECOND: u32 = 4;
+
+/// Lets so many messages a second through, with a short burst: for
+/// [`Control::Progress`], which a peer can send as often as it likes. The caller
+/// supplies the clock, since this crate has none.
+#[derive(Debug, Clone)]
+pub struct RateGate {
+    per_second: u64,
+    /// Thousandths of a message.
+    tokens: u64,
+    at_ms: u64,
+}
+
+impl RateGate {
+    /// A gate that starts with a burst of two seconds' worth.
+    pub const fn new(per_second: u32, now_ms: u64) -> Self {
+        Self {
+            per_second: per_second as u64,
+            tokens: per_second as u64 * 2000,
+            at_ms: now_ms,
+        }
+    }
+
+    /// Whether a message arriving at `now_ms` is let through.
+    pub fn take(&mut self, now_ms: u64) -> bool {
+        let burst = self.per_second * 2000;
+        let gained = now_ms
+            .saturating_sub(self.at_ms)
+            .saturating_mul(self.per_second);
+        self.tokens = self.tokens.saturating_add(gained).min(burst);
+        self.at_ms = self.at_ms.max(now_ms);
+        if self.tokens >= 1000 {
+            self.tokens -= 1000;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// A message on the control stream.
 #[derive(Debug, Clone, PartialEq, Eq, CanonicalEncode, CanonicalDecode)]
 pub enum Control {
@@ -129,6 +178,15 @@ pub enum Control {
     },
     /// The receiver has verified and stored everything.
     Complete {
+        /// Extensions.
+        ext: Ext,
+    },
+    /// How much of the offer the receiver holds, from the receiver while the
+    /// data flows. Only after both `Hello`s announced [`hello::PROGRESS`].
+    /// Always the last variant: the tag is the wire format.
+    Progress {
+        /// Bytes of the offer received, counting what a resume already had.
+        bytes: u64,
         /// Extensions.
         ext: Ext,
     },
@@ -268,6 +326,10 @@ mod tests {
                 ext: Ext::new(),
             },
             Control::Complete { ext },
+            Control::Progress {
+                bytes: 7,
+                ext: Ext::new(),
+            },
         ]
     }
 
@@ -279,6 +341,18 @@ mod tests {
             assert_eq!(len, frame.len() - 4);
             assert_eq!(decode(&frame[4..]).unwrap(), msg);
         }
+    }
+
+    #[test]
+    fn the_gate_allows_a_burst_and_then_the_rate() {
+        let mut gate = RateGate::new(4, 0);
+        let first = (0..100).filter(|_| gate.take(0)).count();
+        assert_eq!(first, 8);
+        // A second later four more, however many ask.
+        let later = (0..100).filter(|_| gate.take(1000)).count();
+        assert_eq!(later, 4);
+        // A clock that goes back gains nothing.
+        assert!(!gate.take(0));
     }
 
     #[test]

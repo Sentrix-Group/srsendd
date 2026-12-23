@@ -10,13 +10,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
-use iroh::{Endpoint, RelayMode};
-use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr};
 use srsendd_proto::hash::{self, Root};
 use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Item};
 
-const WAIT: Duration = Duration::from_secs(120);
+// Windows needs more than 120 s for the 10,500 small files of the folder test.
+const WAIT: Duration = Duration::from_secs(240);
 
 /// The `srsendd` binary of this build profile, built once.
 pub fn bin() -> &'static Path {
@@ -53,6 +53,23 @@ impl Sandbox {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
+    }
+
+    /// The partial file of `name` below `dir`: its name carries a hash, so it is
+    /// looked up. Without one, the path a partial file would never have.
+    pub fn part(&self, dir: &str, name: &str) -> PathBuf {
+        let prefix = format!("{name}.");
+        std::fs::read_dir(self.path(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".srsendd.part"))
+            })
+            .unwrap_or_else(|| self.path(&format!("{dir}/{name}.srsendd.part")))
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
@@ -159,14 +176,19 @@ impl Running {
     }
 
     /// Exit code and everything printed.
-    pub fn finish(mut self) -> (i32, String) {
+    pub fn finish(self) -> (i32, String) {
+        self.finish_within(WAIT)
+    }
+
+    /// Like [`Running::finish`] with another limit, for transfers that take long.
+    pub fn finish_within(mut self, limit: Duration) -> (i32, String) {
         self.stdin = None;
         let start = Instant::now();
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            assert!(start.elapsed() < WAIT, "hung:\n{}", self.output());
+            assert!(start.elapsed() < limit, "hung:\n{}", self.output());
             std::thread::sleep(Duration::from_millis(20));
         };
         // Let the readers drain the pipes.
@@ -188,7 +210,7 @@ pub fn sender(sandbox: &Sandbox, args: &[&std::ffi::OsStr]) -> (Running, String)
     c.arg("-v").arg("send").args(args);
     let running = Running::start(c);
     let out = running.wait_for("Waiting for a receiver.");
-    let ticket = out.lines().find(|l| l.starts_with("endpoint")).unwrap();
+    let ticket = out.lines().find(|l| l.starts_with("srs2endpoint")).unwrap();
     (running, ticket.to_string())
 }
 
@@ -229,28 +251,71 @@ pub struct Session {
 
 impl Peer {
     pub async fn new() -> Self {
+        Self::speaking(ALPN).await
+    }
+
+    /// A peer that only speaks this ALPN.
+    pub async fn speaking(alpn: &[u8]) -> Self {
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Disabled)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![alpn.to_vec()])
             .bind()
             .await
             .unwrap();
         while endpoint.addr().ip_addrs().next().is_none() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let ticket = Ticket::encode_string(&EndpointTicket::new(endpoint.addr()));
+        let addr = endpoint.addr();
+        let ticket = srsendd_proto::ticket::encode(&srsendd_proto::ticket::Address {
+            id: *addr.id.as_bytes(),
+            addrs: addr.ip_addrs().copied().collect(),
+            relays: Vec::new(),
+        });
         Self { endpoint, ticket }
+    }
+
+    /// Handles every incoming handshake in the background and keeps none.
+    pub fn handshakes_only(&self) {
+        let endpoint = self.endpoint.clone();
+        tokio::spawn(async move {
+            while let Some(incoming) = endpoint.accept().await {
+                let _ = incoming.await;
+            }
+        });
     }
 
     /// Accepts a receiver and exchanges `Hello`.
     pub async fn accept(&self) -> Session {
+        self.accept_as(VERSION).await
+    }
+
+    /// Like [`Peer::accept`], and the `Hello` announces progress messages, as
+    /// a current sender does. Returns whether the receiver announced them.
+    pub async fn accept_announcing(&self) -> (Session, bool) {
+        let conn = self.endpoint.accept().await.unwrap().await.unwrap();
+        let (tx, rx) = conn.accept_bi().await.unwrap();
+        let mut session = Session { conn, tx, rx };
+        let Some(Control::Hello { ext, .. }) = session.read().await else {
+            panic!("no Hello");
+        };
+        session
+            .send(&Control::Hello {
+                version: VERSION,
+                ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
+            })
+            .await;
+        (session, ext.contains_key(&msg::hello::PROGRESS))
+    }
+
+    /// Accepts a receiver and greets it with this protocol version.
+    pub async fn accept_as(&self, version: u32) -> Session {
         let conn = self.endpoint.accept().await.unwrap().await.unwrap();
         let (tx, rx) = conn.accept_bi().await.unwrap();
         let mut session = Session { conn, tx, rx };
         assert!(matches!(session.read().await, Some(Control::Hello { .. })));
         session
             .send(&Control::Hello {
-                version: VERSION,
+                version,
                 ext: Ext::new(),
             })
             .await;
@@ -258,7 +323,55 @@ impl Peer {
     }
 }
 
+/// A receiver written for the tests: dials the sender in `ticket` and greets
+/// it, announcing progress messages if asked to. The endpoint is returned so
+/// that it stays open.
+pub async fn dial(ticket: &str, announce: bool) -> (Endpoint, Session) {
+    let Ok(srsendd_proto::ticket::Parsed::Current(address)) = srsendd_proto::ticket::parse(ticket)
+    else {
+        panic!("not a version 2 ticket");
+    };
+    let endpoint = Endpoint::builder(presets::Minimal)
+        .relay_mode(RelayMode::Disabled)
+        .alpns(vec![ALPN.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let addr = EndpointAddr::from_parts(
+        EndpointId::from_bytes(&address.id).unwrap(),
+        address.addrs.iter().map(|a| TransportAddr::Ip(*a)),
+    );
+    let conn = endpoint.connect(addr, ALPN).await.unwrap();
+    let (tx, rx) = conn.open_bi().await.unwrap();
+    let mut session = Session { conn, tx, rx };
+    let ext = if announce {
+        Ext::from([(msg::hello::PROGRESS, vec![1])])
+    } else {
+        Ext::new()
+    };
+    session
+        .send(&Control::Hello {
+            version: VERSION,
+            ext,
+        })
+        .await;
+    (endpoint, session)
+}
+
 impl Session {
+    /// Reads `Hello` and the offer, accepts it and takes the data stream.
+    /// Returns what the sender announced in its `Hello`.
+    pub async fn accept_all(&mut self) -> (bool, RecvStream) {
+        let Some(Control::Hello { ext, .. }) = self.read().await else {
+            panic!("no Hello");
+        };
+        assert!(matches!(self.read().await, Some(Control::Offer { .. })));
+        assert!(matches!(self.read().await, Some(Control::Items { .. })));
+        self.send(&Control::Accept { ext: Ext::new() }).await;
+        let stream = self.conn.accept_uni().await.unwrap();
+        (ext.contains_key(&msg::hello::PROGRESS), stream)
+    }
+
     pub async fn send(&mut self, message: &Control) {
         let frame = msg::encode_frame(message).unwrap();
         let _ = self.tx.write_all(&frame).await;

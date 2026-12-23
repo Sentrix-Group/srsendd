@@ -15,10 +15,11 @@ mod send;
 mod sink;
 mod source;
 mod stall;
+mod ticket;
 mod wire;
 
-pub use endpoint::{Relay, data_dir};
+pub use endpoint::{Network, NetworkChanges, Relay, data_dir};
 pub use error::Error;
 pub use event::{Done, Event, LIST_MAX, Path, Summary, TopEntry};
 pub use recv::{ReceiveConfig, receive};
-pub use send::{Content, SendConfig, send};
+pub use send::{Content, ContentItem, Opener, SendConfig, send};

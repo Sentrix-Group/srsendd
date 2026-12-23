@@ -8,20 +8,19 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use iroh::Endpoint;
-use iroh::endpoint::{Connection, Incoming};
-use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+use iroh::endpoint::{Connection, ConnectionError, Incoming};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
 use srsendd_proto::limits::{CHUNK, MAX_FRAME, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::endpoint::{self, Relay, Relays};
+use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary};
 use crate::inbound::{Gate, plausible};
 use crate::sink::at;
-use crate::source::{self, Entry, Source};
+use crate::source::{self, Entry, Local, Source};
 use crate::wire::{self, close};
 
 /// What to send.
@@ -31,6 +30,54 @@ pub enum Content {
     Paths(Vec<PathBuf>),
     /// A text message.
     Text(String),
+    /// Files and folders that the front end lists itself, for platforms where
+    /// a picker gives handles and not paths (Android). The names follow the
+    /// same rules as a walked folder.
+    Items(Vec<ContentItem>),
+}
+
+/// Gives the open file of an item when it is read. It is called once per
+/// attempt to send the file, on a blocking thread.
+#[derive(Clone)]
+pub struct Opener(Arc<dyn Fn() -> std::io::Result<File> + Send + Sync>);
+
+impl Opener {
+    /// Wraps a function that opens the file.
+    pub fn new(open: impl Fn() -> std::io::Result<File> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(open))
+    }
+
+    pub(crate) fn open(&self) -> std::io::Result<File> {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for Opener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Opener")
+    }
+}
+
+/// One item of [`Content::Items`].
+#[derive(Debug, Clone)]
+pub enum ContentItem {
+    /// A file. `path` is relative and uses `/`; `size` must be what the opened
+    /// file holds, or the file counts as changed.
+    File {
+        /// Relative path.
+        path: String,
+        /// Size in bytes.
+        size: u64,
+        /// Modification time, seconds since 1970, or 0.
+        mtime: u64,
+        /// Opens the file.
+        open: Opener,
+    },
+    /// An empty folder. Folders with files in them are implied by the paths.
+    Folder {
+        /// Relative path.
+        path: String,
+    },
 }
 
 /// Settings of a sender.
@@ -42,6 +89,11 @@ pub struct SendConfig {
     pub relay: Relay,
     /// Fixed UDP port to listen on, so that a firewall can allow it.
     pub port: Option<u16>,
+    /// Local discovery and port mapping.
+    pub network: Network,
+    /// Where a front end reports that the network changed, if it cannot be seen
+    /// from here (Android).
+    pub changes: Option<NetworkChanges>,
 }
 
 /// How long a sender waits for a receiver that went away mid transfer.
@@ -65,6 +117,38 @@ pub(crate) async fn wait_stop(stop: &mut watch::Receiver<bool>) {
 
 const HANDSHAKE: Duration = Duration::from_secs(15);
 
+/// How far one receiver got.
+#[derive(Default)]
+struct Reached {
+    connected: bool,
+    accepted: bool,
+    /// The receiver closed the connection itself, the way it does when it is stopped.
+    peer_stopped: bool,
+}
+
+/// "5 minutes", "1 minute" or "90 seconds".
+fn span(d: Duration) -> String {
+    let secs = d.as_secs();
+    let (n, unit) = if secs >= 60 && secs.is_multiple_of(60) {
+        (secs / 60, "minute")
+    } else {
+        (secs, "second")
+    };
+    format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
+/// What the sender says when it keeps waiting after an accepted transfer broke.
+fn waiting_line(e: &Error, reached: &Reached, wait: Duration) -> String {
+    if reached.accepted && reached.peer_stopped {
+        format!(
+            "The receiver stopped. Waiting up to {} for it to come back.",
+            span(wait)
+        )
+    } else {
+        format!("{e}; still waiting")
+    }
+}
+
 /// Offers the content, waits for a receiver and serves it. Returns after one
 /// complete transfer, a refusal, or when `stop` turns true.
 pub async fn send(
@@ -72,7 +156,7 @@ pub async fn send(
     events: Sink,
     stop: watch::Receiver<bool>,
 ) -> Result<Done, Error> {
-    let relays = Relays::of(&config.relay)?;
+    let relays = Relays::of(&config.relay, config.network)?;
     send_on(relays, config, events, stop).await
 }
 
@@ -86,6 +170,7 @@ pub(crate) async fn send_on(
     let source = tokio::task::spawn_blocking(move || match content {
         Content::Paths(p) => source::paths(&p),
         Content::Text(t) => source::text(t),
+        Content::Items(i) => source::items(i),
     })
     .await
     .map_err(|e| failed("cannot read the files", e))??;
@@ -97,7 +182,8 @@ pub(crate) async fn send_on(
     let entries = Arc::new(entries);
 
     let ep = endpoint::listen(&relays, config.port, &events).await?;
-    let ticket = Ticket::encode_string(&EndpointTicket::new(endpoint::address(&ep, &relays)));
+    let _follow = endpoint::follow(&ep, config.changes.as_ref());
+    let ticket = crate::ticket::encode(endpoint::address(&ep, &relays));
     let _ = events.send(Event::Ticket { ticket, summary });
 
     let result = serve_until_done(&ep, &entries, &events, &mut stop).await;
@@ -113,7 +199,7 @@ async fn serve_until_done(
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
     let flag = stop.clone();
-    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(bool, Result<Done, Error>)>();
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(Reached, Result<Done, Error>)>();
     let wait = resume_wait();
     // Set while an accepted transfer has lost its receiver.
     let mut deadline = None::<Instant>;
@@ -134,22 +220,29 @@ async fn serve_until_done(
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
                 tokio::spawn(async move {
-                    let mut accepted = false;
-                    let result = session(incoming, entries, events, stop, &mut accepted).await;
-                    let _ = done.send((accepted, result));
+                    let mut reached = Reached::default();
+                    let result = session(incoming, entries, events, stop, &mut reached).await;
+                    let _ = done.send((reached, result));
                 });
             }
-            Some((accepted, result)) = done_rx.recv() => {
+            Some((reached, result)) = done_rx.recv() => {
                 gate.release();
                 match result {
                     Ok(done) => return Ok(done),
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
                     // The receiver may come back.
                     Err(e) => {
-                        if accepted {
+                        if reached.accepted {
                             deadline = Some(Instant::now() + wait);
                         }
-                        let _ = events.send(Event::Warning(format!("{e}; still waiting")));
+                        let line = waiting_line(&e, &reached, wait);
+                        // A receiver dials two ways and drops the slower one,
+                        // which never gets past the handshake here.
+                        let _ = events.send(if reached.connected {
+                            Event::Warning(line)
+                        } else {
+                            Event::Debug(line)
+                        });
                     }
                 }
             }
@@ -177,19 +270,29 @@ async fn session(
     entries: Arc<Vec<Entry>>,
     events: Sink,
     mut stop: watch::Receiver<bool>,
-    accepted: &mut bool,
+    reached: &mut Reached,
 ) -> Result<Done, Error> {
     let conn = tokio::time::timeout(HANDSHAKE, async { incoming.await })
         .await
         .map_err(|_| Error::Lost("handshake timed out".to_string()))?
         .map_err(lost)?;
+    reached.connected = true;
     let _ = events.send(Event::Connected);
     let watcher = endpoint::watch_path(&conn, events.clone());
     let result = tokio::select! {
-        r = serve(&conn, entries, &events, accepted) => r.map_err(|e| wire::explain(&conn, e)),
+        r = serve(&conn, entries, &events, &mut reached.accepted) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
     watcher.abort();
+    // A close with the plain "done" code before the end is the receiver being stopped on purpose.
+    if matches!(result, Err(Error::Lost(_)))
+        && matches!(
+            conn.close_reason(),
+            Some(ConnectionError::ApplicationClosed(f)) if u32::try_from(f.error_code.into_inner()) == Ok(close::DONE)
+        )
+    {
+        reached.peer_stopped = true;
+    }
     let code = match &result {
         Ok(_) | Err(Error::Declined) => close::DONE,
         Err(Error::Cancelled) => close::CANCELLED,
@@ -210,19 +313,19 @@ async fn serve(
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
         .map_err(lost)?;
-    match wire::read(&mut rx).await?.0 {
-        Control::Hello { version, .. } if version == VERSION => {}
-        _ => {
-            return Err(Error::Failed(
-                "the receiver speaks another version".to_string(),
-            ));
+    let reports = match wire::read(&mut rx).await?.0 {
+        Control::Hello { version, ext } if version == VERSION => {
+            ext.contains_key(&msg::hello::PROGRESS)
         }
-    }
+        Control::Hello { version, .. } => return Err(wire::other_version(version, "receiver")),
+        _ => return Err(Error::Failed("the receiver did not greet us".to_string())),
+    };
+    // Announced to everyone: a receiver that does not know the key ignores it.
     wire::write(
         &mut tx,
         &Control::Hello {
             version: VERSION,
-            ext: Ext::new(),
+            ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
         },
     )
     .await?;
@@ -295,14 +398,21 @@ async fn serve(
     let mut moved = 0;
     // Short of the total until the receiver confirms: queued is not received.
     let mut ticker = None;
+    let done = Arc::new(AtomicU64::new(resumed));
+    let acked = Arc::new(AtomicU64::new(resumed));
+    let listener = tokio::spawn(listen(rx, reports, done.clone(), acked.clone()));
     if !text {
-        let done = Arc::new(AtomicU64::new(resumed));
         let held = total_bytes.saturating_sub(1);
-        ticker = Some(progress(done.clone(), held, total_bytes, events.clone()));
+        // What the percentage shows: what the receiver says it holds if it
+        // says so, else what was handed to the network.
+        let shown = if reports { acked } else { done.clone() };
+        ticker = Some(progress(shown, held, total_bytes, events.clone()));
         moved = send_data(conn, entries.clone(), have, events, &done).await?;
     }
 
-    let answer = wire::read(&mut rx).await?.0;
+    let answer = listener
+        .await
+        .map_err(|e| failed("listening stopped", e))??;
     drop(ticker);
     match answer {
         // The transfer ends when the receiver has verified it.
@@ -322,6 +432,31 @@ async fn serve(
         bytes: total_bytes,
         moved: if text { total_bytes } else { moved },
     })
+}
+
+/// Reads the receiver while the data flows, up to its answer. Progress it
+/// reports is not trusted: it never goes down, never passes what was sent, and
+/// more than [`msg::PROGRESS_PER_SECOND`] a second are dropped unread.
+async fn listen(
+    mut rx: iroh::endpoint::RecvStream,
+    agreed: bool,
+    sent: Arc<AtomicU64>,
+    acked: Arc<AtomicU64>,
+) -> Result<Control, Error> {
+    let start = Instant::now();
+    let mut gate = msg::RateGate::new(msg::PROGRESS_PER_SECOND, 0);
+    loop {
+        match wire::read(&mut rx).await?.0 {
+            Control::Progress { bytes, .. } => {
+                // Not agreed: a receiver that sends it anyway is ignored.
+                if agreed && gate.take(start.elapsed().as_millis() as u64) {
+                    // Never above what was sent, never back.
+                    acked.fetch_max(bytes.min(sent.load(Relaxed)), Relaxed);
+                }
+            }
+            other => return Ok(other),
+        }
+    }
 }
 
 /// Splits the offer into frames that each stay under the frame limit.
@@ -446,11 +581,22 @@ fn read_files(
             continue;
         }
         let changed = |e: std::io::Error| failed(&format!("{path} changed or cannot be read"), e);
-        let meta = std::fs::symlink_metadata(&entry.local).map_err(changed)?;
-        if !meta.is_file() || meta.len() != *size {
-            return Err(Error::Failed(format!("{path} changed while sending")));
-        }
-        let file = File::open(&entry.local).map_err(changed)?;
+        let file = match &entry.local {
+            Local::Path(local) => {
+                let meta = std::fs::symlink_metadata(local).map_err(changed)?;
+                if !meta.is_file() || meta.len() != *size {
+                    return Err(Error::Failed(format!("{path} changed while sending")));
+                }
+                File::open(local).map_err(changed)?
+            }
+            Local::Open(opener) => {
+                let file = opener.open().map_err(changed)?;
+                if file.metadata().map_err(changed)?.len() != *size {
+                    return Err(Error::Failed(format!("{path} changed while sending")));
+                }
+                file
+            }
+        };
         let read = |index: u64| -> Result<Vec<u8>, Error> {
             let mut buf = vec![0; chunk_len(*size, index)];
             at::read_exact(&file, &mut buf, index * CHUNK as u64).map_err(changed)?;
@@ -482,4 +628,75 @@ fn read_files(
         put!(Piece::FileEnd(index as u32, root.finish()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::Local;
+
+    /// A listed file whose size is not what it was said to be is not sent.
+    #[test]
+    fn a_listed_file_that_changed_size_is_reported() {
+        let local = std::env::temp_dir().join(format!("srsendd-short-{}", std::process::id()));
+        std::fs::write(&local, b"four").unwrap();
+        let entry = Entry {
+            item: Item::File {
+                path: srsendd_proto::name::path("f.txt").unwrap(),
+                size: 10, // more than the file holds
+                mtime: 0,
+                ext: srsendd_proto::msg::Ext::new(),
+            },
+            local: Local::Open(Opener::new(move || File::open(&local))),
+        };
+        let (out, _kept) = mpsc::channel(4);
+        let error = read_files(&[entry], &[None], &out).unwrap_err().to_string();
+        assert!(error.contains("changed while sending"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use super::*;
+
+    #[test]
+    fn the_wait_is_named_in_minutes_or_seconds() {
+        assert_eq!(span(Duration::from_secs(300)), "5 minutes");
+        assert_eq!(span(Duration::from_secs(60)), "1 minute");
+        assert_eq!(span(Duration::from_secs(90)), "90 seconds");
+        assert_eq!(span(Duration::from_secs(1)), "1 second");
+    }
+
+    #[test]
+    fn a_stopped_receiver_is_not_a_lost_connection() {
+        let lost = Error::Lost("connection lost".to_string());
+        let wait = Duration::from_secs(300);
+        let stopped = Reached {
+            connected: true,
+            accepted: true,
+            peer_stopped: true,
+        };
+        assert_eq!(
+            waiting_line(&lost, &stopped, wait),
+            "The receiver stopped. Waiting up to 5 minutes for it to come back."
+        );
+        let broken = Reached {
+            connected: true,
+            accepted: true,
+            peer_stopped: false,
+        };
+        assert_eq!(
+            waiting_line(&lost, &broken, wait),
+            "connection lost; still waiting"
+        );
+        let early = Reached {
+            connected: true,
+            accepted: false,
+            peer_stopped: true,
+        };
+        assert_eq!(
+            waiting_line(&lost, &early, wait),
+            "connection lost; still waiting"
+        );
+    }
 }

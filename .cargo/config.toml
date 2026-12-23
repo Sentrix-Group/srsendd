@@ -4,3 +4,7 @@ xtask = "run --package xtask --"
 # Link the C runtime statically so the Windows binary has no vcruntime dependency.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The browser build takes its random numbers from the browser.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg", 'getrandom_backend="wasm_js"']

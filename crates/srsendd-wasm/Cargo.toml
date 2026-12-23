@@ -1,0 +1,33 @@
+[package]
+name = "srsendd-wasm"
+description = "The srsendd engine for browsers (WebAssembly)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Not the workspace lints: the wasm-bindgen macros expand to unsafe code.
+[lints.rust]
+missing_docs = "warn"
+
+[dependencies]
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+srsendd-proto = { workspace = true, features = ["std"] }
+iroh-tickets.workspace = true
+n0-future = "0.3"
+# The browser has no UDP and no threads: iroh is built without its defaults
+# (portmapper, metrics, Apple datapath) and with the pure Rust TLS provider
+# that also holds X25519MLKEM768. Cargo cannot switch defaults off through the
+# workspace entry, so the version is repeated here.
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+qrcode.workspace = true
+log = "0.4"
+rustls = { version = "0.23", default-features = false }
+noq = { version = "=1.7.0", default-features = false }

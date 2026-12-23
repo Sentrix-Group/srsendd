@@ -1,0 +1,383 @@
+package id.sentrixgroup.srsendd
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import kotlin.math.floor
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+// ---- Frame -------------------------------------------------------------
+
+/** One screen: a header, a body that scrolls, and a footer that stays. */
+@Composable
+fun Frame(
+    header: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    tabs: (@Composable () -> Unit)? = null,
+    center: Boolean = false,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    FullWidth(Modifier.background(Colors.Bg)) {
+        Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            header()
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = if (center) Arrangement.Center else Arrangement.Top,
+                content = body,
+            )
+            if (footer != null) {
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp), content = footer)
+            }
+            tabs?.invoke()
+        }
+    }
+}
+
+@Composable
+fun RootHeader(title: String? = null, onHistory: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = if (onHistory != null) 8.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sprite(R.drawable.sprite_logo, 25.dp, 25.dp)
+        T(title ?: stringResource(R.string.app_name), Modifier.weight(1f).semantics { heading() }, size = 20.sp, weight = FontWeight.ExtraBold)
+        if (onHistory != null) {
+            val label = stringResource(R.string.history_open)
+            Box(
+                Modifier.size(48.dp).testTag("history-button").focusRing().clickable(role = Role.Button, onClick = onHistory)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) { PixelIcon(Icons.clock, Colors.Text, 24.dp) }
+        }
+    }
+}
+
+@Composable
+fun SubHeader(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 8.dp, end = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val back = stringResource(R.string.back)
+        Box(
+            Modifier.size(48.dp).focusRing().clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = back },
+            contentAlignment = Alignment.Center,
+        ) { Sprite(R.drawable.sprite_back, 22.dp, 18.dp) }
+        T(title, Modifier.semantics { heading() }, size = 18.sp, weight = FontWeight.Bold, maxLines = 2)
+    }
+}
+
+enum class Tab { Send, Receive, Settings }
+
+@Composable
+fun Tabs(active: Tab, onSelect: (Tab) -> Unit) {
+    val label = stringResource(R.string.main_navigation)
+    // The labels grow with the text size setting, but only up to 1.2 times: three
+    // tabs share the width, and a bar that overflows cannot be used at all.
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, 1.2f))) {
+        Row(
+            Modifier.fillMaxWidth().background(Colors.Panel).border(BorderStroke(1.dp, Colors.Dash)).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)
+                .semantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((tab, icon, text) in listOf(
+                Triple(Tab.Send, Icons.up, stringResource(R.string.tab_send)),
+                Triple(Tab.Receive, Icons.down, stringResource(R.string.tab_receive)),
+                Triple(Tab.Settings, Icons.gear, stringResource(R.string.tab_settings)),
+            )) {
+                val on = tab == active
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp).testTag("tab-" + tab.name.lowercase())
+                        .background(if (on) Colors.Gold else Color.Transparent)
+                        .border(1.dp, if (on) Colors.Gold else Colors.Gray)
+                        .focusRing()
+                        .clickable(role = Role.Tab, onClick = { onSelect(tab) })
+                        .semantics { selected = on }
+                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                ) {
+                    PixelIcon(icon, if (on) Colors.Bg else Colors.Text, 16.dp)
+                    T(text, size = 11.sp, weight = FontWeight.Bold, color = if (on) Colors.Bg else Colors.Text, maxLines = 1, align = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+// ---- Illustrations -----------------------------------------------------
+
+/** Two phones with a dotted path and a parcel on it. */
+@Composable
+fun Courier(modifier: Modifier = Modifier, moving: Boolean) {
+    val lap = if (moving) tripPosition() else 0.5f
+    BoxWithConstraints(modifier.fillMaxWidth().height(84.dp)) {
+        val w = maxWidth
+        Sprite(R.drawable.sprite_phone, 42.dp, 78.dp, Modifier.align(Alignment.TopStart).offset(y = 6.dp))
+        Sprite(R.drawable.sprite_phone, 42.dp, 78.dp, Modifier.align(Alignment.TopEnd).offset(y = 6.dp))
+        DottedLine(Modifier.padding(start = 62.dp, end = 62.dp).fillMaxWidth().offset(y = 44.dp))
+        val span = (w - 42.dp - 56.dp - 8.dp).coerceAtLeast(0.dp)
+        val x = 46.dp + span * lap - 4.dp
+        val y = if (moving) 28.dp - (kotlin.math.sin(lap * Math.PI) * 22).toFloat().dp else 20.dp
+        if (moving) {
+            Sprite(R.drawable.sprite_parcel, 56.dp, 40.dp, Modifier.offset(x, y))
+        } else {
+            Sprite(R.drawable.sprite_parcel, 70.dp, 50.dp, Modifier.align(Alignment.TopCenter).offset(y = 20.dp))
+        }
+    }
+}
+
+// ---- Home, check, text -------------------------------------------------
+
+@Composable
+fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, onText: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}) {
+    Frame(
+        header = { RootHeader(onHistory = onHistory) },
+        center = true,
+        tabs = { Tabs(Tab.Send, onTab) },
+        footer = {
+            PrimaryButton(stringResource(R.string.pick_files), onFiles)
+            Spacer(Modifier.height(12.dp))
+            ChoiceRow(Icons.photo, stringResource(R.string.photos_videos), onPhotos)
+            ChoiceRow(Icons.folder, stringResource(R.string.folder), onFolder)
+            ChoiceRow(Icons.text, stringResource(R.string.text), onText, Modifier.testTag("choice-text"))
+        },
+    ) {
+        Box(Modifier.padding(bottom = 28.dp)) { Courier(moving = false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            H1(stringResource(R.string.home_title), Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(8.dp))
+            Cursor(14.dp, 25.dp)
+        }
+        Spacer(Modifier.height(10.dp))
+        T(stringResource(R.string.home_text), color = Colors.Body)
+    }
+}
+
+@Composable
+private fun ChoiceRow(icon: List<String>, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing().clickable(role = Role.Button, onClick = onClick)
+            .drawBottomLine().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PixelIcon(icon, Colors.Gold)
+        T(label, Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium)
+        T(">", color = Colors.Gray, size = 16.sp)
+    }
+}
+
+private fun Modifier.drawBottomLine(): Modifier = this.drawBehind {
+    drawRect(Colors.Line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
+}
+
+@Composable
+fun whatText(files: Long, text: Boolean): String =
+    if (text) stringResource(R.string.one_text) else pluralStringResource(R.plurals.files, files.toInt().coerceAtLeast(1), files.toInt())
+
+@Composable
+fun CheckScreen(picks: List<Pick>, reading: Boolean, onBack: () -> Unit, onRemove: (Int) -> Unit, onAdd: () -> Unit, onGo: () -> Unit) {
+    val files = picks.sumOf { it.files }.toLong()
+    val bytes = picks.sumOf { it.bytes }
+    Frame(
+        header = { SubHeader(stringResource(R.string.check_title), onBack) },
+        footer = {
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                T(stringResource(R.string.total), color = Colors.Body)
+                T(whatText(files, false) + ", " + Format.bytes(bytes), weight = FontWeight.Bold)
+            }
+            PrimaryButton(stringResource(R.string.make_link), onGo)
+        },
+    ) {
+        Panel {
+            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)) {
+                for ((i, pick) in picks.withIndex()) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 58.dp).drawBottomLine(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PixelIcon(if (pick.folder) Icons.folder else Icons.photo, Colors.Gold)
+                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                            T(Format.safe(pick.label), size = 14.sp)
+                            T(
+                                if (pick.folder) whatText(pick.files.toLong(), false) + ", " + Format.bytes(pick.bytes) else Format.bytes(pick.bytes),
+                                size = 13.sp,
+                                color = Colors.Body,
+                            )
+                        }
+                        val remove = stringResource(R.string.remove_item, Format.safe(pick.label))
+                        Box(
+                            Modifier.size(48.dp).focusRing().clickable(role = Role.Button) { onRemove(i) }.semantics { contentDescription = remove },
+                            contentAlignment = Alignment.Center,
+                        ) { Sprite(R.drawable.sprite_x_white, 16.dp, 16.dp) }
+                    }
+                }
+                if (reading) T(stringResource(R.string.loading), Modifier.padding(vertical = 14.dp), color = Colors.Body, size = 14.sp)
+                T(
+                    stringResource(R.string.add_file),
+                    Modifier.fillMaxWidth().heightIn(min = 54.dp).focusRing().clickable(role = Role.Button, onClick = onAdd).padding(top = 15.dp),
+                    weight = FontWeight.Bold,
+                    color = Colors.Gold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TextScreen(onBack: () -> Unit, onGo: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    Frame(
+        header = { SubHeader(stringResource(R.string.text_title), onBack) },
+        footer = { PrimaryButton(stringResource(R.string.make_link), { onGo(text) }, Modifier.testTag("make-link")) },
+    ) {
+        T(stringResource(R.string.text_label), weight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        BasicTextField(
+            text,
+            { text = it },
+            Modifier.fillMaxWidth().heightIn(min = 260.dp).background(Colors.Panel).border(1.dp, Colors.Gray).padding(14.dp)
+                .testTag("text-input"),
+            textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, lineHeight = 24.sp, color = Colors.Text),
+            cursorBrush = SolidColor(Colors.Gold),
+        )
+    }
+}
+
+// ---- Waiting -----------------------------------------------------------
+
+@Composable
+fun WaitingScreen(
+    what: String,
+    size: String,
+    link: String?,
+    copied: Boolean,
+    onBack: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.waiting_title), onBack) },
+        footer = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlineButton(
+                    if (copied) stringResource(R.string.copied) else stringResource(R.string.copy_link),
+                    onCopy,
+                    Modifier.weight(1f).testTag("copy-link"),
+                )
+                PrimaryButton(stringResource(R.string.share), onShare, Modifier.weight(1f), height = 54.dp, size = 15.sp)
+            }
+            T(
+                stringResource(R.string.keep_open),
+                Modifier.fillMaxWidth().padding(top = 16.dp),
+                color = Colors.Body,
+                align = TextAlign.Center,
+            )
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            T(what, weight = FontWeight.Bold)
+            T(size, color = Colors.Body)
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.align(Alignment.CenterHorizontally).padding(end = 6.dp, bottom = 6.dp)) {
+            if (link != null) QrBox(link) else T(stringResource(R.string.preparing), Modifier.padding(60.dp), color = Colors.Body)
+        }
+        Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            H1(stringResource(R.string.waiting), size = 19.sp)
+            Spacer(Modifier.width(6.dp))
+            Cursor(10.dp, 18.dp)
+        }
+        Spacer(Modifier.height(6.dp))
+        T(stringResource(R.string.waiting_hint), Modifier.fillMaxWidth(), color = Colors.Body, align = TextAlign.Center)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 20.dp).border(1.dp, Colors.Gray).background(Colors.Panel).padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PixelIcon(Icons.wifi, Colors.Gold)
+            T(stringResource(R.string.faster_wifi), size = 14.sp, lineHeight = 1.5f)
+        }
+    }
+}
+
+/** A QR code, drawn from its modules: dark on light, with a hard shadow. */
+@Composable
+fun QrBox(link: String) {
+    val modules = remember(link) { QrCode.modules(link) }
+    val description = stringResource(R.string.qr_description)
+    BoxWithConstraints {
+        val side = minOf(maxWidth - 72.dp, 246.dp).coerceAtLeast(120.dp)
+        Box(
+            Modifier.drawBehind { drawRect(Colors.GoldShadow, Offset(6.dp.toPx(), 6.dp.toPx()), size) }
+                .background(Colors.Text)
+                .padding(16.dp),
+        ) {
+            Canvas(Modifier.size(side).semantics { contentDescription = description }) {
+                val n = modules.size
+                val cell = floor(size.width / n)
+                val offset = (size.width - cell * n) / 2f
+                for (y in 0 until n) for (x in 0 until n) {
+                    if (modules[y][x]) drawRect(Colors.Bg, Offset(offset + x * cell, offset + y * cell), Size(cell, cell))
+                }
+            }
+        }
+    }
+}

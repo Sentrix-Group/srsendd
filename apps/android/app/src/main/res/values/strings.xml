@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">srsendd</string>
+
+    <!-- Home -->
+    <string name="home_title">What do you want to send?</string>
+    <string name="home_text">Straight to another device. No account, files are not stored on a server.</string>
+    <string name="pick_files">Choose files</string>
+    <string name="photos_videos">Photos and videos</string>
+    <string name="folder">Folder</string>
+    <string name="text">Text</string>
+    <string name="tab_send">Send</string>
+    <string name="tab_receive">Receive</string>
+    <string name="main_navigation">Main</string>
+    <string name="back">Back</string>
+    <string name="loading">Reading the files…</string>
+
+    <!-- Check, text -->
+    <string name="check_title">Check first</string>
+    <string name="add_file">+ Add file</string>
+    <string name="total">Total</string>
+    <string name="make_link">Create QR and link</string>
+    <string name="remove_item">Remove %1$s</string>
+    <string name="text_title">Send text</string>
+    <string name="text_label">Text to send</string>
+
+    <!-- Waiting -->
+    <string name="waiting_title">Ready to send</string>
+    <string name="waiting">Waiting for the receiver</string>
+    <string name="waiting_hint">Scan this code or send the link. It opens in a browser, no app needed.</string>
+    <string name="faster_wifi">Faster on the same WiFi.</string>
+    <string name="copy_link">Copy link</string>
+    <string name="copied">Copied</string>
+    <string name="share">Share</string>
+    <string name="share_chooser">Share the link</string>
+    <string name="keep_open">The app keeps running in the background.</string>
+    <string name="qr_description">QR code with the link to this transfer</string>
+    <string name="preparing">Getting ready…</string>
+
+    <!-- Receive -->
+    <string name="receive_title">Receive</string>
+    <string name="scan_hint">Point at the sender\'s QR</string>
+    <string name="paste_label">Or paste a link</string>
+    <string name="open">Open</string>
+    <string name="link_hint">https://…</string>
+    <string name="camera_view">Camera. Points at the sender\'s QR code.</string>
+
+    <!-- Offer -->
+    <string name="offer_title">Incoming</string>
+    <string name="offer_question">Receive %1$s?</string>
+    <string name="offer_note">Goes to %1$s. Only accept from people you know.</string>
+    <string name="decline">Decline</string>
+    <string name="accept">Receive</string>
+    <string name="more_items">and %1$d more</string>
+    <plurals name="files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <string name="one_text">1 text</string>
+
+    <!-- Moving -->
+    <string name="receiving">Receiving</string>
+    <string name="sending">Sending</string>
+    <string name="cancel">Cancel</string>
+    <string name="speed">%1$s/s</string>
+    <string name="time_left_seconds">%1$d s left</string>
+    <string name="time_left_minutes">%1$d min left</string>
+    <string name="time_left_hours">%1$d h %2$d min left</string>
+    <string name="progress_description">Progress</string>
+    <string name="log_connecting">connecting</string>
+    <string name="log_ok">ok</string>
+    <string name="log_via">via</string>
+    <string name="log_resumed">resuming from %1$s</string>
+    <string name="log_text">text</string>
+    <string name="route_wifi">WiFi</string>
+    <string name="route_internet">internet</string>
+    <string name="route_relay">relay</string>
+
+    <!-- Lost -->
+    <string name="lost_bar">Disconnected</string>
+    <string name="lost_title">Connection lost</string>
+    <string name="lost_text">What already arrived is safe, so it does not start from zero.</string>
+    <string name="stopped_at">Stopped at %1$d%%</string>
+    <string name="reconnecting">reconnecting, attempt %1$d</string>
+    <string name="reconnect_now">Reconnect now</string>
+
+    <!-- Done -->
+    <string name="done_bar">Done</string>
+    <plurals name="done_received">
+        <item quantity="one">File received</item>
+        <item quantity="other">Files received</item>
+    </plurals>
+    <string name="done_text_received">Text received</string>
+    <string name="done_received_text">Complete and undamaged.</string>
+    <string name="done_sent">Sent</string>
+    <string name="done_sent_text">The receiver saved everything.</string>
+    <string name="fact_contents">Contents</string>
+    <string name="fact_size">Size</string>
+    <string name="fact_location">Location</string>
+    <string name="fact_via">Via</string>
+    <string name="copy_text">Copy text</string>
+    <string name="text_received">Text received</string>
+    <string name="open_file">Open file</string>
+    <string name="finish">Done</string>
+    <string name="no_app_for_file">No app can open this file.</string>
+    <string name="publishing">Saving to Download…</string>
+
+    <!-- Problems -->
+    <string name="close">Close</string>
+    <string name="continue_label">Continue</string>
+    <string name="stopped_title">Receiving stopped</string>
+    <string name="stopped_text">The sender keeps waiting for up to 5 minutes. Continue from where it stopped, without pasting the link again.</string>
+    <string name="try_again">Try again</string>
+    <string name="expired_title">Link is no longer valid</string>
+    <string name="expired_text">The sender closed the transfer. Ask for a new link or QR.</string>
+    <string name="scan_again">Scan again</string>
+    <string name="full_title">Not enough storage</string>
+    <string name="full_text">Needs %1$s, %2$s left. Delete some files, then try again.</string>
+    <string name="declined_title">Receiver declined</string>
+    <string name="declined_text">No files were sent.</string>
+    <string name="send_again">Send again</string>
+    <string name="camera_title">Camera not allowed</string>
+    <string name="camera_text">Allow the camera to scan a QR. You can also paste a link without the camera.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="paste_link">Paste link</string>
+    <string name="notfound_title">Device not found</string>
+    <string name="notfound_text">Connect both phones to the same WiFi. No WiFi? Turn on a hotspot on one phone, then connect the other phone to it.</string>
+    <string name="cancelled_title">Cancelled</string>
+    <string name="cancelled_text">The other side stopped the transfer.</string>
+    <string name="damaged_title">Data did not match</string>
+    <string name="damaged_text">A file arrived damaged and was not kept. Try again.</string>
+    <string name="failed_title">Transfer failed</string>
+    <string name="failed_text">Something went wrong. Try again.</string>
+    <string name="bad_link_title">Not a srsendd link</string>
+    <string name="bad_link_text">Paste the whole link the sender gave you.</string>
+    <string name="detail">Detail</string>
+
+    <!-- Cancel dialog -->
+    <string name="cancel_question">Cancel the transfer?</string>
+    <string name="cancel_text">The transfer stops at %1$d%%.</string>
+    <string name="keep_going">Continue</string>
+    <string name="yes_cancel">Yes, cancel</string>
+
+    <!-- Notification -->
+    <string name="channel_name">Transfers</string>
+    <string name="channel_description">Progress of files you send or receive</string>
+    <string name="notification_receiving">Receiving %1$s</string>
+    <string name="notification_sending">Sending %1$s</string>
+    <string name="notification_waiting">Waiting for the receiver</string>
+    <string name="notification_open">Open</string>
+    <string name="notification_cancel">Cancel</string>
+    <string name="notification_timeout">Stopped by Android after a long transfer. What arrived is kept.</string>
+    <string name="busy_toast">A transfer is still running. Finish or cancel it first.</string>
+    <string name="unreadable_title">Some files cannot be read</string>
+    <string name="unreadable_text">These files will not be sent:</string>
+    <string name="unreadable_more">and %d more</string>
+    <string name="unreadable_go">Go on without them</string>
+    <string name="unreadable_none_title">No file can be read</string>
+    <string name="unreadable_none_text">The files may have been moved or deleted, or the app they came from does not allow it. These failed:</string>
+
+    <!-- Settings, history -->
+    <string name="tab_settings">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="set_language">Language</string>
+    <string name="lang_system">Follow system</string>
+    <string name="lang_id">Indonesia</string>
+    <string name="lang_en">English</string>
+    <string name="set_notifications">Notifications</string>
+    <string name="set_notifications_hint">Opens the system settings</string>
+    <string name="set_location">File location</string>
+    <string name="set_history">Keep history</string>
+    <string name="set_privacy">Privacy</string>
+    <string name="set_licenses">Open source licenses</string>
+    <string name="set_version">Version</string>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
+    <string name="open_failed">No app can open it.</string>
+    <string name="history_title">History</string>
+    <string name="history_open">Open history</string>
+    <string name="history_empty">No transfers yet.</string>
+    <string name="history_note">Deleting the history does not delete the files.</string>
+    <string name="history_clear_all">Delete all</string>
+    <string name="history_delete">Delete</string>
+    <string name="history_sent">Sent</string>
+    <string name="history_received">Received</string>
+    <string name="outcome_done">done</string>
+    <string name="outcome_cancelled">cancelled</string>
+    <string name="outcome_failed">failed</string>
+    <string name="history_more">+%d more</string>
+    <string name="history_clear_question">Delete all history?</string>
+    <string name="history_clear_text">Only this list is deleted. Files that were received stay where they are.</string>
+    <string name="history_gone">This file was moved or deleted.</string>
+    <string name="history_off_question">Delete the existing history?</string>
+    <string name="history_off_text">History is no longer kept. Delete what is there? The files are not deleted.</string>
+    <string name="history_off_keep">Keep</string>
+    <string name="licenses_title">Open source licenses</string>
+</resources>

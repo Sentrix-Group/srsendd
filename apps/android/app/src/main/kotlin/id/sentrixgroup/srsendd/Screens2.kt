@@ -1,0 +1,375 @@
+package id.sentrixgroup.srsendd
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+
+// ---- Receive: scan or paste --------------------------------------------
+
+@Composable
+fun ScanScreen(
+    initial: String,
+    badLink: Boolean,
+    cameraAllowed: Boolean,
+    onOpen: (String) -> Unit,
+    onTab: (Tab) -> Unit,
+    onHistory: () -> Unit = {},
+    camera: @Composable (Modifier) -> Unit,
+) {
+    var link by remember(initial) { mutableStateOf(initial) }
+    Frame(
+        header = { RootHeader(onHistory = onHistory) },
+        tabs = { Tabs(Tab.Receive, onTab) },
+    ) {
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 320.dp).background(Colors.Camera).border(1.dp, Colors.Dash),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cameraAllowed) camera(Modifier.matchParentSize())
+            Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp)
+            T(
+                stringResource(R.string.scan_hint),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+                weight = FontWeight.Medium,
+            )
+        }
+        T(stringResource(R.string.paste_label), Modifier.padding(top = 18.dp, bottom = 8.dp), weight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.weight(1f).heightIn(min = 54.dp).background(Colors.Panel).border(1.dp, Colors.Gray).padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    link,
+                    { link = it },
+                    Modifier.fillMaxWidth().testTag("ticket-input"),
+                    textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
+                    cursorBrush = SolidColor(Colors.Gold),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { onOpen(link) }),
+                    decorationBox = { inner ->
+                        if (link.isEmpty()) T(stringResource(R.string.link_hint), color = Colors.Gray)
+                        inner()
+                    },
+                )
+            }
+            OutlineButton(stringResource(R.string.open), { onOpen(link) }, Modifier.testTag("receive"), size = 15.sp)
+        }
+        if (badLink) {
+            T(
+                stringResource(R.string.bad_link_title) + ". " + stringResource(R.string.bad_link_text),
+                Modifier.padding(top = 10.dp).testTag("bad-link"),
+                color = Colors.Orange,
+                size = 14.sp,
+            )
+        }
+    }
+}
+
+// ---- Offer -------------------------------------------------------------
+
+@Composable
+fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit) {
+    val what = whatText(offer.files, offer.text)
+    Frame(
+        header = { SubHeader(stringResource(R.string.offer_title), onDecline) },
+        footer = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlineButton(stringResource(R.string.decline), onDecline, Modifier.weight(1f).testTag("decline"), height = 60.dp, size = 17.sp)
+                PrimaryButton(stringResource(R.string.accept), onAccept, Modifier.weight(1f).testTag("accept"))
+            }
+        },
+    ) {
+        Sprite(R.drawable.sprite_parcel, 84.dp, 60.dp, Modifier.padding(top = 20.dp))
+        H1(stringResource(R.string.offer_question, what), Modifier.padding(top = 18.dp, bottom = 18.dp).testTag("offer"))
+        Panel {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                for (entry in offer.top) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        T(Format.safe(entry.name) + if (entry.folder) "/" else "", Modifier.weight(1f))
+                        T(Format.bytes(entry.bytes), color = Colors.Body)
+                    }
+                }
+                val shown = offer.top.sumOf { it.files }
+                if (!offer.text && offer.files > shown) {
+                    T(stringResource(R.string.more_items, (offer.files - shown).toInt()), Modifier.padding(vertical = 8.dp), color = Colors.Body)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp).drawDashedTop().padding(top = 12.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    T(stringResource(R.string.total), weight = FontWeight.Bold)
+                    T(Format.bytes(offer.bytes), weight = FontWeight.Bold)
+                }
+            }
+        }
+        T(stringResource(R.string.offer_note, folder), Modifier.padding(top = 16.dp), color = Colors.Body)
+    }
+}
+
+private fun Modifier.drawDashedTop(): Modifier = this.drawBehind {
+    var x = 0f
+    val on = 4.dp.toPx()
+    while (x < size.width) {
+        drawRect(Colors.Dash, Offset(x, 0f), Size(minOf(on, size.width - x), 1.dp.toPx()))
+        x += on * 2
+    }
+}
+
+// ---- Moving, lost ------------------------------------------------------
+
+/** One line of the log: "> label   value". */
+class Line(val label: String, val value: String, val color: Color)
+
+@Composable
+private fun LogPanel(lines: List<Line>, minHeight: androidx.compose.ui.unit.Dp = 156.dp, modifier: Modifier = Modifier, dither: Boolean = true) {
+    Panel(modifier, dither = dither) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = minHeight)) {
+            for (line in lines) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    T(">", color = Colors.Gold, size = 14.sp, lineHeight = 26f / 14f)
+                    T(line.label, Modifier.weight(1f), size = 14.sp, lineHeight = 26f / 14f, maxLines = 4)
+                    if (line.value.isNotEmpty()) {
+                        T(line.value, size = 14.sp, weight = FontWeight.Bold, color = line.color, lineHeight = 26f / 14f)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MovingScreen(
+    title: String,
+    percent: Int,
+    speed: String?,
+    left: String?,
+    lines: List<Line>,
+    onBack: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Frame(
+        header = { SubHeader(title, onBack) },
+        footer = {
+            T(
+                stringResource(R.string.keep_open),
+                Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                color = Colors.Body,
+                align = TextAlign.Center,
+            )
+            OutlineButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth().testTag("stop"))
+        },
+    ) {
+        Courier(Modifier.padding(top = 14.dp, bottom = 22.dp), moving = true)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+            T("$percent%", Modifier.testTag("progress"), size = 60.sp, weight = FontWeight.ExtraBold, lineHeight = 1f, letterSpacing = (-0.05).em)
+            Column(horizontalAlignment = Alignment.End) {
+                if (speed != null) T(speed, lineHeight = 1.4f, align = TextAlign.End)
+                if (left != null) T(left, color = Colors.Body, lineHeight = 1.4f, align = TextAlign.End)
+            }
+        }
+        Blocks(percent, 20.dp, Modifier.padding(top = 16.dp, bottom = 22.dp), label = stringResource(R.string.progress_description))
+        LogPanel(lines)
+    }
+}
+
+@Composable
+fun LostScreen(percent: Int, attempt: Int, onBack: () -> Unit, onNow: () -> Unit) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.lost_bar), onBack) },
+        footer = { PrimaryButton(stringResource(R.string.reconnect_now), onNow, Modifier.testTag("reconnect")) },
+    ) {
+        Box(Modifier.fillMaxWidth().height(84.dp)) {
+            Sprite(R.drawable.sprite_phone, 42.dp, 78.dp, Modifier.align(Alignment.TopStart).padding(top = 6.dp))
+            Sprite(R.drawable.sprite_phone, 42.dp, 78.dp, Modifier.align(Alignment.TopEnd).padding(top = 6.dp))
+            DottedLine(Modifier.align(Alignment.TopStart).padding(start = 62.dp, top = 44.dp).width(66.dp))
+            DottedLine(Modifier.align(Alignment.TopEnd).padding(end = 62.dp, top = 44.dp).width(66.dp))
+            Sprite(R.drawable.sprite_x_orange, 40.dp, 40.dp, Modifier.align(Alignment.TopCenter).padding(top = 27.dp))
+        }
+        H1(stringResource(R.string.lost_title), Modifier.padding(top = 26.dp, bottom = 8.dp))
+        T(stringResource(R.string.lost_text), color = Colors.Body)
+        Blocks(percent, 20.dp, Modifier.padding(top = 24.dp, bottom = 12.dp), label = stringResource(R.string.progress_description))
+        T(stringResource(R.string.stopped_at, percent))
+        Box(Modifier.padding(top = 22.dp)) {
+            LogPanel(
+                listOf(Line(stringResource(R.string.reconnecting, attempt), "", Colors.Text)),
+                minHeight = 0.dp,
+                // The design draws this one as a plain box.
+                dither = false,
+            )
+        }
+    }
+}
+
+// ---- Done --------------------------------------------------------------
+
+@Composable
+fun DoneScreen(
+    received: Boolean,
+    count: Int,
+    facts: List<Pair<String, String>>,
+    text: String?,
+    canOpen: Boolean,
+    onOpen: () -> Unit,
+    onCopyText: () -> Unit,
+    onFinish: () -> Unit,
+) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
+        footer = {
+            if (received && canOpen) {
+                PrimaryButton(stringResource(R.string.open_file), onOpen, Modifier.padding(bottom = 10.dp).testTag("open-file"))
+            }
+            if (text != null) OutlineButton(stringResource(R.string.copy_text), onCopyText, Modifier.fillMaxWidth().padding(bottom = 10.dp))
+            OutlineButton(stringResource(R.string.finish), onFinish, Modifier.fillMaxWidth().testTag("close"))
+        },
+        center = true,
+    ) {
+        Box(Modifier.size(140.dp, 126.dp)) {
+            Sprite(R.drawable.sprite_box_open, 140.dp, 84.dp, Modifier.align(Alignment.BottomStart))
+            Sprite(R.drawable.sprite_check, 63.dp, 49.dp, Modifier.align(Alignment.TopStart).padding(start = 42.dp))
+        }
+        H1(
+            when {
+                received && text != null -> stringResource(R.string.done_text_received)
+                received -> pluralStringResource(R.plurals.done_received, count.coerceAtLeast(1), count)
+                else -> stringResource(R.string.done_sent)
+            },
+            Modifier.padding(top = 28.dp, bottom = if (received && text != null) 22.dp else 8.dp).testTag("done"),
+        )
+        // A received text has no second line: there is no file to be complete or damaged.
+        if (!(received && text != null)) {
+            T(stringResource(if (received) R.string.done_received_text else R.string.done_sent_text), Modifier.padding(bottom = 22.dp), color = Colors.Body)
+        }
+        if (text != null) {
+            Panel(Modifier.padding(bottom = 16.dp)) {
+                T(Format.safe(text), Modifier.padding(16.dp).testTag("received-text"))
+            }
+        }
+        Panel {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                for ((k, v) in facts) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        T(k, color = Colors.Body)
+                        T(v, Modifier.weight(1f), align = TextAlign.End)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- Problems ----------------------------------------------------------
+
+/** What a problem screen says and offers. */
+class ProblemView(
+    val icon: List<String>,
+    val title: String,
+    val text: String,
+    val main: String,
+    val other: String,
+)
+
+@Composable
+fun ProblemScreen(barTitle: String, view: ProblemView, detail: String?, onClose: () -> Unit, onMain: () -> Unit, onOther: () -> Unit) {
+    Frame(
+        header = { SubHeader(barTitle, onClose) },
+        footer = {
+            PrimaryButton(view.main, onMain, Modifier.padding(bottom = 10.dp).testTag("problem-main"))
+            OutlineButton(view.other, onOther, Modifier.fillMaxWidth().testTag("problem-other"))
+        },
+        center = true,
+    ) {
+        PixelIcon(view.icon, Colors.Orange, 96.dp)
+        H1(view.title, Modifier.padding(top = 28.dp, bottom = 10.dp).testTag("problem-title"))
+        T(view.text, color = Colors.Body)
+        if (!detail.isNullOrEmpty()) {
+            T(stringResource(R.string.detail), Modifier.padding(top = 18.dp), size = 12.sp, color = Colors.Gray, weight = FontWeight.Bold)
+            T(Format.safe(detail), size = 12.sp, color = Colors.Gray, modifier = Modifier.testTag("problem-detail"))
+        }
+    }
+}
+
+// ---- Cancel ------------------------------------------------------------
+
+@Composable
+fun CancelDialog(percent: Int, onKeep: () -> Unit, onStop: () -> Unit) {
+    Dialog(onDismissRequest = onKeep, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(R.string.cancel_question), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.cancel_text, percent), Modifier.padding(top = 8.dp, bottom = 22.dp), color = Colors.Body)
+            PrimaryButton(stringResource(R.string.keep_going), onKeep, Modifier.padding(bottom = 10.dp).testTag("keep-going"))
+            OutlineButton(stringResource(R.string.yes_cancel), onStop, Modifier.fillMaxWidth().testTag("confirm-cancel"), color = Colors.Orange)
+        }
+    }
+}
+
+/** Which files cannot be read, before anything is offered. [canGo] is false when nothing could be read. */
+@Composable
+fun UnreadableDialog(names: List<String>, canGo: Boolean, onGo: () -> Unit, onDrop: () -> Unit) {
+    Dialog(onDismissRequest = onDrop, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(if (canGo) R.string.unreadable_title else R.string.unreadable_none_title), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(
+                stringResource(if (canGo) R.string.unreadable_text else R.string.unreadable_none_text),
+                Modifier.padding(top = 8.dp, bottom = 10.dp),
+                color = Colors.Body,
+            )
+            names.take(5).forEach { T(Format.safe(it), Modifier.padding(bottom = 2.dp), color = Colors.Orange) }
+            if (names.size > 5) T(stringResource(R.string.unreadable_more, names.size - 5), color = Colors.Body)
+            Spacer(Modifier.height(20.dp))
+            if (canGo) PrimaryButton(stringResource(R.string.unreadable_go), onGo, Modifier.padding(bottom = 10.dp).testTag("unreadable-go"))
+            OutlineButton(
+                stringResource(if (canGo) R.string.cancel else R.string.close),
+                onDrop,
+                Modifier.fillMaxWidth().testTag("unreadable-drop"),
+                color = if (canGo) Colors.Orange else Colors.Text,
+            )
+        }
+    }
+}

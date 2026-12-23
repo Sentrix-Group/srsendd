@@ -1,11 +1,16 @@
-# Builds the command line tool for six targets. A v* tag also makes a draft
-# release; a manual run only builds and reports sizes, and publishes nothing.
+# Builds the command line tool for every platform, checksums it and attests where
+# it came from. Runs by hand only, and publishes nothing: the archives, SHA256SUMS
+# and the attestations are for whoever starts it. A release, a tag or a package
+# upload is a separate, deliberate step.
 name: release
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      attest:
+        description: Also sign build attestations (they are a public record)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -17,12 +22,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
-          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest }
-          - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-apple-darwin, os: macos-latest }
-          - { target: aarch64-linux-android, os: ubuntu-latest }
+          # Linux: static, with no libc to match on the other side.
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-22.04, musl: true, run: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-22.04-arm, musl: true, run: true }
+          - { target: aarch64-apple-darwin, os: macos-latest, run: true }
+          - { target: x86_64-apple-darwin, os: macos-latest, run: false }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, run: true }
+          # Android, for Termux: needs a device to run, so it is only built.
+          - { target: aarch64-linux-android, os: ubuntu-latest, run: false }
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
@@ -34,6 +41,9 @@ jobs:
       - run: rustup toolchain install
       - run: rustup target add "$TARGET"
         shell: bash
+      - name: Install the musl C compiler
+        if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Point Cargo at the Android NDK
         if: matrix.target == 'aarch64-linux-android'
         run: |
@@ -49,6 +59,24 @@ jobs:
         run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
       - run: cargo build --release --locked -p srsendd --target "$TARGET"
         shell: bash
+      - name: Check the binary
+        shell: bash
+        env:
+          RUNNABLE: ${{ matrix.run }}
+        run: |
+          ext=""
+          case "$TARGET" in *windows*) ext=".exe" ;; esac
+          bin="target/$TARGET/release/srsendd$ext"
+          case "$TARGET" in
+            *musl*)
+              # A static binary has no interpreter and no shared libraries.
+              if readelf -l "$bin" | grep -q INTERP || readelf -d "$bin" 2>/dev/null | grep -q NEEDED; then
+                echo "::error::$bin is not static"
+                exit 1
+              fi
+              ;;
+          esac
+          if [ "$RUNNABLE" = "true" ]; then "$bin" --version; fi
       - name: Package
         shell: bash
         run: |
@@ -69,27 +97,28 @@ jobs:
           name: srsendd-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
-  release:
+  checksums:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the draft release
+      contents: read
       id-token: write # sign the provenance attestation
-      attestations: write # store it
+      attestations: write # store it with the repository
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
-      - run: cd dist && sha256sum srsendd-* > SHA256SUMS
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - run: cd dist && sha256sum srsendd-* > SHA256SUMS && cat SHA256SUMS
+      - if: inputs.attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/srsendd-*
-      - name: Create a draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --notes ""
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SHA256SUMS
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

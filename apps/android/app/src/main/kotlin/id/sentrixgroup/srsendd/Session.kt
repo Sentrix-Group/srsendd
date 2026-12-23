@@ -1,0 +1,246 @@
+package id.sentrixgroup.srsendd
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONObject
+
+enum class Phase { Starting, Waiting, Connected, Offered, Running, Done, Failed }
+
+class TopEntry(val name: String, val folder: Boolean, val files: Long, val bytes: Long)
+
+class Summary(val files: Long, val bytes: Long, val text: Boolean, val top: List<TopEntry>) {
+    companion object {
+        fun parse(json: String?): Summary? {
+            if (json == null) return null
+            return try {
+                val o = JSONObject(json)
+                val top = o.getJSONArray("top")
+                Summary(
+                    o.getLong("files"),
+                    o.getLong("bytes"),
+                    o.getBoolean("text"),
+                    List(top.length()) {
+                        val t = top.getJSONObject(it)
+                        TopEntry(t.getString("name"), t.getBoolean("folder"), t.getLong("files"), t.getLong("bytes"))
+                    },
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
+
+/** What the log of a transfer says. The screen turns each into a line. */
+sealed interface Entry {
+    data object Connecting : Entry
+
+    class Route(val route: Session.Route) : Entry
+
+    class Resumed(val bytes: Long) : Entry
+
+    class File(val name: String) : Entry
+
+    class Reconnecting(val attempt: Int) : Entry
+
+    class Warning(val text: String) : Entry
+}
+
+/**
+ * One transfer as the screen sees it. The library calls [onEvent] on a thread
+ * of its own; every change goes through the main thread.
+ */
+class Session(val sending: Boolean, val summary: Summary? = null) : Native.Listener {
+    enum class Route { WiFi, Internet, Relay }
+
+    var handle = 0L
+
+    /** Whether the other side accepted: only then is there something to continue. */
+    var accepted by mutableStateOf(false)
+
+    /** When the transfer ended, in milliseconds. */
+    var endedAt = 0L
+
+    /**
+     * A receive that was stopped or lost after it began, while the sender is
+     * still waiting: it keeps its place for [CONTINUE_WINDOW_MS], which is the
+     * sender's own wait.
+     */
+    fun continuable(now: Long = System.currentTimeMillis()): Boolean =
+        !sending && accepted && phase == Phase.Failed && !declinedHere &&
+            (failure == Native.STOPPED || failure == Native.LOST) && now - endedAt <= CONTINUE_WINDOW_MS
+    var phase by mutableStateOf(Phase.Starting)
+    var ticket by mutableStateOf<String?>(null)
+    var offer by mutableStateOf<Summary?>(summary)
+    var done by mutableLongStateOf(0)
+    var total by mutableLongStateOf(0)
+    var connected by mutableStateOf(false)
+    var viaRelay by mutableStateOf<Boolean?>(null)
+    var peerLocal by mutableStateOf<Boolean?>(null)
+    var failure by mutableLongStateOf(0)
+    var message by mutableStateOf<String?>(null)
+    var files by mutableLongStateOf(0)
+    var bytes by mutableLongStateOf(0)
+    var receivedText by mutableStateOf<String?>(null)
+
+    /** Bytes per second, smoothed; 0 while unknown. */
+    var speed by mutableStateOf(0.0)
+
+    /** The attempt of a reconnect in progress, 0 when the link is fine. */
+    var reconnecting by mutableIntStateOf(0)
+
+    /** Set when the receiver chose to decline or the app declined for lack of room. */
+    var declinedHere by mutableStateOf(false)
+
+    /** Set with [declinedHere] when the offer did not fit: what it needs and what is free. */
+    var neededBytes by mutableLongStateOf(0)
+    var freeBytes by mutableLongStateOf(0)
+
+    /** Set when the transfer ended well, to publish what arrived. */
+    var onDone: (() -> Unit)? = null
+
+    /** Called once when the transfer has ended, well or not, for the history. */
+    var onEnded: ((Session) -> Unit)? = null
+
+    /** Receiving: finished files are being copied into Download, then these are their URIs. */
+    var publishing by mutableStateOf(false)
+    var published by mutableStateOf<List<android.net.Uri>>(emptyList())
+
+    /** Their names below Download/srsendd, also for files whose URI is not known. */
+    var publishedNames by mutableStateOf<List<String>>(emptyList())
+
+    /** Finished files, as the core names them (relative to the folder it received into). */
+    val received = mutableStateListOf<String>()
+    val log = mutableStateListOf<Entry>()
+
+    /** "WiFi" only when the peer's address is on a local network. */
+    val route: Route?
+        get() = when {
+            viaRelay == true -> Route.Relay
+            viaRelay == false && peerLocal == true -> Route.WiFi
+            viaRelay == false && peerLocal == false -> Route.Internet
+            else -> null
+        }
+
+    val percent: Int
+        get() = Format.percent(done, total)
+
+    private val main = Handler(Looper.getMainLooper())
+    private var sampleAt = 0L
+    private var sampleDone = 0L
+    private var routeLogged: Route? = null
+
+    override fun onEvent(handle: Long, kind: Int, text: String?, extra: String?, a: Long, b: Long) {
+        main.post { apply(kind, text, extra, a, b) }
+    }
+
+    private fun logRoute() {
+        val now = route ?: return
+        if (now != routeLogged) {
+            routeLogged = now
+            // One line for the way: when it changes (relay first, then direct) it is rewritten, not added.
+            val at = log.indexOfLast { it is Entry.Route }
+            if (at >= 0) log[at] = Entry.Route(now) else log += Entry.Route(now)
+        }
+    }
+
+    internal fun apply(kind: Int, text: String?, extra: String?, a: Long, b: Long) {
+        when (kind) {
+            Native.TICKET -> {
+                ticket = text
+                offer = Summary.parse(extra)
+                phase = Phase.Waiting
+            }
+            Native.CONNECTED -> {
+                connected = true
+                reconnecting = 0
+                if (phase == Phase.Starting || phase == Phase.Waiting) phase = Phase.Connected
+                log += Entry.Connecting
+            }
+            Native.OFFER -> {
+                offer = Summary.parse(extra)
+                phase = Phase.Offered
+            }
+            Native.ACCEPTED -> {
+                accepted = true
+                phase = Phase.Running
+                reconnecting = 0
+                done = a
+                if (a > 0) log += Entry.Resumed(a)
+            }
+            Native.PATH -> {
+                viaRelay = a == 1L
+                logRoute()
+            }
+            Native.PEER_NETWORK -> {
+                peerLocal = a == 1L
+                logRoute()
+            }
+            Native.PROGRESS -> {
+                phase = Phase.Running
+                reconnecting = 0
+                val now = SystemClock.elapsedRealtime()
+                if (sampleAt != 0L && now - sampleAt >= 500 && a >= sampleDone) {
+                    speed = Format.smooth(speed, (a - sampleDone) * 1000.0 / (now - sampleAt))
+                    sampleAt = now
+                    sampleDone = a
+                } else if (sampleAt == 0L) {
+                    sampleAt = now
+                    sampleDone = a
+                }
+                done = a
+                total = b
+            }
+            Native.WAITING -> {}
+            Native.VIA_RELAY -> {}
+            Native.RECONNECTING -> {
+                reconnecting = a.toInt().coerceAtLeast(1)
+                speed = 0.0
+                sampleAt = 0L
+                log += Entry.Reconnecting(reconnecting)
+            }
+            Native.FILE_DONE -> if (text != null) {
+                received += text
+                log += Entry.File(text)
+            }
+            Native.TEXT -> receivedText = text
+            Native.WARNING -> if (text != null) log += Entry.Warning(text)
+            Native.DONE -> {
+                files = a
+                bytes = b
+                reconnecting = 0
+                phase = Phase.Done
+                onDone?.invoke()
+                ended()
+            }
+            Native.FAILED -> {
+                failure = a
+                message = text
+                reconnecting = 0
+                phase = Phase.Failed
+                ended()
+            }
+        }
+    }
+
+    private var endedOnce = false
+
+    private fun ended() {
+        if (endedOnce) return
+        endedOnce = true
+        endedAt = System.currentTimeMillis()
+        onEnded?.invoke(this)
+    }
+
+    companion object {
+        /** How long a sender waits for its receiver to come back. */
+        const val CONTINUE_WINDOW_MS = 5 * 60 * 1000L
+    }
+}

@@ -7,8 +7,9 @@ use srsendd_core::{Done, Error, Event, Path, Summary};
 use srsendd_proto::name::escape;
 
 use crate::color::Palette;
-use crate::format::{Meter, clock, count, progress, shorten, size, status};
+use crate::format::{Meter, clock, count, progress, session_rate, shorten, size, status};
 use crate::json::{self, Value};
+use crate::qr;
 
 /// Top-level entries shown before the rest is only counted.
 const TOP_SHOWN: usize = 8;
@@ -30,6 +31,8 @@ pub struct Ui {
     width: usize,
     path: Option<Path>,
     started: Option<Instant>,
+    /// Bytes that were already there when this session was accepted.
+    resumed: u64,
     /// When all bytes were done: closing the connection is not transfer time.
     ended: Option<Instant>,
     /// Whether a live line is on screen and must be ended before other output.
@@ -41,6 +44,8 @@ pub struct Ui {
     /// The longest silence of the stall that is going on.
     stalled: Option<Duration>,
     text: Option<String>,
+    /// Draw the ticket as a QR code under it (a terminal, not --no-qr).
+    qr: bool,
 }
 
 fn path_word(path: Option<Path>) -> &'static str {
@@ -68,7 +73,9 @@ impl Ui {
             tty,
             width,
             path: None,
+            qr: false,
             started: None,
+            resumed: 0,
             ended: None,
             live: false,
             printed: Instant::now(),
@@ -116,6 +123,12 @@ impl Ui {
         }
     }
 
+    /// Turns the QR code under the ticket on or off. It is only ever drawn on
+    /// a terminal wide enough for it, and never with `--json`.
+    pub fn show_qr(&mut self, on: bool) {
+        self.qr = on;
+    }
+
     pub fn offer(&mut self, summary: &Summary, ticket: Option<&str>) {
         if self.json {
             let entries = summary
@@ -160,6 +173,18 @@ impl Ui {
             // Never wrapped or shortened: it is copied whole.
             self.out(ticket);
             self.out("");
+            // Too narrow a terminal would break the code into rows that cannot be scanned.
+            let fits = qr::columns(ticket).is_some_and(|n| n <= self.width);
+            if let (true, true, Some(lines)) = (
+                self.qr && self.tty,
+                fits,
+                qr::lines(ticket, self.palette.is_enabled()),
+            ) {
+                for line in lines {
+                    self.out(&line);
+                }
+                self.out("");
+            }
             let tip = self.palette.label("Tip: run srsendd recv <ticket> there");
             self.out("Waiting for a receiver.");
             self.out(&tip);
@@ -210,6 +235,7 @@ impl Ui {
             }
             Event::Accepted { resumed } => {
                 self.started = Some(Instant::now());
+                self.resumed = resumed;
                 self.meter = Meter::default();
                 self.stalled = None;
                 self.complete = false;
@@ -229,6 +255,8 @@ impl Ui {
                     self.out(&format!("Path: {}", path_word(Some(path))));
                 }
             }
+            // For app front ends: the command line shows the route only.
+            Event::PeerNetwork { .. } => {}
             Event::Progress { done, total } => self.progress(done, total),
             Event::Waiting { attempt } => {
                 if self.json {
@@ -328,7 +356,7 @@ impl Ui {
         let quiet = quiet.filter(|_| !finished && !waiting);
         // At the end show the average, not the last instant.
         let rate = match self.started {
-            Some(t) if finished => done as f64 / t.elapsed().as_secs_f64().max(0.001),
+            Some(t) if finished => session_rate(done, self.resumed, t.elapsed()),
             _ => rate,
         };
         let width = if self.tty { self.width - 1 } else { self.width };

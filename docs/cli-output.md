@@ -63,13 +63,29 @@ sender waits 5 minutes for that, then fails. Data resumes in steps of 4 MiB.
 
 Ctrl+C on the sender, or `n` at the question, cancels for both sides.
 
-A `recv` that gets no answer from the sender tries again for about 90 seconds,
+When a `recv` is not through after 5 seconds it prints `Trying through the
+relay.` once and also dials the sender's relay alone. Whichever connects first is
+used; if it is the relay one, the transfer stays on the relay. This reaches a
+sender whose network lets UDP in and not out.
+
+A `recv` that gets no answer either way tries again for about 90 seconds,
 printing `Still trying to reach the sender.` each time, until Ctrl+C. A failed
 handshake or a wrong identity is not tried again.
 
-After the first silent attempt `recv` prints `Trying through the relay.` once and
-dials the sender's relay alone, taking turns with the direct addresses. This
-reaches a sender whose network lets UDP in and not out.
+### Relays
+
+`--relay <url>` uses only that relay, `--relay off` none, and `--relay n0` adds
+n0's public relays when neither srsendd relay answers within 5 seconds. Without
+`--relay n0` a sender then warns that only direct connections work.
+
+### Local discovery and port mapping
+
+By default a sender announces itself on the local network (mDNS), a receiver
+looks for it there, and both may ask the router to open a port (UPnP, NAT-PMP,
+PCP). `--no-mdns` turns off the first and `--no-port-mapping` the second; they
+work with `send` and `recv`. A ticket still carries the sender's addresses, so
+a transfer on one network works without either. `--relay off` does not turn
+them off.
 
 ### Port
 
@@ -93,7 +109,7 @@ Warnings go to stderr as plain text.
 |---|---|
 | `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` |
 | `waiting` | `attempt`: the sender has not answered yet |
-| `via_relay` | none: the sender did not answer directly |
+| `via_relay` | none: a second dial over the relay alone has started |
 | `accepted` | `resumed_bytes` |
 | `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
 | `file_done` | `path`, `size` |
@@ -108,7 +124,8 @@ Warnings go to stderr as plain text.
 Received files land in `--out` (default: the current folder). An existing file
 is never replaced: the new one gets ` (1)`, ` (2)` and so on. A folder with an
 existing name is merged into. While a file is incomplete it is called
-`<name>.srsendd.part`.
+`<name>.<six hex digits>.srsendd.part`; the digits come from the exact name, so
+names that differ only in case never share one.
 
 Resume records are kept in `SRSENDD_DATA_DIR`, else `~/.local/share/srsendd`
 (Linux, Termux), `~/Library/Application Support/srsendd` (macOS) or

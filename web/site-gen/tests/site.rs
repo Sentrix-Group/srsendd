@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use site_gen::render::{Lang, page, privacy};
-use site_gen::{ASSETS, art, generate, load, load_privacy, web_dir};
+use site_gen::{ASSETS, app, art, generate, load, load_app, load_privacy, web_dir};
 
 fn keys(value: &toml::Value, prefix: &str, out: &mut BTreeSet<String>) {
     match value {
@@ -28,6 +28,14 @@ fn content_keys(lang: Lang) -> BTreeSet<String> {
     out
 }
 
+fn app_keys(lang: Lang) -> BTreeSet<String> {
+    let text =
+        fs::read_to_string(web_dir().join(format!("content/app.{}.toml", lang.code()))).unwrap();
+    let mut out = BTreeSet::new();
+    keys(&toml::Value::Table(text.parse().unwrap()), "", &mut out);
+    out
+}
+
 /// Every text file that ends up on the site, except the font licenses, which
 /// must be shipped as written.
 fn output() -> Vec<(String, String)> {
@@ -39,8 +47,14 @@ fn output() -> Vec<(String, String)> {
         let html = privacy(l, &load(l).unwrap(), &load_privacy(l).unwrap());
         files.push((format!("{}privacy/index.html", l.dir()), html));
     }
+    for l in Lang::ALL {
+        for route in app::ROUTES {
+            let html = app::page(l, &load_app(l).unwrap(), route);
+            files.push((format!("{}{route}/index.html", l.dir()), html));
+        }
+    }
     for (from, to) in ASSETS {
-        if !to.ends_with(".woff2") && !to.ends_with(".txt") {
+        if !to.ends_with(".woff2") && !to.ends_with(".txt") && !to.ends_with(".png") {
             files.push((
                 to.to_string(),
                 fs::read_to_string(web_dir().join(from)).unwrap(),
@@ -100,13 +114,23 @@ fn only_allowed_external_urls() {
             if url.starts_with("www.w3.org/2000/svg\"") {
                 continue;
             }
-            let allowed = ["github.com/Sentrix-Group/srsendd", "sentrixgroup.id"]
-                .iter()
-                .any(|ok| {
-                    url.strip_prefix(ok).is_some_and(|rest| {
-                        rest.starts_with(['/', '"', '\'', ' ', ')', '<']) || rest.is_empty()
-                    })
-                });
+            let allowed = [
+                "github.com/Sentrix-Group/srsendd",
+                "sentrixgroup.id",
+                // The footer credits the two projects srsendd is built with.
+                "github.com/n0-computer/iroh",
+                "reliakit.satyakwok.dev",
+                "srsendd.sentrixgroup.id",
+                // Named in the app pages' connect-src: the relays.
+                "relay-jkt.sentrixgroup.id",
+                "relay.sentrixgroup.id",
+            ]
+            .iter()
+            .any(|ok| {
+                url.strip_prefix(ok).is_some_and(|rest| {
+                    rest.starts_with(['/', '"', '\'', ' ', ')', '<']) || rest.is_empty()
+                })
+            });
             assert!(
                 allowed,
                 "{name}: {}",
@@ -114,6 +138,31 @@ fn only_allowed_external_urls() {
             );
         }
     }
+}
+
+#[test]
+fn the_footer_credits_iroh_and_reliakit_in_each_language() {
+    let pages = [
+        "index.html",
+        "id/index.html",
+        "privacy/index.html",
+        "id/privacy/index.html",
+    ];
+    let mut seen = 0;
+    for (name, text) in output()
+        .into_iter()
+        .filter(|(n, _)| pages.contains(&n.as_str()))
+    {
+        seen += 1;
+        let id = name.starts_with("id/");
+        let want = if id {
+            ("Dibangun dengan", "https://reliakit.satyakwok.dev/id/\"")
+        } else {
+            ("Built with", "https://reliakit.satyakwok.dev/\"")
+        };
+        assert!(text.contains(&format!("<p class=\"built\">{} <a href=\"https://github.com/n0-computer/iroh\">iroh</a> {} <a href=\"{}>reliakit</a></p>", want.0, if id { "dan" } else { "and" }, want.1)), "{name}");
+    }
+    assert_eq!(seen, 4);
 }
 
 #[test]
@@ -176,4 +225,196 @@ fn privacy_pages_name_the_controller_and_match_in_shape() {
             .collect()
     };
     assert_eq!(shape(Lang::En), shape(Lang::Id));
+}
+
+#[test]
+fn pages_carry_canonical_alternates_and_social_tags() {
+    use site_gen::render::{SITE, SOCIAL_IMAGE};
+    for (sub, privacy) in [("", false), ("privacy/", true)] {
+        for lang in Lang::ALL {
+            let c = load(lang).unwrap();
+            let html = if privacy {
+                site_gen::render::privacy(lang, &c, &load_privacy(lang).unwrap())
+            } else {
+                page(lang, &c)
+            };
+            let url = format!("{SITE}{}{sub}", lang.dir());
+            for needle in [
+                format!("<link rel=\"canonical\" href=\"{url}\">"),
+                format!("<meta property=\"og:url\" content=\"{url}\">"),
+                format!("<meta property=\"og:image\" content=\"{SITE}{SOCIAL_IMAGE}\">"),
+                format!("<meta name=\"twitter:image\" content=\"{SITE}{SOCIAL_IMAGE}\">"),
+                "<meta name=\"twitter:card\" content=\"summary_large_image\">".to_string(),
+                "<meta property=\"og:image:width\" content=\"1200\">".to_string(),
+                "<meta property=\"og:image:height\" content=\"630\">".to_string(),
+                format!("<link rel=\"alternate\" hreflang=\"x-default\" href=\"{SITE}{sub}\">"),
+            ] {
+                assert!(html.contains(&needle), "{url}: {needle}");
+            }
+            for other in Lang::ALL {
+                let alternate = format!(
+                    "<link rel=\"alternate\" hreflang=\"{}\" href=\"{SITE}{}{sub}\">",
+                    other.code(),
+                    other.dir()
+                );
+                assert!(html.contains(&alternate), "{url}: {alternate}");
+            }
+            assert!(
+                html.contains("rel=\"preload\""),
+                "{url}: fonts are not preloaded"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_social_image_is_1200_by_630() {
+    let bytes = fs::read(web_dir().join("static/og.png")).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    assert_eq!((width, height), (1200, 630));
+}
+
+#[test]
+fn the_sitemap_lists_every_page_and_robots_points_to_it() {
+    let sitemap = site_gen::sitemap();
+    for page in [
+        "https://srsendd.sentrixgroup.id/",
+        "https://srsendd.sentrixgroup.id/id/",
+        "https://srsendd.sentrixgroup.id/privacy/",
+        "https://srsendd.sentrixgroup.id/id/privacy/",
+        "https://srsendd.sentrixgroup.id/app/",
+        "https://srsendd.sentrixgroup.id/id/app/",
+    ] {
+        assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
+    }
+    assert_eq!(sitemap.matches("<url>").count(), 6);
+    assert!(sitemap.contains("hreflang=\"x-default\""));
+    let robots = site_gen::robots();
+    assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));
+    assert!(!robots.contains("Disallow"));
+}
+
+#[test]
+fn the_favicon_is_a_valid_ico() {
+    let (_, ico) = art::files()
+        .unwrap()
+        .into_iter()
+        .find(|(name, _)| *name == "favicon.ico")
+        .unwrap();
+    assert_eq!(&ico[..4], [0, 0, 1, 0]);
+    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    assert_eq!(count, 2);
+    for i in 0..count {
+        let entry = &ico[6 + 16 * i..22 + 16 * i];
+        let size = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize;
+        let at = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize;
+        assert_eq!(&ico[at..at + 8], b"\x89PNG\r\n\x1a\n");
+        assert!(at + size <= ico.len());
+    }
+}
+
+#[test]
+fn both_languages_of_the_app_have_the_same_keys() {
+    assert_eq!(app_keys(Lang::En), app_keys(Lang::Id));
+}
+
+/// Every string the app script asks for exists, in both languages.
+#[test]
+fn the_app_script_only_asks_for_strings_that_exist() {
+    let script: String = ["app.js", "ui.js", "send.js"]
+        .iter()
+        .map(|f| fs::read_to_string(web_dir().join("static").join(f)).unwrap())
+        .collect();
+    let mut asked = BTreeSet::new();
+    for piece in script.split("T(\"").skip(1) {
+        asked.insert(piece.split('"').next().unwrap().to_string());
+    }
+    assert!(asked.len() > 20, "{asked:?}");
+    for lang in Lang::ALL {
+        let copy = load_app(lang).unwrap();
+        for key in &asked {
+            assert!(copy.msg.contains_key(key), "{}: {key}", lang.code());
+        }
+        for key in copy.msg.keys() {
+            assert!(asked.contains(key), "{}: {key} is never used", lang.code());
+        }
+    }
+}
+
+#[test]
+fn app_pages_have_a_strict_policy_and_no_inline_code() {
+    for lang in Lang::ALL {
+        for route in app::ROUTES {
+            let html = app::page(lang, &load_app(lang).unwrap(), route);
+            let policy = app::policy();
+            assert!(html.contains(&format!("content=\"{policy}\"")));
+            for needle in [
+                "default-src 'none'",
+                "script-src 'self' 'wasm-unsafe-eval'",
+                "worker-src 'self'",
+                "connect-src 'self' https://relay-jkt.sentrixgroup.id wss://relay-jkt.sentrixgroup.id https://relay.sentrixgroup.id wss://relay.sentrixgroup.id;",
+            ] {
+                assert!(policy.contains(needle), "{needle}");
+            }
+            // No other source of anything, and nothing allowed to run inline.
+            assert!(!policy.contains("unsafe-inline"));
+            assert!(!policy.contains(" *"));
+            assert!(!html.contains("style=\""));
+            // The only script element with content is data.
+            for piece in html.split("<script").skip(1) {
+                let head = piece.split('>').next().unwrap();
+                assert!(
+                    head.contains("src=") || head.contains("application/json"),
+                    "{head}"
+                );
+            }
+            assert!(html.contains("<html lang=\""));
+            assert_eq!(html.contains("name=\"robots\""), route == "r");
+        }
+    }
+}
+
+#[test]
+fn the_app_script_never_sends_the_ticket_anywhere() {
+    let script: String = ["app.js", "ui.js", "send.js"]
+        .iter()
+        .map(|f| fs::read_to_string(web_dir().join("static").join(f)).unwrap())
+        .collect();
+    for banned in [
+        "fetch(",
+        "XMLHttpRequest",
+        "sendBeacon",
+        "localStorage",
+        "sessionStorage",
+        "document.cookie",
+    ] {
+        assert!(!script.contains(banned), "{banned}");
+    }
+    // The fragment is removed from the address bar before the ticket is used.
+    let removed = script.find("history.replaceState").unwrap();
+    let used = script.find("connect(fromLink)").unwrap();
+    assert!(removed < used);
+}
+
+#[test]
+fn the_logo_files_match_the_logo_in_art_rs() {
+    // The Android drawables and the brand SVGs are written from LOGO. If this
+    // fails, run `cargo run -p site-gen -- brand` and commit the result.
+    let root = web_dir().join("..");
+    let logo = art::LOGO;
+    assert_eq!(logo.len(), 9);
+    assert!(
+        logo.iter()
+            .all(|&(x, y, _)| (0..5).contains(&x) && (0..5).contains(&y))
+    );
+    for (path, expected) in site_gen::brand::files() {
+        let actual = fs::read_to_string(root.join(&path))
+            .unwrap_or_else(|_| panic!("{path} is missing: run `cargo run -p site-gen -- brand`"));
+        assert_eq!(
+            actual, expected,
+            "{path} differs from LOGO: run `cargo run -p site-gen -- brand`"
+        );
+    }
 }

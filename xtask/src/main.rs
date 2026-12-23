@@ -50,6 +50,14 @@ fn site() -> Result<(), String> {
     ]);
     run(build.arg(root.join("target")))?;
 
+    // The engine of the web app: the same program as in a browser tab.
+    let mut engine = Command::new(&cargo);
+    engine
+        .current_dir(&root)
+        .args(["build", "--locked", "--release", "-p", "srsendd-wasm"]);
+    engine.args(["--target", "wasm32-unknown-unknown", "--target-dir"]);
+    run(engine.arg(root.join("target")))?;
+
     let mut generate = Command::new(&cargo);
     generate
         .current_dir(&root)
@@ -59,7 +67,12 @@ fn site() -> Result<(), String> {
     let mut bindgen = Command::new("wasm-bindgen");
     bindgen.args(["--target", "web", "--no-typescript", "--out-dir"]);
     bindgen.arg(dist.join("assets"));
-    run(bindgen.arg(root.join("target/wasm32-unknown-unknown/release/site_wasm.wasm")))
+    run(bindgen.arg(root.join("target/wasm32-unknown-unknown/release/site_wasm.wasm")))?;
+
+    let mut bindgen = Command::new("wasm-bindgen");
+    bindgen.args(["--target", "web", "--no-typescript", "--out-dir"]);
+    bindgen.arg(dist.join("assets/engine"));
+    run(bindgen.arg(root.join("target/wasm32-unknown-unknown/release/srsendd_wasm.wasm")))
 }
 
 /// One SGR parameter string as SVG attributes.

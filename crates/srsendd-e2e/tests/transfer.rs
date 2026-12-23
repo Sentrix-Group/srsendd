@@ -35,7 +35,7 @@ fn files_folders_and_empty_things_arrive_intact() {
         );
     }
     assert!(s.path("out/photos/empty").is_dir());
-    assert!(!s.path("out/photos/a.bin.srsendd.part").exists());
+    assert!(!s.part("out/photos", "a.bin").exists());
 }
 
 trait TapYes {
@@ -48,6 +48,30 @@ impl TapYes for Running {
         self.answer("y");
         self
     }
+}
+
+#[test]
+fn a_transfer_works_with_discovery_and_port_mapping_off() {
+    let s = Sandbox::new("quiet");
+    let src = s.file("src/a.bin", 3 * 1024 * 1024 + 7);
+    let (send, ticket) = sender(
+        &s,
+        &[
+            "--no-mdns".as_ref(),
+            "--no-port-mapping".as_ref(),
+            src.as_os_str(),
+        ],
+    );
+    let (code, out) = receiver(&s, &ticket, &["--no-mdns", "--no-port-mapping"])
+        .tap_yes()
+        .finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("VERIFIED"), "{out}");
+    assert_eq!(send.finish().0, 0);
+    assert_eq!(
+        std::fs::read(s.path("out/a.bin")).unwrap(),
+        std::fs::read(&src).unwrap()
+    );
 }
 
 #[test]
@@ -168,7 +192,7 @@ fn declining_cancels_both_sides() {
 #[test]
 fn a_bad_ticket_touches_nothing() {
     let s = Sandbox::new("ticket");
-    let (code, out) = receiver(&s, "endpointnotaticket", &[]).finish();
+    let (code, out) = receiver(&s, "srs1endpointnotaticket", &[]).finish();
     assert_eq!(code, 1, "{out}");
     assert!(!s.path("out").exists());
 }
@@ -217,16 +241,19 @@ fn stop_mid_transfer(s: &Sandbox, ticket: &str) -> String {
         .args(["recv", ticket, "--yes", "--out"])
         .arg(s.path("out"));
     let recv = Running::start(c);
-    let part = s.path("out/a.bin.srsendd.part");
     let start = std::time::Instant::now();
-    while !part.metadata().is_ok_and(|m| m.len() >= 16 << 20) {
+    while !s
+        .part("out", "a.bin")
+        .metadata()
+        .is_ok_and(|m| m.len() >= 16 << 20)
+    {
         assert!(start.elapsed().as_secs() < 60, "{}", recv.output());
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     ctrl_c(&recv);
     let (code, out) = recv.finish();
     assert_eq!(code, 3, "finished before Ctrl+C landed?\n{out}");
-    assert!(part.exists(), "{out}");
+    assert!(s.part("out", "a.bin").exists(), "{out}");
     out
 }
 
@@ -238,7 +265,13 @@ fn ctrl_c_on_the_receiver_keeps_the_transfer_for_a_resume() {
     let (send, ticket) = sender(&s, &[src.as_os_str()]);
     let out = stop_mid_transfer(&s, &ticket);
     assert!(out.contains("within 5 min"), "{out}");
-    send.wait_for("still waiting");
+    // A receiver that stopped on purpose is not a lost connection.
+    let seen = send.wait_for("The receiver stopped.");
+    assert!(
+        seen.contains("The receiver stopped. Waiting up to 5 minutes for it to come back."),
+        "{seen}"
+    );
+    assert!(!seen.contains("connection lost"), "{seen}");
 
     let (code, out) = receiver(&s, &ticket, &["-v"]).tap_yes().finish();
     assert_eq!(code, 0, "{out}");
@@ -260,7 +293,7 @@ fn a_sender_stops_waiting_for_a_receiver_that_does_not_return() {
     c.env("SRSENDD_RESUME_WAIT_SECS", "2").arg("send").arg(&src);
     let send = Running::start(c);
     let out = send.wait_for("Waiting for a receiver.");
-    let ticket = out.lines().find(|l| l.starts_with("endpoint")).unwrap();
+    let ticket = out.lines().find(|l| l.starts_with("srs2endpoint")).unwrap();
     stop_mid_transfer(&s, ticket);
     let (code, out) = send.finish();
     assert_eq!(code, 1, "{out}");
@@ -358,7 +391,7 @@ fn output_fits_40_columns() {
     c.env("COLUMNS", "40").arg("send").arg(&src);
     let send = Running::start(c);
     let out = send.wait_for("Waiting for a receiver.");
-    let ticket = out.lines().find(|l| l.starts_with("endpoint")).unwrap();
+    let ticket = out.lines().find(|l| l.starts_with("srs2endpoint")).unwrap();
     let mut c = s.command();
     c.env("COLUMNS", "40")
         .args(["recv", ticket, "--yes", "--out"])
@@ -370,8 +403,25 @@ fn output_fits_40_columns() {
     for line in sent.lines().chain(received.lines()) {
         // The ticket is copied whole, so it is the one exception.
         assert!(
-            line.starts_with("endpoint") || line.chars().count() <= 40,
+            line.starts_with("srs2endpoint") || line.chars().count() <= 40,
             "{line}"
+        );
+    }
+}
+
+#[test]
+fn no_qr_code_is_drawn_when_output_is_not_a_terminal() {
+    let s = Sandbox::new("noqr");
+    let src = s.file("src/a.bin", 1024);
+    for flag in [None, Some("--no-qr")] {
+        let mut c = s.command();
+        c.arg("send");
+        c.args(flag);
+        c.arg(&src);
+        let out = Running::start(c).wait_for("Waiting for a receiver.");
+        assert!(
+            !out.contains('\u{2580}') && !out.contains('\u{2588}'),
+            "{out}"
         );
     }
 }

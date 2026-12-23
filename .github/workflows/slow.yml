@@ -1,0 +1,36 @@
+# Tests that take too long or need too much disk for every pull request.
+name: slow
+
+on:
+  schedule:
+    - cron: "11 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  large-file:
+    name: file over 4 GiB (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo test --locked -p srsendd-e2e --test large -- --ignored
+
+  carrier-grade-nat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --locked -p srsendd
+      - run: cargo build --locked -p srsendd-core --example test_relay
+      - run: crates/srsendd-e2e/net/cgnat.sh

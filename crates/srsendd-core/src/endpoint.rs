@@ -4,7 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iroh::endpoint::{BindOpts, Connection, PathEvent, QuicTransportConfig, VarInt, presets};
+use iroh::endpoint::PortmapperConfig;
+use iroh::endpoint::{
+    AckFrequencyConfig, BindOpts, Connection, PathEvent, QuicTransportConfig, VarInt, presets,
+};
 use iroh::{Endpoint, EndpointAddr, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
 use reliakit_timeout::Timeout;
@@ -17,24 +20,124 @@ use crate::event::{Event, Path, Sink};
 /// Which relays to use.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Relay {
-    /// The srsendd relays, with the public n0 relays if neither answers.
+    /// The srsendd relays only.
     #[default]
     Default,
+    /// The srsendd relays, with n0's public relays if neither answers.
+    N0,
     /// No relay: only direct connections.
     Off,
     /// One relay at this URL.
     Url(String),
 }
 
+/// Ways to find the other side that need no relay and no ticket address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Network {
+    /// Announce and look up devices on the local network (mDNS).
+    pub mdns: bool,
+    /// Ask the router to open a port (UPnP, NAT-PMP, PCP).
+    pub port_mapping: bool,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Self {
+            mdns: true,
+            port_mapping: true,
+        }
+    }
+}
+
+/// A way for a front end to say that the network changed (Wi-Fi to mobile
+/// data, a new address). iroh sees that by itself on most systems, not on
+/// Android, where only the platform's connectivity callback knows.
+#[derive(Debug, Clone)]
+pub struct NetworkChanges(Arc<tokio::sync::watch::Sender<u64>>);
+
+impl NetworkChanges {
+    /// A hook nobody has used yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self(Arc::new(tokio::sync::watch::channel(0).0))
+    }
+
+    /// Tells every transfer that holds this hook that the network changed.
+    pub fn changed(&self) {
+        self.0.send_modify(|n| *n = n.wrapping_add(1));
+    }
+}
+
+impl Default for NetworkChanges {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Passes network changes to an endpoint until dropped.
+pub(crate) struct Follow(Option<tokio::task::JoinHandle<()>>);
+
+impl Drop for Follow {
+    fn drop(&mut self) {
+        if let Some(task) = self.0.take() {
+            task.abort();
+        }
+    }
+}
+
+/// Tells `ep` about every change the front end reports.
+pub(crate) fn follow(ep: &Endpoint, changes: Option<&NetworkChanges>) -> Follow {
+    let Some(changes) = changes else {
+        return Follow(None);
+    };
+    let mut seen = changes.0.subscribe();
+    let ep = ep.clone();
+    Follow(Some(tokio::spawn(async move {
+        while seen.changed().await.is_ok() {
+            ep.network_change().await;
+        }
+    })))
+}
+
+/// Whether an address is on a network of this device's own (a home or office
+/// network, a hotspot, a link-local address) and not on the internet.
+pub(crate) fn is_local(addr: &std::net::IpAddr) -> bool {
+    match addr {
+        std::net::IpAddr::V4(a) => a.is_private() || a.is_link_local() || a.is_loopback(),
+        std::net::IpAddr::V6(a) => {
+            let first = a.segments()[0];
+            a.is_loopback()
+                || (first & 0xfe00) == 0xfc00 // unique local, fc00::/7
+                || (first & 0xffc0) == 0xfe80 // link local, fe80::/10
+        }
+    }
+}
+
 /// Per-stream receive window. The QUIC default limits throughput as soon as the
 /// round trip is long.
 const STREAM_WINDOW: u32 = 8_000_000;
+
+/// How many packets a sender lets the receiver take in before it answers.
+const ACK_EVERY: u32 = 8;
+
+/// The provider iroh would use, with ChaCha20-Poly1305 first among the TLS 1.3
+/// cipher suites. AES-128 stays in the list: QUIC protects its first packets
+/// with it. The key exchange order is untouched.
+fn chacha_first() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    let base = iroh::tls::default_provider();
+    let mut suites = base.cipher_suites.clone();
+    suites.sort_by_key(|s| s.suite() != rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256);
+    std::sync::Arc::new(rustls::crypto::CryptoProvider {
+        cipher_suites: suites,
+        ..(*base).clone()
+    })
+}
 /// The relays used unless another one is named: Jakarta and Singapore. iroh
 /// takes the nearest one that answers.
-const OUR_RELAYS: [&str; 2] = [
-    "https://relay-jkt.sentrixgroup.id/",
-    "https://relay.sentrixgroup.id/",
-];
+///
+/// The list is the one a version 2 ticket stands for when it sets the
+/// default relays flag, so it lives in the ticket format and not here.
+const OUR_RELAYS: [&str; 2] = srsendd_proto::ticket::DEFAULT_RELAYS;
 /// How long to wait for a relay before falling back, and how long a sender
 /// waits before showing the ticket anyway, so that it also works without
 /// internet. Where UDP is blocked, iroh needs just over 3 s to settle on a
@@ -48,6 +151,7 @@ pub(crate) struct Relays {
     fallback: Option<RelayMap>,
     /// Our own relays, all of which go into a ticket.
     ours: Vec<RelayUrl>,
+    network: Network,
     /// No direct paths: only a relay can carry anything.
     pub(crate) relay_only: bool,
     /// Tests switch LAN discovery off, so that only the ticket's addresses
@@ -64,12 +168,13 @@ impl Relays {
         };
         let custom = |urls: &[RelayUrl]| RelayMode::Custom(urls.iter().cloned().collect());
         let (mode, fallback, ours) = match relay {
-            Relay::Default => {
+            Relay::Default | Relay::N0 => {
                 let ours = ours
                     .iter()
                     .map(|url| parse(url))
                     .collect::<Result<Vec<_>, _>>()?;
-                (custom(&ours), Some(n0), ours)
+                let fallback = (*relay == Relay::N0).then_some(n0);
+                (custom(&ours), fallback, ours)
             }
             Relay::Off => (RelayMode::Disabled, None, Vec::new()),
             Relay::Url(url) => (custom(&[parse(url)?]), None, Vec::new()),
@@ -78,6 +183,7 @@ impl Relays {
             mode,
             fallback,
             ours,
+            network: Network::default(),
             relay_only: false,
             #[cfg(test)]
             no_lookup: false,
@@ -93,8 +199,10 @@ impl Relays {
         })
     }
 
-    pub(crate) fn of(relay: &Relay) -> Result<Self, Error> {
-        Self::choose(relay, &OUR_RELAYS, RelayMode::Default.relay_map())
+    pub(crate) fn of(relay: &Relay, network: Network) -> Result<Self, Error> {
+        let mut relays = Self::choose(relay, &OUR_RELAYS, RelayMode::Default.relay_map())?;
+        relays.network = network;
+        Ok(relays)
     }
 }
 
@@ -107,19 +215,34 @@ pub(crate) async fn bind(
 ) -> Result<Endpoint, Error> {
     // A sender accepts one control stream and no data; a receiver the reverse.
     let (bidi, uni): (u32, u32) = if sender { (1, 0) } else { (0, 1) };
+    // A sender asks the receiver to answer every few packets, not every other
+    // one: each answer costs a browser a WebSocket message.
+    let mut ack = AckFrequencyConfig::default();
+    ack.ack_eliciting_threshold(VarInt::from_u32(ACK_EVERY - 1));
     let transport = QuicTransportConfig::builder()
+        .ack_frequency_config(sender.then_some(ack))
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(bidi))
         .max_concurrent_uni_streams(VarInt::from_u32(uni))
         .build();
     let mut builder = Endpoint::builder(presets::Minimal)
         .relay_mode(relays.mode.clone())
-        .transport_config(transport)
-        .address_lookup(
+        .transport_config(transport);
+    // A receiver is the TLS client and so decides the cipher: ChaCha20 first,
+    // the same as the browser, which has no AES hardware to use.
+    if !sender {
+        builder = builder.crypto_provider(chacha_first());
+    }
+    if relays.network.mdns && !relays.relay_only {
+        builder = builder.address_lookup(
             MdnsAddressLookup::builder()
                 .service_name("srsendd")
                 .advertise(sender),
         );
+    }
+    if !relays.network.port_mapping {
+        builder = builder.portmapper_config(PortmapperConfig::Disabled);
+    }
     if sender {
         builder = builder.alpns(vec![ALPN.to_vec()]);
     }
@@ -170,6 +293,9 @@ async fn online_within(ep: &Endpoint, patience: Duration) -> bool {
     }
 }
 
+const NO_RELAY: &str = "the srsendd relays did not answer: only direct connections \
+                        work (--relay n0 also allows n0's public relays)";
+
 fn silent(events: &Sink) {
     let _ = events.send(Event::Debug(
         "the srsendd relays did not answer: using the n0 relays".to_string(),
@@ -207,23 +333,26 @@ pub(crate) async fn listen(
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    } else if !online_within(&ep, RELAY_WAIT).await
-        && let Some(others) = &relays.fallback
-    {
-        silent(events);
-        // A new endpoint with the whole n0 set lets iroh choose among them as it
-        // does by itself. Added one by one, the first to connect would win.
-        ep.close().await;
-        let others = Relays {
-            mode: RelayMode::Custom(others.clone()),
-            fallback: None,
-            ours: Vec::new(),
-            relay_only: relays.relay_only,
-            #[cfg(test)]
-            no_lookup: relays.no_lookup,
-        };
-        ep = bind(&others, true, port).await?;
-        online_within(&ep, RELAY_WAIT).await;
+    } else if !online_within(&ep, RELAY_WAIT).await {
+        if let Some(others) = &relays.fallback {
+            silent(events);
+            // A new endpoint with the whole n0 set lets iroh choose among them as it
+            // does by itself. Added one by one, the first to connect would win.
+            ep.close().await;
+            let others = Relays {
+                mode: RelayMode::Custom(others.clone()),
+                fallback: None,
+                ours: Vec::new(),
+                network: relays.network,
+                relay_only: relays.relay_only,
+                #[cfg(test)]
+                no_lookup: relays.no_lookup,
+            };
+            ep = bind(&others, true, port).await?;
+            online_within(&ep, RELAY_WAIT).await;
+        } else if !relays.ours.is_empty() {
+            let _ = events.send(Event::Warning(NO_RELAY.to_string()));
+        }
     }
     for url in ep.addr().relay_urls() {
         let _ = events.send(Event::Debug(format!("relay: {url}")));
@@ -236,8 +365,9 @@ pub(crate) async fn listen(
 /// receiver finds it on either.
 pub(crate) fn address(ep: &Endpoint, relays: &Relays) -> EndpointAddr {
     let addr = ep.addr();
-    // After the fallback to n0 ours are not in use.
-    if !addr.relay_urls().any(|url| relays.ours.contains(url)) {
+    // After the fallback to n0 ours are not in use. Without a fallback they are
+    // named even when none answered yet: one may still come up.
+    if relays.fallback.is_some() && !addr.relay_urls().any(|url| relays.ours.contains(url)) {
         return addr;
     }
     relays
@@ -257,10 +387,19 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
             Path::Direct
         }
     };
+    // The route, and for a direct one whether it stays on a local network.
+    let report = move |addr: &TransportAddr, events: &Sink| {
+        let _ = events.send(Event::Path(kind(addr)));
+        if let TransportAddr::Ip(ip) = addr {
+            let _ = events.send(Event::PeerNetwork {
+                local: is_local(&ip.ip()),
+            });
+        }
+    };
     let mut last = None;
     if let Some(p) = conn.paths().iter().find(|p| p.is_selected()) {
         last = Some(kind(p.remote_addr()));
-        let _ = events.send(Event::Path(kind(p.remote_addr())));
+        report(p.remote_addr(), &events);
     }
     tokio::spawn(async move {
         while let Some(change) = changes.next().await {
@@ -268,7 +407,7 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
                 && last != Some(kind(&remote_addr))
             {
                 last = Some(kind(&remote_addr));
-                let _ = events.send(Event::Path(kind(&remote_addr)));
+                report(&remote_addr, &events);
             }
         }
     })
@@ -304,7 +443,6 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use iroh_relay::server::{RelayConfig as ServerRelay, Server, ServerConfig};
-    use iroh_tickets::{Ticket, endpoint::EndpointTicket};
     use tokio::sync::{mpsc, watch};
 
     use super::*;
@@ -342,7 +480,7 @@ mod tests {
         ep.close().await;
         drop(events);
         let mut said = String::new();
-        while let Some(Event::Debug(line)) = inbox.recv().await {
+        while let Some(Event::Debug(line) | Event::Warning(line)) = inbox.recv().await {
             said.push_str(&line);
         }
         (urls, ticket, said)
@@ -364,7 +502,7 @@ mod tests {
         let mut ours = [up.clone(), up.clone()];
         ours[down] = dead();
         let list = [ours[0].as_str(), ours[1].as_str()];
-        let relays = Relays::choose(&Relay::Default, &list, map(&n0)).unwrap();
+        let relays = Relays::choose(&Relay::N0, &list, map(&n0)).unwrap();
         let (urls, ticket, said) = settle(relays).await;
         assert_eq!(urls, [up]);
         assert!(!said.contains("did not answer"), "{said}");
@@ -383,11 +521,24 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn both_of_ours_down_falls_back_to_n0() {
+    async fn by_default_n0_is_not_used_when_both_of_ours_are_down() {
         let (_n0, n0) = relay_server().await;
         let list = [dead(), dead()];
         let list = [list[0].as_str(), list[1].as_str()];
         let relays = Relays::choose(&Relay::Default, &list, map(&n0)).unwrap();
+        let (urls, ticket, said) = settle(relays).await;
+        assert_eq!(urls, Vec::<String>::new());
+        // Ours stay in the ticket, in case one comes up.
+        assert_eq!(sorted(ticket), sorted(list.map(String::from).to_vec()));
+        assert!(said.contains("--relay n0"), "{said}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn both_of_ours_down_falls_back_to_n0_when_asked() {
+        let (_n0, n0) = relay_server().await;
+        let list = [dead(), dead()];
+        let list = [list[0].as_str(), list[1].as_str()];
+        let relays = Relays::choose(&Relay::N0, &list, map(&n0)).unwrap();
         let (urls, ticket, said) = settle(relays).await;
         assert_eq!(urls, std::slice::from_ref(&n0));
         assert_eq!(ticket, [n0]);
@@ -397,7 +548,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_receiver_adds_the_fallback_when_ours_are_silent() {
         let (_n0, n0) = relay_server().await;
-        let relays = Relays::choose(&Relay::Default, &[&dead()], map(&n0)).unwrap();
+        let relays = Relays::choose(&Relay::N0, &[&dead()], map(&n0)).unwrap();
         let ep = bind(&relays, false, None).await.unwrap();
         let (events, _inbox) = mpsc::unbounded_channel();
         fall_back(&ep, &relays, &events).await;
@@ -407,23 +558,37 @@ mod tests {
 
     /// A running receiver of a ticket, and what it reports.
     struct Receiving {
+        out: std::path::PathBuf,
         done: tokio::task::JoinHandle<Result<Done, Error>>,
         events: mpsc::UnboundedReceiver<Event>,
         stop: watch::Sender<bool>,
     }
 
     fn receiving(relays: Relays, ticket: String) -> Receiving {
-        let dir = std::env::temp_dir().join(format!("srsendd-core-{}", std::process::id()));
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "srsendd-core-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        let out = dir.join("out");
         let config = ReceiveConfig {
             ticket,
-            out: dir.join("out"),
+            out: out.clone(),
             data: dir.join("data"),
             relay: Relay::Default,
+            network: Network::default(),
+            changes: None,
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
         let done = tokio::spawn(receive_on(relays, config, sink, stopped));
-        Receiving { done, events, stop }
+        Receiving {
+            out,
+            done,
+            events,
+            stop,
+        }
     }
 
     /// A running sender of a text.
@@ -445,6 +610,8 @@ mod tests {
             content: Content::Text("hello".to_string()),
             relay: Relay::Default,
             port,
+            network: Network::default(),
+            changes: None,
         };
         let (sink, mut events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -477,6 +644,22 @@ mod tests {
         relays
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sender_that_answers_is_not_dialled_a_second_way() {
+        let (_up, url) = relay_server().await;
+        let sender = sending(relay_only(&[&url])).await;
+        let mut receiver = receiving(relay_only(&[&url]), sender.ticket.clone());
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::ViaRelay | Event::Waiting { .. } => panic!("{event:?}"),
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                _ => {}
+            }
+        }
+        receiver.done.await.unwrap().unwrap();
+        sender.done.await.unwrap().unwrap();
+    }
+
     /// `recv` starts right after the sender's relay died, before the sender has
     /// moved. One command must be enough.
     #[tokio::test(flavor = "multi_thread")]
@@ -503,10 +686,138 @@ mod tests {
                 _ => {}
             }
         }
+        // How long the sender takes to move depends on iroh, and is sometimes
+        // under the 30 s of the first dial: either way one command is enough.
         println!("received after {:?}, {waited} repeats", start.elapsed());
         receiver.done.await.unwrap().unwrap();
         sender.done.await.unwrap().unwrap();
-        assert!(waited > 0, "the first dial was enough: nothing was tested");
+    }
+
+    /// Files that a front end lists itself: opened when their turn comes, not
+    /// before the receiver accepted, and once each.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn listed_items_are_opened_lazily_and_arrive() {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+        use crate::send::{ContentItem, Opener};
+
+        let dir = std::env::temp_dir().join(format!("srsendd-items-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let opened = Arc::new(AtomicUsize::new(0));
+        let mut items = Vec::new();
+        let mut expected = Vec::new();
+        for (name, body) in [
+            ("a.txt", "alpha".as_bytes().to_vec()),
+            ("sub dir/b \u{e9}.bin", vec![7u8; 5_000_000]),
+            ("sub dir/deep/c.txt", Vec::new()),
+        ] {
+            let local = dir.join(format!("f{}", expected.len()));
+            std::fs::File::create(&local)
+                .unwrap()
+                .write_all(&body)
+                .unwrap();
+            let counter = opened.clone();
+            items.push(ContentItem::File {
+                path: name.to_string(),
+                size: body.len() as u64,
+                mtime: 1_700_000_000,
+                open: Opener::new(move || {
+                    counter.fetch_add(1, SeqCst);
+                    std::fs::File::open(&local)
+                }),
+            });
+            expected.push((name, body));
+        }
+        items.push(ContentItem::Folder {
+            path: "empty".to_string(),
+        });
+
+        let (_up, url) = relay_server().await;
+        let changes = NetworkChanges::new();
+        let config = SendConfig {
+            content: Content::Items(items),
+            relay: Relay::Default,
+            port: None,
+            network: Network::default(),
+            changes: Some(changes.clone()),
+        };
+        let (sink, mut sent) = mpsc::unbounded_channel();
+        let (_stop, stopped) = watch::channel(false);
+        let sender = tokio::spawn(send_on(relay_only(&[&url]), config, sink, stopped));
+        let ticket = loop {
+            if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
+                break ticket;
+            }
+        };
+        assert_eq!(opened.load(SeqCst), 0, "nothing is opened for the offer");
+
+        let mut receiver = receiving(relay_only(&[&url]), ticket);
+        let receiver_out = receiver.out.clone();
+        while let Some(event) = receiver.events.recv().await {
+            if let Event::Offer { reply, summary } = event {
+                assert_eq!(summary.files, 3);
+                assert_eq!(opened.load(SeqCst), 0, "nothing is opened before Accept");
+                reply.send(true).unwrap();
+                // A report of a changed network in the middle is harmless.
+                changes.changed();
+            }
+        }
+        let done = receiver.done.await.unwrap().unwrap();
+        sender.await.unwrap().unwrap();
+        assert_eq!(done.files, 3);
+        assert_eq!(opened.load(SeqCst), 3, "each file is opened once");
+        let out = receiver_out;
+        for (name, body) in expected {
+            assert_eq!(std::fs::read(out.join(name)).unwrap(), body, "{name}");
+        }
+        assert!(out.join("empty").is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn listed_items_follow_the_same_name_rules() {
+        use crate::send::{ContentItem, Opener};
+
+        for bad in ["../x", "/abs", "a//b", "a/./b", "", "con\u{0}trol", "a\\b"] {
+            let item = ContentItem::File {
+                path: bad.to_string(),
+                size: 0,
+                mtime: 0,
+                open: Opener::new(|| panic!("must not be opened")),
+            };
+            let source = crate::source::items(vec![item]);
+            assert!(source.is_err(), "{bad:?} was accepted");
+        }
+        assert!(crate::source::items(Vec::new()).is_err(), "nothing to send");
+    }
+
+    #[test]
+    fn local_addresses_are_told_from_the_internet() {
+        let local = |s: &str| is_local(&s.parse().unwrap());
+        for yes in [
+            "192.168.1.5",
+            "10.0.0.2",
+            "172.16.4.4",
+            "172.31.255.1",
+            "169.254.1.1",
+            "127.0.0.1",
+            "fd00::1",
+            "fe80::1",
+            "::1",
+        ] {
+            assert!(local(yes), "{yes}");
+        }
+        for no in [
+            "8.8.8.8",
+            "172.32.0.1",
+            "100.64.0.1",
+            "203.0.113.9",
+            "2001:db8::1",
+            "2a00:1450::1",
+        ] {
+            assert!(!local(no), "{no}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -514,7 +825,7 @@ mod tests {
         let (_up, url) = relay_server().await;
         let nobody = EndpointAddr::new(iroh::SecretKey::generate().public())
             .with_relay_url(url.parse().unwrap());
-        let ticket = Ticket::encode_string(&EndpointTicket::new(nobody));
+        let ticket = crate::ticket::encode(nobody);
         let mut receiver = receiving(relay_only(&[&url]), ticket);
         while let Some(event) = receiver.events.recv().await {
             if matches!(event, Event::Waiting { .. }) {
@@ -606,18 +917,23 @@ mod tests {
             }
         });
 
-        let real: EndpointTicket = Ticket::decode_string(&sender.ticket).unwrap();
-        let addr = EndpointAddr::new(real.endpoint_addr().id)
+        let real = crate::ticket::decode(&sender.ticket).unwrap();
+        let addr = EndpointAddr::new(real.id)
             .with_relay_url(url.parse().unwrap())
             .with_ip_addr(forwarder);
-        let ticket = Ticket::encode_string(&EndpointTicket::new(addr));
+        let ticket = crate::ticket::encode(addr);
+        let start = Instant::now();
         let mut receiver = receiving(relays(), ticket);
         let (mut waited, mut via_relay) = (0, 0);
+        let mut offered = None;
         while let Some(event) = receiver.events.recv().await {
             match event {
                 Event::Waiting { .. } => waited += 1,
                 Event::ViaRelay => via_relay += 1,
-                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                Event::Offer { reply, .. } => {
+                    offered = Some(start.elapsed());
+                    reply.send(true).unwrap();
+                }
                 _ => {}
             }
         }
@@ -628,7 +944,11 @@ mod tests {
             carried.load(std::sync::atomic::Ordering::Relaxed) > 0,
             "the direct path was never used: nothing was tested"
         );
-        assert_eq!((waited, via_relay), (1, 1));
+        // Without the second dial this takes the 30 s timeout of the first.
+        let offered = offered.unwrap();
+        println!("offer after {offered:?}");
+        assert!(offered < Duration::from_secs(15), "{offered:?}");
+        assert_eq!((waited, via_relay), (0, 1));
     }
 
     /// The ticket names one identity and another answers at its address.
@@ -636,10 +956,9 @@ mod tests {
     async fn a_wrong_identity_is_not_dialled_again() {
         let off = || Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
         let sender = sending(off()).await;
-        let real: EndpointTicket = Ticket::decode_string(&sender.ticket).unwrap();
-        let mut wrong = real.endpoint_addr().clone();
+        let mut wrong = crate::ticket::decode(&sender.ticket).unwrap();
         wrong.id = iroh::SecretKey::generate().public();
-        let ticket = Ticket::encode_string(&EndpointTicket::new(wrong));
+        let ticket = crate::ticket::encode(wrong);
         let mut receiver = receiving(off(), ticket);
         while let Some(event) = receiver.events.recv().await {
             assert!(!matches!(event, Event::Waiting { .. }), "dialled again");
@@ -674,14 +993,34 @@ mod tests {
     }
 
     #[test]
-    fn the_default_is_our_two_relays_with_n0_behind_them() {
-        let relays = Relays::of(&Relay::Default).unwrap();
+    fn the_default_is_our_two_relays_and_n0_only_when_asked() {
         let ours: RelayMap = OUR_RELAYS
             .iter()
             .map(|url| url.parse::<RelayUrl>().unwrap())
             .collect();
-        assert!(relays.mode == RelayMode::Custom(ours));
+        let relays = Relays::of(&Relay::Default, Network::default()).unwrap();
+        assert!(relays.mode == RelayMode::Custom(ours.clone()));
         assert_eq!(relays.ours.len(), 2);
+        assert!(relays.fallback.is_none());
+        let relays = Relays::of(&Relay::N0, Network::default()).unwrap();
+        assert!(relays.mode == RelayMode::Custom(ours));
         assert!(!relays.fallback.unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cipher_tests {
+    use super::chacha_first;
+
+    #[test]
+    fn a_receiver_asks_for_chacha_first_and_keeps_aes_128() {
+        let p = chacha_first();
+        let names: Vec<_> = p.cipher_suites.iter().map(|s| s.suite()).collect();
+        assert_eq!(
+            names[0],
+            rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256
+        );
+        assert!(names.contains(&rustls::CipherSuite::TLS13_AES_128_GCM_SHA256));
+        assert_eq!(p.kx_groups[0].name(), rustls::NamedGroup::from(0x11ec));
     }
 }

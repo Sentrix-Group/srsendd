@@ -92,6 +92,74 @@ async fn an_unknown_message_is_refused() {
     assert!(out.contains("bad message"), "{out}");
 }
 
+/// A sender of another protocol version is named as such.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_sender_says_to_update() {
+    let s = Sandbox::new("newer");
+    let peer = Peer::new().await;
+    let recv = receiver(&s, &peer.ticket, &[]);
+    let _session = peer.accept_as(2).await;
+    let (code, out) = tokio::task::spawn_blocking(move || recv.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("newer srsendd (protocol 2, yours 1): update srsendd"),
+        "{out}"
+    );
+    assert!(!s.path("out").exists(), "{out}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_sender_is_asked_to_update() {
+    let s = Sandbox::new("older");
+    let peer = Peer::new().await;
+    let recv = receiver(&s, &peer.ticket, &[]);
+    let _session = peer.accept_as(0).await;
+    let (code, out) = tokio::task::spawn_blocking(move || recv.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("older srsendd (protocol 0, yours 1): ask them to update"),
+        "{out}"
+    );
+}
+
+/// A sender that speaks only a later ALPN refuses the handshake, and the
+/// receiver reports why instead of waiting.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sender_of_another_alpn_says_to_update() {
+    let s = Sandbox::new("alpn");
+    let peer = Peer::speaking(b"srsendd/2").await;
+    peer.handshakes_only();
+    let recv = receiver(&s, &peer.ticket, &[]);
+    let (code, out) = tokio::task::spawn_blocking(move || recv.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("update srsendd"), "{out}");
+    drop(peer);
+}
+
+#[test]
+fn a_ticket_of_another_version_says_to_update() {
+    for (ticket, said) in [
+        (
+            "srs3endpointabcdef",
+            "newer srsendd (ticket version 3): update srsendd",
+        ),
+        ("endpointabcdef", "older srsendd: ask the sender to update"),
+        ("hello", "not a srsendd ticket"),
+    ] {
+        let s = Sandbox::new("ticket-version");
+        let (code, out) = receiver(&s, ticket, &[]).finish();
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains(said), "{ticket}: {out}");
+        assert!(!s.path("out").exists() && !s.path("data").exists(), "{out}");
+    }
+}
+
 /// A sender cannot swap the offer under an acceptance already given.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_changed_offer_after_reconnect_is_refused() {
@@ -180,22 +248,20 @@ async fn a_chunk_that_does_not_match_its_hash_fails_verification() {
 /// Case 6. The relay's address discovery packets arrive like this.
 #[test]
 fn junk_packets_are_ignored_without_log_spam() {
-    use iroh_tickets::{Ticket, endpoint::EndpointTicket};
+    use srsendd_proto::ticket::{Parsed, parse};
 
     let s = Sandbox::new("junk");
     let src = s.file("src/a.bin", 1000);
     let (send, ticket) = sender(&s, &[src.as_os_str()]);
-    let ticket: EndpointTicket = Ticket::decode_string(&ticket).unwrap();
+    let Ok(Parsed::Current(address)) = parse(&ticket) else {
+        panic!("a new sender writes a version 2 ticket");
+    };
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
     // A QUIC v1 Initial header in front of noise: it cannot decrypt.
     let mut packet = noise(1200);
     packet[..15].copy_from_slice(&[0xc0, 0, 0, 0, 1, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0]);
     packet[15..18].copy_from_slice(&[0, 0x44, 0x9c]);
-    let targets: Vec<_> = ticket
-        .endpoint_addr()
-        .ip_addrs()
-        .filter(|a| a.is_ipv4())
-        .collect();
+    let targets: Vec<_> = address.addrs.iter().filter(|a| a.is_ipv4()).collect();
     assert!(!targets.is_empty());
     for i in 0..200u8 {
         packet[6] = i;
@@ -205,7 +271,7 @@ fn junk_packets_are_ignored_without_log_spam() {
         }
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    let mut recv = receiver(&s, &Ticket::encode_string(&ticket), &[]);
+    let mut recv = receiver(&s, &ticket, &[]);
     recv.wait_for("Accept? [y/N]");
     recv.answer("y");
     let (code, out) = recv.finish();

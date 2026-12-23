@@ -9,15 +9,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `srsendd-core` for app front ends: `Content::Items` (files and folders a front end lists itself, each opened lazily when its turn comes, with the same name rules as a walked folder), `NetworkChanges` (a hook that tells the endpoint the network changed, for Android) and `Event::PeerNetwork` (whether a direct address is local or on the internet). The command line and its `--json` output are unchanged.
+- `srsendd-android`, a JNI bridge for the Android app, and `apps/android`, a first app (Kotlin and Jetpack Compose, debug builds) that sends and receives files, folders and text. CI builds the APK and tests it on emulators against the command line.
 - Project skeleton: workspace, crate stubs, documentation and CI.
+- `srsendd-wasm`: the first piece of the browser engine. It binds a relay-only endpoint; CI builds it for `wasm32-unknown-unknown` and checks that ML-KEM is in the build and that no native networking crate is.
 - Website in `web/`, in English and Indonesian.
+- Website: canonical and language alternate links with full URLs, Open Graph
+  and Twitter tags with a 1200 by 630 image (drawn by `web/design/render-og.sh`),
+  `sitemap.xml`, `robots.txt`, `favicon.ico`, and font preload so text does not
+  jump when the fonts arrive (layout shift on a slow link, desktop: 0.027 to
+  0.020).
+- `SECURITY.md`: what to include, what to expect, scope.
+- `docs/devices.md`: systems, what tests each, and how a connection is made.
+- Web app: send files, a folder or a text from a browser tab (`/app/` opens on Send). The page shows a link, a QR code and `Path: relay`, reads the files piece by piece and must stay open until the receiver has them. One transfer is limited to 5 GiB and 1000 files. Tested from Chromium to the program and to Chromium, Firefox and WebKit.
+- Web app: receive files in a browser tab, `/app/` and `/r/#ticket`, through a relay (Chrome and Edge save to disk; Firefox and Safari use private browser storage). The privacy policy has a section on it.
 - `srsendd send` and `srsendd recv`: files, folders and text over LAN and
   internet, resume after interruptions, BLAKE3 verification, JSON output.
 - `send --port` for a fixed UDP port.
-- The srsendd relays in Jakarta and Singapore are the default, with the n0
-  relays as fallback. A ticket
-  names both, so it keeps working when one of them goes down.
-- `recv` tries again for about 90 seconds while the sender does not answer, and
-  goes through the relay alone if a direct attempt stays silent. A sender that
-  can receive UDP and not send it is reached this way.
+- The srsendd relays in Jakarta and Singapore are the default. A ticket names
+  both, so it keeps working when one of them goes down.
+- `--relay n0` also allows n0's public relays when neither of ours answers.
+  Without it only direct connections work then, and `send` says so.
+- `recv` tries again for about 90 seconds while the sender does not answer. A
+  dial not through after 5 seconds is joined by one over the relay alone, which
+  reaches a sender that can receive UDP and not send it.
+- The ticket carries its own version (`srs2...`, about 90 characters instead of
+  about 200), apart from the protocol version, which is checked in the
+  handshake. New builds read `srs1` tickets too; an older build given an `srs2`
+  ticket says it is from a newer srsendd and to update. The two srsendd relays
+  are one flag in the ticket, so that list is part of the format. A ticket or a
+  peer of another version stops with a message that says to update srsendd.
+  Tickets made before tickets had a version no longer work.
+- The sender shows what the receiver holds, not what it queued, when both sides
+  are new enough: the receiver reports twice a second and the sender does not
+  trust the number (never back, never past what was sent, rate limited). With an
+  older peer the sender shows what it handed to the network, as before.
+- `--no-mdns` and `--no-port-mapping` turn off local network discovery and the
+  request to the router.
+- Fuzzing of tickets, and a weekly longer run of every fuzz target.
+- `release` workflow, by hand only: static Linux, macOS, Windows and Android
+  binaries with `SHA256SUMS` and build attestations. Nothing is published.
 - `deploy/relay/`: how to run your own relay.
+
+### Changed
+
+- The end-to-end tests wait up to 240 s per step instead of 120 s: the 10,500-file folder test is slow on Windows (noted in `docs/testing.md`).
+- Speed in the browser: the receiving side of the program and both sides of the page now ask for ChaCha20-Poly1305 first (a browser has no AES hardware, and AES in software was about 40% of the time of a receiving page). The key exchange is still X25519MLKEM768 first, and AES-128 stays in the list because QUIC protects its first packets with it. The page gets the same 8 MB stream window as the program (it had the 1.25 MB default), and a sender asks the receiver to answer every 8th packet instead of every second, which saves messages to the relay.
+- The page keeps what the two ends agreed in `data-negotiated` on the body, and tests check it.
+- Web app: private-storage folders that closed tabs left behind are deleted when the app starts; the folders of tabs still open are kept (Web Locks).
+
+### Fixed
+
+- Two files whose names differ only in case, in one folder, shared a partial file on Windows and macOS, so one of them arrived empty. Found by the new test on Windows.

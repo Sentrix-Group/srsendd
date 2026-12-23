@@ -81,6 +81,204 @@ jobs:
       - run: rustup toolchain install 1.91 --profile minimal
       - run: cargo +1.91 build --workspace --all-targets --locked
 
+  engine-wasm32:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build -p srsendd-wasm --target wasm32-unknown-unknown --locked
+      - name: Show that the post-quantum key exchange is in the browser build
+        run: |
+          cargo tree --locked -p srsendd-wasm --target wasm32-unknown-unknown --edges normal --invert ml-kem
+          cargo tree --locked -p srsendd-wasm --target wasm32-unknown-unknown --edges normal --prefix none | grep -E '^(ml-kem|ring) '
+      - name: Reject threads and sockets that a browser does not have
+        run: |
+          tree=$(cargo tree --locked -p srsendd-wasm --target wasm32-unknown-unknown --edges normal --prefix none)
+          if echo "$tree" | grep -E '^(mio|socket2|portmapper|hickory-resolver|netdev) '; then
+            echo "::error::the browser build pulled in a native networking crate"
+            exit 1
+          fi
+
+  android-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android
+      - name: Point Cargo at the Android NDK
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android29-clang"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android29-clang"
+            echo "NM=$bin/llvm-nm"
+            echo "READELF=$bin/llvm-readelf"
+          } >> "$GITHUB_ENV"
+      - run: cargo build --locked --release -p srsendd-android --target aarch64-linux-android
+      - name: The library exports what the app declares, and fits 16 KB pages
+        run: |
+          so=target/aarch64-linux-android/release/libsrsendd_android.so
+          ls -l "$so"
+          for f in init version startSend startReceive answer stop networkChanged; do
+            "$NM" -D --defined-only "$so" | grep -q "Java_id_sentrixgroup_srsendd_Native_$f" \
+              || { echo "::error::$f is not exported"; exit 1; }
+          done
+          # Every loadable segment must be aligned to 16 KB (0x4000) or more.
+          "$READELF" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | while read -r align; do
+            [ $((align)) -ge 16384 ] || { echo "::error::segment aligned to $align, not 16 KB"; exit 1; }
+          done
+
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Build the library for both ABIs
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export AR="$bin/llvm-ar"
+          for pair in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
+            triple=${pair%%:*}; abi=${pair##*:}; up=$(echo "$triple" | tr 'a-z-' 'A-Z_')
+            export "CC_${triple//-/_}=$bin/${triple}29-clang"
+            export "AR_${triple//-/_}=$bin/llvm-ar"
+            export "CARGO_TARGET_${up}_LINKER=$bin/${triple}29-clang"
+            cargo build --locked --release -p srsendd-android --target "$triple"
+            mkdir -p "apps/android/app/src/main/jniLibs/$abi"
+            cp "target/$triple/release/libsrsendd_android.so" "apps/android/app/src/main/jniLibs/$abi/"
+          done
+      - name: The licence list in the app is current
+        run: |
+          python3 apps/android/scripts/licenses.py
+          git diff --exit-code -- apps/android/app/src/main/assets/open-source-licenses.txt
+      - name: Unit tests, the debug APK, the test APK and lint
+        working-directory: apps/android
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
+      - name: Every native library fits 16 KB pages
+        run: |
+          readelf="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for so in apps/android/app/src/main/jniLibs/*/libsrsendd_android.so; do
+            "$readelf" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | while read -r align; do
+              [ $((align)) -ge 16384 ] || { echo "::error::$so has a segment aligned to $align"; exit 1; }
+            done
+          done
+      - name: Build the command line for the interop test
+        run: cargo build --locked --release -p srsendd
+      - name: Show the size and the hash of the APK
+        run: |
+          apk=apps/android/app/build/outputs/apk/debug/app-debug.apk
+          {
+            echo "### Debug APK"
+            echo '```'
+            ls -l "$apk"
+            sha256sum "$apk"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: srsendd-debug-apk
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-inputs
+          path: |
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            apps/android/scripts/interop.sh
+            apps/android/scripts/device-tests.sh
+            target/release/srsendd
+          if-no-files-found: error
+          retention-days: 3
+
+  android-emulator:
+    needs: android-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 30, 36]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-test-inputs
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: |
+            chmod +x target/release/srsendd apps/android/scripts/interop.sh apps/android/scripts/device-tests.sh
+            adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            apps/android/scripts/interop.sh target/release/srsendd 200
+            apps/android/scripts/device-tests.sh screens-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-screens-api${{ matrix.api }}
+          path: screens-out
+          if-no-files-found: warn
+
+  browser-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: cargo build --locked -p srsendd
+      - run: cargo build --locked -p srsendd-core --example test_relay
+      - run: cargo build --locked -p srsendd-wasm --target wasm32-unknown-unknown --release
+      - run: wasm-bindgen --target web --out-dir crates/srsendd-wasm/browser/pkg target/wasm32-unknown-unknown/release/srsendd_wasm.wasm
+      - name: Send from the program to a browser through a relay
+        working-directory: crates/srsendd-wasm/browser
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium firefox webkit
+          node run.mjs "$GITHUB_WORKSPACE/target/debug/srsendd" "$GITHUB_WORKSPACE/target/debug/examples/test_relay" "$PWD/pkg"
+      - run: cargo xtask site
+      - name: Receive through the real page in three browsers
+        working-directory: crates/srsendd-wasm/browser
+        run: node ui.mjs "$GITHUB_WORKSPACE/target/debug/srsendd" "$GITHUB_WORKSPACE/target/debug/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
+      # Optimised builds on both ends, so that the numbers are about the engine.
+      - run: cargo build --locked --release -p srsendd
+      - run: cargo build --locked --release -p srsendd-core --example test_relay
+      - name: Keep the built site for looking at
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-dist
+          path: web/dist
+          retention-days: 3
+      - name: Speed and memory for 1 GB into Chromium
+        # A measurement, not a check: a broken script must not hold a change back.
+        continue-on-error: true
+        working-directory: crates/srsendd-wasm/browser
+        run: node perf.mjs "$GITHUB_WORKSPACE/target/release/srsendd" "$GITHUB_WORKSPACE/target/release/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
+
   proto-wasm32:
     runs-on: ubuntu-latest
     steps:

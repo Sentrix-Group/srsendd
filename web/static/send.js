@@ -1,0 +1,216 @@
+// The send screen of the web app: choose files or a text, get a link, and keep
+// the tab open while the other device takes it. The files stay on this device
+// and are read one chunk at a time as they are sent.
+import { SEGMENTS, T, el, focusFirst, loadEngine, row, screen, show, size } from "./ui.js";
+
+// What one transfer may hold. The tab is the sender, so it must stay open until
+// the last byte is out: a bigger offer is better sent with the program.
+const MAX_BYTES = 5 * 1024 ** 3;
+const MAX_ITEMS = 1000;
+
+const relays = () => JSON.parse(document.getElementById("relays").textContent);
+
+// What is chosen: `{file, path}` for files, kept in order.
+let chosen = [];
+
+export function sendScreen(problem) {
+  const total = chosen.reduce((sum, c) => sum + c.file.size, 0);
+  const add = (list) => {
+    for (const file of list) {
+      const path = (file.webkitRelativePath || file.name).replace(/^\/+/, "");
+      if (!chosen.some((c) => c.path === path)) chosen.push({ file, path });
+    }
+    sendScreen();
+  };
+  const files = el("input", { type: "file", multiple: true, hidden: true, id: "pick-files" });
+  const folder = el("input", { type: "file", webkitdirectory: true, hidden: true, id: "pick-folder" });
+  files.addEventListener("change", () => add([...files.files]));
+  folder.addEventListener("change", () => add([...folder.files]));
+  const drop = el("div", { class: "drop", "aria-hidden": "true" }, T("drop_here"));
+  const panel = el(
+    "div",
+    { class: "stack" },
+    el(
+      "div",
+      { class: "buttons" },
+      el("button", { type: "button", class: "button solid", "data-focus": true, onclick: () => files.click() }, T("choose_files")),
+      el("button", { type: "button", class: "button", onclick: () => folder.click() }, T("choose_folder")),
+    ),
+    files,
+    folder,
+    drop,
+  );
+  for (const type of ["dragenter", "dragover"]) {
+    panel.addEventListener(type, (event) => {
+      event.preventDefault();
+      drop.classList.add("over");
+    });
+  }
+  panel.addEventListener("dragleave", () => drop.classList.remove("over"));
+  panel.addEventListener("drop", (event) => {
+    event.preventDefault();
+    add([...(event.dataTransfer?.files ?? [])]);
+  });
+
+  const text = el("textarea", { id: "text", rows: "3", placeholder: T("text_placeholder"), "aria-label": T("text_label") });
+  const list = el("ul", { class: "items", "aria-label": T("files") });
+  for (const [index, c] of chosen.slice(0, 200).entries()) {
+    list.append(
+      el(
+        "li",
+        {},
+        `${c.path}  ${size(c.file.size)}  `,
+        el(
+          "button",
+          {
+            type: "button",
+            class: "link",
+            "aria-label": `${T("remove")} ${c.path}`,
+            onclick: () => {
+              chosen.splice(index, 1);
+              sendScreen();
+            },
+          },
+          T("remove"),
+        ),
+      ),
+    );
+  }
+  if (chosen.length > 200) list.append(el("li", { class: "muted" }, T("more", { n: chosen.length - 200 })));
+  const go = el("button", { type: "button", class: "button solid", disabled: chosen.length === 0, onclick: () => start() }, T("make_link"));
+  const sendText = el("button", { type: "button", class: "button", onclick: () => startText() }, T("send_text"));
+  const startText = () => {
+    const body = text.value;
+    if (!body.trim()) return sendScreen(T("empty_text"));
+    begin([{ kind: "text", body }], []);
+  };
+  const start = () => {
+    if (chosen.length > MAX_ITEMS) return sendScreen(T("too_many", { max: MAX_ITEMS }));
+    if (total > MAX_BYTES) return sendScreen(T("too_big", { max: "5 GiB" }));
+    begin(
+      chosen.map((c) => ({ kind: "file", path: c.path, size: c.file.size, mtime: c.file.lastModified })),
+      chosen.map((c) => c.file),
+    );
+  };
+
+  show(
+    el("div", { class: "stack", "data-idle": true }, panel,
+      chosen.length ? el("div", { class: "lines" }, row(T("files"), chosen.length), row(T("size"), size(total))) : el("p", { class: "muted" }, T("nothing_chosen")),
+      chosen.length ? list : null,
+      problem ? el("p", { class: "problem", role: "alert" }, problem) : null,
+      go,
+      el("label", { for: "text", class: "strong" }, T("or_text")),
+      text,
+      sendText,
+    ),
+  );
+  focusFirst();
+}
+
+// ------------------------------------------------------------------ sending
+
+async function begin(items, files) {
+  show(el("div", { class: "lines", role: "status" }, el("div", {}, T("preparing"))));
+  let engine;
+  let sender;
+  try {
+    engine = await loadEngine();
+    sender = await engine.Sender.start(relays(), items);
+  } catch (error) {
+    return failed(error);
+  }
+  const ticket = sender.ticket();
+  const link = new URL(location.pathname.replace(/app\/$/, "r/"), location.origin).href + "#" + ticket;
+  const status = el("div", { role: "status" }, T("waiting"));
+  const bar = el("div", { class: "bar", "aria-hidden": "true", hidden: true });
+  for (let i = 0; i < SEGMENTS; i++) bar.append(el("i"));
+  const count = el("p", { class: "count", hidden: true });
+  const qr = el("div", { class: "qr", role: "img", "aria-label": T("qr_label") });
+  try {
+    const svg = new DOMParser().parseFromString(engine.qr_svg(link, "#0b0b0b", "#f5f5f5"), "image/svg+xml").documentElement;
+    qr.append(svg);
+  } catch {
+    qr.hidden = true;
+  }
+  const copy = (value) => async (event) => {
+    await navigator.clipboard?.writeText(value).catch(() => {});
+    event.target.textContent = T("copied");
+  };
+  show(
+    el("div", { class: "lines" }, el("div", { class: "strong" }, T("link_ready")), el("div", {}, T("path"))),
+    el("input", { type: "text", readonly: true, value: link, "aria-label": T("link_ready"), onfocus: (e) => e.target.select() }),
+    el("div", { class: "buttons" },
+      el("button", { type: "button", class: "button solid", "data-focus": true, onclick: copy(link) }, T("copy_link")),
+      el("button", { type: "button", class: "button", onclick: copy(ticket) }, T("copy_ticket")),
+    ),
+    qr,
+    el("p", { class: "muted" }, T("link_hint")),
+    status,
+    bar,
+    count,
+  );
+  focusFirst();
+
+  const total = items.reduce((sum, i) => sum + (i.kind === "file" ? i.size : 0), 0);
+  const draw = (sent) => {
+    const share = total ? sent / total : 1;
+    const on = Math.floor(share * SEGMENTS);
+    [...bar.children].forEach((node, i) => node.classList.toggle("on", i < on));
+    count.replaceChildren(el("span", {}, `${size(sent)} / ${size(total)}`), el("span", {}, `${Math.floor(share * 100)}%`));
+  };
+  const events = {
+    event(kind, bytes, note) {
+      if (kind === "connected") {
+        status.textContent = T("receiver_connected");
+        document.body.dataset.negotiated = note;
+      }
+      else if (kind === "accepted") {
+        status.textContent = T("sending");
+        if (total) bar.hidden = count.hidden = false;
+        draw(0);
+      } else if (kind === "progress") draw(bytes);
+      else if (kind === "retry") status.textContent = T("retrying");
+    },
+  };
+  const source = {
+    async read(index, offset, length) {
+      return new Uint8Array(await files[index].slice(offset, offset + length).arrayBuffer());
+    },
+  };
+  const warn = (event) => {
+    event.preventDefault();
+    event.returnValue = "";
+  };
+  window.addEventListener("beforeunload", warn);
+  let wake = null;
+  try {
+    wake = await navigator.wakeLock?.request("screen");
+  } catch {}
+  try {
+    await sender.serve(source, events);
+  } catch (error) {
+    window.removeEventListener("beforeunload", warn);
+    wake?.release().catch(() => {});
+    return failed(error);
+  }
+  window.removeEventListener("beforeunload", warn);
+  wake?.release().catch(() => {});
+  chosen = [];
+  show(
+    el("div", { class: "lines", role: "status", "data-idle": true }, el("div", { class: "ok strong" }, T("sent")), el("div", { class: "ok strong" }, T("verified")), el("div", {}, T("receiver_checked"))),
+    el("button", { type: "button", class: "button solid", "data-focus": true, onclick: () => sendScreen() }, T("again")),
+  );
+  focusFirst();
+}
+
+function failed(error) {
+  show(
+    el(
+      "div",
+      { class: "stack", role: "alert", "data-idle": true },
+      el("div", { class: "lines" }, el("div", { class: "bad strong" }, T("stopped")), el("div", {}, String(error?.message ?? error))),
+      el("button", { type: "button", class: "button solid", "data-focus": true, onclick: () => sendScreen() }, T("again")),
+    ),
+  );
+  focusFirst();
+}

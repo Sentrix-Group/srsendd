@@ -1,0 +1,42 @@
+# Longer fuzzing than the 20 seconds per target that every pull request gets.
+name: fuzz
+
+on:
+  schedule:
+    - cron: "41 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per target
+        default: "600"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [decode_control, offer, name, data_header, ticket]
+    runs-on: ubuntu-latest
+    env:
+      TARGET: ${{ matrix.target }}
+      SECONDS_PER_TARGET: ${{ inputs.seconds || '600' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly-2026-12-15 --profile minimal
+      - run: cargo +nightly-2026-12-15 install cargo-fuzz --version 0.13.2 --locked
+      - name: Fuzz
+        run: cargo +nightly-2026-12-15 fuzz run "$TARGET" -- -max_total_time="$SECONDS_PER_TARGET"
+      - name: Keep what crashed it
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          retention-days: 30
+          if-no-files-found: ignore

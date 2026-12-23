@@ -20,7 +20,7 @@ title = "Alat baris perintah"
 text = [
   "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing.",
   "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
-  "Saat mengirim, srsendd mengumumkan diri di jaringan lokal (mDNS). srsendd juga dapat meminta router membuka port (UPnP, NAT-PMP, PCP). --relay off tidak mematikan keduanya.",
+  "Saat mengirim, srsendd mengumumkan diri di jaringan lokal (mDNS), dan saat menerima srsendd mencari pengirim di sana. srsendd juga dapat meminta router membuka port (UPnP, NAT-PMP, PCP). --no-mdns mematikan yang pertama dan --no-port-mapping yang kedua. --relay off tidak mematikan keduanya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
   "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
 ]
@@ -45,7 +45,7 @@ items = [
 [[sections]]
 title = "Relay lain"
 text = [
-  "Jika kedua relay kami tidak menjawab dalam 5 detik, srsendd memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya.",
+  "Jika kedua relay kami tidak menjawab, hanya koneksi langsung yang jalan. Dengan --relay n0 Anda mengizinkan srsendd lalu memakai relay publik milik Number Zero (n0), pembuat iroh, pustaka yang dipakai srsendd. Relay tersebut berada di Amerika Serikat, Eropa, dan Asia. Kami tidak mengendalikannya dan tidak menemukan kebijakan privasinya.",
   "--relay <URL> hanya memakai relay yang Anda sebut. --relay off tidak memakai relay. Tiket yang Anda terima dapat menyebut relay apa pun, dan srsendd akan menghubunginya.",
 ]
 items = [
@@ -55,6 +55,14 @@ items = [
 title = "Situs web ini"
 text = [
   "Situs ini statis dan di-hosting di GitHub Pages. Situs tidak memasang cookie, tidak memakai analitik, dan tidak memuat apa pun dari situs lain. Jika Anda memilih tema terang atau gelap, browser Anda mengingatnya (local storage). GitHub mencatat alamat IP pengunjung untuk keamanan; tidak disebutkan berapa lama.",
+]
+items = [
+]
+
+[[sections]]
+title = "Aplikasi web"
+text = [
+  "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk alat baris perintah: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan ia membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan tidak memakai local storage. File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
 ]
 items = [
 ]

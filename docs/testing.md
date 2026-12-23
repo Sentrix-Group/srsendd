@@ -33,15 +33,38 @@ Both are test settings.
 `ctrl_c_on_the_receiver_keeps_the_transfer_for_a_resume` covers a stopped
 receiver (not on Windows, where the test cannot send Ctrl+C).
 
+## Names, large files and networks
+
+- `names.rs`: Unicode (composed and decomposed), emoji, long, dotted and deep
+  names, and two names that differ only in case, through the real binary. It
+  runs on Linux, macOS and Windows in CI, so each receiving system's own rules
+  apply.
+- `large.rs` (ignored, needs about 5 GB of disk): a file of 4 GiB and 12,345
+  bytes with marks on the 32 bit boundaries. It took about 2.5 minutes in a debug
+  build on one machine. The `slow` workflow runs it every Sunday on Linux and
+  Windows.
+- `crates/srsendd-e2e/net/cgnat.sh`: two devices in separate networks behind NAT
+  that gives every destination its own port, with a relay outside, once with UDP
+  allowed and once dropped. Both must end on the relay, verified. Needs docker
+  and sudo; `slow` runs it every Sunday.
+- `more_than_ten_thousand_files_arrive`: 10,500 small files. On Windows CI it
+  once reached 98% at its 120 second limit.
+
 ## Fuzzing
 
 ```sh
-cargo +nightly fuzz run decode_control   # also: offer, name, data_header
+cargo +nightly fuzz run decode_control   # also: offer, name, data_header, ticket
 ```
 
-CI runs each target for 20 seconds.
+CI runs each target for 20 seconds on every pull request, and every Sunday the
+`fuzz` workflow runs each for 10 minutes (by hand with another length, and a
+crashing input is kept as a workflow artifact for 30 days).
 
 ## Not covered by tests
 
 Two physical devices, real Wi-Fi, mDNS between machines, transfers through a
 relay, and Termux.
+
+## Known limits of the tests
+
+- The folder test with 10,500 small files takes about 80 s on the Windows runner (roughly 86 files per second there), so the end-to-end tests wait up to 240 s for a step, not 120 s. A slow Windows disk is the cause that is known; the program itself has not been tuned for many small files yet.

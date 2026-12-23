@@ -1,0 +1,60 @@
+package id.sentrixgroup.srsendd
+
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Publishing finished files: a move (same file, no copy) where Android allows
+ * it, a copy otherwise, and never a replaced file. Records which one ran.
+ */
+class PublishTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Before
+    @After
+    fun clean() {
+        Storage.downloads().deleteRecursively()
+        Storage.staging(context).deleteRecursively()
+    }
+
+    private fun staged(name: String, text: String): File =
+        File(Storage.staging(context), "sub").apply { mkdirs() }.let { File(it, name).apply { writeText(text) } }
+
+    @Test
+    fun publishedFilesAreMovedWhenPossibleAndNeverReplaced() {
+        val move = Storage.canMove(context)
+        val first = staged("probe.txt", "first")
+        val one = Storage.publish(context).single()
+        assertEquals("sub/probe.txt", one.name)
+        if (move) {
+            val now = File(Storage.downloads(), "sub/probe.txt")
+            assertTrue("it is in Download/srsendd", now.exists())
+            // moveInto renames atomically or fails: it never copies, so reaching here means no second copy.
+            assertTrue("moved into place with its content", now.readText() == "first")
+            assertTrue("it is known to MediaStore", one.uri != null)
+        }
+        assertTrue("nothing left in staging", Storage.pending(context).isEmpty())
+
+        // The same name again: the first file must stay as it was.
+        staged("probe.txt", "second")
+        val two = Storage.publish(context).single()
+        assertTrue("a different name", two.name != "sub/probe.txt")
+        val texts = Storage.downloads().walkTopDown().filter { it.isFile }.map { it.readText() }.toList()
+        if (move) assertEquals(setOf("first", "second"), texts.toSet())
+        val line = "PUBLISH move=$move api=${android.os.Build.VERSION.SDK_INT} second=${two.name} moveError=${Storage.lastMoveError}"
+        println(line)
+        File(File(context.filesDir, "out").apply { mkdirs() }, "publish.txt").writeText(line + "\n")
+    }
+
+    @Test
+    fun theRoomNeededDependsOnTheWay() {
+        val bytes = 1000L
+        val expected = if (Storage.canMove(context)) bytes else bytes * 2
+        assertEquals(expected, Storage.neededFor(bytes, Storage.canMove(context)))
+    }
+}

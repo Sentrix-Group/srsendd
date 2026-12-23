@@ -379,7 +379,40 @@ pub fn files() -> Result<Vec<(&'static str, Vec<u8>)>, png::EncodingError> {
         ("band.svg", band().svg_file(6).into_bytes()),
         ("favicon.svg", logo.svg_file(6).into_bytes()),
         ("favicon-32.png", logo.png(6, 1, None)?),
+        (
+            "favicon.ico",
+            ico(&[logo.png(6, 1, None)?, logo.png(8, 1, None)?])?,
+        ),
         // Phones paint a transparent touch icon black, so it gets its own ground.
         ("apple-touch-icon.png", logo.png(28, 20, Some(OUTLINE))?),
     ])
+}
+
+/// An `.ico` file made of PNG images, which every current browser reads. Each
+/// image is square and at most 256 pixels wide.
+fn ico(images: &[Vec<u8>]) -> Result<Vec<u8>, png::EncodingError> {
+    let mut out = Vec::new();
+    out.extend([0, 0, 1, 0]);
+    out.extend((images.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * images.len() as u32;
+    for image in images {
+        let decoder = png::Decoder::new(std::io::Cursor::new(image));
+        let info = decoder
+            .read_info()
+            .map_err(|_| png::EncodingError::LimitsExceeded)?
+            .info()
+            .clone();
+        // 0 stands for 256.
+        let side = |n: u32| if n >= 256 { 0 } else { n as u8 };
+        out.extend([side(info.width), side(info.height), 0, 0]);
+        out.extend(1u16.to_le_bytes());
+        out.extend(32u16.to_le_bytes());
+        out.extend((image.len() as u32).to_le_bytes());
+        out.extend(offset.to_le_bytes());
+        offset += image.len() as u32;
+    }
+    for image in images {
+        out.extend(image);
+    }
+    Ok(out)
 }

@@ -1,6 +1,8 @@
 //! Generates the srsendd website from `web/content` into a directory.
 
+pub mod app;
 pub mod art;
+pub mod brand;
 pub mod content;
 pub mod pixels;
 pub mod render;
@@ -9,7 +11,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use content::{Content, Privacy};
+use content::{App, Content, Privacy};
 use render::Lang;
 
 /// The `web/` directory of this repository.
@@ -26,8 +28,14 @@ pub const ASSETS: &[(&str, &str)] = &[
         "static/brand/sentrix-group-dark.svg",
         "assets/sentrix-group-dark.svg",
     ),
+    ("static/og.png", "assets/og.png"),
     ("static/theme-init.js", "assets/theme-init.js"),
     ("static/boot.js", "assets/boot.js"),
+    ("static/app.css", "assets/app.css"),
+    ("static/app.js", "assets/app.js"),
+    ("static/ui.js", "assets/ui.js"),
+    ("static/send.js", "assets/send.js"),
+    ("static/worker.js", "assets/worker.js"),
     (
         "static/fonts/inter-latin.woff2",
         "assets/fonts/inter-latin.woff2",
@@ -59,6 +67,14 @@ pub fn load(lang: Lang) -> Result<Content, Box<dyn Error>> {
     Ok(toml::from_str(&fs::read_to_string(path)?)?)
 }
 
+/// Loads the copy of the web app in one language.
+pub fn load_app(lang: Lang) -> Result<App, Box<dyn Error>> {
+    let path = web_dir()
+        .join("content")
+        .join(format!("app.{}.toml", lang.code()));
+    Ok(toml::from_str(&fs::read_to_string(path)?)?)
+}
+
 /// Loads the privacy text of one language.
 pub fn load_privacy(lang: Lang) -> Result<Privacy, Box<dyn Error>> {
     let path = web_dir()
@@ -74,6 +90,14 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
         fs::create_dir_all(&dir)?;
         let content = load(lang)?;
         fs::write(dir.join("index.html"), render::page(lang, &content))?;
+        let copy = load_app(lang)?;
+        for route in app::ROUTES {
+            fs::create_dir_all(dir.join(route))?;
+            fs::write(
+                dir.join(route).join("index.html"),
+                app::page(lang, &copy, route),
+            )?;
+        }
         fs::create_dir_all(dir.join("privacy"))?;
         let privacy = render::privacy(lang, &content, &load_privacy(lang)?);
         fs::write(dir.join("privacy/index.html"), privacy)?;
@@ -85,5 +109,47 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
     for (from, to) in ASSETS {
         fs::copy(web_dir().join(from), out.join(to))?;
     }
+    // Browsers ask for /favicon.ico whatever the pages say.
+    fs::copy(out.join("assets/favicon.ico"), out.join("favicon.ico"))?;
+    fs::write(out.join("robots.txt"), robots())?;
+    fs::write(out.join("sitemap.xml"), sitemap())?;
     Ok(())
+}
+
+/// What crawlers may do, and where the sitemap is.
+pub fn robots() -> String {
+    format!(
+        "User-agent: *\nAllow: /\n\nSitemap: {}sitemap.xml\n",
+        render::SITE
+    )
+}
+
+/// Every page in every language, each with its alternates.
+pub fn sitemap() -> String {
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
+    );
+    for sub in ["", "app/", "privacy/"] {
+        for lang in Lang::ALL {
+            xml.push_str(&format!(
+                "<url>\n<loc>{}{}{sub}</loc>\n",
+                render::SITE,
+                lang.dir()
+            ));
+            for other in Lang::ALL {
+                xml.push_str(&format!(
+                    "<xhtml:link rel=\"alternate\" hreflang=\"{}\" href=\"{}{}{sub}\"/>\n",
+                    other.code(),
+                    render::SITE,
+                    other.dir()
+                ));
+            }
+            xml.push_str(&format!(
+                "<xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"{}{sub}\"/>\n</url>\n",
+                render::SITE
+            ));
+        }
+    }
+    xml.push_str("</urlset>\n");
+    xml
 }
