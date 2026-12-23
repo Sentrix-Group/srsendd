@@ -82,4 +82,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The release workflow compares the signing certificate with `SRSENDD_CERT_SHA256` ignoring colons, spaces and capitals, so the fingerprint can be saved the way `keytool` prints it. `docs/releasing.md` now says a PKCS12 keystore has one password, and `docs/devices.md` says a browser can send and that the web receiver can make a zip.
 - Two files whose names differ only in case, in one folder, shared a partial file on Windows and macOS, so one of them arrived empty. Found by the new test on Windows.

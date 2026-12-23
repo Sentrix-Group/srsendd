@@ -7,21 +7,24 @@ says what checks it, so a row never claims more than that.
 
 | System | Builds | Tested | Notes |
 | --- | --- | --- | --- |
-| Linux x86_64 | yes | CI on every pull request, end to end | The main development system. |
+| Linux x86_64 | yes | CI on every pull request, end to end, and a real transfer through the full screen in a pseudo terminal | The main development system. |
 | Linux aarch64 | yes (release workflow) | built only | Static musl binary. |
 | macOS (Apple silicon, Intel) | yes (release workflow) | CI tests on each push to `main` | No pull request runs them. |
-| Windows x86_64 | yes | CI on every pull request, end to end | Reserved names (`CON`, `NUL`), trailing dots and long paths are covered by `names.rs`. |
+| Windows x86_64 | yes | CI on every pull request, end to end, and a transfer into the full screen in a ConPTY | Reserved names (`CON`, `NUL`), trailing dots and long paths are covered by `names.rs`. |
+| Android app (`apps/android`) | yes, a debug APK in CI (a GitHub build that updates itself and a store build) | CI on emulators with Android 10 (API 29), 11 (API 30) and 16 (API 36), against the command line; the update on API 36; by hand on a phone, not in CI | Minimum Android 10. Sends and receives files, folders and text. |
 | Android with Termux | yes (aarch64 build in the release workflow) | by hand on a phone, not in CI | Narrow terminals get a shorter progress bar. |
-| iPhone and iPad | no | no | The web app runs in Safari (tested in WebKit only, see below); there is no iOS app yet. |
+| iPhone and iPad | no | no | The web app sends and receives in Safari (tested in WebKit only, see below); there is no iOS app yet. |
 
-There is no release yet. Install from source, see the README.
+There is no release yet. `install.sh` and `install.ps1` install from a GitHub release, so until
+there is one, build from source, see the README.
 
 ## Browsers
 
-A browser tab can receive what the program sends, at `/app/` or from a link
-(`/r/#ticket`). It never connects directly: a browser has no UDP, so the path
-is always the relay, and the page says `Path: relay`. Sending from a browser
-is not built yet.
+A browser tab can send files, a folder or a text, and receive what the
+program sends, at `/app/` or from a link (`/r/#ticket`). It never connects
+directly: a browser has no UDP, so the path is always the relay, and the page
+says `Path: relay`. A page sends up to 5 GiB and 1000 files in one transfer, and
+the tab must stay open until the receiver has everything.
 
 | Browser | Where the file goes | Tested |
 | --- | --- | --- |
@@ -30,10 +33,13 @@ is not built yet.
 | Safari (Mac, iPhone, iPad) | same as Firefox | WebKit in CI, which is not Safari itself; no real iPhone was tried |
 
 Things to know: keep the tab open until it says VERIFIED; the private storage
-path needs free space for the whole offer (the page checks); one file at a
-time can be downloaded, there is no zip; a browser without the file pickers
+path needs free space for the whole offer (the page checks); with more than one
+file the page offers Download all as one zip (the files are stored without
+compression, folders kept, written piece by piece from the private storage),
+and each file can still be downloaded alone; a browser without the file pickers
 (Firefox, Safari and, as far as we know, Chrome on Android) uses the private
-storage path.
+storage path. Sending from a browser is tested from Chromium to the program and
+to Chromium, Firefox and WebKit.
 
 ## How the connection is made
 

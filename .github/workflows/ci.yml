@@ -50,6 +50,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: cargo test --workspace --locked
+      - name: The certificate comparison of the release workflow
+        if: runner.os == 'Linux'
+        run: bash tests/release/cert.sh
       - name: A real transfer through the full screen (Linux)
         if: runner.os == 'Linux'
         run: |
