@@ -34,6 +34,9 @@ android {
         versionCode = releaseCode
         versionName = releaseVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Plain HTTP is allowed to the emulator host only in the update test build.
+        manifestPlaceholders["networkSecurityConfig"] =
+            if (project.hasProperty("updateTest")) "@xml/network_security_config_test" else "@xml/network_security_config"
         // Debug builds carry the emulator ABI too; arm64-v8a is the phone.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
