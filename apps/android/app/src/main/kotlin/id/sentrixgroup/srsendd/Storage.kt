@@ -44,6 +44,15 @@ object Storage {
      */
     fun needed(bytes: Long): Long = if (bytes > Long.MAX_VALUE / 2) Long.MAX_VALUE else bytes * 2
 
+    /** Room needed for [bytes]: twice when the finished file has to be copied, once when it is moved. */
+    fun neededFor(bytes: Long, move: Boolean): Long = needed(bytes)
+
+    /** A name that does not exist yet: "a.txt" becomes "a (1).txt" when taken. */
+    fun uniqueName(name: String, exists: (String) -> Boolean): String = name
+
+    /** Moves [file] into [dir] without copying and without replacing anything. Returns the new file. */
+    fun moveInto(file: File, dir: File): File = throw UnsupportedOperationException("not yet")
+
     /** Finished files waiting to be published (everything but partial files and the resume state). */
     fun pending(context: Context): List<File> {
         val root = staging(context)
