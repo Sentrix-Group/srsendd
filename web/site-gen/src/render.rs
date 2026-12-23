@@ -170,6 +170,31 @@ fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> St
     )
 }
 
+/// The language switch "ID | EN", in the same order in both languages. The current
+/// language is plain bold text; the other one is the only `a[data-lang]` of the page
+/// (the scripts find it that way) and carries the full name of its language.
+pub fn lang_switch(lang: Lang, href: &str) -> String {
+    let other = lang.other();
+    let now = format!(
+        "<b class=\"lang-now\" lang=\"{}\" aria-current=\"true\">{}</b>",
+        lang.code(),
+        lang.code().to_uppercase()
+    );
+    let go = format!(
+        "<a class=\"lang-go\" href=\"{href}\" hreflang=\"{c}\" lang=\"{c}\" data-lang=\"{c}\" aria-label=\"{name}\">{label}</a>",
+        c = other.code(),
+        name = other.native(),
+        label = other.code().to_uppercase()
+    );
+    let (first, second) = match lang {
+        Lang::Id => (now, go),
+        Lang::En => (go, now),
+    };
+    format!(
+        "<span class=\"lang-switch\">{first}<span class=\"lang-sep\" aria-hidden=\"true\">|</span>{second}</span>"
+    )
+}
+
 fn header(lang: Lang, c: &Content) -> String {
     let n = &c.nav;
     let other = lang.other();
@@ -186,9 +211,9 @@ fn header(lang: Lang, c: &Content) -> String {
 <a href="#why">{security}</a>
 <a href="#status">{status}</a>
 <a href="#faq">{faq}</a>
-<a class="pill pill-line pill-lang" href="{root}{dir}" hreflang="{code}" lang="{code}" data-lang="{code}">{native}</a>
+{switch}
 <a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
-<a class="pill pill-solid" href="{dir_here}app/">{github}</a>
+<a class="pill pill-solid" href="app/">{github}</a>
 </nav>
 </header>
 "##,
@@ -200,14 +225,10 @@ fn header(lang: Lang, c: &Content) -> String {
         security = esc(&n.security),
         status = esc(&n.status),
         faq = esc(&n.faq),
-        root = lang.root(),
-        dir = other.dir(),
-        code = other.code(),
-        native = other.native(),
+        switch = lang_switch(lang, &format!("{}{}", lang.root(), other.dir())),
         star_icon = star,
         star_text = esc(&n.star),
         github = esc(&n.github),
-        dir_here = lang.dir(),
     )
 }
 
@@ -265,7 +286,7 @@ fn card(c: &Content) -> String {
     )
 }
 
-fn hero(lang: Lang, c: &Content) -> String {
+fn hero(c: &Content) -> String {
     let h = &c.hero;
     let flyers: String = (1..=3)
         .map(|i| format!(r#"<span class="fly fly-{i}"><i></i><b></b></span>"#))
@@ -275,7 +296,7 @@ fn hero(lang: Lang, c: &Content) -> String {
 <div class="hero-copy">
 <h1><span class="h1-first">{before} {logo}</span> <span>{after}</span></h1>
 <p class="lead">{lead}</p>
-<p class="hero-links"><a class="cta cta-solid" href="{dir}app/">{app} <span aria-hidden="true">→</span></a><a class="cta cta-line" href="#how">{how}</a></p>
+<p class="hero-links"><a class="cta cta-solid" href="app/">{app} <span aria-hidden="true">→</span></a><a class="cta cta-line" href="#how">{how}</a></p>
 <p class="hero-note">{note}</p>
 <div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
 </div>
@@ -291,7 +312,6 @@ fn hero(lang: Lang, c: &Content) -> String {
         soon = esc(&h.soon),
         app = esc(&h.app),
         note = esc(&h.note),
-        dir = lang.dir(),
         how = esc(&h.how),
         card = card(c),
         strip = esc(&h.strip),
@@ -478,11 +498,8 @@ fn faq(c: &Content) -> String {
         })
         .collect();
     format!(
-        "<section id=\"faq\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"faq\">\n{items}</div>\n</section>\n<section class=\"section wide cta\">\n<h2>{}</h2>\n<p class=\"section-lead mute\">{}</p>\n<a class=\"pill pill-solid pill-large\" href=\"{REPO}\">{}</a>\n</section>\n",
-        esc(&c.faq.title),
-        esc(&c.cta.title),
-        esc(&c.cta.text),
-        esc(&c.cta.button)
+        "<section id=\"faq\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"faq\">\n{items}</div>\n</section>\n",
+        esc(&c.faq.title)
     )
 }
 
@@ -556,7 +573,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
         head = head(lang, lang.root(), "", &c.meta.title, &c.meta.description),
         skip = esc(&c.nav.skip),
         header = header(lang, c),
-        hero = hero(lang, c),
+        hero = hero(c),
         stats = stats(c),
         how = how(c),
         why = why(c),
@@ -601,7 +618,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
 <a class="skip" href="#main">{skip}</a>
 <header class="header wide">
 <a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
-<a class="pill pill-line pill-lang" href="{root}{other_dir}privacy/" hreflang="{other_code}" lang="{other_code}" data-lang="{other_code}">{native}</a>
+{switch}
 </header>
 <main id="main" class="wide prose">
 <h1>{title}</h1>
@@ -623,9 +640,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
         skip = esc(&c.nav.skip),
         dir = lang.dir(),
         logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
-        other_dir = other.dir(),
-        other_code = other.code(),
-        native = lang.other().native(),
+        switch = lang_switch(lang, &format!("{root}{}privacy/", other.dir())),
         title = esc(&p.title),
         updated = esc(&p.updated),
         intro = esc(&p.intro),
@@ -653,7 +668,7 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
 <a class="skip" href="#main">{skip}</a>
 <header class="header wide">
 <a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
-<a class="pill pill-line pill-lang" href="{root}{other_dir}licenses/" hreflang="{other_code}" lang="{other_code}" data-lang="{other_code}">{native}</a>
+{switch}
 </header>
 <main id="main" class="wide prose">
 <h1>{title}</h1>
@@ -674,9 +689,7 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
         skip = esc(&c.nav.skip),
         dir = lang.dir(),
         logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
-        other_dir = other.dir(),
-        other_code = other.code(),
-        native = lang.other().native(),
+        switch = lang_switch(lang, &format!("{root}{}licenses/", other.dir())),
         title = esc(&l.title),
         back = esc(&l.back),
         texts = esc(texts),

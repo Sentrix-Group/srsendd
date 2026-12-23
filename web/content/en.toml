@@ -153,11 +153,6 @@ a = "Yes. Licensed MIT or Apache-2.0, with no account and no ads."
 q = "Where do my files go?"
 a = "Only to the device you send to. When a relay is needed it forwards encrypted bytes and stores no files."
 
-[cta]
-title = "Free, open source, built in the open."
-text = "Licensed MIT or Apache-2.0. A star helps others find it."
-button = "Star on GitHub"
-
 [footer]
 privacy = "Privacy"
 licenses = "Open source licences"

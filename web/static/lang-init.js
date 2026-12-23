@@ -9,7 +9,7 @@
 //    their /id/ versions.
 //  * With no choice, an English address goes to /id/ when the first language of the
 //    browser starts with "id". /id/ pages do not move then, and nobody else does.
-//  * Where local storage is blocked, nothing moves at all: a click on "English" could
+//  * Where local storage is blocked, nothing moves at all: a click on "EN" could
 //    not be kept and would bounce back.
 //  * No loop is possible: a page only moves when the choice differs from its own
 //    language, and the page it moves to has that language.
