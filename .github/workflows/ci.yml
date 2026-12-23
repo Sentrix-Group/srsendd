@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 
-# Each commit on main gets its own group, so that a macOS job still waiting for a
-# runner does not hold back the run of the next one.
+# macOS tests are in their own workflow (macos.yml), so that a missing runner does
+# not turn this one red.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -44,19 +44,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: cargo test --workspace --locked
-
-  # GitHub often has no macOS runner to give, so pull requests do not wait for
-  # one. No job needs this one and the branch rules do not require it.
-  test-macos:
-    name: test (macos-latest)
-    if: github.event_name == 'push'
-    runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
