@@ -7,6 +7,8 @@ import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -62,7 +64,14 @@ class InteropTest {
 
     /** The link is not text on the screen (a QR is), so read it from the transfer. */
     private fun waitForTicket(seconds: Long = 120): String {
-        compose.waitUntil(seconds * 1000) { Transfers.current?.ticket != null }
+        try {
+            compose.waitUntil(seconds * 1000) { Transfers.current?.ticket != null }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            // What the screen showed, so that a silent timeout is not a mystery.
+            val s = Transfers.current
+            val screen = runCatching { compose.onRoot().printToString(maxDepth = 6) }.getOrElse { "no tree: $it" }
+            throw AssertionError("no ticket after $seconds s; transfer=${if (s == null) "none" else "phase=${s.phase} failure=${s.failure}"}\n$screen", e)
+        }
         return Transfers.link(Transfers.current!!.ticket!!)
     }
 
