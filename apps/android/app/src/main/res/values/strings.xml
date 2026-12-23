@@ -147,4 +147,11 @@
     <string name="notification_open">Open</string>
     <string name="notification_cancel">Cancel</string>
     <string name="notification_timeout">Stopped by Android after a long transfer. What arrived is kept.</string>
+    <string name="busy_toast">A transfer is still running. Finish or cancel it first.</string>
+    <string name="unreadable_title">Some files cannot be read</string>
+    <string name="unreadable_text">These files will not be sent:</string>
+    <string name="unreadable_more">and %d more</string>
+    <string name="unreadable_go">Go on without them</string>
+    <string name="unreadable_none_title">No file can be read</string>
+    <string name="unreadable_none_text">The files may have been moved or deleted, or the app they came from does not allow it. These failed:</string>
 </resources>

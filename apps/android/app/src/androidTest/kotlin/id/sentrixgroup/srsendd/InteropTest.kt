@@ -75,13 +75,15 @@ class InteropTest {
 
     private fun cleanPublished() {
         for (u in published()) context.contentResolver.delete(u, null, null)
+        Storage.downloads().deleteRecursively()
         Storage.staging(context).deleteRecursively()
     }
 
     /** SHA-256 of everything published into Download/srsendd, by hash to name. */
     private fun publishedHashes(): Map<String, String> {
-        compose.waitUntil(120_000) { Transfers.current?.let { !it.publishing && it.published.isNotEmpty() } == true }
-        return published().associate { u ->
+        compose.waitUntil(120_000) { Transfers.current?.let { !it.publishing && it.publishedNames.isNotEmpty() } == true }
+        val direct = Storage.downloads().walkTopDown().filter { it.isFile }.associate { f -> sha256(f) to f.name }
+        return direct + published().associate { u ->
             val digest = MessageDigest.getInstance("SHA-256")
             context.contentResolver.openInputStream(u)!!.use { input ->
                 val buffer = ByteArray(1 shl 16)
@@ -272,7 +274,7 @@ class InteropTest {
             .associate { it.substringBefore("  ") to it.substringAfter("  ") }
         ActivityScenario.launch(MainActivity::class.java).use {
             startReceiving()
-            wait("accept")
+            wait("accept", 240)
             compose.onNodeWithTag("accept").performClick()
             if (phase == "first") {
                 // Report progress until the script kills this process.

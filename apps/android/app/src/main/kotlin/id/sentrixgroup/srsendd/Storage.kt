@@ -11,12 +11,21 @@ import java.io.File
 
 /**
  * Where received files live. The core writes, renames and syncs into a folder
- * of the app's own storage; finished files are then published into
- * Download/srsendd through MediaStore. That needs no storage permission on any
- * version, and the files stay in Download after the app is removed.
+ * of the app's own storage (the staging folder), because the core needs a path
+ * it can rename in. Finished files then go to Download/srsendd. (The folder
+ * under Android/data cannot be renamed into Download: the emulator answers
+ * "Cross-device link", so the staging folder is Android/media on API 30+.)
  *
- * Writing straight into Download is not possible with the File API on Android
- * 11 and later, which is why this is not done: see [DirectWriteTest].
+ * - On Android 11 and later, and when Download is on the same volume, they are
+ *   moved there with a rename: no second copy, so the room needed is the size
+ *   once. The probe in [DirectWriteTest] found that the File API may create and
+ *   rename files in Download on API 30 and 36, and refuses on API 29.
+ * - Otherwise (API 29, or a move that fails) they are copied in through
+ *   MediaStore, which needs no storage permission on any version. The room
+ *   needed is then twice the size, for the moment both copies exist.
+ *
+ * Neither path replaces a file that is already there. The files stay in
+ * Download after the app is removed.
  */
 object Storage {
     /** Suffix of a partial file in the core. */
@@ -25,9 +34,17 @@ object Storage {
     /** What the person reads as the folder. */
     const val SHOWN_FOLDER = "Download/srsendd"
 
-    fun staging(context: Context): File =
-        File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "srsendd")
+    /**
+     * Where the core writes. On Android 11 and later this is the app's media
+     * folder (Android/media/<app>): unlike Android/data it is on the same
+     * mount as Download, so a finished file can be renamed into Download
+     * instead of copied. Elsewhere it is the app's own external folder.
+     */
+    fun staging(context: Context): File {
+        val base = if (Build.VERSION.SDK_INT >= 30) context.externalMediaDirs.firstOrNull() else null
+        return File(base ?: context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "srsendd")
             .apply { mkdirs() }
+    }
 
     /** The core's resume state: it must survive the app being killed. */
     fun data(context: Context): File = File(context.filesDir, "resume").apply { mkdirs() }
@@ -44,6 +61,76 @@ object Storage {
      */
     fun needed(bytes: Long): Long = if (bytes > Long.MAX_VALUE / 2) Long.MAX_VALUE else bytes * 2
 
+    /** Room needed for [bytes]: twice when the finished file has to be copied, once when it is moved. */
+    fun neededFor(bytes: Long, move: Boolean): Long = if (move) bytes else needed(bytes)
+
+    /** A name that does not exist yet: "a.txt" becomes "a (1).txt" when taken. */
+    fun uniqueName(name: String, exists: (String) -> Boolean): String {
+        if (!exists(name)) return name
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var n = 1
+        while (true) {
+            val candidate = "$stem ($n)$ext"
+            if (!exists(candidate)) return candidate
+            n++
+        }
+    }
+
+    /** Moves [file] into [dir] without copying and without replacing anything. Returns the new file. */
+    fun moveInto(file: File, dir: File): File {
+        dir.mkdirs()
+        var name = uniqueName(file.name) { File(dir, it).exists() }
+        while (true) {
+            val target = File(dir, name)
+            // Created first, exclusively, so a name taken a moment ago is never replaced.
+            if (target.createNewFile()) {
+                try {
+                    java.nio.file.Files.move(
+                        file.toPath(),
+                        target.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    )
+                } catch (e: Exception) {
+                    target.delete()
+                    throw e
+                }
+                return target
+            }
+            name = uniqueName(file.name) { File(dir, it).exists() || it == name }
+        }
+    }
+
+    /** The public folder the person reads as Download/srsendd. */
+    fun downloads(): File = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "srsendd")
+
+    /** Why the last move failed, for the tests and the CI log; never shown to anyone. */
+    @Volatile
+    internal var lastMoveError: String? = null
+
+    /**
+     * Whether finished files can be moved into [downloads]: Android 11 or later,
+     * and a real move of a small probe file works. The probe does what the
+     * publish does, so the room we ask for is the room that is needed.
+     */
+    fun canMove(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val probe = File(staging(context), ".move-probe-${System.nanoTime()}")
+        return try {
+            probe.writeText("probe")
+            val target = downloads()
+            val moved = moveInto(probe, File(target, ".probe"))
+            moved.delete()
+            moved.parentFile?.delete()
+            true
+        } catch (e: Exception) {
+            lastMoveError = e.javaClass.simpleName + ": " + e.message
+            probe.delete()
+            false
+        }
+    }
+
     /** Finished files waiting to be published (everything but partial files and the resume state). */
     fun pending(context: Context): List<File> {
         val root = staging(context)
@@ -56,39 +143,75 @@ object Storage {
         return if (rel.isEmpty() || rel == ".") "" else rel.replace(File.separatorChar, '/') + "/"
     }
 
+    /** A finished file now in Download: its name below Download/srsendd and, when known, its URI. */
+    class Published(val name: String, val uri: Uri?)
+
     /**
-     * Copies each finished file into Download/srsendd and removes the staged
-     * copy. Returns the published URIs, in order. A file that cannot be
-     * published stays staged and is tried again at the next start.
+     * Puts each finished file into Download/srsendd and removes it from
+     * staging: a move where [canMove], a copy through MediaStore otherwise or
+     * when a move fails. A file that cannot be published stays staged and is
+     * tried again at the next start.
      */
-    fun publish(context: Context, files: List<File> = pending(context)): List<Uri> {
+    fun publish(context: Context, files: List<File> = pending(context)): List<Published> {
         val root = staging(context)
-        val out = ArrayList<Uri>()
+        val out = ArrayList<Published>()
+        val moved = ArrayList<Pair<String, File>>()
+        val direct = canMove(context)
         for (file in files) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime(file.name))
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/srsendd/" + relativeFolder(root, file),
-                )
-                if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.IS_PENDING, 1)
+            val folder = relativeFolder(root, file)
+            if (direct) {
+                try {
+                    val target = moveInto(file, File(downloads(), folder))
+                    moved += (folder + target.name) to target
+                    continue
+                } catch (e: Exception) {
+                    // Falls back to a copy below.
+                    lastMoveError = e.javaClass.simpleName + ": " + e.message
+                }
             }
-            val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: continue
-            try {
-                resolver.openOutputStream(uri)!!.use { output -> file.inputStream().use { it.copyTo(output) } }
-                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-                file.delete()
-                out += uri
-            } catch (_: Exception) {
-                resolver.delete(uri, null, null)
-            }
+            copyIn(context, file, folder)?.let { out += it }
         }
+        out += scan(context, moved)
         // Empty folders left behind in staging go too; the root stays.
         root.walkBottomUp().filter { it != root && it.isDirectory && it.list().isNullOrEmpty() }
             .forEach { it.delete() }
         return out
+    }
+
+    /** Tells MediaStore about moved files so other apps see them, and learns their URIs. */
+    private fun scan(context: Context, moved: List<Pair<String, File>>): List<Published> {
+        if (moved.isEmpty()) return emptyList()
+        val uris = java.util.concurrent.ConcurrentHashMap<String, Uri>()
+        val latch = java.util.concurrent.CountDownLatch(moved.size)
+        android.media.MediaScannerConnection.scanFile(context, moved.map { it.second.path }.toTypedArray(), null) { path, uri ->
+            if (uri != null) uris[path] = uri
+            latch.countDown()
+        }
+        latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
+        return moved.map { (name, file) -> Published(name, uris[file.path]) }
+    }
+
+    private fun copyIn(context: Context, file: File, folder: String): Published? {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime(file.name))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/srsendd/" + folder)
+            if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        return try {
+            resolver.openOutputStream(uri)!!.use { output -> file.inputStream().use { it.copyTo(output) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            file.delete()
+            // MediaStore renames a name that is taken ("a (1).txt"): report the name it kept.
+            val kept = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: file.name
+            Published(folder + kept, uri)
+        } catch (_: Exception) {
+            resolver.delete(uri, null, null)
+            null
+        }
     }
 
     fun mime(name: String): String {

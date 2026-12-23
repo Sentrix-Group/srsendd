@@ -16,7 +16,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /** One file the app will offer. [size] below zero marks an empty folder. */
-class Item(val path: String, val size: Long, val mtime: Long, val opener: () -> Int)
+class Item(val path: String, val size: Long, val mtime: Long, val temp: File? = null, val opener: () -> Int)
 
 /** What the person picked: a file, or a whole folder. */
 class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
@@ -24,10 +24,50 @@ class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
     val files: Int get() = items.count { it.size >= 0 }
 }
 
+/** What the transfers call into: the library in the app, a fake in the unit tests. */
+interface Engine {
+    fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?): Long
+
+    fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String): Long
+
+    fun answer(handle: Long, accept: Boolean)
+
+    fun stop(handle: Long)
+}
+
+object NativeEngine : Engine {
+    override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?) =
+        Native.startSend(listener, opener, paths, sizes, mtimes, text)
+
+    override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String) =
+        Native.startReceive(listener, ticket, out, data)
+
+    override fun answer(handle: Long, accept: Boolean) = Native.answer(handle, accept)
+
+    override fun stop(handle: Long) = Native.stop(handle)
+}
+
+/** Files that could not be read when something was collected, and what was readable. */
+class Unreadable(val names: List<String>, val readable: List<Pick>, val thenSend: Boolean)
+
 /** The transfer the app shows, and what leads to it. The engine itself can run several. */
 object Transfers {
     private val reader = Executors.newSingleThreadExecutor { Thread(it, "srsendd-picks") }
     private val main = Handler(Looper.getMainLooper())
+
+    internal var engine: Engine = NativeEngine
+    internal var onMain: (() -> Unit) -> Unit = { main.post(it) }
+    internal var onWorker: (() -> Unit) -> Unit = { reader.execute(it) }
+
+    /** Where copies of files of unknown size are kept; set at start. */
+    internal var sendRoot: File? = null
+
+    /** Something was shared or started while a transfer was running: the screen says so once. */
+    var busy by mutableStateOf(false)
+
+    /** Set when files could not be read; the screen asks what to do. */
+    var unreadable by mutableStateOf<Unreadable?>(null)
+        private set
 
     var current by mutableStateOf<Session?>(null)
         private set
@@ -49,7 +89,29 @@ object Transfers {
     /** Remembers the application context: a transfer can outlive the screen. */
     fun init(context: Context) {
         app = context.applicationContext
+        val root = File(context.cacheDir, "send")
+        sendRoot = root
+        // Nothing holds a copy when the app has just started: clear what a killed run left.
+        onWorker { root.deleteRecursively() }
     }
+
+    /** The files of the offer on its way, so their copies are kept. */
+    private var currentItems: List<Item> = emptyList()
+
+    /** Deletes copies in [sendRoot] that nothing holds any more. Never while files are being read. */
+    internal fun sweep() {
+        val root = sendRoot ?: return
+        if (reading) return
+        val held = HashSet<File>()
+        fun add(items: List<Item>) = items.forEach { item -> item.temp?.let { held += it } }
+        picks.forEach { add(it.items) }
+        unreadable?.readable?.forEach { add(it.items) }
+        last?.first?.forEach { add(it.items) }
+        add(currentItems)
+        root.listFiles()?.forEach { if (it !in held) it.deleteRecursively() }
+    }
+
+    private fun active(s: Session) = s.phase != Phase.Done && s.phase != Phase.Failed
 
     /** Dials the last ticket again: the core resumes what is already there. */
     fun retryReceive(context: Context): Boolean {
@@ -62,14 +124,15 @@ object Transfers {
     private fun publishAsync(session: Session) {
         val context = app ?: return
         session.publishing = true
-        reader.execute {
-            val uris = try {
+        onWorker {
+            val done = try {
                 Storage.publish(context)
             } catch (_: Exception) {
                 emptyList()
             }
-            main.post {
-                session.published = uris
+            onMain {
+                session.publishedNames = done.map { it.name }
+                session.published = done.mapNotNull { it.uri }
                 session.publishing = false
             }
         }
@@ -103,13 +166,14 @@ object Transfers {
         val ok = uris.filter { allowed(context, it) }
         if (ok.isEmpty()) return
         reading = true
-        reader.execute {
-            val added = ok.mapNotNull { uri -> fileItem(context, uri, null)?.let { Pick(it.path, false, listOf(it)) } }
-            main.post {
-                reading = false
-                if (added.isNotEmpty()) picks = picks + added
-                if (thenSend && added.isNotEmpty()) sendPicks()
+        onWorker {
+            val added = ArrayList<Pick>()
+            val bad = ArrayList<String>()
+            for (uri in ok) when (val r = fileItem(context, uri, null)) {
+                is Read.Ok -> added += Pick(r.item.path, false, listOf(r.item))
+                is Read.Bad -> bad += r.name
             }
+            onMain { collected(added, bad, thenSend) }
         }
     }
 
@@ -117,45 +181,85 @@ object Transfers {
     fun addTree(context: Context, tree: Uri, thenSend: Boolean = false) {
         if (!allowed(context, tree)) return
         reading = true
-        reader.execute {
+        onWorker {
             val root = DocumentFile.fromTreeUri(context, tree)
             val items = ArrayList<Item>()
-            if (root != null) walk(context, root, root.name ?: "folder", items)
+            val bad = ArrayList<String>()
+            if (root != null) walk(context, root, root.name ?: "folder", items, bad)
             val pick = if (items.isEmpty()) null else Pick(root?.name ?: "folder", true, items)
-            main.post {
-                reading = false
-                if (pick != null) picks = picks + pick
-                if (thenSend && pick != null) sendPicks()
-            }
+            onMain { collected(listOfNotNull(pick), bad, thenSend) }
         }
+    }
+
+    /** What reading produced, back on the main thread. */
+    internal fun collected(added: List<Pick>, bad: List<String>, thenSend: Boolean) {
+        reading = false
+        if (bad.isNotEmpty()) {
+            // Nothing is added or offered until the person has seen which files are left out.
+            unreadable = Unreadable(bad, added, thenSend)
+        } else {
+            take(added, thenSend)
+        }
+        sweep()
+    }
+
+    /** A share goes out on its own; a pick joins the list on the check screen. */
+    private fun take(added: List<Pick>, thenSend: Boolean) {
+        if (added.isEmpty()) return
+        if (thenSend) offer(added) else picks = picks + added
+    }
+
+    /** The person chose to go on with what could be read. */
+    fun continueUnreadable() {
+        val u = unreadable ?: return
+        unreadable = null
+        take(u.readable, u.thenSend)
+        sweep()
+    }
+
+    /** The person chose to drop the whole batch. */
+    fun dismissUnreadable() {
+        unreadable = null
+        sweep()
     }
 
     fun remove(index: Int) {
         picks = picks.filterIndexed { i, _ -> i != index }
+        sweep()
     }
 
     fun clearPicks() {
         picks = emptyList()
+        sweep()
     }
 
-    private fun walk(context: Context, dir: DocumentFile, path: String, out: MutableList<Item>) {
+    private fun walk(context: Context, dir: DocumentFile, path: String, out: MutableList<Item>, bad: MutableList<String>) {
         val children = dir.listFiles()
         if (children.isEmpty()) {
-            out += Item(path, -1, 0) { -1 }
+            out += Item(path, -1, 0, null) { -1 }
             return
         }
         for (child in children) {
             val name = child.name ?: continue
             if (child.isDirectory) {
-                walk(context, child, "$path/$name", out)
+                walk(context, child, "$path/$name", out, bad)
             } else {
-                out += fileItem(context, child.uri, "$path/$name") ?: continue
+                when (val r = fileItem(context, child.uri, "$path/$name")) {
+                    is Read.Ok -> out += r.item
+                    is Read.Bad -> bad += r.name
+                }
             }
         }
     }
 
+    private sealed interface Read {
+        class Ok(val item: Item) : Read
+
+        class Bad(val name: String) : Read
+    }
+
     /** One file. A file of unknown size is copied to the cache first. */
-    private fun fileItem(context: Context, uri: Uri, path: String?): Item? {
+    private fun fileItem(context: Context, uri: Uri, path: String?): Read {
         var name: String? = null
         var size = -1L
         var mtime = 0L
@@ -171,7 +275,7 @@ object Transfers {
                 }
             }
         } catch (_: Exception) {
-            return null
+            return Read.Bad(path ?: uri.lastPathSegment ?: "file")
         }
         val shown = path ?: name ?: uri.lastPathSegment ?: "file"
         if (size < 0) {
@@ -179,30 +283,36 @@ object Transfers {
             // size before it offers, so copy it here.
             val dir = File(context.cacheDir, "send/${UUID.randomUUID()}").apply { mkdirs() }
             val copy = File(dir, "f")
-            if (Storage.free(context.cacheDir) < 64L shl 20) return null
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    copy.outputStream().use { input.copyTo(it) }
-                } ?: return null
-            } catch (_: Exception) {
-                copy.delete()
-                return null
+            if (Storage.free(context.cacheDir) < 64L shl 20) {
+                dir.deleteRecursively()
+                return Read.Bad(shown)
             }
-            return Item(shown, copy.length(), mtime) {
+            try {
+                val stream = context.contentResolver.openInputStream(uri)
+                if (stream == null) {
+                    dir.deleteRecursively()
+                    return Read.Bad(shown)
+                }
+                stream.use { input -> copy.outputStream().use { input.copyTo(it) } }
+            } catch (_: Exception) {
+                dir.deleteRecursively()
+                return Read.Bad(shown)
+            }
+            return Read.Ok(Item(shown, copy.length(), mtime, dir) {
                 try {
                     ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
                 } catch (_: Exception) {
                     -1
                 }
-            }
+            })
         }
-        return Item(shown, size, mtime) {
+        return Read.Ok(Item(shown, size, mtime) {
             try {
                 context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: -1
             } catch (_: Exception) {
                 -1
             }
-        }
+        })
     }
 
     // ---- Sending ---------------------------------------------------------
@@ -211,37 +321,49 @@ object Transfers {
     fun sendPicks() {
         val list = picks
         if (list.isEmpty()) return
-        last = list to null
-        start(Session(sending = true), list, null)
-        picks = emptyList()
+        if (offer(list)) picks = emptyList()
+    }
+
+    /** Offers exactly [list], whatever else is picked. False when a transfer is running. */
+    private fun offer(list: List<Pick>): Boolean {
+        val ok = start(Session(sending = true), list, null)
+        if (ok) last = list to null
+        sweep()
+        return ok
     }
 
     fun sendText(text: String): Session? {
         if (text.isEmpty()) return null
         val session = Session(sending = true)
+        if (!start(session, emptyList(), text)) return null
         last = emptyList<Pick>() to text
-        start(session, emptyList(), text)
         return session
     }
 
     /** "Kirim lagi": the same offer again, with a new ticket. */
     fun sendAgain() {
         val (list, text) = last ?: return
-        clear()
-        if (text != null) sendText(text) else {
-            picks = list
-            sendPicks()
-        }
+        drop()
+        if (text != null) sendText(text) else offer(list)
     }
 
-    private fun start(session: Session, list: List<Pick>, text: String?) {
+    /** Starts [session]; refuses, and says so, while another transfer is running. */
+    private fun start(session: Session, list: List<Pick>, text: String?): Boolean {
+        val old = current
+        if (old != null && active(old)) {
+            busy = true
+            return false
+        }
+        busy = false
+        old?.let { engine.stop(it.handle) }
         val items = list.flatMap { it.items }
         val opener = object : Native.Opener {
             override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
+        currentItems = items
         current = session
         app?.let { TransferService.start(it) }
-        session.handle = Native.startSend(
+        session.handle = engine.startSend(
             session,
             opener,
             Array(items.size) { items[it].path },
@@ -254,6 +376,7 @@ object Transfers {
             session.failure = Native.FAILURE
             session.phase = Phase.Failed
         }
+        return true
     }
 
     // ---- Receiving -------------------------------------------------------
@@ -266,17 +389,23 @@ object Transfers {
             return false
         }
         badLink = false
-        lastTicket = ticket
         app = context.applicationContext
+        return beginReceive(ticket, Storage.staging(context).path, Storage.data(context).path)
+    }
+
+    internal fun beginReceive(ticket: String, out: String, data: String): Boolean {
+        val old = current
+        if (old != null && active(old)) {
+            busy = true
+            return false
+        }
+        busy = false
+        old?.let { engine.stop(it.handle) }
+        lastTicket = ticket
         val session = Session(sending = false)
         session.onDone = { publishAsync(session) }
         current = session
-        session.handle = Native.startReceive(
-            session,
-            ticket,
-            Storage.staging(context).path,
-            Storage.data(context).path,
-        )
+        session.handle = engine.startReceive(session, ticket, out, data)
         if (session.handle == 0L) {
             session.message = "could not start"
             session.failure = Native.FAILURE
@@ -291,11 +420,12 @@ object Transfers {
         if (accept) {
             val need = session.offer?.bytes ?: 0
             val free = Storage.free(Storage.staging(context))
-            if (Storage.needed(need) > free) {
+            val room = Storage.neededFor(need, Storage.canMove(context))
+            if (room > free) {
                 session.declinedHere = true
-                session.neededBytes = Storage.needed(need)
+                session.neededBytes = room
                 session.freeBytes = free
-                Native.answer(session.handle, false)
+                engine.answer(session.handle, false)
                 return
             }
         } else {
@@ -305,15 +435,24 @@ object Transfers {
             app = context.applicationContext
             TransferService.start(context.applicationContext)
         }
-        Native.answer(session.handle, accept)
+        engine.answer(session.handle, accept)
     }
 
     fun stop() {
-        current?.let { Native.stop(it.handle) }
+        current?.let { engine.stop(it.handle) }
     }
 
+    /** Ends the screen of a transfer and forgets what "Kirim lagi" would send. */
     fun clear() {
-        current?.let { Native.stop(it.handle) }
+        drop()
+        last = null
+        sweep()
+    }
+
+    /** Stops and forgets the session but keeps what "Kirim lagi" needs. */
+    private fun drop() {
+        current?.let { engine.stop(it.handle) }
         current = null
+        currentItems = emptyList()
     }
 }

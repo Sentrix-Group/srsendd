@@ -126,6 +126,22 @@ private fun AppRoot(incoming: String) {
     var prefill by rememberSaveable { mutableStateOf("") }
     val session = Transfers.current
 
+    // A share or a ticket that arrived while a transfer runs does not replace it; say so once.
+    if (Transfers.busy) {
+        LaunchedEffect(Unit) {
+            Toast.makeText(context, R.string.busy_toast, Toast.LENGTH_LONG).show()
+            Transfers.busy = false
+        }
+    }
+    Transfers.unreadable?.let {
+        UnreadableDialog(
+            names = it.names,
+            canGo = it.readable.isNotEmpty(),
+            onGo = { Transfers.continueUnreadable() },
+            onDrop = { Transfers.dismissUnreadable() },
+        )
+    }
+
     LaunchedEffect(incoming) {
         if (incoming.isNotEmpty()) {
             prefill = incoming
