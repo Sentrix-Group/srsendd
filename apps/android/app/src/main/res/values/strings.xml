@@ -86,8 +86,12 @@
 
     <!-- Done -->
     <string name="done_bar">Done</string>
-    <string name="done_received">Received intact</string>
-    <string name="done_received_text">Checked, the content is identical.</string>
+    <plurals name="done_received">
+        <item quantity="one">File received</item>
+        <item quantity="other">Files received</item>
+    </plurals>
+    <string name="done_text_received">Text received</string>
+    <string name="done_received_text">Complete and undamaged.</string>
     <string name="done_sent">Sent</string>
     <string name="done_sent_text">The receiver saved everything.</string>
     <string name="fact_contents">Contents</string>

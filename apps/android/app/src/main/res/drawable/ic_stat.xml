@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The pixel logo as a one colour mask, on a square canvas so it is not stretched. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="11"
-    android:viewportHeight="8">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M0 3h2v2H0zM2 3h2v2H2zM4 3h2v2H4zM8 3h2v2H8zM4 1h2v2H4zM6 3h2v2H6zM4 5h2v2H4z" />
+    android:viewportWidth="12"
+    android:viewportHeight="12">
+    <group android:translateX="1" android:translateY="2">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M0 3h2v2H0zM2 3h2v2H2zM4 3h2v2H4zM8 3h2v2H8zM4 1h2v2H4zM6 3h2v2H6zM4 5h2v2H4z" />
+    </group>
 </vector>

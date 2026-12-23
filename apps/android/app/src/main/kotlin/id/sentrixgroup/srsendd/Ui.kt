@@ -1,6 +1,13 @@
 package id.sentrixgroup.srsendd
 
 import android.provider.Settings
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.content.ContextCompat
+import android.graphics.Bitmap
+import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -11,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,7 +44,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -138,6 +145,12 @@ fun H1(text: String, modifier: Modifier = Modifier, size: TextUnit = 27.sp) {
     )
 }
 
+/**
+ * A sprite drawn crisp: its vector is rasterised at a whole number of device
+ * pixels per sprite pixel and drawn without filtering, so no seams show between
+ * blocks at any screen density. [stretch] fills the box with the nearest whole
+ * scale (for the dither strip, which spans the width).
+ */
 @Composable
 fun Sprite(
     @DrawableRes id: Int,
@@ -145,13 +158,43 @@ fun Sprite(
     height: Dp,
     modifier: Modifier = Modifier,
     description: String? = null,
+    stretch: Boolean = false,
 ) {
-    Image(
-        painterResource(id),
-        contentDescription = description,
-        modifier = modifier.size(width, height),
-        contentScale = ContentScale.FillBounds,
-    )
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.size(width, height), contentAlignment = Alignment.Center) {
+        val wPx = constraints.maxWidth
+        val hPx = constraints.maxHeight
+        val bitmap = remember(id, wPx, hPx, stretch) { crisp(context, id, wPx, hPx, stretch) }
+        if (bitmap != null) {
+            val mod = if (stretch) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier.size(with(density) { bitmap.width.toDp() }, with(density) { bitmap.height.toDp() })
+            }
+            Image(
+                bitmap.asImageBitmap(),
+                contentDescription = description,
+                modifier = mod,
+                contentScale = ContentScale.FillBounds,
+                filterQuality = FilterQuality.None,
+            )
+        }
+    }
+}
+
+/** The sprite at k device pixels per sprite pixel; the drawables are one dp per sprite pixel. */
+internal fun crisp(context: Context, @DrawableRes id: Int, wPx: Int, hPx: Int, stretch: Boolean): Bitmap? {
+    val drawable = ContextCompat.getDrawable(context, id)?.mutate() ?: return null
+    val unit = context.resources.displayMetrics.density
+    val w = (drawable.intrinsicWidth / unit).roundToInt().coerceAtLeast(1)
+    val h = (drawable.intrinsicHeight / unit).roundToInt().coerceAtLeast(1)
+    val k = if (stretch) (wPx.toFloat() / w).roundToInt() else minOf(wPx / w, hPx / h)
+    val scale = k.coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(w * scale, h * scale, Bitmap.Config.ARGB_8888)
+    drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+    drawable.draw(android.graphics.Canvas(bitmap))
+    return bitmap
 }
 
 /** Pixel icons: rows of "X" and ".", the grids of the design. */
@@ -168,17 +211,24 @@ object Icons {
     val camera = listOf("............", "...XXXXXX...", "..XX....XX..", "XXXXXXXXXXXX", "X..........X", "X...XXXX...X", "X..X....X..X", "X..X....X..X", "X...XXXX...X", "X..........X", "XXXXXXXXXXXX")
 }
 
+/**
+ * Draws the grid with a whole number of device pixels per block, centred, so
+ * blocks touch exactly and no seam shows at any density.
+ */
 @Composable
 fun PixelIcon(rows: List<String>, color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) {
     Canvas(modifier.size(size)) {
-        val cell = this.size.width / 12f
+        val grid = maxOf(12, rows.maxOfOrNull { it.length } ?: 0, rows.size)
+        val cell = maxOf(1, (this.size.width / grid).toInt())
+        val left = ((this.size.width - cell * grid) / 2f).toInt().toFloat()
+        val top = ((this.size.height - cell * grid) / 2f).toInt().toFloat()
         for ((y, row) in rows.withIndex()) {
             var x = 0
             while (x < row.length) {
                 if (row[x] == 'X') {
                     var end = x
                     while (end < row.length && row[end] == 'X') end++
-                    drawRect(color, Offset(x * cell, y * cell), Size((end - x) * cell, cell))
+                    drawRect(color, Offset(left + x * cell, top + y * cell), Size(((end - x) * cell).toFloat(), cell.toFloat()))
                     x = end
                 } else {
                     x++
@@ -265,7 +315,7 @@ fun Blocks(percent: Int, height: Dp, modifier: Modifier = Modifier, label: Strin
 @Composable
 fun Panel(modifier: Modifier = Modifier, dither: Boolean = true, content: @Composable () -> Unit) {
     Column(modifier.fillMaxWidth().border(1.dp, Colors.Gray).background(Colors.Panel)) {
-        if (dither) Sprite(R.drawable.sprite_dither, 360.dp, 14.dp, Modifier.fillMaxWidth())
+        if (dither) Sprite(R.drawable.sprite_dither, 360.dp, 14.dp, Modifier.fillMaxWidth(), stretch = true)
         content()
     }
 }

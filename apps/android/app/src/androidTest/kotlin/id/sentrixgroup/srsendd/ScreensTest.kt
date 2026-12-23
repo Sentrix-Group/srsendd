@@ -90,6 +90,7 @@ class ScreensTest {
         shot("done-received") {
             DoneScreen(
                 true,
+                3,
                 listOf("Contents" to "3 files", "Size" to "14.2 MB", "Location" to Storage.SHOWN_FOLDER),
                 null,
                 true,
@@ -98,7 +99,8 @@ class ScreensTest {
                 {},
             )
         }
-        shot("done-sent") { DoneScreen(false, listOf("Contents" to "3 files", "Size" to "14.2 MB", "Via" to "WiFi"), null, false, {}, {}, {}) }
+        shot("done-text") { DoneScreen(true, 0, listOf("Contents" to "1 text", "Size" to "21 B", "Location" to Storage.SHOWN_FOLDER), "a text from the phone", false, {}, {}, {}) }
+        shot("done-sent") { DoneScreen(false, 3, listOf("Contents" to "3 files", "Size" to "14.2 MB", "Via" to "WiFi"), null, false, {}, {}, {}) }
         problem(Problem.Expired, "expired")
         problem(Problem.Full, "full")
         problem(Problem.Declined, "declined")

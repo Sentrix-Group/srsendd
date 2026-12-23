@@ -124,7 +124,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
         val now = route ?: return
         if (now != routeLogged) {
             routeLogged = now
-            log += Entry.Route(now)
+            // One line for the way: when it changes (relay first, then direct) it is rewritten, not added.
+            val at = log.indexOfLast { it is Entry.Route }
+            if (at >= 0) log[at] = Entry.Route(now) else log += Entry.Route(now)
         }
     }
 

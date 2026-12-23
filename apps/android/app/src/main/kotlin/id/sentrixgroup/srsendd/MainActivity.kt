@@ -267,6 +267,7 @@ private fun AppRoot(incoming: String) {
                 }
                 DoneScreen(
                     received = received,
+                    count = session.files.toInt(),
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
