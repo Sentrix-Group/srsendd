@@ -4,7 +4,7 @@ members = ["crates/*", "web/site-gen", "web/site-wasm", "xtask"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
 license = "MIT"
@@ -12,8 +12,8 @@ repository = "https://github.com/Sentrix-Group/srsendd"
 
 # Every dependency version lives here. Add one only when code uses it.
 [workspace.dependencies]
-srsendd-proto = { path = "crates/srsendd-proto", version = "0.0.0" }
-srsendd-core = { path = "crates/srsendd-core", version = "0.0.0" }
+srsendd-proto = { path = "crates/srsendd-proto", version = "0.1.0" }
+srsendd-core = { path = "crates/srsendd-core", version = "0.1.0" }
 blake3 = { version = "=1.8.9", default-features = false }
 reliakit-codec = { version = "=1.3.0", default-features = false, features = ["alloc"] }
 reliakit-derive = "=1.1.1"
