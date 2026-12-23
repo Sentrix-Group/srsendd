@@ -27,3 +27,18 @@ Debug builds only. There is no signing key in this repository.
 `./gradlew connectedDebugAndroidTest` runs on a device or emulator. The interop
 tests need a Linux `srsendd` binary on the other side; `scripts/interop.sh`
 starts it and runs them in both directions.
+
+## The logo
+
+The arrow is drawn once, as `LOGO` in `web/site-gen/src/art.rs`. The header
+sprite, the status bar icon, the adaptive launcher icon (foreground and
+monochrome layer) and the SVGs in `assets/brand/` are written from it. After a
+change to `LOGO`, from the repository root:
+
+```sh
+cargo run -p site-gen -- brand
+```
+
+and commit the result. `cargo test -p site-gen` fails when a committed file
+differs from what the generator writes, and CI runs it.
+

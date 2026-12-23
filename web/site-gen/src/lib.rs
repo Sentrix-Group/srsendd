@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod art;
+pub mod brand;
 pub mod content;
 pub mod pixels;
 pub mod render;
