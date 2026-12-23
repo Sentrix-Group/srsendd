@@ -42,6 +42,11 @@ impl Palette {
         Self { enabled }
     }
 
+    /// Whether colour is on.
+    pub fn is_enabled(self) -> bool {
+        self.enabled
+    }
+
     fn sgr(self, code: &str, text: &str) -> String {
         if self.enabled {
             format!("\x1b[{code}m{text}\x1b[0m")

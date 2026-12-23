@@ -9,6 +9,7 @@ use srsendd_proto::name::escape;
 use crate::color::Palette;
 use crate::format::{Meter, clock, count, progress, shorten, size, status};
 use crate::json::{self, Value};
+use crate::qr;
 
 /// Top-level entries shown before the rest is only counted.
 const TOP_SHOWN: usize = 8;
@@ -41,6 +42,8 @@ pub struct Ui {
     /// The longest silence of the stall that is going on.
     stalled: Option<Duration>,
     text: Option<String>,
+    /// Draw the ticket as a QR code under it (a terminal, not --no-qr).
+    qr: bool,
 }
 
 fn path_word(path: Option<Path>) -> &'static str {
@@ -68,6 +71,7 @@ impl Ui {
             tty,
             width,
             path: None,
+            qr: false,
             started: None,
             ended: None,
             live: false,
@@ -116,6 +120,12 @@ impl Ui {
         }
     }
 
+    /// Turns the QR code under the ticket on or off. It is only ever drawn on
+    /// a terminal wide enough for it, and never with `--json`.
+    pub fn show_qr(&mut self, on: bool) {
+        self.qr = on;
+    }
+
     pub fn offer(&mut self, summary: &Summary, ticket: Option<&str>) {
         if self.json {
             let entries = summary
@@ -160,6 +170,18 @@ impl Ui {
             // Never wrapped or shortened: it is copied whole.
             self.out(ticket);
             self.out("");
+            // Too narrow a terminal would break the code into rows that cannot be scanned.
+            let fits = qr::columns(ticket).is_some_and(|n| n <= self.width);
+            if let (true, true, Some(lines)) = (
+                self.qr && self.tty,
+                fits,
+                qr::lines(ticket, self.palette.is_enabled()),
+            ) {
+                for line in lines {
+                    self.out(&line);
+                }
+                self.out("");
+            }
             let tip = self.palette.label("Tip: run srsendd recv <ticket> there");
             self.out("Waiting for a receiver.");
             self.out(&tip);
