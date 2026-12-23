@@ -82,6 +82,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: python3 apps/android/scripts/licenses.py check
+      # One version for every manifest, and a versionCode that always rises.
+      - run: python3 apps/android/scripts/version.py check
+      - run: python3 apps/android/scripts/version.py test
 
   msrv:
     runs-on: ubuntu-latest
