@@ -6,6 +6,7 @@ description = "Buka tautan srsendd atau tempel tiket untuk menerima file di brow
 skip = "Lewati ke isi"
 title = "srsendd: file langsung ke perangkat Anda."
 back = "Tentang srsendd"
+about = "Tentang"
 language = "English"
 tabs_label = "Mau apa"
 note = "Tidak ada yang disimpan sebelum Anda menerima. Terenkripsi dari ujung ke ujung; relay tidak menyimpan file."

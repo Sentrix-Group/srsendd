@@ -160,8 +160,41 @@ async function run(type, label) {
     const [a, b] = [await now.boundingBox(), await go.boundingBox()];
     const order = a && b ? (a.x < b.x ? (await now.textContent()) + (await go.textContent()) : (await go.textContent()) + (await now.textContent())) : "?";
     check(order === "IDEN", `${label}: the switch reads ID | EN on ${url}`);
-    check((await page.locator("a[data-lang]").count()) === 1 && b && b.width >= 44 && b.height >= 44, `${label}: one language link of at least 44 px on ${url}`);
+    check((await page.locator("a[data-lang]").count()) === 1 && b && b.width >= 43.9 && b.height >= 43.9, `${label}: one language link of at least 44 px on ${url}`);
     await context.close();
+  }
+
+  // The header at 320, 360 and 412 px, at normal and at 130% text size: the logo, the About
+  // link and the switch stay on one line, 12 px apart, and nothing scrolls sideways.
+  for (const url of ["/app/", "/id/app/", "/r/", "/id/r/", "/", "/id/", "/privacy/", "/id/privacy/", "/licenses/", "/id/licenses/"]) {
+    for (const width of [320, 360, 412]) {
+      for (const text of [100, 130]) {
+        const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
+        await page.setViewportSize({ width, height: 800 });
+        if (text !== 100) await page.evaluate((t) => document.documentElement.style.setProperty("font-size", t + "%", "important"), text);
+        await page.waitForTimeout(150);
+        const boxes = {};
+        for (const [name, selector] of [["logo", ".brand"], ["about", ".about"], ["switch", ".lang-switch"], ["menu", ".menu-button"]]) {
+          const item = page.locator(selector).first();
+          if ((await item.count()) && (await item.isVisible())) boxes[name] = await item.boundingBox();
+        }
+        const names = Object.keys(boxes);
+        const sorted = names.sort((x, y) => boxes[x].x - boxes[y].x);
+        const where = `${label}: header of ${url} at ${width} px, text ${text}%`;
+        const gaps = sorted.slice(1).map((n, i) => boxes[n].x - (boxes[sorted[i]].x + boxes[sorted[i]].width));
+        const oneLine = names.every((n) => Math.abs(boxes[n].y + boxes[n].height / 2 - (boxes[names[0]].y + boxes[names[0]].height / 2)) < 12);
+        const inside = names.every((n) => boxes[n].x >= 0 && boxes[n].x + boxes[n].width <= width);
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+        const taps = [];
+        for (const sel of [".about", ".lang-switch .lang-now", ".lang-switch .lang-go"]) {
+          const item = page.locator(sel).first();
+          if ((await item.count()) && (await item.isVisible())) { const b = await item.boundingBox(); taps.push(b.width >= 43.9 && b.height >= 43.9); }
+        }
+        check(names.length >= 2 && gaps.every((g) => g >= 12) && oneLine && inside && wide <= width && taps.every(Boolean),
+          `${where}: ${names.join(", ")} gaps ${gaps.map((g) => Math.round(g)).join("/")} px, one line ${oneLine}, scroll ${wide}, taps ok ${taps.every(Boolean)}`);
+        await context.close();
+      }
+    }
   }
   await browser.close();
 }

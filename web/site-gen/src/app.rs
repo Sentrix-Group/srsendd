@@ -143,7 +143,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <header class="top">
 <a class="brand" href="{root}{dir}">{logo}srsendd</a>
 <nav aria-label="{back}">
-<a href="{root}{dir}">{back}</a>
+<a class="about" href="{root}{dir}" aria-label="{back}">{about}</a>
 {switch}
 </nav>
 </header>
@@ -177,6 +177,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         dir = lang.dir(),
         logo = art::logo().svg_inline(r#"aria-hidden="true""#),
         back = esc(&p.back),
+        about = esc(&p.about),
         switch = crate::render::lang_switch(lang, &other_link),
         h1 = esc(&p.title),
         tabs_label = esc(&p.tabs_label),

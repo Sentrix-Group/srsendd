@@ -345,7 +345,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   .tile { width: 36px; height: 36px; }
   .tile svg { width: 18px; height: 18px; }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sx-space-3); padding-block: var(--sx-space-6); }
-  .number { font-size: calc(var(--sx-text-base) * 1.875); }
+  .number { font-size: calc(var(--sx-text-base) * 1.5); overflow-wrap: anywhere; }
   .stats .mute { margin-top: var(--sx-space-1); font-size: var(--sx-text-xs); line-height: 1.4; }
   .faq { margin-top: var(--sx-space-4); }
   .faq details { padding-block: var(--sx-space-3); }
