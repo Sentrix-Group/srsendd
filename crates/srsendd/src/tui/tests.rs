@@ -117,7 +117,11 @@ fn at(screen: Screen) -> App {
             ));
             a.direct = true;
         }
-        Screen::Problem => a.trouble = Some(Trouble::NotFound),
+        Screen::Problem => {
+            // Not found, a bad link, busy and released all happen to a receiver.
+            a.role = Role::Recv;
+            a.trouble = Some(Trouble::NotFound);
+        }
         Screen::Send | Screen::Recv => a.input = "/tmp/holiday.zip".into(),
         _ => {}
     }
@@ -404,6 +408,61 @@ fn problems_have_their_own_words() {
         let shown = text(&a, 80, 24);
         assert!(shown.contains(word), "{word}\n{shown}");
     }
+}
+
+#[test]
+fn a_problem_is_titled_by_who_has_it() {
+    let crumb = |a: &App| {
+        text(a, 80, 24)
+            .lines()
+            .nth(2)
+            .unwrap_or_default()
+            .replace('▀', "")
+            .trim()
+            .to_string()
+    };
+    for t in [
+        Trouble::NotFound,
+        Trouble::BadLink,
+        Trouble::Busy,
+        Trouble::Released,
+    ] {
+        let mut a = at(Screen::Problem);
+        a.trouble = Some(t);
+        assert_eq!(crumb(&a), "Receive");
+    }
+    let mut a = at(Screen::Problem);
+    a.role = Role::Send;
+    a.trouble = Some(Trouble::Declined);
+    assert_eq!(crumb(&a), "Send");
+}
+
+#[test]
+fn a_big_terminal_is_all_the_background_colour() {
+    let mut a = at(Screen::Home);
+    a.settings.color = true;
+    let t = draw(&a, 200, 60);
+    let buf = t.backend().buffer();
+    let ground = ratatui::style::Color::Rgb(0x0B, 0x0B, 0x0B);
+    for (x, y) in [
+        (0, 0),
+        (199, 0),
+        (0, 59),
+        (199, 59),
+        (3, 30),
+        (196, 30),
+        (100, 2),
+        (100, 57),
+    ] {
+        assert_eq!(buf[(x, y)].bg, ground, "cell {x},{y}");
+    }
+    // Without colour the terminal keeps its own background.
+    a.settings.color = false;
+    let t = draw(&a, 200, 60);
+    assert_eq!(
+        t.backend().buffer()[(0, 0)].bg,
+        ratatui::style::Color::Reset
+    );
 }
 
 /// Writes every screen as a file of cells, for the pictures in the pull request:

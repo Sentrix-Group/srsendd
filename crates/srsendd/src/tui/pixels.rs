@@ -377,6 +377,25 @@ impl Surface {
         );
     }
 
+    /// Paints a whole area in the background colour, so that what is round the
+    /// drawing is not the terminal's own colour. Nothing without colour.
+    pub fn ground(&self, buf: &mut Buffer, area: Rect) {
+        if !self.color {
+            return;
+        }
+        let back = match self.depth {
+            Depth::True => rgb(BG),
+            Depth::Indexed => indexed(BG),
+        };
+        for y in area.y..area.y.saturating_add(area.height) {
+            for x in area.x..area.x.saturating_add(area.width) {
+                buf[(x, y)]
+                    .set_char(' ')
+                    .set_style(Style::default().bg(back));
+            }
+        }
+    }
+
     /// Writes the surface into the frame buffer, cell by cell.
     pub fn flush(&self, buf: &mut Buffer, area: Rect) {
         if !self.color {

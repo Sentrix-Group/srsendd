@@ -96,6 +96,7 @@ pub fn render(app: &App, area: Rect, buf: &mut ratatui::buffer::Buffer, depth: D
         width: (w as u16).min(area.width),
         height: (h as u16).min(area.height),
     };
+    surface.ground(buf, area);
     surface.flush(buf, place);
 }
 
