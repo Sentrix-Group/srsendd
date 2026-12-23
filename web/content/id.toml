@@ -51,7 +51,7 @@ value = "1"
 text = "program, tidak perlu pasang yang lain"
 
 [[stats]]
-value = "MIT"
+value = "MIT / Apache"
 text = "lisensinya, semua kode bisa dibaca"
 
 [how]
@@ -147,7 +147,7 @@ a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler suda
 
 [[faq.items]]
 q = "Gratis?"
-a = "Ya. Berlisensi MIT, tanpa akun dan tanpa iklan."
+a = "Ya. Berlisensi MIT atau Apache-2.0, tanpa akun dan tanpa iklan."
 
 [[faq.items]]
 q = "File saya pergi ke mana?"
@@ -155,7 +155,7 @@ a = "Hanya ke perangkat tujuan. Kalau perlu relay, relay meneruskan data terenkr
 
 [cta]
 title = "Gratis, open source, dan terbuka."
-text = "Berlisensi MIT. Satu star membantu orang lain menemukannya."
+text = "Berlisensi MIT atau Apache-2.0. Satu star membantu orang lain menemukannya."
 button = "Beri star di GitHub"
 
 [footer]
@@ -167,7 +167,7 @@ github = "GitHub"
 built_with = "Dibangun dengan"
 built_and = "dan"
 reliakit_url = "https://reliakit.satyakwok.dev/id/"
-license = "Lisensi MIT"
+license = "Lisensi MIT atau Apache-2.0"
 theme = "Tema"
 system = "Ikuti sistem"
 light = "Terang"

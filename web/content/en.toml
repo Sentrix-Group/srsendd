@@ -51,7 +51,7 @@ value = "1"
 text = "binary, nothing else to install"
 
 [[stats]]
-value = "MIT"
+value = "MIT / Apache"
 text = "license, read every line"
 
 [how]
@@ -147,7 +147,7 @@ a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Inte
 
 [[faq.items]]
 q = "Is it free?"
-a = "Yes. MIT licensed, with no account and no ads."
+a = "Yes. Licensed MIT or Apache-2.0, with no account and no ads."
 
 [[faq.items]]
 q = "Where do my files go?"
@@ -155,7 +155,7 @@ a = "Only to the device you send to. When a relay is needed it forwards encrypte
 
 [cta]
 title = "Free, open source, built in the open."
-text = "MIT licensed. A star helps others find it."
+text = "Licensed MIT or Apache-2.0. A star helps others find it."
 button = "Star on GitHub"
 
 [footer]
@@ -167,7 +167,7 @@ github = "GitHub"
 built_with = "Built with"
 built_and = "and"
 reliakit_url = "https://reliakit.satyakwok.dev/"
-license = "MIT license"
+license = "MIT or Apache-2.0"
 theme = "Theme"
 system = "System"
 light = "Light"

@@ -122,7 +122,7 @@ fn only_allowed_external_urls() {
                 // The footer credits the two projects srsendd is built with.
                 "github.com/n0-computer/iroh",
                 "reliakit.satyakwok.dev",
-                "srsendd.sentrixgroup.id",
+                "srsendd.com",
                 // Named in the app pages' connect-src: the relays.
                 "relay-jkt.sentrixgroup.id",
                 "relay.sentrixgroup.id",
@@ -282,21 +282,21 @@ fn the_social_image_is_1200_by_630() {
 fn the_sitemap_lists_every_page_and_robots_points_to_it() {
     let sitemap = site_gen::sitemap();
     for page in [
-        "https://srsendd.sentrixgroup.id/",
-        "https://srsendd.sentrixgroup.id/id/",
-        "https://srsendd.sentrixgroup.id/privacy/",
-        "https://srsendd.sentrixgroup.id/id/privacy/",
-        "https://srsendd.sentrixgroup.id/app/",
-        "https://srsendd.sentrixgroup.id/id/app/",
-        "https://srsendd.sentrixgroup.id/licenses/",
-        "https://srsendd.sentrixgroup.id/id/licenses/",
+        "https://srsendd.com/",
+        "https://srsendd.com/id/",
+        "https://srsendd.com/privacy/",
+        "https://srsendd.com/id/privacy/",
+        "https://srsendd.com/app/",
+        "https://srsendd.com/id/app/",
+        "https://srsendd.com/licenses/",
+        "https://srsendd.com/id/licenses/",
     ] {
         assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
     }
     assert_eq!(sitemap.matches("<url>").count(), 8);
     assert!(sitemap.contains("hreflang=\"x-default\""));
     let robots = site_gen::robots();
-    assert!(robots.contains("Sitemap: https://srsendd.sentrixgroup.id/sitemap.xml"));
+    assert!(robots.contains("Sitemap: https://srsendd.com/sitemap.xml"));
     assert!(!robots.contains("Disallow"));
 }
 
