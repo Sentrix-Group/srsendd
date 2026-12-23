@@ -188,8 +188,10 @@ jobs:
           apksigner=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)
           got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           echo "certificate SHA-256: $got" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ -n "$EXPECTED" ] && [ "$got" != "$EXPECTED" ]; then
-            echo "::error::the APK is signed with another key than the one in the repository variable SRSENDD_CERT_SHA256"
+          # keytool writes the fingerprint with colons in capitals, apksigner without
+          # colons in small letters: the script compares them the same way.
+          if [ -n "$EXPECTED" ] && ! apps/android/scripts/cert-matches.sh "$got" "$EXPECTED"; then
+            echo "::error::the APK is signed with another key than the one in the repository variable SRSENDD_CERT_SHA256 (or the variable is not a SHA-256 fingerprint)"
             exit 1
           fi
           [ -n "$EXPECTED" ] || echo "::warning::no SRSENDD_CERT_SHA256 variable is set, so the certificate was not compared with anything"

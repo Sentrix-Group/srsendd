@@ -6,6 +6,7 @@ description = "Open a srsendd link or paste a ticket to receive files in your br
 skip = "Skip to the content"
 title = "srsendd: files straight to your device."
 back = "About srsendd"
+about = "About"
 language = "Bahasa Indonesia"
 tabs_label = "What to do"
 note = "Nothing is saved until you accept. Encrypted end to end; the relay stores no files."

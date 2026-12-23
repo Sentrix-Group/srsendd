@@ -13,7 +13,11 @@ can ever be installed over the old app again. So it is made on your own computer
 backed up, and given to GitHub only as encrypted secrets of a protected
 environment. Nobody else, and no tool, ever needs to see the file.
 
-1. Make the key. You choose the two passwords; keep them in your password manager.
+1. Make the key. You choose one password and keep it in your password manager. A keystore
+   made by `keytool` today is of type PKCS12 (whatever the file is called), which has one
+   password for the store and the key: `keytool` asks for it twice and never asks for a
+   key password, and if you pass a different `-keypass` it warns "Different store and key
+   passwords not supported for PKCS12 KeyStores" and ignores it.
 
    ```
    keytool -genkeypair -v -keystore srsendd-release.jks -alias srsendd \
@@ -37,13 +41,15 @@ environment. Nobody else, and no tool, ever needs to see the file.
    | Name | Value |
    |---|---|
    | `SRSENDD_KEYSTORE` | the file as one line of text: `base64 -w0 srsendd-release.jks` (on macOS `base64 -i srsendd-release.jks`) |
-   | `SRSENDD_KEYSTORE_PASSWORD` | the keystore password |
+   | `SRSENDD_KEYSTORE_PASSWORD` | the password |
    | `SRSENDD_KEY_ALIAS` | `srsendd` |
-   | `SRSENDD_KEY_PASSWORD` | the key password |
+   | `SRSENDD_KEY_PASSWORD` | the same password again (the workflow asks for it as a separate secret) |
 
 6. Add one **variable** (not a secret), in the repository or the environment:
    `SRSENDD_CERT_SHA256` = the fingerprint from step 3, as printed (with colons).
-   The workflow stops if the APK it signed has another certificate. Without it the
+   The workflow compares it with the APK's certificate ignoring colons, spaces and
+   capitals (`apksigner` prints it without colons, in small letters), and it has to be 64
+   hex digits. The workflow stops if the APK it signed has another certificate. Without it the
    workflow only warns.
 7. Delete the base64 text from anywhere you pasted it. Keep the `.jks` only in the
    backups.
