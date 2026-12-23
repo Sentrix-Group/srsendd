@@ -163,8 +163,8 @@ private fun Modifier.drawDashedTop(): Modifier = this.drawBehind {
 class Line(val label: String, val value: String, val color: Color)
 
 @Composable
-private fun LogPanel(lines: List<Line>, minHeight: androidx.compose.ui.unit.Dp = 156.dp, modifier: Modifier = Modifier) {
-    Panel(modifier) {
+private fun LogPanel(lines: List<Line>, minHeight: androidx.compose.ui.unit.Dp = 156.dp, modifier: Modifier = Modifier, dither: Boolean = true) {
+    Panel(modifier, dither = dither) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = minHeight)) {
             for (line in lines) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -235,6 +235,8 @@ fun LostScreen(percent: Int, attempt: Int, onBack: () -> Unit, onNow: () -> Unit
             LogPanel(
                 listOf(Line(stringResource(R.string.reconnecting, attempt), "", Colors.Text)),
                 minHeight = 0.dp,
+                // The design draws this one as a plain box.
+                dither = false,
             )
         }
     }
