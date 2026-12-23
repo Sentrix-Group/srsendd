@@ -51,6 +51,11 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
+                    android:host="srsendd.com"
+                    android:pathPrefix="/r" />
+                <!-- Links made before the move still open the app. -->
+                <data
+                    android:scheme="https"
                     android:host="srsendd.sentrixgroup.id"
                     android:pathPrefix="/r" />
             </intent-filter>

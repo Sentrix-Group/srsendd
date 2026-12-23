@@ -22,7 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -88,6 +90,8 @@ private sealed interface View {
 
     data object Moving : View
 
+    data object Contacting : View
+
     data object Lost : View
 
     data object Done : View
@@ -98,9 +102,9 @@ private sealed interface View {
 }
 
 private fun viewOf(s: Session): View = when (s.phase) {
-    Phase.Starting -> if (s.sending) View.Waiting else View.Moving
+    Phase.Starting -> if (s.sending) View.Waiting else View.Contacting
+    Phase.Connected -> if (s.sending) View.Moving else View.Contacting
     Phase.Waiting -> View.Waiting
-    Phase.Connected -> View.Moving
     Phase.Offered -> View.Offer
     Phase.Running -> if (s.reconnecting > 0) View.Lost else View.Moving
     Phase.Done -> View.Done
@@ -287,20 +291,55 @@ private fun AppRoot(incoming: String) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
             )
-            View.Lost -> LostScreen(
-                percent = session.percent,
-                attempt = session.reconnecting,
+            View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
-                onNow = { Native.networkChanged() },
+                onCancel = { asking = true },
             )
+            View.Lost -> {
+                var taps by remember { mutableIntStateOf(0) }
+                val kind = Link.lost(attempt = session.reconnecting)
+                LostScreen(
+                    percent = session.percent,
+                    attempt = session.reconnecting,
+                    kind = kind,
+                    taps = taps,
+                    onBack = { asking = true },
+                    onAction = {
+                        taps++
+                        if (kind == Lost.NoNetwork) {
+                            // Nothing the engine can do: the phone's own settings can.
+                            try {
+                                context.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        } else {
+                            Native.networkChanged()
+                        }
+                    },
+                )
+            }
             View.Done -> {
                 val received = !session.sending
                 val location = if (received) Storage.SHOWN_FOLDER else null
                 val facts = buildList {
                     add(stringResource(R.string.fact_contents) to whatText(session.files, session.receivedText != null || session.offer?.text == true))
                     add(stringResource(R.string.fact_size) to Format.bytes(session.bytes))
+                    session.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
+                    val took = session.tookMillis()
+                    if (took > 0) {
+                        val (h, m, s) = Format.parts(took)
+                        add(
+                            stringResource(R.string.fact_time) to when {
+                                h > 0 -> stringResource(R.string.time_taken_hours, h, m)
+                                m > 0 -> stringResource(R.string.time_taken_minutes, m, s)
+                                else -> stringResource(R.string.time_taken_seconds, s)
+                            },
+                        )
+                        val average = Format.average(session.bytes, took)
+                        if (average > 0) add(stringResource(R.string.fact_average) to stringResource(R.string.speed, Format.bytes(average)))
+                    }
                     if (location != null) add(stringResource(R.string.fact_location) to location)
-                    else session.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
                 }
                 DoneScreen(
                     received = received,
@@ -460,6 +499,10 @@ private fun AppRoot(incoming: String) {
                 onPrivacy = { openLink(context, privacyUrl(context)) },
                 onLicenses = { page = Page.Licenses },
                 onTab = ::goTab,
+                onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
+                onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
+                onProblem = { openLink(context, "https://github.com/Sentrix-Group/srsendd/issues") },
+                onMadeBy = { openLink(context, "https://sentrixgroup.id") },
             )
         }
         Page.Licenses -> {
@@ -610,18 +653,15 @@ private fun versionText(context: Context): String {
     } catch (_: Exception) {
         "?"
     }
-    val core = try {
-        Native.version()
-    } catch (_: Throwable) {
-        null
-    }
-    return if (core.isNullOrEmpty()) name else "$name ($core)"
+    // One version: the app and the engine inside it are built from the same one.
+    return name
 }
 
-private fun privacyUrl(context: Context): String {
-    val id = context.resources.configuration.locales[0].language == "in" || context.resources.configuration.locales[0].language == "id"
-    return "https://srsendd.sentrixgroup.id/" + (if (id) "id/" else "") + "privacy/"
-}
+private fun isIndonesian(context: Context): Boolean =
+    context.resources.configuration.locales[0].language.let { it == "in" || it == "id" }
+
+private fun privacyUrl(context: Context): String =
+    "https://srsendd.com/" + (if (isIndonesian(context)) "id/" else "") + "privacy/"
 
 private fun openLink(context: Context, url: String) {
     try {

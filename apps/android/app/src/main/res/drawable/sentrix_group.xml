@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Sentrix Group symbol (web/static/brand/sentrix-group-dark.svg), for the dark app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="23dp"
+    android:height="22dp"
+    android:viewportWidth="363"
+    android:viewportHeight="347">
+    <group android:translateX="-181.58" android:translateY="-188.42" android:scaleX="0.58" android:scaleY="0.58">
+        <path android:fillColor="#D4B483" android:pathData="M356 487 L647 652 V774 L356 611 Z" />
+        <group android:rotation="180" android:pivotX="626" android:pivotY="624">
+            <path android:fillColor="#D4B483" android:pathData="M356 487 L647 652 V774 L356 611 Z" />
+        </group>
+        <path android:fillColor="#F5F5F5" android:pathData="M356 487 L566 325 H939 L822 452 H604 L472 551 Z" />
+        <group android:rotation="180" android:pivotX="626" android:pivotY="624">
+            <path android:fillColor="#F5F5F5" android:pathData="M356 487 L566 325 H939 L822 452 H604 L472 551 Z" />
+        </group>
+    </group>
+</vector>
