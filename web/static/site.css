@@ -277,6 +277,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .footer-inner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sx-space-3) var(--sx-space-6); padding-block: var(--sx-space-6); }
 .footer a, .bright { color: #f5f5f5; }
 .footer .group { display: flex; }
+.footer .built a { text-decoration: underline; text-underline-offset: 3px; }
 .switch { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid #333336; border-radius: var(--sx-radius-pill); }
 .switch button { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--sx-radius-pill); background: transparent; color: #8e8e93; cursor: pointer; }
 .switch button[aria-pressed="true"] { background: #333336; color: #f5f5f5; }
