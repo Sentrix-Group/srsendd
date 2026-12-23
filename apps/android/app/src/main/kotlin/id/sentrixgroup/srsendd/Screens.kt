@@ -92,7 +92,7 @@ fun RootHeader(title: String? = null, onHistory: (() -> Unit)? = null) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Sprite(R.drawable.sprite_logo, 33.dp, 24.dp)
+        Sprite(R.drawable.sprite_logo, 25.dp, 25.dp)
         T(title ?: stringResource(R.string.app_name), Modifier.weight(1f).semantics { heading() }, size = 20.sp, weight = FontWeight.ExtraBold)
         if (onHistory != null) {
             val label = stringResource(R.string.history_open)

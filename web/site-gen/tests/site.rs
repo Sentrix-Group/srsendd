@@ -397,3 +397,24 @@ fn the_app_script_never_sends_the_ticket_anywhere() {
     let used = script.find("connect(fromLink)").unwrap();
     assert!(removed < used);
 }
+
+#[test]
+fn the_logo_files_match_the_logo_in_art_rs() {
+    // The Android drawables and the brand SVGs are written from LOGO. If this
+    // fails, run `cargo run -p site-gen -- brand` and commit the result.
+    let root = web_dir().join("..");
+    let logo = art::LOGO;
+    assert_eq!(logo.len(), 9);
+    assert!(
+        logo.iter()
+            .all(|&(x, y, _)| (0..5).contains(&x) && (0..5).contains(&y))
+    );
+    for (path, expected) in site_gen::brand::files() {
+        let actual = fs::read_to_string(root.join(&path))
+            .unwrap_or_else(|_| panic!("{path} is missing: run `cargo run -p site-gen -- brand`"));
+        assert_eq!(
+            actual, expected,
+            "{path} differs from LOGO: run `cargo run -p site-gen -- brand`"
+        );
+    }
+}

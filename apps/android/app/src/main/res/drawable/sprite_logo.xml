@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Written by `site-gen brand` from LOGO in web/site-gen/src/art.rs. Do not edit. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="11dp"
-    android:height="8dp"
-    android:viewportWidth="11"
-    android:viewportHeight="8">
-    <path android:fillColor="#a88a5c" android:pathData="M0 3h2v2H0z" />
-    <path android:fillColor="#d4b483" android:pathData="M2 3h2v2H2zM4 3h2v2H4zM8 3h2v2H8z" />
-    <path android:fillColor="#e8d6b8" android:pathData="M4 1h2v2H4zM6 3h2v2H6z" />
-    <path android:fillColor="#806136" android:pathData="M4 5h2v2H4z" />
+    android:width="5dp"
+    android:height="5dp"
+    android:viewportWidth="5"
+    android:viewportHeight="5">
+    <path android:fillColor="#8f7448" android:pathData="M0 2h1v1h-1zM2 4h1v1h-1z" />
+    <path android:fillColor="#d4b483" android:pathData="M3 1h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM4 2h1v1h-1zM3 3h1v1h-1z" />
+    <path android:fillColor="#ecdcc0" android:pathData="M2 0h1v1h-1zM3 2h1v1h-1z" />
 </vector>
