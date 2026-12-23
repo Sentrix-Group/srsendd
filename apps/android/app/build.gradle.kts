@@ -37,14 +37,29 @@ android {
         }
     }
 
+    // The release key is never in this repository. The release workflow (and the
+    // update test, with a throwaway key) gives the file and its passwords through
+    // the environment; with no environment there is simply no release signing, and
+    // an unsigned release APK is what comes out.
+    val keystore = System.getenv("SRSENDD_KEYSTORE")
+    if (!keystore.isNullOrEmpty()) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("SRSENDD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SRSENDD_KEY_ALIAS")
+                keyPassword = System.getenv("SRSENDD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
         }
         release {
-            // No signing key lives in this repository. A release is signed
-            // elsewhere, by whoever publishes it.
             isMinifyEnabled = false
+            if (!keystore.isNullOrEmpty()) signingConfig = signingConfigs.getByName("release")
         }
     }
 
