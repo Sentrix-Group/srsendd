@@ -1,0 +1,497 @@
+//! The screens in a test terminal of every size the design covers, and the
+//! keys and pastes that move between them.
+
+use std::time::Duration;
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::style::Color;
+use srsendd_core::{Done, Summary, TopEntry};
+
+use super::pixels::Depth;
+use super::render;
+use super::settings::Settings;
+use super::state::{App, Role, Screen, Trouble};
+
+const SIZES: [(u16, u16); 3] = [(40, 20), (80, 24), (120, 40)];
+const TICKET: &str = "srs2endpointaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn app(color: bool) -> App {
+    let mut a = App::new(
+        Settings {
+            dir: "/home/me/Downloads".into(),
+            same_network: false,
+            color,
+        },
+        !color,
+    );
+    a.calm = true;
+    a.config = None;
+    a
+}
+
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+fn draw(a: &App, w: u16, h: u16) -> Terminal<TestBackend> {
+    let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+    t.draw(|f| render(a, f.area(), f.buffer_mut(), Depth::True))
+        .unwrap();
+    t
+}
+
+/// The text of the screen, one string per row.
+fn rows(t: &Terminal<TestBackend>) -> Vec<String> {
+    let buf = t.backend().buffer();
+    (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+fn text(a: &App, w: u16, h: u16) -> String {
+    rows(&draw(a, w, h)).join("\n")
+}
+
+fn summary() -> Summary {
+    Summary {
+        files: 14,
+        bytes: 68_400_000,
+        text: false,
+        top: vec![
+            TopEntry {
+                name: "holiday.zip".into(),
+                folder: false,
+                files: 1,
+                bytes: 60_000_000,
+            },
+            TopEntry {
+                name: "notes".into(),
+                folder: true,
+                files: 12,
+                bytes: 8_400_000,
+            },
+            TopEntry {
+                name: "readme.txt".into(),
+                folder: false,
+                files: 1,
+                bytes: 2_100,
+            },
+        ],
+        listing: Vec::new(),
+    }
+}
+
+fn at(screen: Screen) -> App {
+    let mut a = app(true);
+    a.summary = summary();
+    a.total = a.summary.bytes;
+    a.names = vec!["holiday.zip".into()];
+    match screen {
+        Screen::Link => {
+            a.role = Role::Send;
+            a.ticket = Some(TICKET.into());
+        }
+        Screen::Move => {
+            a.role = Role::Send;
+            a.accepted = true;
+            a.direct = true;
+            a.done = a.total / 2;
+            a.speed = 23_000_000.0;
+        }
+        Screen::Done => {
+            a.role = Role::Recv;
+            a.saved = "/home/me/Downloads".into();
+            a.finished = Some((
+                Done {
+                    files: 14,
+                    bytes: a.total,
+                    moved: a.total,
+                },
+                Duration::from_secs(3),
+            ));
+            a.direct = true;
+        }
+        Screen::Problem => a.trouble = Some(Trouble::NotFound),
+        Screen::Send | Screen::Recv => a.input = "/tmp/holiday.zip".into(),
+        _ => {}
+    }
+    a.screen = screen;
+    a
+}
+
+const ALL: [Screen; 10] = [
+    Screen::Home,
+    Screen::Send,
+    Screen::Link,
+    Screen::Recv,
+    Screen::Contact,
+    Screen::Offer,
+    Screen::Move,
+    Screen::Done,
+    Screen::Problem,
+    Screen::Settings,
+];
+
+#[test]
+fn every_screen_draws_at_every_size_with_and_without_colour() {
+    for screen in ALL {
+        for (w, h) in SIZES {
+            for color in [true, false] {
+                let mut a = at(screen);
+                a.settings.color = color;
+                let shown = text(&a, w, h);
+                assert!(
+                    shown.contains("srsendd") || screen == Screen::Home,
+                    "{screen:?} {w}x{h}\n{shown}"
+                );
+                // The key bar is under a rule, and the next screens' keys are named in it.
+                let bar = rows(&draw(&a, w, h))
+                    .into_iter()
+                    .rev()
+                    .find(|r| !r.trim().is_empty())
+                    .unwrap();
+                assert!(
+                    bar.contains("Esc")
+                        || bar.contains("quit")
+                        || bar.contains("Enter")
+                        || bar.contains("Y "),
+                    "{screen:?} {w}x{h}: no keys\n{shown}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_terminal_that_is_too_small_is_asked_to_grow() {
+    let shown = text(&at(Screen::Home), 30, 10);
+    assert!(shown.contains("Enlarge the window"), "{shown}");
+}
+
+#[test]
+fn the_home_screen_says_what_it_does() {
+    let shown = text(&at(Screen::Home), 80, 24);
+    for word in ["Send", "Receive", "Settings", "choose", "open", "quit"] {
+        assert!(shown.contains(word), "{word}\n{shown}");
+    }
+    assert!(text(&at(Screen::Home), 40, 20).contains("Files straight to any device"));
+}
+
+#[test]
+fn the_whole_link_is_on_the_send_screen_in_every_size() {
+    for (w, h) in SIZES {
+        let a = at(Screen::Link);
+        let link = a.link().unwrap();
+        let shown = rows(&draw(&a, w, h));
+        // The link is wrapped over rows; put the rows back together.
+        let joined: String = shown
+            .iter()
+            .map(|r| r.replace('▀', "").trim().to_string())
+            .collect::<Vec<_>>()
+            .join("");
+        let pos = joined.find("https://srsendd.com/r/#");
+        assert!(pos.is_some(), "{w}x{h}\n{}", shown.join("\n"));
+        // The ticket of this test is 244 characters: the whole link is on every size, also 40x20.
+        assert!(joined.contains(&link), "{w}x{h}\n{}", shown.join("\n"));
+    }
+}
+
+#[test]
+fn the_qr_code_is_drawn_only_where_it_fits_and_it_scans() {
+    use rqrr::PreparedImage;
+    // 80x24 and 40x20 are too small for a real ticket's code.
+    assert!(text(&at(Screen::Link), 80, 24).contains("Enlarge the window for a QR code."));
+    let a = at(Screen::Link);
+    let link = a.link().unwrap();
+    let side = crate::qr::columns(&link).unwrap() as u16;
+    let (w, h) = (side + 50, side / 2 + 8);
+    let t = draw(&a, w, h);
+    let shown = rows(&t).join("\n");
+    assert!(shown.contains("Scan the code"), "{shown}");
+    // Read the picture back from the cells: upper and lower half of each cell are pixels.
+    let buf = t.backend().buffer();
+    let lum = |c: Color| match c {
+        Color::Rgb(r, g, b) => u32::from(r) + u32::from(g) + u32::from(b) > 3 * 128,
+        _ => false,
+    };
+    let (mut px, mut width, mut height) = (Vec::new(), usize::from(w), usize::from(h) * 2);
+    px.resize(width * height, 255u8);
+    for y in 0..h {
+        for x in 0..w {
+            let cell = &buf[(x, y)];
+            if cell.symbol() == "▀" {
+                px[(usize::from(y) * 2) * width + usize::from(x)] =
+                    if lum(cell.fg) { 255 } else { 0 };
+                px[(usize::from(y) * 2 + 1) * width + usize::from(x)] =
+                    if lum(cell.bg) { 255 } else { 0 };
+            }
+        }
+    }
+    // A scanner wants one pixel per module at least; scale each pixel to 3x3.
+    let k = 3;
+    let mut big = vec![255u8; width * k * height * k];
+    for y in 0..height * k {
+        for x in 0..width * k {
+            big[y * width * k + x] = px[(y / k) * width + x / k];
+        }
+    }
+    width *= k;
+    height *= k;
+    let mut img = PreparedImage::prepare_from_greyscale(width, height, |x, y| big[y * width + x]);
+    let grids = img.detect_grids();
+    assert_eq!(grids.len(), 1, "one code on the screen");
+    let (_, content) = grids[0].decode().unwrap();
+    assert_eq!(content, link);
+}
+
+#[test]
+fn names_and_text_from_the_other_side_cannot_act_on_the_terminal() {
+    let mut a = at(Screen::Offer);
+    a.summary.top[0].name = "evil\x1b[2J\x1b]0;x\x07\r\nname".into();
+    a.summary.listing = vec![("a\u{202e}b\x1b[31m".into(), 5)];
+    let t = draw(&a, 80, 24);
+    for row in rows(&t) {
+        assert!(!row.chars().any(|c| c.is_control()), "{row:?}");
+    }
+    let mut a = at(Screen::Done);
+    a.received_text = Some("hello\x1b[2J\x07".into());
+    for row in rows(&draw(&a, 80, 24)) {
+        assert!(!row.chars().any(|c| c.is_control()), "{row:?}");
+    }
+}
+
+#[test]
+fn with_colour_off_the_screen_has_no_colours_at_all() {
+    for screen in ALL {
+        let mut a = at(screen);
+        a.settings.color = false;
+        let t = draw(&a, 80, 24);
+        let buf = t.backend().buffer();
+        for y in 0..24 {
+            for x in 0..80 {
+                let c = &buf[(x, y)];
+                assert!(
+                    c.fg == Color::Reset && c.bg == Color::Reset,
+                    "{screen:?} {x},{y} {:?}",
+                    c
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn indexed_colours_are_used_when_the_terminal_has_no_truecolor() {
+    let a = at(Screen::Home);
+    let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    t.draw(|f| render(&a, f.area(), f.buffer_mut(), Depth::Indexed))
+        .unwrap();
+    let buf = t.backend().buffer();
+    assert!(
+        buf.content
+            .iter()
+            .all(|c| !matches!(c.fg, Color::Rgb(..)) && !matches!(c.bg, Color::Rgb(..)))
+    );
+}
+
+#[test]
+fn keys_walk_through_the_home_screen_and_the_settings() {
+    let mut a = app(true);
+    a.on_key(key(KeyCode::Down));
+    assert_eq!(a.sel, 1);
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.screen, Screen::Recv);
+    a.on_key(key(KeyCode::Esc));
+    assert_eq!(a.screen, Screen::Home);
+    a.on_key(key(KeyCode::Char('3')));
+    assert_eq!(a.screen, Screen::Settings);
+    a.on_key(key(KeyCode::Down));
+    a.on_key(key(KeyCode::Enter));
+    assert!(a.settings.same_network);
+    a.on_key(key(KeyCode::Esc));
+    a.on_key(key(KeyCode::Char('q')));
+    assert!(a.quit);
+}
+
+#[test]
+fn a_release_event_does_nothing_and_ctrl_c_leaves_from_the_home_screen() {
+    let mut a = app(true);
+    let mut release = key(KeyCode::Char('q'));
+    release.kind = KeyEventKind::Release;
+    a.on_key(release);
+    assert!(!a.quit);
+    a.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(a.quit);
+}
+
+#[test]
+fn a_paste_goes_into_the_field_as_one_line() {
+    let mut a = app(true);
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.screen, Screen::Send);
+    a.on_paste("\"/tmp/a b.txt\" /tmp/c.txt\r\n");
+    assert_eq!(a.input, "\"/tmp/a b.txt\" /tmp/c.txt");
+    a.on_key(key(KeyCode::Tab));
+    assert!(a.text_mode && a.input.is_empty());
+}
+
+#[test]
+fn a_file_that_does_not_exist_is_said_so_and_nothing_starts() {
+    let mut a = app(true);
+    a.on_key(key(KeyCode::Enter));
+    a.on_paste("/no/such/file-xyz.bin");
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.screen, Screen::Send);
+    assert!(a.notice.as_deref().is_some_and(|n| n.contains("Not found")));
+    assert!(a.start.is_none());
+}
+
+#[test]
+fn offers_are_answered_and_asking_to_stop_needs_a_yes() {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut a = app(true);
+    a.on_event(srsendd_core::Event::Offer {
+        summary: summary(),
+        reply: tx,
+    });
+    assert_eq!(a.screen, Screen::Offer);
+    a.on_key(key(KeyCode::Char('n')));
+    assert_eq!(a.screen, Screen::Home);
+    assert_eq!(rx.blocking_recv(), Ok(false));
+    // On the move screen Esc asks first.
+    let mut a = at(Screen::Move);
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.ask_stop);
+    assert!(text(&a, 80, 24).contains("Stop this transfer?"));
+    a.on_key(key(KeyCode::Char('n')));
+    assert!(!a.ask_stop && a.screen == Screen::Move);
+}
+
+#[test]
+fn lost_connection_and_relay_routes_are_shown() {
+    let mut a = at(Screen::Move);
+    a.lost = true;
+    assert!(text(&a, 80, 24).contains("Connection lost. Trying again"));
+    let mut a = at(Screen::Move);
+    a.direct = false;
+    a.via_relay = true;
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("Through a relay") && shown.contains("The relay cannot read files"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn problems_have_their_own_words() {
+    for (t, word) in [
+        (Trouble::NotFound, "Device not found"),
+        (Trouble::BadLink, "not complete"),
+        (Trouble::Busy, "sending to another device"),
+        (Trouble::Released, "gave it to someone else"),
+        (Trouble::Declined, "declined"),
+        (Trouble::Damaged, "did not check out"),
+        (Trouble::Failed("boom".into()), "boom"),
+    ] {
+        let mut a = at(Screen::Problem);
+        a.trouble = Some(t);
+        let shown = text(&a, 80, 24);
+        assert!(shown.contains(word), "{word}\n{shown}");
+    }
+}
+
+/// Writes every screen as a file of cells, for the pictures in the pull request:
+/// `SRSENDD_TUI_DUMP=dir cargo test -p srsendd dump_screens -- --ignored`.
+#[test]
+#[ignore]
+fn dump_screens() {
+    let Some(dir) = std::env::var_os("SRSENDD_TUI_DUMP") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let link = at(Screen::Link).link().unwrap();
+    let side = crate::qr::columns(&link).unwrap() as u16;
+    let mut sizes = SIZES.to_vec();
+    sizes.push((side + 50, side / 2 + 8));
+    for screen in ALL {
+        for &(w, h) in &sizes {
+            for color in [true, false] {
+                let mut a = at(screen);
+                a.settings.color = color;
+                a.calm = true;
+                if screen == Screen::Move && w == 80 {
+                    a.via_relay = true;
+                    a.direct = false;
+                }
+                let t = draw(&a, w, h);
+                let buf = t.backend().buffer();
+                let mut out = format!("{w} {h}\n");
+                for y in 0..h {
+                    for x in 0..w {
+                        let c = &buf[(x, y)];
+                        let col = |c: Color| match c {
+                            Color::Rgb(r, g, b) => format!("{r:02x}{g:02x}{b:02x}"),
+                            _ => "-".to_string(),
+                        };
+                        let bold = c.modifier.contains(ratatui::style::Modifier::BOLD) as u8;
+                        let rev = c.modifier.contains(ratatui::style::Modifier::REVERSED) as u8;
+                        out.push_str(&format!(
+                            "{}\t{}\t{}\t{bold}{rev}\n",
+                            c.symbol().replace('\n', " "),
+                            col(c.fg),
+                            col(c.bg)
+                        ));
+                    }
+                }
+                std::fs::write(
+                    dir.join(format!(
+                        "{screen:?}-{w}x{h}-{}.cells",
+                        if color { "color" } else { "plain" }
+                    )),
+                    out,
+                )
+                .unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn wide_characters_keep_the_columns_in_place() {
+    let mut a = at(Screen::Offer);
+    a.summary.top[0].name = "日本語のファイル.txt".into();
+    let shown = rows(&draw(&a, 80, 24));
+    let line = shown
+        .iter()
+        .find(|r| r.replace(' ', "").contains("日本語"))
+        .unwrap_or_else(|| panic!("the name\n{}", shown.join("\n")));
+    // The size on the right of the same row is still at its column (56 is the right edge).
+    // Skipped cells show as spaces in the test terminal, so only the end is compared.
+    let at = line.chars().position(|c| c == '6').unwrap();
+    assert_eq!(
+        &line.chars().skip(at).take(7).collect::<String>(),
+        "60.0 MB",
+        "{line}"
+    );
+}
+
+#[test]
+fn a_sender_that_was_tried_by_another_device_can_free_the_transfer() {
+    let mut a = at(Screen::Link);
+    assert!(!text(&a, 80, 24).contains("Another device tried"));
+    a.on_event(srsendd_core::Event::OtherDeviceTried);
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("Another device tried") && shown.contains("free it"),
+        "{shown}"
+    );
+    let small = text(&a, 40, 20);
+    assert!(small.contains("Another device tried"), "{small}");
+}
