@@ -10,8 +10,11 @@ class TransfersTest {
     @Test
     fun aTicketIsTakenFromALinkOrBare() {
         assertEquals(ticket, Transfers.ticketIn(ticket))
+        assertEquals(ticket, Transfers.ticketIn("https://srsendd.com/r/#$ticket"))
+        assertEquals(ticket, Transfers.ticketIn("  https://srsendd.com/r/#$ticket \n"))
+        // Links made before the move to srsendd.com still carry the same ticket.
         assertEquals(ticket, Transfers.ticketIn("https://srsendd.sentrixgroup.id/r/#$ticket"))
-        assertEquals(ticket, Transfers.ticketIn("  https://srsendd.sentrixgroup.id/r/#$ticket \n"))
+        assertEquals("https://srsendd.com/r/#$ticket", Transfers.link(ticket))
     }
 
     @Test
