@@ -1,6 +1,6 @@
 [meta]
 title = "srsendd: send files straight to another device"
-description = "P2P file transfer on the same network, with no internet, or across cities. No cloud, no account. Not released yet."
+description = "P2P file transfer on the same network, with no internet, or across cities. No cloud, no account."
 
 [nav]
 label = "Main"
@@ -18,7 +18,7 @@ menu = "Menu"
 title_before = "Send files"
 title_after = "straight to another device."
 lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a ticket you paste."
-soon = "soon"
+soon = "v0.1.0"
 app = "Open the web app"
 note = "Nothing to install. Works on phones and computers."
 how = "How it works"
@@ -105,15 +105,21 @@ doc = "deploy/relay/README.md"
 
 [cli]
 title = "Or do it from a terminal."
-lead = "One binary for Linux, macOS, Windows and Android in Termux. No scp, no SSH keys, no upload to a drive and back."
+lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1; on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
 tabs_label = "Install method"
 cargo = "Cargo"
 download = "Download"
 termux = "Termux"
-download_platforms = "# Windows, macOS, Linux"
-download_from = "# download from GitHub Releases"
+download_platforms = "# Linux, update by running it again"
+download_from = "$ curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh\n# Windows, in PowerShell\n$ irm https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.ps1 | iex"
 termux_comment = "# Android, in Termux"
-note = "Not released yet. Shown as it will work."
+note = "Every file on the release page has its checksum in SHA256SUMS."
+dl_label = "Download 0.1.0"
+dl_windows = "Windows (.zip)"
+dl_linux = "Linux (.tar.gz)"
+dl_linux_arm = "Linux arm64 (.tar.gz)"
+dl_android = "Android (.apk)"
+dl_all = "All files and checksums"
 terminal_label = "Example session"
 sender = "# sender"
 receiver = "# receiver, on another network"
@@ -127,19 +133,19 @@ label = "Tested"
 text = "Between a server and a phone: a direct connection and one through a relay, with resume after Ctrl+C."
 
 [[status.cards]]
-label = "Works, not released"
-text = "The web app, which you can open now. The command line tool and the Android app: send and receive files, folders and text, and resume. Our own relays are running, in Singapore and Jakarta. The command line and the app have no release yet, so no install command works."
+label = "Released: 0.1.0"
+text = "The web app, which you can open now, the command line tool for Linux, Windows and Android in Termux, and the Android app: send and receive files, folders and text, and resume. Our own relays are running, in Singapore and Jakarta. macOS comes in 0.1.1."
 
 [[status.cards]]
 label = "Planned"
-text = "Short codes in English and Indonesian, a Windows, macOS and Linux app, then iOS."
+text = "The command line tool for macOS (0.1.1), short codes in English and Indonesian, a Windows, macOS and Linux app, then iOS."
 
 [faq]
 title = "Questions"
 
 [[faq.items]]
 q = "Can I use it today?"
-a = "In the browser, yes: the web app is open now. The command line tool and the Android app are not released yet. Star or watch the repo on GitHub to hear when the first build is out."
+a = "Yes. Open the web app in a browser, or download the command line tool or the Android app from the releases page. macOS comes in 0.1.1; on a Mac, use the web app."
 
 [[faq.items]]
 q = "Does it need internet?"

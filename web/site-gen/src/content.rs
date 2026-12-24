@@ -65,6 +65,7 @@ tables! {
         title: String, lead: String, tabs_label: String, cargo: String, download: String,
         termux: String, download_platforms: String, download_from: String, termux_comment: String,
         note: String, terminal_label: String, sender: String, receiver: String,
+        dl_label: String, dl_windows: String, dl_linux: String, dl_linux_arm: String, dl_android: String, dl_all: String,
     }
     Status { title: String, lead: String, cards: Vec<StatusCard> }
     StatusCard { label: String, text: String }

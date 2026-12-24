@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First release.
 
+There is no macOS program in 0.1.0: the builds need a macOS runner and GitHub has had none free (actions/runner#4833). It comes in 0.1.1. On a Mac, use the web app. `install.sh` says this on a Mac instead of failing to download.
+
 ### Changed
 
 - The full screen paints the whole terminal in its background colour, also in a big window, and a problem on the receiving side is titled "Receive".

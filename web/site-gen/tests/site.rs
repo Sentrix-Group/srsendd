@@ -762,3 +762,53 @@ fn every_internal_link_and_source_of_every_page_reaches_a_file_that_exists() {
     }
     assert!(checked > 200, "only {checked} references were looked at");
 }
+
+/// The landing page offers the files of the latest release, in both languages, and no
+/// text still says that nothing is released.
+#[test]
+fn the_landing_page_has_the_download_buttons_and_no_text_says_not_released() {
+    let latest = "https://github.com/Sentrix-Group/srsendd/releases/latest";
+    for l in Lang::ALL {
+        let html = page(l, &load(l).unwrap());
+        for file in [
+            "srsendd-x86_64-pc-windows-msvc.zip",
+            "srsendd-x86_64-unknown-linux-musl.tar.gz",
+            "srsendd-aarch64-unknown-linux-musl.tar.gz",
+        ] {
+            let link = format!(r#"href="{latest}/download/{file}" rel="noopener""#);
+            assert!(html.contains(&link), "{}: no link to {file}", l.code());
+        }
+        // The app's file name carries the version, so its button goes to the release page.
+        assert!(
+            html.contains(&format!(
+                r#"class="cta cta-line" href="{latest}" rel="noopener""#
+            )),
+            "{}: no link to the release page",
+            l.code()
+        );
+        assert!(
+            html.contains(&format!("{latest}/download/install.sh")),
+            "{}",
+            l.code()
+        );
+        assert!(
+            html.contains(&format!("{latest}/download/install.ps1")),
+            "{}",
+            l.code()
+        );
+        // No claim that there is no release, and no install command that does not exist.
+        for stale in [
+            "Not released",
+            "not released",
+            "no release yet",
+            "Belum dirilis",
+            "belum dirilis",
+            "cargo install srsendd<",
+            "cargo install srsendd\n",
+        ] {
+            assert!(!html.contains(stale), "{}: still says {stale:?}", l.code());
+        }
+        // Mac users are sent to the web app.
+        assert!(html.contains("macOS"), "{}", l.code());
+    }
+}

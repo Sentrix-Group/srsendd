@@ -1,6 +1,6 @@
 [meta]
 title = "srsendd: kirim file langsung ke perangkat lain"
-description = "Transfer file P2P di jaringan yang sama, tanpa internet, atau antarkota. Tanpa cloud, tanpa akun. Belum dirilis."
+description = "Transfer file P2P di jaringan yang sama, tanpa internet, atau antarkota. Tanpa cloud, tanpa akun."
 
 [nav]
 label = "Utama"
@@ -18,7 +18,7 @@ menu = "Menu"
 title_before = "Kirim file"
 title_after = "langsung ke perangkat lain."
 lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan tiket yang ditempel."
-soon = "segera"
+soon = "v0.1.0"
 app = "Buka aplikasi web"
 note = "Tanpa pasang. Jalan di HP dan laptop."
 how = "Cara kerja"
@@ -105,15 +105,21 @@ doc = "deploy/relay/README.md"
 
 [cli]
 title = "Bisa juga lewat terminal."
-lead = "Satu program untuk Linux, macOS, Windows, dan Android lewat Termux. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
+lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
 tabs_label = "Cara pasang"
 cargo = "Cargo"
 download = "Unduh"
 termux = "Termux"
-download_platforms = "# Windows, macOS, Linux"
-download_from = "# unduh dari GitHub Releases"
+download_platforms = "# Linux, perbarui dengan menjalankannya lagi"
+download_from = "$ curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh\n# Windows, di PowerShell\n$ irm https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.ps1 | iex"
 termux_comment = "# Android, di Termux"
-note = "Belum dirilis. Ini gambaran cara kerjanya nanti."
+note = "Setiap file di halaman rilis punya checksum di SHA256SUMS."
+dl_label = "Unduh 0.1.0"
+dl_windows = "Windows (.zip)"
+dl_linux = "Linux (.tar.gz)"
+dl_linux_arm = "Linux arm64 (.tar.gz)"
+dl_android = "Android (.apk)"
+dl_all = "Semua file dan checksum"
 terminal_label = "Contoh pemakaian"
 sender = "# pengirim"
 receiver = "# penerima, di jaringan lain"
@@ -127,19 +133,19 @@ label = "Sudah diuji"
 text = "Antara server dan ponsel: koneksi langsung maupun lewat relay, dan bisa dilanjutkan setelah Ctrl+C."
 
 [[status.cards]]
-label = "Sudah jalan, belum dirilis"
-text = "Aplikasi web, yang bisa Anda buka sekarang. Alat command line dan aplikasi Android: kirim dan terima file, folder, dan teks, serta bisa dilanjutkan. Relay kami sendiri sudah berjalan, di Singapura dan Jakarta. Alat command line dan aplikasinya belum dirilis, jadi belum ada perintah instal yang bisa dipakai."
+label = "Sudah dirilis: 0.1.0"
+text = "Aplikasi web, yang bisa Anda buka sekarang, alat command line untuk Linux, Windows, dan Android lewat Termux, dan aplikasi Android: kirim dan terima file, folder, dan teks, serta bisa dilanjutkan. Relay kami sendiri sudah berjalan, di Singapura dan Jakarta. macOS menyusul di 0.1.1."
 
 [[status.cards]]
 label = "Rencana"
-text = "Kode pendek dalam bahasa Inggris dan Indonesia, aplikasi Windows, macOS, dan Linux, lalu iOS."
+text = "Program baris perintah untuk macOS (0.1.1), kode pendek dalam bahasa Inggris dan Indonesia, aplikasi Windows, macOS, dan Linux, lalu iOS."
 
 [faq]
 title = "Pertanyaan"
 
 [[faq.items]]
 q = "Sudah bisa dipakai?"
-a = "Di browser, bisa: aplikasi web sudah terbuka. Alat command line dan aplikasi Android belum dirilis. Beri star atau watch repo di GitHub supaya tahu kapan versi pertama keluar."
+a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplikasi Android dari halaman rilis. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web."
 
 [[faq.items]]
 q = "Perlu internet?"
