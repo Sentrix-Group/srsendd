@@ -239,7 +239,24 @@ class InteropTest {
         val ticket = File(shared, "srsendd-ticket").readText().trim()
         compose.onNodeWithTag("tab-receive").performClick()
         compose.onNodeWithTag("ticket-input").performTextInput(ticket)
+        // Typing opens the keyboard, which moves the page while it slides in. A tap
+        // is made at the place the button was when the test looked, so it waits
+        // until the button has stopped moving, as a person would.
+        stopsMoving("receive")
         compose.onNodeWithTag("receive").performClick()
+    }
+
+    /** Waits until the node has been in the same place for three looks, 100 ms apart. */
+    private fun stopsMoving(tag: String) {
+        var last: androidx.compose.ui.geometry.Rect? = null
+        var same = 0
+        compose.waitUntil(10_000) {
+            val now = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            same = if (now == last) same + 1 else 0
+            last = now
+            Thread.sleep(100)
+            same >= 3
+        }
     }
 
     private fun staged(): List<File> = Storage.pending(context)
