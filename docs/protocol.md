@@ -111,7 +111,11 @@ transfer, or be shown what is offered, while the first one is still there.
 - A `Hello` that arrives while the transfer is held, with another token or none,
   is answered with the sender's `Hello` and then `Cancel` with reason 3 (busy),
   before the `Offer`. The device learns nothing about what is offered. A second
-  token that accepts after both saw the offer gets reason 3 too.
+  token that accepts after both saw the offer gets reason 3 too. That `Cancel`
+  arrives on the control stream after the receiver's `Accept`, so a receiver keeps
+  reading that stream (and does not close its side) until the transfer ends: it
+  ends with busy, or released, at once, whether it waits for the data stream or is
+  already reading data. Anything else the sender writes there is a failure.
 - The holder coming back with the same token, from a new identity, takes over:
   the older connection of that token is closed. This is how a receiver that was
   killed before its first checkpoint, or that lost its network, resumes.
