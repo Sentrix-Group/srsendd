@@ -23,4 +23,25 @@ expect "empty expected value is no match" 2 "$plain" ""
 expect "half a fingerprint is no match" 2 "$plain" "${colons:0:40}"
 expect "not hex is no match" 2 "$plain" "zz${plain:2}"
 expect "empty APK value is no match" 2 "" "$colons"
+
+# Reading the digest out of apksigner's output, in the writing of the APK
+# signature scheme v2 (what the app is signed with) and of a JAR signature.
+of="$here/../../apps/android/scripts/cert-of.sh"
+reads() { # description wanted-output input
+  local out; out=$(printf '%s\n' "$3" | "$of" 2>/dev/null) || out=""
+  if [ "$out" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$out')"; failed=1; fi
+}
+key=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+v2="Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true
+Number of signers: 1
+V2 Signer: certificate SHA-256 digest: $plain
+V2 Signer: public key SHA-256 digest: $key"
+jar="Signer #1 certificate DN: CN=x
+Signer #1 certificate SHA-256 digest: $plain
+Signer #1 public key SHA-256 digest: $key"
+reads "a v2 signer line gives the certificate, not the public key" "$plain" "$v2"
+reads "a JAR signer line gives the certificate" "$plain" "$jar"
+reads "no digest line gives nothing" "" "Verifies"
+reads "only a public key digest gives nothing" "" "V2 Signer: public key SHA-256 digest: $key"
 exit "$failed"
