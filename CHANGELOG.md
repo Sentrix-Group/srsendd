@@ -82,5 +82,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A sender no longer waits 5 minutes for a receiver that has already verified and stored everything. The receiver now closes with its own code ("verified and stored", 3) after `Complete`; a sender that lost `Complete` but got that close counts the transfer as finished, only if all data was sent. A close with that code before the data was sent is an error. A receiver that is only stopped still gets the wait. Older builds keep working.
 - The release workflow compares the signing certificate with `SRSENDD_CERT_SHA256` ignoring colons, spaces and capitals, so the fingerprint can be saved the way `keytool` prints it. `docs/releasing.md` now says a PKCS12 keystore has one password, and `docs/devices.md` says a browser can send and that the web receiver can make a zip.
 - Two files whose names differ only in case, in one folder, shared a partial file on Windows and macOS, so one of them arrived empty. Found by the new test on Windows.

@@ -369,6 +369,36 @@ async fn serve(
     claims: &Claims,
     accepted: &mut bool,
 ) -> Result<Done, Error> {
+    // Set once everything was handed to the network: only then can a receiver's
+    // "verified and stored" close count as the end of the transfer.
+    let mut sent = None::<Done>;
+    let result = serve_inner(conn, entries, events, claims, accepted, &mut sent).await;
+    match result {
+        Err(Error::Lost(_)) if wire::closed_as_stored(conn) => match sent {
+            // `Complete` was lost on the way, the close frame was not.
+            Some(done) => {
+                let _ = events.send(Event::Progress {
+                    done: done.bytes,
+                    total: done.bytes,
+                });
+                Ok(done)
+            }
+            None => Err(Error::Failed(
+                "the receiver said it had stored everything before all data was sent".to_string(),
+            )),
+        },
+        other => other,
+    }
+}
+
+async fn serve_inner(
+    conn: &Connection,
+    entries: Arc<Vec<Entry>>,
+    events: &Sink,
+    claims: &Claims,
+    accepted: &mut bool,
+    sent: &mut Option<Done>,
+) -> Result<Done, Error> {
     let (mut tx, mut rx) = tokio::time::timeout(HANDSHAKE, conn.accept_bi())
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
@@ -405,7 +435,7 @@ async fn serve(
         }
     }
     let result = serve_offer(
-        conn, tx, rx, entries, events, claims, token, kick, reports, accepted,
+        conn, tx, rx, entries, events, claims, token, kick, reports, accepted, sent,
     )
     .await;
     if kick_or_bound(claims, token, &result) {
@@ -458,6 +488,7 @@ async fn serve_offer(
     mut kick: Option<watch::Receiver<u64>>,
     reports: bool,
     accepted: &mut bool,
+    sent: &mut Option<Done>,
 ) -> Result<Done, Error> {
     let total_bytes: u64 = entries.iter().map(|e| e.item.size()).sum();
     wire::write(
@@ -550,6 +581,11 @@ async fn serve_offer(
             ticker = Some(progress(shown, held, total_bytes, events.clone()));
             moved = send_data(conn, entries.clone(), have, events, &done).await?;
         }
+        *sent = Some(Done {
+            files,
+            bytes: total_bytes,
+            moved: if text { total_bytes } else { moved },
+        });
 
         let answer = listener
             .await
