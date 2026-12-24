@@ -105,12 +105,12 @@ doc = "deploy/relay/README.md"
 
 [cli]
 title = "Or do it from a terminal."
-lead = "One binary for Linux, macOS, Windows and Android in Termux. No scp, no SSH keys, no upload to a drive and back."
+lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1; on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
 tabs_label = "Install method"
 cargo = "Cargo"
 download = "Download"
 termux = "Termux"
-download_platforms = "# Windows, macOS, Linux"
+download_platforms = "# Windows, Linux"
 download_from = "# download from GitHub Releases"
 termux_comment = "# Android, in Termux"
 note = "Not released yet. Shown as it will work."
@@ -132,7 +132,7 @@ text = "The web app, which you can open now. The command line tool and the Andro
 
 [[status.cards]]
 label = "Planned"
-text = "Short codes in English and Indonesian, a Windows, macOS and Linux app, then iOS."
+text = "The command line tool for macOS (0.1.1), short codes in English and Indonesian, a Windows, macOS and Linux app, then iOS."
 
 [faq]
 title = "Questions"

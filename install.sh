@@ -26,9 +26,8 @@ arch=$(uname -m)
 case "$os/$arch" in
   Linux/x86_64) target=x86_64-unknown-linux-musl ;;
   Linux/aarch64 | Linux/arm64) target=aarch64-unknown-linux-musl ;;
-  Darwin/arm64) target=aarch64-apple-darwin ;;
-  Darwin/x86_64) target=x86_64-apple-darwin ;;
-  *) die "no build for $os $arch (there are Linux x86_64 and arm64, macOS, and Windows through install.ps1)" ;;
+  Darwin/*) die "there is no macOS build in 0.1.0; it comes in 0.1.1. Until then, use the web app in a browser: https://srsendd.com/app/" ;;
+  *) die "no build for $os $arch (there are Linux x86_64 and arm64, and Windows through install.ps1)" ;;
 esac
 archive="srsendd-$target.tar.gz"
 
