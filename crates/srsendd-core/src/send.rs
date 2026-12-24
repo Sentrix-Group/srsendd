@@ -332,6 +332,17 @@ async fn session(
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
     watcher.abort();
+    // A stream that the receiver stopped is seen a moment before the close frame that says
+    // why: a receiver whose disk is full or whose file could not be written closes
+    // with "failed". Without this wait the sender would say only "sending stopped by peer"
+    // and would take a receiver that was stopped on purpose for a broken connection.
+    let result = match result {
+        Err(Error::Lost(_)) if conn.close_reason().is_none() => {
+            let _ = tokio::time::timeout(Duration::from_secs(1), conn.closed()).await;
+            result.map_err(|e| wire::explain(&conn, e))
+        }
+        other => other,
+    };
     // A close with the plain "done" code before the end is the receiver being stopped on purpose.
     if matches!(result, Err(Error::Lost(_)))
         && matches!(
