@@ -52,8 +52,10 @@ jobs:
               # Linux: static, with no libc to match on the other side.
               {"target": "x86_64-unknown-linux-musl", "os": "ubuntu-22.04", "musl": True, "run": True},
               {"target": "aarch64-unknown-linux-musl", "os": "ubuntu-22.04-arm", "musl": True, "run": True},
-              {"target": "aarch64-apple-darwin", "os": "macos-latest", "musl": False, "run": True},
-              {"target": "x86_64-apple-darwin", "os": "macos-latest", "musl": False, "run": False},
+              # macos-15, not macos-latest: that pool (macOS 26) has had no capacity since
+              # November (actions/runner#4833). The Intel build is made on the same arm64 runner.
+              {"target": "aarch64-apple-darwin", "os": "macos-15", "musl": False, "run": True},
+              {"target": "x86_64-apple-darwin", "os": "macos-15", "musl": False, "run": False},
               {"target": "x86_64-pc-windows-msvc", "os": "windows-latest", "musl": False, "run": True},
               # Android, for Termux: needs a device to run, so it is only built.
               {"target": "aarch64-linux-android", "os": "ubuntu-latest", "musl": False, "run": False},
@@ -186,7 +188,8 @@ jobs:
           apk=$(find "$RUNNER_TEMP/apk" -name '*.apk')
           sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
           apksigner=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)
-          got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          # Not empty by luck: the reading fails when apksigner prints no digest.
+          got=$("$apksigner" verify --verbose --print-certs "$apk" | apps/android/scripts/cert-of.sh)
           echo "certificate SHA-256: $got" | tee -a "$GITHUB_STEP_SUMMARY"
           # keytool writes the fingerprint with colons in capitals, apksigner without
           # colons in small letters: the script compares them the same way.
