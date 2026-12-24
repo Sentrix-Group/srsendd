@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-24
+
+First release.
+
 ### Changed
 
 - The full screen paints the whole terminal in its background colour, also in a big window, and a problem on the receiving side is titled "Receive".

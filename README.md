@@ -1,25 +1,44 @@
 # srsendd
 
-P2P file transfer: on a LAN, offline, and over long distances.
+Send files straight to another device. No cloud. No account. End-to-end encrypted.
 
-**Status: pre-release.** `send` and `recv` work and are tested on one machine
-per platform in CI; nothing is released or published yet, and the protocol may
-still change.
+Two devices, one ticket: the files go from one to the other, on the same network or across the world. A relay only helps the two find each other when they cannot connect directly, and it cannot read what it carries.
 
 ![srsendd receiving a folder](docs/images/receive.svg)
 
-## Install
+## Install and use
 
-There is no release yet. Build it from source (Rust 1.91 or newer):
+**In a browser, nothing to install:** open https://srsendd.com/app/ to send, or open the link the sender gives you to receive. Chrome, Edge, Firefox and Safari work; the page says `Path: relay` because a browser has no UDP, so it is slower than the programs.
+
+**Command line.** On Linux and macOS:
+
+```sh
+curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh
+```
+
+On Windows (PowerShell):
+
+```powershell
+irm https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.ps1 | iex
+```
+
+Both install for the current user without admin rights, check the download against `SHA256SUMS`, and update when run again. You can also download an archive from the [releases page](https://github.com/Sentrix-Group/srsendd/releases), check it with `sha256sum -c SHA256SUMS` (the archives and the APK carry a build attestation: `gh attestation verify <file> -R Sentrix-Group/srsendd`) and put `srsendd` anywhere in your `PATH`.
+
+**Android.** Download `srsendd-0.1.0-android.apk` from the releases page and open it (allow installs from your browser when Android asks). This build checks for updates itself. In Termux, the `srsendd-aarch64-linux-android` archive is the command line.
+
+To build from source instead (Rust 1.91 or newer):
 
 ```sh
 cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
 ```
 
-A `release` workflow that builds static Linux (x86_64, aarch64), macOS (Intel,
-Apple silicon), Windows and Android/Termux binaries, with `SHA256SUMS` and build
-attestations, is in the repository and is started by hand. Its output is not
-published anywhere yet.
+What was tested, and on what, is in [docs/devices.md](docs/devices.md). Short version: the command line in CI on Linux, Windows and macOS; the Android app on emulators with Android 10, 11 and 16; the web app in Chromium, Firefox and WebKit.
+
+## Known issues
+
+- A transfer can rarely stall when the connection moves from a direct path to the relay in the middle of a transfer (we saw it once in about 250 test transfers on an emulator). The percentage stops and nothing moves. If nothing has moved for a minute, press Ctrl+C on the receiver (or close the transfer in the app) and run the same `srsendd recv <ticket>` again, or open the same link again: it continues from where it stopped. The cause is not found yet.
+- A browser cannot connect directly; it always uses a relay. A tab that is refreshed or closed during a transfer loses it, and the sender waits 5 minutes for a receiver to come back.
+- No Windows, macOS or Linux app with a window, and no iPhone app yet. The web app works in Safari, tested in WebKit only, not on a real iPhone.
 
 ## Use
 

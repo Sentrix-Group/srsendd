@@ -69,7 +69,7 @@ environment. Nobody else, and no tool, ever needs to see the file.
    - `android`: build and sign the APK. The run stops at the `android` job until a
      reviewer approves the `release` environment.
    - `attest`: sign build attestations (a public record of where each file came from).
-   - `draft`: make the draft release.
+   - `draft`: make the draft release (with `install.sh` and `install.ps1`, which are downloaded from the release).
    - `allow_missing`: make the draft even when an expected file is missing. By
      default nothing is made then, because a release with a file silently absent is
      worse than none. The draft lists what is missing.

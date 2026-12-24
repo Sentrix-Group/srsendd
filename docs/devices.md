@@ -15,8 +15,7 @@ says what checks it, so a row never claims more than that.
 | Android with Termux | yes (aarch64 build in the release workflow) | by hand on a phone, not in CI | Narrow terminals get a shorter progress bar. |
 | iPhone and iPad | no | no | The web app sends and receives in Safari (tested in WebKit only, see below); there is no iOS app yet. |
 
-There is no release yet. `install.sh` and `install.ps1` install from a GitHub release, so until
-there is one, build from source, see the README.
+`install.sh` and `install.ps1` install from the GitHub release (v0.1.0 is the first).
 
 ## Browsers
 
