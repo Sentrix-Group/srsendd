@@ -44,8 +44,8 @@ to Chromium, Firefox and WebKit.
 
 | Situation | Path | What to expect |
 | --- | --- | --- |
-| Same network, mDNS allowed | direct, found on the LAN | Fastest. Works with no internet access. |
-| Same network, mDNS blocked | direct through the ticket's addresses, or relay | Works when the ticket carries a reachable address. `--no-mdns` turns mDNS off on purpose. |
+| Same network | direct through the ticket's addresses, or relay | Fastest. Works with no internet access when the ticket carries a reachable address. |
+| Same network, with `--mdns` on both sides, mDNS allowed | direct, found on the LAN | The ticket's addresses are not needed. mDNS is off by default. |
 | Different networks, one side with an open NAT | direct after hole punching | The relay is only used to start. |
 | Both sides behind strict or double NAT | relay | Tested with two NATs in `crates/srsendd-e2e/net/cgnat.sh`. Slower than direct. |
 | UDP blocked in one direction | relay, after about 8 seconds | Measured on a half-blocked link: 33 s before, 8 s now. |

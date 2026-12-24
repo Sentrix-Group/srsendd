@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The sender no longer announces itself on the local network by default, and the receiver no longer looks for it there. `--mdns` turns local network discovery on. `--no-mdns` is still accepted and does nothing. The Android app no longer asks for the multicast permission.
+
 ## [0.1.0] - 2026-12-24
 
 First release.

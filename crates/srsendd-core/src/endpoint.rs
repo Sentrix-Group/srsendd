@@ -35,7 +35,7 @@ pub enum Relay {
 /// Ways to find the other side that need no relay and no ticket address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Network {
-    /// Announce and look up devices on the local network (mDNS).
+    /// Announce and look up devices on the local network (mDNS). Off by default.
     pub mdns: bool,
     /// Ask the router to open a port (UPnP, NAT-PMP, PCP).
     pub port_mapping: bool,
@@ -44,7 +44,7 @@ pub struct Network {
 impl Default for Network {
     fn default() -> Self {
         Self {
-            mdns: true,
+            mdns: false,
             port_mapping: true,
         }
     }
@@ -472,6 +472,15 @@ mod tests {
     use crate::event::Done;
     use crate::recv::{ReceiveConfig, receive_on};
     use crate::send::{Content, SendConfig, send_on};
+
+    /// The terminal screen and the Android app build their configuration from
+    /// `Network::default()`, so this is what they do.
+    #[test]
+    fn local_network_discovery_is_off_by_default() {
+        let network = Network::default();
+        assert!(!network.mdns);
+        assert!(network.port_mapping);
+    }
 
     /// A relay on loopback, over plain HTTP and without QUIC, which to the
     /// endpoint looks like a network that blocks UDP.
