@@ -142,6 +142,9 @@ pub(crate) async fn receive_on(
             // Stopping is not cancelling: the sender keeps waiting.
             let code = match &result {
                 Err(Error::Verify(_) | Error::Failed(_)) => close::FAILED,
+                // Verified and stored: the sender may count this as success even if
+                // the `Complete` message itself was lost.
+                Ok(_) => close::STORED,
                 _ => close::DONE,
             };
             conn.close(code.into(), b"");

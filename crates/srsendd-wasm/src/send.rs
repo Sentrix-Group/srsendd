@@ -17,7 +17,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use srsendd_proto::ticket::{Address, encode as write_ticket};
 use wasm_bindgen::prelude::*;
 
-use crate::{describe, fail, read, tls, write};
+use crate::{closed_as_stored, describe, fail, read, tls, write};
 
 /// How long a receiver gets to finish the handshake.
 const HANDSHAKE: Duration = Duration::from_secs(15);
@@ -289,9 +289,15 @@ impl Sender {
         wasm_bindgen_futures::spawn_local(listen(rx, progress.clone(), answer.clone()));
         let mut moved = 0u64;
         if !text {
-            moved = self
-                .send_data(conn, source, events, &have, &progress)
-                .await?;
+            moved = match self.send_data(conn, source, events, &have, &progress).await {
+                // A receiver that says "stored" before the data was sent is wrong.
+                Err(Stop::Retry(_)) if closed_as_stored(conn) => {
+                    return Err(Stop::Final(fail(
+                        "the receiver said it had stored everything before all data was sent",
+                    )));
+                }
+                other => other?,
+            };
         }
         let answer = loop {
             if let Some(answer) = answer.borrow_mut().take() {
@@ -302,6 +308,12 @@ impl Sender {
             }
             n0_future::time::sleep(Duration::from_millis(100)).await;
         };
+        // `Complete` was lost on the way, the close frame was not: all data is sent, so
+        // "verified and stored" is the end of the transfer.
+        if answer.is_err() && closed_as_stored(conn) {
+            events.event("progress", total as f64, "");
+            return Ok(if text { total } else { moved } as f64);
+        }
         match answer.map_err(retry)? {
             Control::Complete { .. } => {
                 events.event("progress", total as f64, "");
