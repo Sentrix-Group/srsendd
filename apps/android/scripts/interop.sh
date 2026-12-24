@@ -70,7 +70,9 @@ mkdir -p "$work/got"
 "$bin" -v recv "$(tr -d '\r\n' <"$work/link" | sed 's/.*#//')" --out "$work/got" --yes >"$work/recv-cli.out" 2>&1 || { cat "$work/recv-cli.out"; echo "--- the app's side"; cat "$work/send.out"; phone_log; echo "FAIL: CLI receive"; exit 1; }
 wait "${pids[0]}" || true; pids=()
 adb shell rm -f /data/local/tmp/srsendd-send
-passed "$work/send.out" || { cat "$work/send.out"; echo "FAIL: the app did not finish"; exit 1; }
+# When the app did not finish, the receiver's side is needed to tell who stopped first: it
+# exited with success here, so show what it saw (no ticket is in its output).
+passed "$work/send.out" || { echo "--- the CLI receiver finished with exit 0 and said:"; sed -E 's/srs2?endpoint[a-z0-9]+/<ticket>/g' "$work/recv-cli.out" | tail -n 60; cat "$work/send.out"; echo "FAIL: the app did not finish"; exit 1; }
 adb shell run-as "$pkg" cat files/out/sent.sha256 | tr -d '\r' | sort >"$work/sent"
 (cd "$work/got" && find . -type f -printf '%P\n' | while read -r f; do
   echo "$(sha256sum "$f" | cut -d' ' -f1)  $(basename "$f")"

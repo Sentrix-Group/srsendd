@@ -63,7 +63,7 @@ class InteropTest {
             val s = Transfers.current
             val state = if (s == null) "no transfer (badLink=${Transfers.badLink}, tab=${compose.onAllNodes(androidx.compose.ui.test.hasTestTag("receive")).fetchSemanticsNodes().isNotEmpty()})" else
                 "phase=${s.phase} connected=${s.connected} reconnecting=${s.reconnecting} offer=${s.offer != null} done=${s.done} total=${s.total} failure=${s.failure} " +
-                    "log=${s.log.joinToString(",") { it::class.simpleName.toString() }}"
+                    "log=${s.log.joinToString(",") { (it as? Entry.Warning)?.let { w -> "Warning(${w.text})" } ?: it::class.simpleName.toString() }}"
             throw AssertionError("no \"$tag\" after $seconds s; the app: $state\n${screenTree()}", e)
         }
     }
