@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.svg">
-    <img src="assets/readme/banner-light.svg" alt="srsendd: parcels fly from a laptop straight to a phone" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/banner-dark.svg">
+    <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/banner-light.svg" alt="srsendd: parcels fly from a laptop straight to a phone" width="880">
   </picture>
 </p>
 
@@ -10,7 +10,7 @@
   <a href="https://github.com/Sentrix-Group/srsendd/actions/workflows/ci.yml"><img src="https://github.com/Sentrix-Group/srsendd/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat" alt="License: MIT OR Apache-2.0"></a>
   <a href="https://github.com/Sentrix-Group/srsendd/graphs/contributors"><img src="https://img.shields.io/github/contributors/Sentrix-Group/srsendd?style=flat" alt="Contributors"></a>
-  <a href="docs/devices.md"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-informational?style=flat" alt="Platforms: Linux, Windows, Android, Web"></a>
+  <a href="https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-informational?style=flat" alt="Platforms: Linux, Windows, Android, Web"></a>
 </p>
 
 <p align="center">
@@ -24,13 +24,13 @@ Send files straight to another device. No cloud. No account. End-to-end encrypte
 Two devices, one ticket. The files go straight from one to the other.
 When no direct path exists, the data goes through a relay, encrypted, so the relay cannot read it.
 
-<img src="assets/readme/demo.gif" width="830" alt="A Windows terminal sends a 994 MB folder to an Android phone, sped up">
+<img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/demo.gif" width="830" alt="A Windows terminal sends a 994 MB folder to an Android phone, sped up">
 
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/how-it-works-en-dark.svg">
-  <img src="assets/readme/how-it-works-en-light.svg" alt="Two ways a file travels: directly between the two devices, or through a relay that only carries encrypted bytes and cannot read them" width="880">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/how-it-works-en-dark.svg">
+  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/how-it-works-en-light.svg" alt="Two ways a file travels: directly between the two devices, or through a relay that only carries encrypted bytes and cannot read them" width="880">
 </picture>
 
 ## Install
@@ -61,7 +61,7 @@ To build from source instead (Rust 1.91 or newer):
 cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
 ```
 
-What was tested, and on what, is in [docs/devices.md](docs/devices.md). Short version: the command line in CI on Linux and Windows (the macOS tests exist, but no macOS program is released yet); the Android app on emulators with Android 10, 11 and 16; the web app in Chromium, Firefox and WebKit.
+What was tested, and on what, is in [docs/devices.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md). Short version: the command line in CI on Linux and Windows (the macOS tests exist, but no macOS program is released yet); the Android app on emulators with Android 10, 11 and 16; the web app in Chromium, Firefox and WebKit.
 
 ## Use
 
@@ -91,7 +91,7 @@ allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
 receivers can connect directly instead of through a relay.
 
 Details and more screenshots:
-[docs/cli-output.md](docs/cli-output.md).
+[docs/cli-output.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/cli-output.md).
 
 | Exit code | Meaning |
 |---|---|
@@ -100,6 +100,7 @@ Details and more screenshots:
 | 2 | Wrong usage |
 | 3 | Cancelled or declined |
 | 4 | Data failed verification |
+| 5 | Refused: another device is receiving, or the sender freed the transfer |
 
 ## Known issues
 
@@ -115,7 +116,7 @@ relay. srsendd uses two of its own, `relay-jkt.sentrixgroup.id` (Jakarta) and
 `relay.sentrixgroup.id` (Singapore), and takes the nearest one that answers. If
 neither does, only direct connections work; `--relay n0` also allows
 [n0](https://n0.computer)'s public relays. To run your own, follow
-[deploy/relay/README.md](deploy/relay/README.md).
+[deploy/relay/README.md](https://github.com/Sentrix-Group/srsendd/blob/main/deploy/relay/README.md).
 
 ## What it is
 
@@ -127,11 +128,11 @@ protocol, `srsendd/1`. When no direct path exists, traffic goes through a relay.
 ## Planned features
 
 - Short codes with a PAKE, a self-hostable rendezvous server and relay
-- Apps for Windows, macOS and Linux, and later iOS. The Android app and the web app (send and receive in the browser, see [docs/devices.md](docs/devices.md)) exist
+- Apps for Windows, macOS and Linux, and later iOS. The Android app and the web app (send and receive in the browser, see [docs/devices.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md)) exist
 
-The order is in [docs/architecture.md](docs/architecture.md).
+The order is in [docs/architecture.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/architecture.md).
 
-What runs on which system, and how the connection is made: [docs/devices.md](docs/devices.md).
+What runs on which system, and how the connection is made: [docs/devices.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md).
 
 ## Measurement
 
@@ -153,8 +154,8 @@ cargo test --workspace
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in
-[SECURITY.md](SECURITY.md), not in public issues.
+See [CONTRIBUTING.md](https://github.com/Sentrix-Group/srsendd/blob/main/CONTRIBUTING.md). Report vulnerabilities as described in
+[SECURITY.md](https://github.com/Sentrix-Group/srsendd/blob/main/SECURITY.md), not in public issues.
 
 ## Contributors
 
@@ -166,9 +167,9 @@ Thank you to everyone who has helped build srsendd.
 
 ## License
 
-Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+Licensed under either of [MIT](https://github.com/Sentrix-Group/srsendd/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/Sentrix-Group/srsendd/blob/main/LICENSE-APACHE), at your option.
 
-Unless you say otherwise, any contribution you submit is licensed as above, with no additional terms. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Unless you say otherwise, any contribution you submit is licensed as above, with no additional terms. See [CONTRIBUTING.md](https://github.com/Sentrix-Group/srsendd/blob/main/CONTRIBUTING.md).
 
 ## Star History
 

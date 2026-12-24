@@ -52,6 +52,7 @@ amber and red for status.
 | `CANCELLED` | Declined, or stopped with Ctrl+C | 3 |
 | `FAILED` | It could not finish | 1 |
 | `FAILED` | Data did not match its hash | 4 |
+| `REFUSED` | Another device is receiving, or the sender freed the transfer | 5 |
 
 Wrong command line usage exits with 2.
 

@@ -30,7 +30,7 @@ holding one allows.
 
 ## Supported versions
 
-None yet. srsendd has no release.
+The latest release gets fixes. Older releases do not: update to the latest one.
 
 The intended protections are described in
 [docs/threat-model.md](docs/threat-model.md). The same file says which test covers each one and where the protection ends.
