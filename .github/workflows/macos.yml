@@ -23,8 +23,10 @@ env:
 
 jobs:
   test-macos:
-    name: test (macos-latest)
-    runs-on: macos-latest
+  # macos-15, not macos-latest: the macos-latest pool (macOS 26) has had no capacity since
+  # November (actions/runner#4833) and jobs wait for ever. Same arm64 hardware.
+    name: test (macos-15)
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
