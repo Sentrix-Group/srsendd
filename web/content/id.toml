@@ -105,12 +105,12 @@ doc = "deploy/relay/README.md"
 
 [cli]
 title = "Bisa juga lewat terminal."
-lead = "Satu program untuk Linux, macOS, Windows, dan Android lewat Termux. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
+lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
 tabs_label = "Cara pasang"
 cargo = "Cargo"
 download = "Unduh"
 termux = "Termux"
-download_platforms = "# Windows, macOS, Linux"
+download_platforms = "# Windows, Linux"
 download_from = "# unduh dari GitHub Releases"
 termux_comment = "# Android, di Termux"
 note = "Belum dirilis. Ini gambaran cara kerjanya nanti."
@@ -132,7 +132,7 @@ text = "Aplikasi web, yang bisa Anda buka sekarang. Alat command line dan aplika
 
 [[status.cards]]
 label = "Rencana"
-text = "Kode pendek dalam bahasa Inggris dan Indonesia, aplikasi Windows, macOS, dan Linux, lalu iOS."
+text = "Program baris perintah untuk macOS (0.1.1), kode pendek dalam bahasa Inggris dan Indonesia, aplikasi Windows, macOS, dan Linux, lalu iOS."
 
 [faq]
 title = "Pertanyaan"

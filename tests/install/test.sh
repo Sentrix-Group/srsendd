@@ -9,9 +9,16 @@ trap 'rm -rf "$work"' EXIT
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64) t=x86_64-unknown-linux-musl ;;
   Linux/aarch64) t=aarch64-unknown-linux-musl ;;
-  Darwin/arm64) t=aarch64-apple-darwin ;;
-  Darwin/x86_64) t=x86_64-apple-darwin ;;
+  # No macOS build in 0.1.0: the installer must say so (checked below, with a fake uname).
+  Darwin/*) fake=$work/fake; mkdir "$fake"; printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; *) echo arm64 ;; esac\n' > "$fake/uname"; chmod +x "$fake/uname"
+    if PATH="$fake:/usr/bin:/bin" HOME="$work" sh "$root/install.sh" > "$work/mac" 2>&1; then echo "FAIL macOS was installed"; exit 1; fi
+    grep -q "no macOS build in 0.1.0" "$work/mac" && echo "ok   macOS says there is no build yet" || { echo "FAIL wrong macOS message"; cat "$work/mac"; exit 1; }
+    echo "install.sh passed (macOS: refused with a clear message)"; exit 0 ;;
 esac
+# On any system: a Mac is told clearly, and nothing is downloaded.
+mkdir "$work/fake"; printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; *) echo arm64 ;; esac\n' > "$work/fake/uname"; chmod +x "$work/fake/uname"
+if PATH="$work/fake:/usr/bin:/bin" HOME="$work" SRSENDD_BASE_URL=http://example.invalid sh "$root/install.sh" > "$work/mac" 2>&1; then echo "FAIL macOS was installed"; exit 1; fi
+grep -q "no macOS build in 0.1.0; it comes in 0.1.1" "$work/mac" && echo "ok   macOS says there is no build yet" || { echo "FAIL wrong macOS message"; cat "$work/mac"; exit 1; }
 mkdir "$work/rel" "$work/pkg" "$work/home"
 cp "$bin" "$work/pkg/srsendd"
 tar -czf "$work/rel/srsendd-$t.tar.gz" -C "$work/pkg" .
