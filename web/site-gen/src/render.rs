@@ -390,7 +390,12 @@ fn why(c: &Content) -> String {
 fn cli(c: &Content) -> String {
     let t = &c.cli;
     let panels = [
-        ("cargo", &t.cargo, "$ cargo install srsendd".to_string()),
+        (
+            "cargo",
+            &t.cargo,
+            "$ cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd"
+                .to_string(),
+        ),
         (
             "download",
             &t.download,
@@ -434,6 +439,8 @@ fn cli(c: &Content) -> String {
 <div data-tabs>
 <div class="tablist" role="tablist" aria-label="{tabs_label}" hidden>{tabs}</div>
 {panels}</div>
+<p class="dl-label">{dl_label}</p>
+<p class="downloads">{downloads}</p>
 <p class="note mute">{note}</p>
 </div>
 <div class="terminal">
@@ -459,10 +466,43 @@ Accept? [y/N] y
         lead = esc(&t.lead),
         tabs_label = esc(&t.tabs_label),
         note = esc(&t.note),
+        dl_label = esc(&t.dl_label),
+        downloads = downloads(t),
         terminal_label = esc(&t.terminal_label),
         sender = esc(&t.sender),
         receiver = esc(&t.receiver),
     )
+}
+
+/// Buttons to the files of the latest release. The app's file name has the version in
+/// it, so it goes to the release page.
+fn downloads(t: &crate::content::Cli) -> String {
+    const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
+    let files = [
+        (
+            &t.dl_windows,
+            format!("{LATEST}/download/srsendd-x86_64-pc-windows-msvc.zip"),
+        ),
+        (
+            &t.dl_linux,
+            format!("{LATEST}/download/srsendd-x86_64-unknown-linux-musl.tar.gz"),
+        ),
+        (
+            &t.dl_linux_arm,
+            format!("{LATEST}/download/srsendd-aarch64-unknown-linux-musl.tar.gz"),
+        ),
+        (&t.dl_android, LATEST.to_string()),
+        (&t.dl_all, LATEST.to_string()),
+    ];
+    files
+        .iter()
+        .map(|(label, href)| {
+            format!(
+                r#"<a class="cta cta-line" href="{href}" rel="noopener">{}</a>"#,
+                esc(label)
+            )
+        })
+        .collect()
 }
 
 fn status(c: &Content) -> String {
