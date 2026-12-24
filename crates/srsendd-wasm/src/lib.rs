@@ -11,7 +11,7 @@ mod tls;
 
 use std::time::Duration;
 
-use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
+use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, TransportAddr};
 use iroh_tickets::{Ticket, endpoint::EndpointTicket};
 use js_sys::{Array, Object, Reflect, Uint8Array};
@@ -21,6 +21,17 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Item};
 use srsendd_proto::state::{Offer, OfferAssembler};
 use srsendd_proto::ticket::{Parsed, TicketError, parse};
 use wasm_bindgen::prelude::*;
+
+/// The close code of a receiver that has verified and stored everything.
+pub(crate) const CLOSE_STORED: u32 = 3;
+
+/// Whether the peer closed the connection saying it verified and stored everything.
+pub(crate) fn closed_as_stored(conn: &Connection) -> bool {
+    matches!(
+        conn.close_reason(),
+        Some(ConnectionError::ApplicationClosed(f)) if u32::try_from(f.error_code.into_inner()) == Ok(CLOSE_STORED)
+    )
+}
 
 /// How long the sender gets to answer the dial.
 const CONNECT: Duration = Duration::from_secs(30);
@@ -136,6 +147,21 @@ pub(crate) async fn read(rx: &mut RecvStream) -> Result<(Control, usize), JsErro
     Ok((message, len))
 }
 
+/// What the sender says on the control stream after the offer was accepted: only
+/// a refusal. It never returns for a stream that simply ends.
+async fn from_sender(rx: &mut RecvStream) -> Result<f64, JsError> {
+    match read(rx).await {
+        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::BUSY => {
+            Err(fail("the sender is already sending to another device"))
+        }
+        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::RELEASED => {
+            Err(fail("the sender gave this transfer to another device"))
+        }
+        Ok(_) => Err(fail("the sender sent something unexpected")),
+        Err(_) => std::future::pending().await,
+    }
+}
+
 async fn read_offer(rx: &mut RecvStream) -> Result<Offer, JsError> {
     let refused = |e| fail(format!("bad peer: {e:?}"));
     let Control::Offer {
@@ -172,6 +198,8 @@ pub struct Receiver {
     endpoint: Endpoint,
     conn: Connection,
     tx: SendStream,
+    /// The sender's side of the control stream, kept open: a refusal arrives there.
+    rx: RecvStream,
     offer: Offer,
     negotiated: String,
     /// Both sides announced progress messages.
@@ -234,6 +262,7 @@ impl Receiver {
             endpoint,
             conn,
             tx,
+            rx,
             offer,
             negotiated,
             reports,
@@ -313,7 +342,23 @@ impl Receiver {
             self.finish().await;
             return Ok(moved as f64);
         }
-        match self.files(&sink).await {
+        let outcome = {
+            let Receiver {
+                conn,
+                tx,
+                rx,
+                offer,
+                reports,
+                ..
+            } = &mut self;
+            // The sender may refuse on the control stream: another device was first.
+            n0_future::future::race(
+                Self::files(conn, tx, offer, *reports, &sink),
+                from_sender(rx),
+            )
+            .await
+        };
+        match outcome {
             Ok(moved) => {
                 self.finish().await;
                 Ok(moved)
@@ -338,12 +383,19 @@ impl Receiver {
         let _ = write(&mut self.tx, &Control::Complete { ext: Ext::new() }).await;
         let _ = self.tx.finish();
         let _ = n0_future::time::timeout(Duration::from_secs(3), self.conn.closed()).await;
+        // Verified and stored: the sender counts this as the end even if `Complete` is lost.
+        self.conn.close(CLOSE_STORED.into(), b"");
         self.endpoint.close().await;
     }
 
-    async fn files(&mut self, sink: &Sink) -> Result<f64, JsError> {
-        let mut stream = self
-            .conn
+    async fn files(
+        conn: &Connection,
+        tx: &mut SendStream,
+        offer: &Offer,
+        reports: bool,
+        sink: &Sink,
+    ) -> Result<f64, JsError> {
+        let mut stream = conn
             .accept_uni()
             .await
             .map_err(|e| fail(format!("connection lost: {e}")))?;
@@ -358,7 +410,7 @@ impl Receiver {
                 break;
             }
             let index = header.item as usize;
-            let Some(Item::File { path, size, .. }) = self.offer.items.get(index) else {
+            let Some(Item::File { path, size, .. }) = offer.items.get(index) else {
                 return Err(fail("data for something not offered"));
             };
             if header.start_chunk != 0 || !seen.insert(index) {
@@ -382,11 +434,11 @@ impl Receiver {
                 root.push(&actual);
                 moved += data.len() as u64;
                 // Twice a second at most, in whole frames between chunks.
-                if self.reports && js_sys::Date::now() - told >= 500.0 {
+                if reports && js_sys::Date::now() - told >= 500.0 {
                     told = js_sys::Date::now();
                     let bytes = moved;
                     let _ = write(
-                        &mut self.tx,
+                        tx,
                         &Control::Progress {
                             bytes,
                             ext: Ext::new(),
@@ -410,8 +462,7 @@ impl Receiver {
                 .await
                 .map_err(|e| fail(format!("cannot store the file: {}", describe(&e))))?;
         }
-        let files = self
-            .offer
+        let files = offer
             .items
             .iter()
             .enumerate()

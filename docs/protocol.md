@@ -111,7 +111,11 @@ transfer, or be shown what is offered, while the first one is still there.
 - A `Hello` that arrives while the transfer is held, with another token or none,
   is answered with the sender's `Hello` and then `Cancel` with reason 3 (busy),
   before the `Offer`. The device learns nothing about what is offered. A second
-  token that accepts after both saw the offer gets reason 3 too.
+  token that accepts after both saw the offer gets reason 3 too. That `Cancel`
+  arrives on the control stream after the receiver's `Accept`, so a receiver keeps
+  reading that stream (and does not close its side) until the transfer ends: it
+  ends with busy, or released, at once, whether it waits for the data stream or is
+  already reading data. Anything else the sender writes there is a failure.
 - The holder coming back with the same token, from a new identity, takes over:
   the older connection of that token is closed. This is how a receiver that was
   killed before its first checkpoint, or that lost its network, resumes.
@@ -201,6 +205,25 @@ steps. It refuses an offer that differs from the one the user accepted.
 ## Ending a connection
 
 Application close codes: 0 done or nothing to report, 1 cancelled by the sender,
-2 failed. A receiver that is stopped closes with 0, so that the sender treats it
-like a lost connection. After an accepted transfer loses its receiver, the sender
-waits 5 minutes.
+2 failed, 3 verified and stored. A receiver that is stopped closes with 0, so that
+the sender treats it like a lost connection. After an accepted transfer loses its
+receiver, the sender waits 5 minutes.
+
+Code 3 is sent by a receiver only after it verified and stored everything, right
+after `Complete`. A sender that never read `Complete` (the message was lost, or
+the close frame overtook it) counts the close as the end of the transfer, but
+only if the offer was accepted and it had handed all data to the network. A
+close with code 3 before that is an error ("the receiver said it had stored
+everything before all data was sent"), never a success. Code 3 needs no new
+protocol version: an older sender does not know it, treats it like any other lost
+connection and waits as before; a newer sender that gets code 0 from an older
+receiver also waits as before.
+
+The receiver does not retry the report. The close frame is the last thing a
+receiver sends. QUIC answers every packet that still arrives for a closed
+connection with the close frame again, and the receiver stays in that state until
+the connection drains, so a lost frame is repeated as long as the sender keeps
+sending. A sender that hears nothing at all ends by the idle timeout and
+waits for the receiver as for any lost connection; a retry by the receiver
+would need it to dial again after its process has finished, which is not
+simple and is not done.

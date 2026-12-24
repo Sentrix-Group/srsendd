@@ -332,6 +332,17 @@ async fn session(
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
     watcher.abort();
+    // A stream that the receiver stopped is seen a moment before the close frame that says
+    // why: a receiver whose disk is full or whose file could not be written closes
+    // with "failed". Without this wait the sender would say only "sending stopped by peer"
+    // and would take a receiver that was stopped on purpose for a broken connection.
+    let result = match result {
+        Err(Error::Lost(_)) if conn.close_reason().is_none() => {
+            let _ = tokio::time::timeout(Duration::from_secs(1), conn.closed()).await;
+            result.map_err(|e| wire::explain(&conn, e))
+        }
+        other => other,
+    };
     // A close with the plain "done" code before the end is the receiver being stopped on purpose.
     if matches!(result, Err(Error::Lost(_)))
         && matches!(
@@ -357,6 +368,36 @@ async fn serve(
     events: &Sink,
     claims: &Claims,
     accepted: &mut bool,
+) -> Result<Done, Error> {
+    // Set once everything was handed to the network: only then can a receiver's
+    // "verified and stored" close count as the end of the transfer.
+    let mut sent = None::<Done>;
+    let result = serve_inner(conn, entries, events, claims, accepted, &mut sent).await;
+    match result {
+        Err(Error::Lost(_)) if wire::closed_as_stored(conn) => match sent {
+            // `Complete` was lost on the way, the close frame was not.
+            Some(done) => {
+                let _ = events.send(Event::Progress {
+                    done: done.bytes,
+                    total: done.bytes,
+                });
+                Ok(done)
+            }
+            None => Err(Error::Failed(
+                "the receiver said it had stored everything before all data was sent".to_string(),
+            )),
+        },
+        other => other,
+    }
+}
+
+async fn serve_inner(
+    conn: &Connection,
+    entries: Arc<Vec<Entry>>,
+    events: &Sink,
+    claims: &Claims,
+    accepted: &mut bool,
+    sent: &mut Option<Done>,
 ) -> Result<Done, Error> {
     let (mut tx, mut rx) = tokio::time::timeout(HANDSHAKE, conn.accept_bi())
         .await
@@ -394,7 +435,7 @@ async fn serve(
         }
     }
     let result = serve_offer(
-        conn, tx, rx, entries, events, claims, token, kick, reports, accepted,
+        conn, tx, rx, entries, events, claims, token, kick, reports, accepted, sent,
     )
     .await;
     if kick_or_bound(claims, token, &result) {
@@ -447,6 +488,7 @@ async fn serve_offer(
     mut kick: Option<watch::Receiver<u64>>,
     reports: bool,
     accepted: &mut bool,
+    sent: &mut Option<Done>,
 ) -> Result<Done, Error> {
     let total_bytes: u64 = entries.iter().map(|e| e.item.size()).sum();
     wire::write(
@@ -539,6 +581,11 @@ async fn serve_offer(
             ticker = Some(progress(shown, held, total_bytes, events.clone()));
             moved = send_data(conn, entries.clone(), have, events, &done).await?;
         }
+        *sent = Some(Done {
+            files,
+            bytes: total_bytes,
+            moved: if text { total_bytes } else { moved },
+        });
 
         let answer = listener
             .await

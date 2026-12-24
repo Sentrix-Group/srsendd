@@ -142,6 +142,9 @@ pub(crate) async fn receive_on(
             // Stopping is not cancelling: the sender keeps waiting.
             let code = match &result {
                 Err(Error::Verify(_) | Error::Failed(_)) => close::FAILED,
+                // Verified and stored: the sender may count this as success even if
+                // the `Complete` message itself was lost.
+                Ok(_) => close::STORED,
                 _ => close::DONE,
             };
             conn.close(code.into(), b"");
@@ -374,14 +377,17 @@ async fn session(
     sender: &[u8],
 ) -> Result<Done, Error> {
     // Nothing is written to disk before this returns, so it can be dropped.
-    let (mut tx, offer, reports) = tokio::select! {
+    let (mut tx, mut rx, offer, reports) = tokio::select! {
         biased;
         () = wait_stop(stop) => return Err(Error::Stopped),
         r = agree(conn, events, accepted, token) => r?,
     };
     // Accepted: the token is kept before the sender hears it.
     claim::save(&config.data, &config.out, sender, &token)?;
-    receive_accepted(conn, &mut tx, offer, reports, config, events, moved, stop).await
+    receive_accepted(
+        conn, &mut tx, &mut rx, offer, reports, config, events, moved, stop,
+    )
+    .await
 }
 
 /// Greets the sender, reads the offer and gets the user's answer.
@@ -390,7 +396,15 @@ async fn agree(
     events: &Sink,
     accepted: &mut Option<Hash>,
     token: claim::Token,
-) -> Result<(iroh::endpoint::SendStream, Offer, bool), Error> {
+) -> Result<
+    (
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+        Offer,
+        bool,
+    ),
+    Error,
+> {
     let (mut tx, mut rx) = conn.open_bi().await.map_err(lost)?;
     wire::write(
         &mut tx,
@@ -445,7 +459,23 @@ async fn agree(
             *accepted = Some(id);
         }
     }
-    Ok((tx, offer, reports))
+    Ok((tx, rx, offer, reports))
+}
+
+/// What the sender says on the control stream after the offer was accepted. The
+/// only thing it sends there is a refusal: another device was first (busy), or
+/// this one was released. It never returns for a stream that simply ends: the
+/// connection says what happened to that.
+async fn from_sender(rx: &mut iroh::endpoint::RecvStream) -> Error {
+    match wire::read(rx).await {
+        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::BUSY => Error::Busy,
+        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::RELEASED => {
+            Error::Released
+        }
+        Ok(_) => Error::Failed("the sender sent something unexpected".to_string()),
+        Err(Error::Lost(_)) => std::future::pending().await,
+        Err(e) => e,
+    }
 }
 
 /// The accepted part, which may write to disk.
@@ -453,6 +483,7 @@ async fn agree(
 async fn receive_accepted(
     conn: &Connection,
     tx: &mut iroh::endpoint::SendStream,
+    rx: &mut iroh::endpoint::RecvStream,
     offer: Offer,
     reports: bool,
     config: &ReceiveConfig,
@@ -475,6 +506,7 @@ async fn receive_accepted(
         match receive_files(
             conn,
             tx,
+            rx,
             reports,
             config,
             events,
@@ -623,6 +655,7 @@ enum Work {
 async fn receive_files(
     conn: &Connection,
     tx: &mut iroh::endpoint::SendStream,
+    rx: &mut iroh::endpoint::RecvStream,
     reports: bool,
     config: &ReceiveConfig,
     events: &Sink,
@@ -653,7 +686,14 @@ async fn receive_files(
         resumed: plan.resumed,
     });
 
+    // The sender may still answer on the control stream: a second device that
+    // accepts after the first is told it is busy there. The stream stays open
+    // for that, so that the sender's answer is not written into a stopped stream.
+    let from_sender = from_sender(rx);
+    tokio::pin!(from_sender);
     let mut stream = tokio::select! {
+        biased;
+        e = &mut from_sender => return Err(e),
         s = conn.accept_uni() => s.map_err(lost)?,
         e = conn.closed() => return Err(lost(e)),
         () = wait_stop(stop) => return Err(Error::Stopped),
@@ -750,6 +790,7 @@ async fn receive_files(
             tokio::select! {
                 biased;
                 () = wait_stop(stop) => break Err(Error::Stopped),
+                e = &mut from_sender => break Err(e),
                 r = &mut network => break r,
                 n = tx.write(&pending[sent..]), if sent < pending.len() => match n {
                     Ok(n) => {
