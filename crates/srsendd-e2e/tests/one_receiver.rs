@@ -24,6 +24,18 @@ fn receiver_of(s: &Sandbox, who: &str, ticket: &str, extra: &[&str]) -> Running 
 }
 
 /// Waits until `who` holds at least `bytes` of the file in its output folder.
+/// The token in the claims folder, once it has been moved into place. The receiver writes it
+/// under another name and then renames it, so a folder listing may show the temporary file
+/// for a moment, and that file is gone when it is read: only a finished file counts.
+fn claim_token(claims: &std::path::Path) -> Option<Vec<u8>> {
+    std::fs::read_dir(claims)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_none_or(|x| x != "tmp"))
+        .find_map(|p| std::fs::read(p).ok())
+}
+
 fn until_stored(s: &Sandbox, who: &str, bytes: u64, run: &Running) {
     let start = Instant::now();
     let dir = format!("out-{who}");
@@ -112,8 +124,8 @@ fn a_receiver_killed_before_its_first_byte_is_not_locked_out() {
     let claims = s.path("data-a/claims");
     let start = Instant::now();
     let token = loop {
-        if let Some(e) = std::fs::read_dir(&claims).ok().and_then(|mut d| d.next()) {
-            break std::fs::read(e.unwrap().path()).unwrap();
+        if let Some(token) = claim_token(&claims) {
+            break token;
         }
         assert!(
             start.elapsed() < Duration::from_secs(30),
@@ -127,10 +139,7 @@ fn a_receiver_killed_before_its_first_byte_is_not_locked_out() {
     // So the first must not depend on being asked: it comes back as the same
     // receiver, and finishes.
     let again = receiver_of(&s, "a", &ticket, &["--yes"]);
-    let kept = std::fs::read_dir(&claims)
-        .unwrap()
-        .next()
-        .map(|e| std::fs::read(e.unwrap().path()).unwrap());
+    let kept = claim_token(&claims);
     let (code, out) = again.finish();
     assert_eq!(code, 0, "{out}");
     assert_eq!(kept, Some(token), "the same token after a restart");

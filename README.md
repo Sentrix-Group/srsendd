@@ -1,3 +1,22 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.svg">
+    <img src="assets/readme/banner-light.svg" alt="srsendd: parcels fly from a laptop straight to a phone" width="880">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Sentrix-Group/srsendd/releases/latest"><img src="https://img.shields.io/github/v/release/Sentrix-Group/srsendd?style=flat" alt="Latest release"></a>
+  <a href="https://github.com/Sentrix-Group/srsendd/actions/workflows/ci.yml"><img src="https://github.com/Sentrix-Group/srsendd/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat" alt="License: MIT OR Apache-2.0"></a>
+  <a href="https://github.com/Sentrix-Group/srsendd/graphs/contributors"><img src="https://img.shields.io/github/contributors/Sentrix-Group/srsendd?style=flat" alt="Contributors"></a>
+  <a href="docs/devices.md"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android%20%7C%20Web-informational?style=flat" alt="Platforms: Linux, Windows, Android, Web"></a>
+</p>
+
+<p align="center">
+  Built with <a href="https://github.com/n0-computer/iroh">iroh</a>, <a href="https://github.com/BLAKE3-team/BLAKE3">BLAKE3</a>, <a href="https://github.com/cberner/redb">redb</a>, <a href="https://ratatui.rs">Ratatui</a> and <a href="https://reliakit.satyakwok.dev/">reliakit</a>
+</p>
+
 # srsendd
 
 Send files straight to another device. No cloud. No account. End-to-end encrypted.
@@ -5,7 +24,14 @@ Send files straight to another device. No cloud. No account. End-to-end encrypte
 Two devices, one ticket. The files go straight from one to the other.
 When no direct path exists, the data goes through a relay, encrypted, so the relay cannot read it.
 
-![srsendd receiving a folder](docs/images/receive.svg)
+<img src="assets/readme/demo.gif" width="830" alt="A Windows terminal sends a 994 MB folder to an Android phone, sped up">
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/how-it-works-en-dark.svg">
+  <img src="assets/readme/how-it-works-en-light.svg" alt="Two ways a file travels: directly between the two devices, or through a relay that only carries encrypted bytes and cannot read them" width="880">
+</picture>
 
 ## Install
 
@@ -130,8 +156,25 @@ cargo test --workspace
 See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md), not in public issues.
 
+## Contributors
+
+Thank you to everyone who has helped build srsendd.
+
+<a href="https://github.com/Sentrix-Group/srsendd/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Sentrix-Group/srsendd" alt="Contributors">
+</a>
+
 ## License
 
 Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 
 Unless you say otherwise, any contribution you submit is licensed as above, with no additional terms. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Star History
+
+<a href="https://star-history.com/#Sentrix-Group/srsendd&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Sentrix-Group/srsendd&type=date&legend=top-left&theme=dark">
+    <img src="https://api.star-history.com/chart?repos=Sentrix-Group/srsendd&type=date&legend=top-left" alt="Star history chart of Sentrix-Group/srsendd">
+  </picture>
+</a>
