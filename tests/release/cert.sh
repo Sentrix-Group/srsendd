@@ -44,4 +44,16 @@ reads "a v2 signer line gives the certificate, not the public key" "$plain" "$v2
 reads "a JAR signer line gives the certificate" "$plain" "$jar"
 reads "no digest line gives nothing" "" "Verifies"
 reads "only a public key digest gives nothing" "" "V2 Signer: public key SHA-256 digest: $key"
+
+# The previous release tag handed to generate-notes: a version tag, or nothing.
+prev="$here/../../apps/android/scripts/previous-tag.sh"
+tagis() { # description wanted input
+  local out; out=$("$prev" "$3" 2>/dev/null) || out="ERR"
+  if [ "$out" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$out')"; failed=1; fi
+}
+tagis "a version tag is kept" "v0.1.0" "v0.1.0"
+tagis "a pre-release tag is kept" "v1.2.3-rc.1" "v1.2.3-rc.1"
+tagis "the 404 body is dropped" "" '{"message":"Not Found","documentation_url":"https://docs.github.com/rest/releases/releases#get-the-latest-release","status":"404"}'
+tagis "null is dropped" "" "null"
+tagis "empty is dropped" "" ""
 exit "$failed"

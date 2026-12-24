@@ -308,7 +308,10 @@ jobs:
           tag="v$VERSION"
           # The notes: what changed since the last release, with who did it.
           # Asking for them makes no tag.
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          # With no release yet the call fails and writes the 404 body to stdout, so a failed
+          # call or anything that is not a version tag means "no previous release".
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null) || previous=""
+          previous=$(apps/android/scripts/previous-tag.sh "$previous")
           args=(-f tag_name="$tag" -f target_commitish="$GITHUB_SHA")
           [ -z "$previous" ] || args+=(-f previous_tag_name="$previous")
           gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > notes.md
