@@ -11,6 +11,17 @@ pub(crate) mod close {
     pub(crate) const DONE: u32 = 0;
     pub(crate) const CANCELLED: u32 = 1;
     pub(crate) const FAILED: u32 = 2;
+    /// A receiver that has verified and stored everything. Only ever sent after the data
+    /// is complete; a receiver that is stopped on purpose closes with `DONE`.
+    pub(crate) const STORED: u32 = 3;
+}
+
+/// Whether the peer closed the connection saying it verified and stored everything.
+pub(crate) fn closed_as_stored(conn: &Connection) -> bool {
+    matches!(
+        conn.close_reason(),
+        Some(ConnectionError::ApplicationClosed(f)) if u32::try_from(f.error_code.into_inner()) == Ok(close::STORED)
+    )
 }
 
 pub(crate) async fn write(tx: &mut SendStream, message: &Control) -> Result<(), Error> {

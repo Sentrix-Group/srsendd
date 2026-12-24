@@ -41,7 +41,12 @@ receive what it offers, so a ticket is shared like a password.
 - A receiver's progress numbers only decide what the sender prints. A lying
   receiver can show a lower number than the truth, or the most the sender sent,
   and nothing else: the transfer ends only on `Complete`, which comes after the
-  receiver verified everything.
+  receiver verified everything, or on a close with code 3 ("verified and stored")
+  after the offer was accepted and all data was sent. Both are the receiver's own
+  word: a receiver that lies there can make the sender say "sent" for files it
+  never stored, which it could do with `Complete` as well. A close with code 3
+  before all data was sent is refused. A receiver that is only stopped closes with
+  code 0 and gets the 5 minute wait.
 - The claim token is not a secret from the ticket's point of view: anyone who has the ticket can still be the first to accept, and then holds the transfer. It stops a second device from taking an accepted transfer away or from seeing the offer, not a device that has the ticket from being first. The token stays on the receiver's disk in its data folder, readable only as far as that folder is; whoever can read it can come back as that receiver, which someone who can read the output folder could do anyway. A device turned away learns only that a transfer is under way at this address.
 - A relay cannot read what it carries, but it sees IP addresses, endpoint ids,
   times and byte counts. By default that is one of the two srsendd relays. n0

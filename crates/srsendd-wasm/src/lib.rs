@@ -11,7 +11,7 @@ mod tls;
 
 use std::time::Duration;
 
-use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
+use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, TransportAddr};
 use iroh_tickets::{Ticket, endpoint::EndpointTicket};
 use js_sys::{Array, Object, Reflect, Uint8Array};
@@ -21,6 +21,17 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Item};
 use srsendd_proto::state::{Offer, OfferAssembler};
 use srsendd_proto::ticket::{Parsed, TicketError, parse};
 use wasm_bindgen::prelude::*;
+
+/// The close code of a receiver that has verified and stored everything.
+pub(crate) const CLOSE_STORED: u32 = 3;
+
+/// Whether the peer closed the connection saying it verified and stored everything.
+pub(crate) fn closed_as_stored(conn: &Connection) -> bool {
+    matches!(
+        conn.close_reason(),
+        Some(ConnectionError::ApplicationClosed(f)) if u32::try_from(f.error_code.into_inner()) == Ok(CLOSE_STORED)
+    )
+}
 
 /// How long the sender gets to answer the dial.
 const CONNECT: Duration = Duration::from_secs(30);
@@ -338,6 +349,8 @@ impl Receiver {
         let _ = write(&mut self.tx, &Control::Complete { ext: Ext::new() }).await;
         let _ = self.tx.finish();
         let _ = n0_future::time::timeout(Duration::from_secs(3), self.conn.closed()).await;
+        // Verified and stored: the sender counts this as the end even if `Complete` is lost.
+        self.conn.close(CLOSE_STORED.into(), b"");
         self.endpoint.close().await;
     }
 
