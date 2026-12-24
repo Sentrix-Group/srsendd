@@ -86,6 +86,7 @@ First release.
 
 ### Fixed
 
+- A receiver that accepts second no longer waits for ever: it kept no reader on the control stream after the offer, so the sender's refusal (busy, or released) was lost, and it dialled a sender that had already finished. It now ends at once with the refusal. This also applies to the Android app and the web receiver.
 - A sender no longer waits 5 minutes for a receiver that has already verified and stored everything. The receiver now closes with its own code ("verified and stored", 3) after `Complete`; a sender that lost `Complete` but got that close counts the transfer as finished, only if all data was sent. A close with that code before the data was sent is an error. A receiver that is only stopped still gets the wait. Older builds keep working.
 - The release workflow compares the signing certificate with `SRSENDD_CERT_SHA256` ignoring colons, spaces and capitals, so the fingerprint can be saved the way `keytool` prints it. `docs/releasing.md` now says a PKCS12 keystore has one password, and `docs/devices.md` says a browser can send and that the web receiver can make a zip.
 - Two files whose names differ only in case, in one folder, shared a partial file on Windows and macOS, so one of them arrived empty. Found by the new test on Windows.
