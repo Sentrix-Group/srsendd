@@ -52,8 +52,10 @@ jobs:
               # Linux: static, with no libc to match on the other side.
               {"target": "x86_64-unknown-linux-musl", "os": "ubuntu-22.04", "musl": True, "run": True},
               {"target": "aarch64-unknown-linux-musl", "os": "ubuntu-22.04-arm", "musl": True, "run": True},
-              {"target": "aarch64-apple-darwin", "os": "macos-latest", "musl": False, "run": True},
-              {"target": "x86_64-apple-darwin", "os": "macos-latest", "musl": False, "run": False},
+              # macos-15, not macos-latest: that pool (macOS 26) has had no capacity since
+              # November (actions/runner#4833). The Intel build is made on the same arm64 runner.
+              {"target": "aarch64-apple-darwin", "os": "macos-15", "musl": False, "run": True},
+              {"target": "x86_64-apple-darwin", "os": "macos-15", "musl": False, "run": False},
               {"target": "x86_64-pc-windows-msvc", "os": "windows-latest", "musl": False, "run": True},
               # Android, for Termux: needs a device to run, so it is only built.
               {"target": "aarch64-linux-android", "os": "ubuntu-latest", "musl": False, "run": False},
