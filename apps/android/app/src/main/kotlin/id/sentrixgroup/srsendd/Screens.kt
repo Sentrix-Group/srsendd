@@ -211,7 +211,15 @@ fun Courier(modifier: Modifier = Modifier, moving: Boolean, drifting: Boolean = 
 // ---- Home, check, text -------------------------------------------------
 
 @Composable
-fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, onText: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}) {
+fun HomeScreen(
+    onFiles: () -> Unit,
+    onPhotos: () -> Unit,
+    onFolder: () -> Unit,
+    onText: () -> Unit,
+    onTab: (Tab) -> Unit,
+    onHistory: () -> Unit = {},
+    onCamera: () -> Unit = {},
+) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
         center = true,
@@ -220,6 +228,7 @@ fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, 
             PrimaryButton(stringResource(R.string.pick_files), onFiles)
             Spacer(Modifier.height(12.dp))
             ChoiceRow(Icons.photo, stringResource(R.string.photos_videos), onPhotos)
+            ChoiceRow(Icons.camera, stringResource(R.string.camera), onCamera, Modifier.testTag("choice-camera"))
             ChoiceRow(Icons.folder, stringResource(R.string.folder), onFolder)
             ChoiceRow(Icons.text, stringResource(R.string.text), onText, Modifier.testTag("choice-text"))
         },
@@ -267,6 +276,7 @@ fun CheckScreen(
     onAdd: () -> Unit,
     onGo: () -> Unit,
     onOpen: (Pick) -> Unit = {},
+    onCamera: () -> Unit = {},
 ) {
     val files = picks.sumOf { it.files }.toLong()
     val bytes = picks.sumOf { it.bytes }
@@ -284,6 +294,15 @@ fun CheckScreen(
                             T(
                                 stringResource(R.string.add_file),
                                 Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-add").focusRing().clickable(role = Role.Button, onClick = onAdd)
+                                    .padding(top = 15.dp),
+                                weight = FontWeight.Bold,
+                                color = Colors.Gold,
+                            )
+                        }
+                        item {
+                            T(
+                                stringResource(R.string.add_camera),
+                                Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-camera").focusRing().clickable(role = Role.Button, onClick = onCamera)
                                     .padding(top = 15.dp),
                                 weight = FontWeight.Bold,
                                 color = Colors.Gold,

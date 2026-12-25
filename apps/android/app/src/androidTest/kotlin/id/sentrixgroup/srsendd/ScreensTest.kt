@@ -67,7 +67,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none")
+        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -285,6 +285,10 @@ class ScreensTest {
             }) { CheckScreen(previews, false, {}, {}, {}, {}) }
         } finally {
             TestMedia.deleteAll(context)
+        }
+        shot("camera-choice") {
+            HomeScreen({}, {}, {}, {}, {})
+            CameraDialog({}, {}, {})
         }
     }
 

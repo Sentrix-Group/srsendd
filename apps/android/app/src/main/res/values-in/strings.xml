@@ -16,6 +16,12 @@
 
     <string name="check_title">Cek dulu</string>
     <string name="add_file">+ Tambah file</string>
+    <string name="camera">Kamera</string>
+    <string name="camera_photo">Foto</string>
+    <string name="camera_video">Video</string>
+    <string name="add_camera">+ Kamera</string>
+    <string name="no_camera_app">Tidak ada aplikasi kamera di HP ini.</string>
+    <string name="camera_text_shot">Izinkan kamera untuk mengambil foto atau video.</string>
     <string name="total">Total</string>
     <string name="make_link">Buat QR dan link</string>
     <string name="remove_item">Hapus %1$s</string>
