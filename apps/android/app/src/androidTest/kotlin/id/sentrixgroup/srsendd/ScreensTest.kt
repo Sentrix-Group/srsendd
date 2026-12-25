@@ -17,6 +17,7 @@ import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertTrue
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.semantics.SemanticsActions
@@ -210,6 +211,10 @@ class ScreensTest {
         }
         shot("unreadable") { UnreadableDialog(listOf("IMG_2043.jpg", "trip/<U+202E>gpj.exe", "notes.txt"), true, {}, {}) }
         shot("unreadable-none") { UnreadableDialog(listOf("IMG_2043.jpg"), false, {}, {}) }
+        // The camera on, as bright as it gets: the hint must still read. Last, so that the other pictures keep their numbers.
+        shot("scan-camera") {
+            ScanScreen("", false, true, {}, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
+        }
     }
 
     private val sampleHistory: List<HistoryEntry>

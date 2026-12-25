@@ -168,6 +168,7 @@ fun SettingsScreen(
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)
+        T(stringResource(R.string.about_text), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 10.dp).testTag("about-text"), size = 14.sp, color = Colors.Body)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         SettingRow(stringResource(R.string.set_website), Modifier.testTag("set-website"), onClick = onWebsite)
         SettingRow(stringResource(R.string.set_source), Modifier.testTag("set-source"), onClick = onSource)
@@ -181,7 +182,7 @@ fun SettingsScreen(
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 18.dp).focusRing().clickable(role = Role.Button, onClick = onMadeBy).testTag("made-by").padding(horizontal = 4.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.Image(
