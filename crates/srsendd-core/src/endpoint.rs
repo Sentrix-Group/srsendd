@@ -1077,20 +1077,35 @@ mod tests {
         went_back: bool,
         /// What the sender showed as trouble.
         warnings: Vec<String>,
+        /// How often the receiver had a direct connection ready to move to.
+        ready: u32,
         done: Done,
         took: Duration,
     }
 
+    /// What the direct path does once the receiver has a direct connection
+    /// ready, before it greets on it.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Then {
+        /// It stays open.
+        Stays,
+        /// It is cut both ways.
+        Cut,
+        /// It is cut, and open again once the transfer is back on the relay:
+        /// a move that failed on a path that works.
+        CutAndBack,
+    }
+
     /// Issue #108. The direct path is shut when the receiver dials, so the dial
     /// through the relay alone wins. The path opens when the receiver holds
-    /// `open_at` bytes. With `closes` it is cut both ways again as soon as the
-    /// receiver has a direct connection ready, before it greets on it.
+    /// `open_at` bytes. `then` says what it does once the receiver has a direct
+    /// connection ready.
     async fn relay_then_direct(
         name: &str,
         size: usize,
         relay_speed: u64,
         open_at: u64,
-        closes: bool,
+        then: Then,
     ) -> Moved {
         use std::io::Write;
         use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
@@ -1180,6 +1195,7 @@ mod tests {
             accepted: 0,
             went_back: false,
             warnings: Vec::new(),
+            ready: 0,
             done: Done {
                 files: 0,
                 bytes: 0,
@@ -1189,6 +1205,8 @@ mod tests {
         };
         let mut opened = false;
         let mut shown = 0;
+        // With `CutAndBack`: when the path opened again.
+        let mut back = None::<std::time::Instant>;
         while let Some(event) = receiver.events.recv().await {
             match event {
                 Event::Offer { reply, .. } => reply.send(true).unwrap(),
@@ -1197,17 +1215,35 @@ mod tests {
                 Event::Path(path) => {
                     println!("{:?} {path:?} at {shown} bytes", began.elapsed());
                     moved.paths.push((path, opened));
+                    if then == Then::CutAndBack && moved.reconnecting > 0 && back.is_none() {
+                        // Back on the relay: the direct path works again, and
+                        // the relay is slow enough for a second look to come.
+                        println!("{:?} open again", began.elapsed());
+                        speed.store(relay_speed, SeqCst);
+                        state.store(OPEN, SeqCst);
+                        back = Some(std::time::Instant::now());
+                    }
                 }
                 Event::Reconnecting { .. } => moved.reconnecting += 1,
-                Event::Debug(line) if closes && line.contains("direct connection is ready") => {
-                    println!("{:?} cut", began.elapsed());
-                    state.store(CUT, SeqCst);
-                    // The rest need not take long: what is tested is over by then.
-                    speed.store(64 * 1024 * 1024, SeqCst);
+                Event::Debug(line) if line.contains("direct connection is ready") => {
+                    moved.ready += 1;
+                    if then != Then::Stays && moved.ready == 1 {
+                        println!("{:?} cut", began.elapsed());
+                        state.store(CUT, SeqCst);
+                    }
+                    if then != Then::Stays {
+                        // The relay must not be slow to dial again. With `Cut`
+                        // what is tested is over by then.
+                        speed.store(64 * 1024 * 1024, SeqCst);
+                    }
                 }
                 Event::Progress { done, .. } => {
                     moved.went_back |= done < shown;
                     shown = shown.max(done);
+                    // Long enough for a second look to have come.
+                    if back.is_some_and(|at| at.elapsed() > Duration::from_millis(5500)) {
+                        speed.store(64 * 1024 * 1024, SeqCst);
+                    }
                     if !opened && done >= open_at {
                         assert_eq!(
                             moved.paths.last().map(|p| p.0),
@@ -1271,7 +1307,8 @@ mod tests {
     async fn a_transfer_that_started_on_the_relay_moves_to_a_direct_path_that_opens() {
         const SIZE: usize = 40 * 1024 * 1024;
         let chunk = srsendd_proto::limits::CHUNK as u64;
-        let moved = relay_then_direct("move", SIZE, 4 * 1024 * 1024, 2 * 1024 * 1024, false).await;
+        let moved =
+            relay_then_direct("move", SIZE, 4 * 1024 * 1024, 2 * 1024 * 1024, Then::Stays).await;
         a_quiet_move(&moved);
         let kept = SIZE as u64 - moved.done.moved;
         assert!(
@@ -1286,7 +1323,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_slow_relay_does_not_keep_the_transfer_from_moving() {
         const SIZE: usize = 12 * 1024 * 1024;
-        let moved = relay_then_direct("slow", SIZE, 256 * 1024, 256 * 1024, false).await;
+        let moved = relay_then_direct("slow", SIZE, 256 * 1024, 256 * 1024, Then::Stays).await;
         a_quiet_move(&moved);
         // No chunk was whole yet, so all of it came over the direct path.
         assert_eq!(moved.done.moved, SIZE as u64);
@@ -1299,13 +1336,40 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_direct_path_that_closes_again_does_not_break_the_transfer() {
         const SIZE: usize = 3 * 1024 * 1024;
-        let moved = relay_then_direct("cut", SIZE, 256 * 1024, 256 * 1024, true).await;
+        let moved = relay_then_direct("cut", SIZE, 256 * 1024, 256 * 1024, Then::Cut).await;
         assert!(
             moved.warnings.is_empty(),
             "the sender showed trouble: {:?}",
             moved.warnings
         );
         assert!(moved.reconnecting <= 1, "{}", moved.reconnecting);
+    }
+
+    /// A move that failed is not tried again. The sender's greeting does not
+    /// arrive on the direct connection, the transfer goes back to the relay,
+    /// and then the direct path works again: the receiver leaves it alone and
+    /// finishes on the relay. Trying again could fail the same way each time,
+    /// and every failure is a lost connection on the screen.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_move_that_failed_is_not_tried_again() {
+        // More than the chunk that the session on the relay may still finish.
+        const SIZE: usize = 12 * 1024 * 1024;
+        let moved = relay_then_direct("once", SIZE, 256 * 1024, 256 * 1024, Then::CutAndBack).await;
+        assert_eq!(
+            moved.ready, 1,
+            "the receiver went for the direct path again"
+        );
+        assert!(moved.reconnecting <= 1, "{}", moved.reconnecting);
+        let paths: Vec<Path> = moved.paths.iter().map(|p| p.0).collect();
+        assert!(
+            paths.iter().all(|p| *p == Path::Relay),
+            "the transfer did not stay on the relay: {paths:?}"
+        );
+        assert!(
+            moved.warnings.is_empty(),
+            "the sender showed trouble: {:?}",
+            moved.warnings
+        );
     }
 
     /// A connection that never greets is a second way to dial or a look for a

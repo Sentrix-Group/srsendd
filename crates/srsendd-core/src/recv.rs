@@ -220,9 +220,13 @@ pub(crate) async fn receive_on(
             }
             // Only an accepted transfer is worth dialling again on its own.
             Err(Error::Lost(why)) if accepted.is_some() => {
-                // The direct connection gave nothing: the relay is the way that works.
+                // The direct connection gave nothing: the relay is the way that
+                // works. And the move is not tried again on this network: it
+                // could fail the same way every time, and each failure stops
+                // the transfer and shows a lost connection.
                 if continued && moved.load(Relaxed) == before {
                     dialer.via_relay = true;
+                    scout.strikes = SCOUT_STRIKES;
                 }
                 if moved.load(Relaxed) > before {
                     failures = 0;
@@ -265,11 +269,16 @@ pub(crate) async fn receive_on(
 
 /// When the scout dials next, after `tries` dials and `strikes` connections in
 /// a row that came up and stayed on the relay. `None`: not until the network changes.
+///
+/// The first such connection keeps the short schedule: a direct path that
+/// opens just as it comes up is found a few seconds later, not a minute. From
+/// the second one the next dial is a minute away, because a sender of 0.1.0
+/// shows a warning for each.
 fn scout_wait(tries: u32, strikes: u32) -> Option<Duration> {
     if strikes >= SCOUT_STRIKES {
         return None;
     }
-    if strikes > 0 {
+    if strikes > 1 {
         return Some(SCOUT_SLOWEST);
     }
     Backoff::exponential(SCOUT_FIRST, 2)
@@ -1330,18 +1339,23 @@ mod tests {
 
     use super::*;
 
-    /// 2, 4, 8, 16 and 32 s, then every minute. After a connection that came up
-    /// and stayed on the relay the next try is a minute away, and after three of
-    /// them in a row there is none until the network changes.
+    /// 2, 4, 8, 16 and 32 s, then every minute. One connection that came up
+    /// and stayed on the relay changes nothing; after the second the next try
+    /// is a minute away, and after three in a row there is none until the
+    /// network changes.
     #[test]
     fn the_scout_slows_down_and_stops() {
         let secs = |tries, strikes| scout_wait(tries, strikes).map(|d| d.as_secs());
         let plain: Vec<_> = (0..8).map(|tries| secs(tries, 0)).collect();
         let wanted = [2, 4, 8, 16, 32, 60, 60, 60].map(Some);
         assert_eq!(plain, wanted);
-        assert_eq!(secs(1, 1), Some(60));
+        // The first one that stayed on the relay changes nothing.
+        let once: Vec<_> = (0..8).map(|tries| secs(tries, 1)).collect();
+        assert_eq!(once, wanted);
         assert_eq!(secs(1, 2), Some(60));
+        assert_eq!(secs(5, 2), Some(60));
         assert_eq!(secs(3, 3), None);
+        assert_eq!(secs(0, 4), None);
         assert_eq!(secs(u32::MAX, 0), Some(60));
     }
 
