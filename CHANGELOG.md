@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android: "Camera" on the Send screen takes a photo or a video with the phone's own camera app and puts it on the check screen. The shot is kept only for the transfer, in the app's cache, and is deleted with it; nothing goes to the gallery.
+
 - Nightly builds: after every change to the programs on `develop`, a workflow builds Linux x86_64 and arm64, Windows, the Termux command line and the Android app and replaces the files of one pre-release, `nightly`. The Android app in it is "srsendd Nightly" (`id.sentrixgroup.srsendd.nightly`), signed with its own key: it installs beside the normal app and updates itself only from that pre-release. A nightly build shows its own version, `<version>-nightly.<build>+<commit>`, in `srsendd --version`, the full screen and the app.
 
 - Website and README: one measured transfer, four screens of the Android app, a comparison with other tools, who makes srsendd, ten more questions, and links to the nightly builds, the changelog and a contact address. The README explains the Windows Firewall question and how to uninstall. The repository has a code of conduct and a pull request template.

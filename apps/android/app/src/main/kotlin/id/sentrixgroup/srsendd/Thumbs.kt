@@ -2,6 +2,7 @@ package id.sentrixgroup.srsendd
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
@@ -33,7 +34,13 @@ object Thumbs {
                 null
             } else {
                 try {
-                    context.contentResolver.loadThumbnail(uri, Size(px, px), signal)
+                    // A shot of our own is a plain file: the system makes the picture from the file, also of a video.
+                    val shot = Shots.fileOf(context, uri)
+                    when {
+                        shot == null -> context.contentResolver.loadThumbnail(uri, Size(px, px), signal)
+                        shot.name.endsWith(".mp4") -> ThumbnailUtils.createVideoThumbnail(shot, Size(px, px), signal)
+                        else -> ThumbnailUtils.createImageThumbnail(shot, Size(px, px), signal)
+                    }
                 } catch (_: Throwable) {
                     // Not a picture, no longer readable, cancelled, or too big to decode: the row keeps its icon.
                     null
