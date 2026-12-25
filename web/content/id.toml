@@ -11,7 +11,7 @@ status = "Status"
 faq = "Tanya jawab"
 language = "English"
 star = "Beri star"
-github = "Buka aplikasi web"
+download = "Unduh"
 menu = "Menu"
 
 [hero]
@@ -20,7 +20,7 @@ title_after = "langsung ke perangkat lain."
 lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan tiket yang ditempel."
 soon = "segera"
 app = "Buka aplikasi web"
-note = "Tanpa pasang. Jalan di HP dan laptop."
+note = "Aplikasi web jalan di browser. Butuh internet dan lebih lambat, sampai 2 MB per detik. Aplikasi Android dan command line terhubung langsung kalau bisa."
 how = "Cara kerja"
 strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 
@@ -79,6 +79,7 @@ tag = "browser"
 
 [android]
 title = "Aplikasi Android"
+download = "Unduh untuk Android"
 
 [[android.screens]]
 caption = "Pilih yang mau dikirim."
@@ -195,7 +196,7 @@ a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplik
 
 [[faq.items]]
 q = "Perlu internet?"
-a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain."
+a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain. Kecuali aplikasi web, yang selalu butuh internet."
 
 [[faq.items]]
 q = "Gratis?"

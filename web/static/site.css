@@ -148,7 +148,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .downloads .cta { min-height: 48px; padding: 0 var(--sx-space-5); font-size: var(--sx-text-base); }
 .cta-solid { background: var(--sx-btn); color: var(--sx-btn-ink); }
 .cta-line { background: transparent; color: var(--sx-ink); }
-.hero-note { margin-top: var(--sx-space-3); color: var(--sx-mute); font-size: var(--sx-text-sm); }
+.hero-note { margin-top: var(--sx-space-3); max-width: 34rem; color: var(--sx-mute); font-size: var(--sx-text-sm); }
 .hero .command { margin-top: var(--sx-space-6); }
 @media not (min-width: 45em) {
   .hero-links { flex-direction: column; margin-top: var(--sx-space-6); }
@@ -256,6 +256,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 
 /* The screens of the Android app */
 .screens { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sx-space-5); margin-top: var(--sx-space-8); }
+.android-get { display: flex; margin-top: var(--sx-space-6); }
 .screens figure { margin: 0; }
 .screens img { display: block; width: 100%; height: auto; border: 1px solid var(--sx-line); border-radius: var(--sx-radius-lg); box-shadow: 0 8px 24px rgba(20, 20, 20, 0.05); }
 /* A long word such as a folder name breaks before it widens the page. */
