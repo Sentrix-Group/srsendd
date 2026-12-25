@@ -152,7 +152,7 @@ cells = ["Bisa", "Bisa", "Ya", "Sampai 1 TB sekali kirim. Belum ada aplikasi iPh
 
 [cli]
 title = "Bisa juga lewat terminal."
-lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
+lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1, dengan baris instal yang sama; sampai saat itu, di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
 tabs_label = "Cara pasang"
 cargo = "Cargo"
 download = "Unduh"

@@ -152,7 +152,7 @@ cells = ["Yes", "Yes", "Yes", "Up to 1 TB per transfer. No iPhone app and no des
 
 [cli]
 title = "Or do it from a terminal."
-lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1; on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
+lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1, with the same install line; until then, on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
 tabs_label = "Install method"
 cargo = "Cargo"
 download = "Download"
