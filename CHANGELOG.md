@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Android, Settings: "Report a problem" is "Send feedback", for a problem or an idea. It asks how: by email, with your own mail app and a mail that starts with the app version, the Android version and the phone model, or on GitHub, where you pick a form. A phone with no mail app shows the address with a button to copy it. The app sends nothing by itself, and the privacy text says so (#164).
 - Android, updates: when an update does not work, Settings says why: no connection, GitHub did not answer, too many requests, the file did not match, or the install was refused or cancelled. After a connection error or an error of GitHub's server (HTTP 5xx) the app tries again up to three times, a few seconds apart, before it says so.
 - Website: the text about srsendd starts with what it is: from device to device, encrypted, checked, continues where it stopped, free and without ads.
 - Android, the check screen before sending: a photo and a video show a small picture of themselves, other files an icon of their kind, and a tap on a file opens it in the phone's own app. The list stays light with hundreds of files.

@@ -308,6 +308,21 @@ class ScreensTest {
             HomeScreen({}, {}, {}, {}, {})
             CameraDialog({}, {}, {})
         }
+        // "Send feedback": the two choices, and the address on a phone with no mail app.
+        shot("feedback-choice", then = {
+            compose.onNodeWithTag("feedback-email").assertTextEquals(localized.getString(R.string.feedback_email))
+            compose.onNodeWithTag("feedback-github").assertTextEquals(localized.getString(R.string.feedback_github))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            FeedbackDialog({}, {}, {})
+        }
+        shot("feedback-no-mail", then = {
+            compose.onNodeWithTag("feedback-address", useUnmergedTree = true).assertTextEquals(Feedback.ADDRESS)
+            compose.onNodeWithTag("feedback-copy").assertTextEquals(localized.getString(R.string.feedback_copy))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            NoMailDialog(Feedback.ADDRESS, {}, {})
+        }
     }
 
     private val sampleHistory: List<HistoryEntry>

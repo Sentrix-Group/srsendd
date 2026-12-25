@@ -209,7 +209,15 @@
     <string name="about_text">Kirim file langsung ke perangkat lain, di sebelah Anda atau di kota lain.</string>
     <string name="set_website">Situs web</string>
     <string name="set_source">Kode sumber</string>
-    <string name="set_problem">Laporkan masalah</string>
+    <string name="set_feedback">Kirim masukan</string>
+    <string name="set_feedback_hint">Masalah atau ide fitur</string>
+    <string name="feedback_email">Lewat email</string>
+    <string name="feedback_github">Di GitHub</string>
+    <string name="feedback_subject">srsendd: masukan</string>
+    <string name="feedback_lead">Masalah atau ide Anda:</string>
+    <string name="feedback_no_mail">Tidak ada aplikasi email di HP ini</string>
+    <string name="feedback_write_to">Tulis ke alamat ini dari email mana pun yang Anda pakai:</string>
+    <string name="feedback_copy">Salin alamat</string>
     <string name="made_by">Dibuat oleh Sentrix Group</string>
     <string name="fact_time">Waktu</string>
     <string name="fact_average">Kecepatan rata-rata</string>
