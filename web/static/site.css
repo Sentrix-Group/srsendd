@@ -407,3 +407,17 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 
 /* The licence list: long, plain, wrapped, and focusable so it can be scrolled by keyboard. */
 .licenses { margin-top: var(--sx-space-6); padding: var(--sx-space-4); border: 1px solid var(--line, currentColor); border-radius: 4px; font-family: var(--sx-font-mono, monospace); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 70vh; overflow: auto; }
+/* The licence page: the packages, and the one text that was asked for. Without this sheet every text shows. */
+.prose .licence-list { list-style: none; margin: var(--sx-space-4) 0 0; padding: 0; border-top: 1px solid var(--line, currentColor); }
+.licence-list li { padding: 2px 0; border-bottom: 1px solid var(--line, currentColor); overflow-wrap: anywhere; }
+.licence-list li[hidden] { display: none; }
+.licence-name { display: inline-block; padding: 8px 0; font-weight: 600; }
+.licence-version, .licence-kind, .licence-note, .licence-source { font-size: 14px; opacity: 0.8; }
+.licence-kind::before { content: "\00b7  "; }
+.licence-source::before, .licence-note::before { content: "\00b7  "; }
+.licence-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--sx-space-4); }
+.licence-search[hidden] { display: none; }
+.licence-search input { flex: 1 1 12em; min-width: 0; min-height: 44px; padding: 8px 12px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, currentColor); border-radius: 4px; }
+.licence-text { display: none; margin-top: var(--sx-space-6); }
+.licence-text:target { display: block; }
+.licence-text h2 { overflow-wrap: anywhere; }

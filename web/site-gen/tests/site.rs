@@ -5,7 +5,7 @@ use std::fs;
 
 use site_gen::render::{EMAIL, Lang, SCREENS, licenses, page, privacy};
 use site_gen::{
-    ASSETS, app, art, generate, licence_texts, load, load_app, load_licenses, load_privacy, web_dir,
+    ASSETS, app, art, generate, licence_list, load, load_app, load_licenses, load_privacy, web_dir,
 };
 
 fn keys(value: &toml::Value, prefix: &str, out: &mut BTreeSet<String>) {
@@ -433,27 +433,60 @@ fn the_logo_files_match_the_logo_in_art_rs() {
 /// pages (the licence texts say "phase", use dashes and name other sites).
 #[test]
 fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
-    let texts = licence_texts().unwrap();
+    let list = licence_list().unwrap();
     // What the wasm build really contains, with the licence texts in their own words.
+    let all: String = list.texts.values().cloned().collect();
     for needle in [
-        "iroh 1.",
         "Apache License",
         "Permission is hereby granted",
         "SIL OPEN FONT LICENSE",
-        "JetBrains Mono (font)",
     ] {
-        assert!(texts.contains(needle), "{needle}");
+        assert!(all.contains(needle), "{needle}");
+    }
+    for name in ["iroh", "JetBrains Mono (font)", "srsendd"] {
+        assert!(list.packages.iter().any(|p| p.name == name), "{name}");
+    }
+    // Every text that the index names is there, and no package is listed twice.
+    let mut seen = std::collections::BTreeSet::new();
+    for p in &list.packages {
+        assert!(seen.insert((&p.name, &p.version)), "{} twice", p.name);
+        assert!(
+            p.text.is_empty() || list.texts.contains_key(&p.text),
+            "{}",
+            p.name
+        );
     }
     for l in Lang::ALL {
         let c = load(l).unwrap();
         let notes = load_licenses(l).unwrap();
-        let html = licenses(l, &c, &notes, &texts);
+        let html = licenses(l, &c, &notes, &list);
         assert!(
             html.contains(&format!("<h1>{}</h1>", notes.title)),
             "{html:.200}"
         );
         assert!(html.contains("<pre class=\"licenses\" lang=\"en\" tabindex=\"0\">"));
         assert!(html.contains("Apache License"));
+        // One row for each package, and each text once. A name that has a
+        // text is a link to it, so the page works with no script.
+        assert_eq!(
+            html.matches("<li lang=\"en\">").count(),
+            list.packages.len()
+        );
+        assert_eq!(
+            html.matches("<section class=\"licence-text\"").count(),
+            list.texts.len()
+        );
+        for p in &list.packages {
+            if p.text.is_empty() {
+                continue;
+            }
+            let id = format!("text-{}", p.text.trim_end_matches(".txt"));
+            assert!(html.contains(&format!("href=\"#{id}\">")), "{}", p.name);
+            assert!(html.contains(&format!("id=\"{id}\"")), "{}", p.name);
+        }
+        // The search field is hidden until the script shows it.
+        assert!(html.contains("<p class=\"licence-search\" hidden>"));
+        assert!(html.contains("assets/licenses.js\"></script>"));
         // Linked from the footer of the home page and of the privacy page, and from the app.
         let home = page(l, &c);
         assert!(
@@ -472,11 +505,18 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
             );
         }
         // The words around the list carry no dash that reads as machine text.
-        for line in notes
-            .intro
-            .iter()
-            .chain([&notes.title, &notes.description, &notes.back])
-        {
+        for line in notes.intro.iter().chain([
+            &notes.title,
+            &notes.description,
+            &notes.back,
+            &notes.search,
+            &notes.packages,
+            &notes.no_file,
+            &notes.repository,
+            &notes.text_of,
+            &notes.to_list,
+            &notes.none,
+        ]) {
             assert!(
                 !line.contains('\u{2014}') && !line.contains('\u{2013}'),
                 "{line}"
@@ -632,7 +672,7 @@ fn every_page() -> Vec<(String, String)> {
         ));
         pages.push((
             format!("/{}licenses/", l.dir()),
-            licenses(l, &c, &load_licenses(l).unwrap(), "texts"),
+            licenses(l, &c, &load_licenses(l).unwrap(), &licence_list().unwrap()),
         ));
         let copy = load_app(l).unwrap();
         for route in app::ROUTES {
