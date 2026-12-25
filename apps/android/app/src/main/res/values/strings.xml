@@ -253,6 +253,7 @@
     <string name="updates_failed_limit">Too many requests to GitHub. Try again later</string>
     <string name="updates_failed_mismatch">The file did not match. Nothing was installed</string>
     <string name="updates_failed_install">The install was refused or cancelled</string>
+    <string name="updates_failed_space">Not enough free storage for the update. Free some space, then tap to check again</string>
     <string name="updates_channel">Updates</string>
     <string name="updates_ready_title">Update ready</string>
     <string name="updates_ready_text">Tap to install srsendd %1$s</string>

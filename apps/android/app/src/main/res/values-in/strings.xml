@@ -240,6 +240,7 @@
     <string name="updates_failed_limit">Terlalu banyak permintaan ke GitHub. Coba lagi nanti</string>
     <string name="updates_failed_mismatch">File tidak cocok. Tidak ada yang dipasang</string>
     <string name="updates_failed_install">Pemasangan ditolak atau dibatalkan</string>
+    <string name="updates_failed_space">Penyimpanan tidak cukup untuk pembaruan. Kosongkan sedikit ruang, lalu ketuk untuk memeriksa lagi</string>
     <string name="updates_channel">Pembaruan</string>
     <string name="updates_ready_title">Pembaruan siap</string>
     <string name="updates_ready_text">Ketuk untuk memasang srsendd %1$s</string>

@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android, updates: a download you started with a tap on the Version row goes on when you leave the app, with a notification while it runs. A download that was cut short continues where it was the next time, and the whole file is still checked against its hash before anything is installed. On a phone that never ran the daily check, the app checks when it is opened and the last check is older than a day and a half, on Wi-Fi as before (#143).
+- Android, updates: a full storage is no longer shown as "No connection". Settings says that there is not enough free storage, and the download is not tried again by itself.
 - Full screen, the Send screen: a path that does not exist shows no parcel and no "Press Enter", and a folder shows the files in it and their size, for example "4 files · 994 MB", counted in the background.
 - Full screen, the screen with the link: Esc and Ctrl+C stop at once while no device is connected. With a device connected they ask first, and the question and its keys are shown. `c` copies the link every time, also while the question is open.
 - Android, scanning: on a wide screen the camera picture ran out of its box and behind the field for a link. It stays inside now, and the hint under the frame has a dark background, so it reads on a bright picture.
