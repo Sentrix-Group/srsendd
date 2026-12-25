@@ -68,6 +68,7 @@
     <string name="receiving">Receiving</string>
     <string name="sending">Sending</string>
     <string name="waiting_accept">Waiting for the other device to accept</string>
+    <string name="nearby_hint">Next to each other? Use the same Wi-Fi or a hotspot, it is much faster.</string>
     <string name="cancel">Cancel</string>
     <string name="speed">%1$s/s</string>
     <string name="time_left_seconds">%1$d s left</string>

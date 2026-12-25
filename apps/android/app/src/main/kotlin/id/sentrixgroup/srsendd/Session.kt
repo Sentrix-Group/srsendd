@@ -138,6 +138,13 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             else -> null
         }
 
+    /**
+     * The two devices are not on one network: the path is a relay, or direct
+     * over the internet. False on the same network and while the path is unknown.
+     */
+    val farApart: Boolean
+        get() = route == Route.Relay || route == Route.Internet
+
     val percent: Int
         get() = Format.percent(done, total)
 

@@ -27,6 +27,20 @@ class SessionTest {
     }
 
     @Test
+    fun onlyAPathThatLeavesTheNetworkIsFarApart() {
+        val s = Session(sending = false)
+        assertEquals("nothing known yet", false, s.farApart)
+        s.apply(Native.PATH, null, null, 0, 0)
+        assertEquals("direct, and where the other device is was not told yet", false, s.farApart)
+        s.apply(Native.PEER_NETWORK, null, null, 1, 0)
+        assertEquals("the same network", false, s.farApart)
+        s.apply(Native.PEER_NETWORK, null, null, 0, 0)
+        assertEquals("direct over the internet", true, s.farApart)
+        s.apply(Native.PATH, null, null, 1, 0)
+        assertEquals("through a relay", true, s.farApart)
+    }
+
+    @Test
     fun theRouteIsWifiOnlyForALocalPeer() {
         val s = Session(sending = false)
         assertNull(s.route)
