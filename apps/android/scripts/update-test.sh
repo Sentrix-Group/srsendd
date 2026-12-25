@@ -191,15 +191,25 @@ expect_refusal() { # label reason, after something was published
   echo "ok   $1 was refused ($2), versionCode still $start"
 }
 
-# ---- An install the person does not allow. Installed by adb, the app is not
-# its own installer, so the system asks before it installs: Back says no.
+# ---- An install the person does not allow. The system installs an update of an
+# app by itself without asking, but not twice in a short time: after one such
+# update, with that time made long, it asks, and Back says no.
 adb install -r "$A" > /dev/null
 adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow
 adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 start=$(code_of)
 adb shell "run-as $pkg sh -c 'mkdir -p files && echo http://10.0.2.2:$port/latest.json > files/update-endpoint.txt'"
+adb shell pm set-silent-updates-policy --throttle-time 3600 > /dev/null
 mode ""
 publish 0.1.1 "$B"
+check
+for _ in $(seq 90); do
+  [ "$(code_of)" != "$start" ] && break
+  sleep 2
+done
+[ "$(code_of)" != "$start" ] || fail "before the cancelled install: the first update was not installed"
+adb install -r -d "$A" > /dev/null || fail "before the cancelled install: cannot go back to the first build"
+[ "$(code_of)" = "$start" ] || fail "before the cancelled install: the first build is not installed again"
 check
 wait_log "installer says -1" 60 || fail "an install by an app that is not its own installer: the system did not ask"
 for _ in $(seq 6); do
@@ -211,6 +221,7 @@ logged "failed: NotInstalled" || fail "a cancelled install: the log does not say
 [ "$(code_of)" = "$start" ] || fail "a cancelled install changed the installed version"
 shown "The install was refused or cancelled" || fail "a cancelled install: Settings does not say so"
 echo "ok   a cancelled install: nothing installed, and Settings says so"
+adb shell pm set-silent-updates-policy --reset > /dev/null
 
 setup "$A" latest.json
 
