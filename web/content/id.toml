@@ -152,7 +152,7 @@ cells = ["Bisa", "Bisa", "Ya", "Sampai 1 TB sekali kirim. Belum ada aplikasi iPh
 
 [cli]
 title = "Bisa juga lewat terminal."
-lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
+lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1, dengan baris instal yang sama; sampai saat itu, di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
 tabs_label = "Cara pasang"
 cargo = "Cargo"
 download = "Unduh"
@@ -249,6 +249,7 @@ a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya. Di kompute
 [about]
 title = "Siapa pembuatnya"
 text = [
+  "srsendd mengirim file dari perangkat ke perangkat: tidak ada yang disimpan di server di tengah jalan. Setiap transfer dienkripsi, setiap file diperiksa saat tiba, dan transfer yang terhenti dilanjutkan dari tempat berhentinya. Gratis dan tanpa iklan.",
   "srsendd dibuat oleh Sentrix Group di Indonesia dan dirawat oleh Satya Kwik Pianto.",
   "Alasannya sederhana: kami tidak menemukan satu alat yang bisa dipakai tanpa internet, bisa mengirim antarkota, tidak butuh akun, dan punya aplikasi Android. Jadi kami membuatnya.",
   "Kodenya terbuka dengan lisensi MIT atau Apache-2.0. Yang berjalan di perangkat Anda adalah kode yang bisa Anda baca, dan siapa pun boleh menjalankan relay sendiri.",

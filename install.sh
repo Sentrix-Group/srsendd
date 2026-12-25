@@ -6,6 +6,7 @@
 # It downloads the archive of this machine from a GitHub release over HTTPS,
 # checks it against the release's SHA256SUMS (and stops if they differ), puts
 # `srsendd` in ~/.local/bin and makes sure that folder is in your PATH, once.
+# Linux and macOS (from 0.1.1), on x86_64 and arm64.
 # Running it again updates. To remove it, see the last lines it prints.
 #
 # For testing only: SRSENDD_BASE_URL points at a folder holding the archive and
@@ -26,9 +27,21 @@ arch=$(uname -m)
 case "$os/$arch" in
   Linux/x86_64) target=x86_64-unknown-linux-musl ;;
   Linux/aarch64 | Linux/arm64) target=aarch64-unknown-linux-musl ;;
-  Darwin/*) die "there is no macOS build in 0.1.0; it comes in 0.1.1. Until then, use the web app in a browser: https://srsendd.com/app/" ;;
-  *) die "no build for $os $arch (there are Linux x86_64 and arm64, and Windows through install.ps1)" ;;
+  Darwin/arm64) target=aarch64-apple-darwin ;;
+  Darwin/x86_64)
+    # A shell that runs under Rosetta says x86_64 on an Apple silicon Mac: take the build of the machine.
+    if [ "$( (sysctl -n sysctl.proc_translated || /usr/sbin/sysctl -n sysctl.proc_translated) 2> /dev/null || true)" = 1 ]; then
+      target=aarch64-apple-darwin
+    else
+      target=x86_64-apple-darwin
+    fi
+    ;;
+  *) die "no build for $os $arch (there are Linux and macOS on x86_64 and arm64, and Windows through install.ps1)" ;;
 esac
+no_mac="there is no macOS build in 0.1.0; it comes in 0.1.1. Until then, use the web app in a browser: https://srsendd.com/app/"
+if [ "$os" = Darwin ]; then
+  case "${SRSENDD_VERSION:-}" in 0.1.0 | v0.1.0) die "$no_mac" ;; esac
+fi
 archive="srsendd-$target.tar.gz"
 
 if [ -n "${SRSENDD_BASE_URL:-}" ]; then
@@ -65,7 +78,11 @@ sha256_of() {
 }
 
 say "Downloading $archive"
-fetch "$base/$archive" "$tmp/$archive" || die "cannot download $base/$archive"
+if ! fetch "$base/$archive" "$tmp/$archive"; then
+  # The latest release may still be 0.1.0, which has no macOS file.
+  [ "$os" != Darwin ] || say "install: $no_mac" >&2
+  die "cannot download $base/$archive"
+fi
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "cannot download $base/SHA256SUMS"
 
 want=$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS" | head -n 1)
@@ -98,8 +115,9 @@ case ":$PATH:" in
     if [ "${SRSENDD_NO_PATH:-}" != 1 ]; then
       line="export PATH=\"$dir:\$PATH\""
       for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
-        # .profile always; the others only if the person uses that shell.
-        if [ "$rc" = "$HOME/.profile" ] || [ -f "$rc" ]; then
+        # .profile always; the others only if the person uses that shell. On macOS the
+        # shell is zsh, which does not read .profile, and a new Mac has no .zshrc: make it.
+        if [ "$rc" = "$HOME/.profile" ] || [ -f "$rc" ] || { [ "$os" = Darwin ] && [ "$rc" = "$HOME/.zshrc" ]; }; then
           if ! grep -qF "$marker" "$rc" 2> /dev/null; then
             printf '\n%s\n%s\n' "$marker" "$line" >> "$rc"
             touched="$touched $rc"
@@ -117,4 +135,9 @@ esac
 say ""
 say "Done. Type srsendd in a new terminal."
 say "To uninstall: rm \"$dir/srsendd\""
-say "and delete the two lines after '$marker' from ~/.profile, ~/.bashrc and ~/.zshrc if they are there."
+# Only the files that carry the lines, from this run or an earlier one.
+marked=""
+for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
+  if grep -qF "$marker" "$rc" 2> /dev/null; then marked="$marked $rc"; fi
+done
+[ -z "$marked" ] || say "and delete the two lines after '$marker' from:$marked"

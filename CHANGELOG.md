@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- macOS: `install.sh` installs the command line tool on a Mac, Apple silicon and Intel, from 0.1.1 on. 0.1.0 has no macOS build, and the script says so. An Intel shell under Rosetta gets the Apple silicon build. A new Mac has no `~/.zshrc`, and zsh does not read `~/.profile`: the script makes `~/.zshrc`, so a new terminal finds `srsendd`. The line about uninstalling names the files that carry the PATH lines. Built and tested on GitHub's Macs, not on a Mac of ours.
 - Android: "Camera" on the Send screen takes a photo or a video with the phone's own camera app and puts it on the check screen. The shot is kept only for the transfer, in the app's cache, and is deleted with it; nothing goes to the gallery.
 
 - Nightly builds: after every change to the programs on `develop`, a workflow builds Linux x86_64 and arm64, Windows, the Termux command line and the Android app and replaces the files of one pre-release, `nightly`. The Android app in it is "srsendd Nightly" (`id.sentrixgroup.srsendd.nightly`), signed with its own key: it installs beside the normal app and updates itself only from that pre-release. A nightly build shows its own version, `<version>-nightly.<build>+<commit>`, in `srsendd --version`, the full screen and the app.
@@ -18,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Android, updates: when an update does not work, Settings says why: no connection, GitHub did not answer, too many requests, the file did not match, or the install was refused or cancelled. After a connection error or an error of GitHub's server (HTTP 5xx) the app tries again up to three times, a few seconds apart, before it says so.
+- Website: the text about srsendd starts with what it is: from device to device, encrypted, checked, continues where it stopped, free and without ads.
 - Android, the check screen before sending: a photo and a video show a small picture of themselves, other files an icon of their kind, and a tap on a file opens it in the phone's own app. The list stays light with hundreds of files.
 - Android, Settings: a tap on the Version row checks for a new version and shows the result under it. It works with "Update automatically" off too, which then only stops the daily check. The "Check now" button is gone, and "Allow installing updates" stands under the Version row when it is needed.
 - Android, a licence text: the lines of a paragraph are joined, so the screen wraps them once and no word stands alone on a line.
