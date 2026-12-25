@@ -32,6 +32,16 @@ jobs:
           ROUNDS: ${{ inputs.rounds || '20' }}
           OUT: ${{ runner.temp }}/relaymove-out/new
         run: crates/srsendd-e2e/net/relaymove.sh
+      # The path opens late, after a try that stayed on the relay: the move comes
+      # at the next try, a minute later, so the file is larger.
+      - name: This sender, this receiver, the path opens late
+        if: always()
+        env:
+          ROUNDS: "3"
+          OPEN_AFTER: "40"
+          SIZE_MB: "600"
+          OUT: ${{ runner.temp }}/relaymove-out/new-late
+        run: crates/srsendd-e2e/net/relaymove.sh
       - name: Fetch the 0.1.0 sender and check it against the release's checksums
         if: always()
         run: |
@@ -50,6 +60,15 @@ jobs:
           ROUNDS: ${{ inputs.rounds || '20' }}
           SENDER: ${{ runner.temp }}/srsendd-0.1.0
           OUT: ${{ runner.temp }}/relaymove-out/old-sender
+        run: crates/srsendd-e2e/net/relaymove.sh
+      - name: The 0.1.0 sender, this receiver, the path opens late
+        if: always()
+        env:
+          ROUNDS: "3"
+          OPEN_AFTER: "40"
+          SIZE_MB: "600"
+          SENDER: ${{ runner.temp }}/srsendd-0.1.0
+          OUT: ${{ runner.temp }}/relaymove-out/old-sender-late
         run: crates/srsendd-e2e/net/relaymove.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

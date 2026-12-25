@@ -9,17 +9,23 @@
 #   ROUNDS=20 crates/srsendd-e2e/net/relaymove.sh
 #
 # SENDER names another srsendd for the sending side (an older release).
+# OPEN_AFTER is how many seconds after the first data on the relay the direct path
+# opens (3). The receiver tries a direct connection now and then, and after one
+# that came up and stayed on the relay it waits a minute: with a late opening the
+# move comes at that next try, so give such a round a file that takes longer
+# (OPEN_AFTER=40 SIZE_MB=600). KEEP=1 keeps the logs of the rounds that passed too.
 set -u
 cd "$(dirname "$0")/../../.."
-T=${CARGO_TARGET_DIR:-target}/debug
-SRSENDD=$PWD/$T/srsendd RELAY=$PWD/$T/examples/test_relay
+T=$(realpath -m "${CARGO_TARGET_DIR:-target}/debug")
+SRSENDD=$T/srsendd RELAY=$T/examples/test_relay
 [ -x "$SRSENDD" ] && [ -x "$RELAY" ] || { echo "build srsendd and the test_relay example first"; exit 2; }
 SENDER=$(realpath "${SENDER:-$SRSENDD}")
 [ -x "$SENDER" ] || { echo "no sender at $SENDER"; exit 2; }
 IMAGE=${IMAGE:-ubuntu:24.04}
 ROUNDS=${ROUNDS:-10}
 SIZE_MB=${SIZE_MB:-300}
-LIMIT=${LIMIT:-150}
+LIMIT=${LIMIT:-240}
+OPEN_AFTER=${OPEN_AFTER:-3}
 OUT=${OUT:-/tmp/relaymove-out}
 N=srsendd-relaymove
 names="$N-relay $N-a $N-b"
@@ -59,33 +65,44 @@ for round in $(seq 1 "$ROUNDS"); do
     start=$(date +%s)
     docker exec -d -w /w $N-b sh -c "timeout $LIMIT /b/srsendd -v --relay $URL --no-mdns --no-port-mapping recv --yes --out /w/out $ticket > /w/recv.log 2>&1; echo \$? > /w/recv.code"
     # Wait until the data moves through the relay, then open the direct path.
-    for _ in $(seq 80); do grep -qE '[0-9]+%  relay' "$WORK/recv.log" 2>/dev/null && break; sleep 0.5; done
-    began=$(grep -cE 'Path: relay' "$WORK/recv.log" 2>/dev/null)
-    sleep 3
+    data=
+    for _ in $(seq 80); do grep -qaE '[0-9]+% .* relay' "$WORK/recv.log" 2>/dev/null && { data=yes; break; }; sleep 0.5; done
+    began=$(grep -caE 'Path: relay' "$WORK/recv.log" 2>/dev/null)
+    sleep "$OPEN_AFTER"
     opened=$(date +%s)
     ns $N-a iptables -F
-    while [ ! -f "$WORK/recv.code" ] && [ $(( $(date +%s) - start )) -lt $((LIMIT + 10)) ]; do sleep 1; done
+    moved=
+    while [ ! -f "$WORK/recv.code" ] && [ $(( $(date +%s) - start )) -lt $((LIMIT + 10)) ]; do
+        [ -z "$moved" ] && grep -qa 'Path: direct' "$WORK/recv.log" 2>/dev/null && moved=$(( $(date +%s) - opened ))
+        sleep 1
+    done
     code=$(cat "$WORK/recv.code" 2>/dev/null || echo none); took=$(( $(date +%s) - start ))
-    path=$(grep -oE 'Path: [a-z]+' "$WORK/recv.log" | tail -1)
-    lost=$(grep -c 'Reconnecting' "$WORK/recv.log")
-    stopped=$(grep -c 'The receiver stopped' "$WORK/send.log")
-    waiting=$(grep -c 'still waiting' "$WORK/send.log")
+    path=$(grep -oaE 'Path: [a-z]+' "$WORK/recv.log" | tail -1)
+    lost=$(grep -ca 'Reconnecting' "$WORK/recv.log")
+    stopped=$(grep -ca 'The receiver stopped' "$WORK/send.log")
+    # What a person at the sender sees of the tries: a new sender says nothing, 0.1.0 warns.
+    warned=$(grep -ca 'Warning: connection lost' "$WORK/send.log")
     why=
     [ "$code" = 0 ] || why="exit $code"
     cmp -s "$WORK/src.bin" "$WORK/out/src.bin" || why="$why, the file differs"
     [ "$began" -ge 1 ] || why="$why, it did not start on the relay"
+    [ -n "$data" ] || why="$why, no data was seen on the relay"
     [ "$path" = "Path: direct" ] || why="$why, it ended on ${path:-no path}"
     [ "$lost" = 0 ] || why="$why, the receiver showed a lost connection"
     [ "$stopped" = 0 ] || why="$why, the sender showed a stopped receiver"
     if [ -z "$why" ]; then
-        echo "ok    round $round: moved to the direct path and verified, $took s ($((took - (opened - start))) s after it opened); 'still waiting' lines of the sender: $waiting"
+        echo "ok    round $round: verified in $took s; the path opened after $((opened - start)) s and the transfer was direct ${moved:-?} s later; warnings at the sender: $warned"
     else
-        echo "FAIL  round $round: ${why#, }, $took s"
+        echo "FAIL  round $round: ${why#, }, $took s; the path opened after $((opened - start)) s; warnings at the sender: $warned"
         tail -8 "$WORK/recv.log" | scrub | sed 's/^/      recv: /'
         tail -6 "$WORK/send.log" | scrub | sed 's/^/      send: /'
         mkdir -p "$OUT/round-$round"
         for f in send.log recv.log; do scrub < "$WORK/$f" > "$OUT/round-$round/$f"; done
         fails=$((fails+1))
+    fi
+    if [ -n "${KEEP:-}" ] && [ -z "$why" ]; then
+        mkdir -p "$OUT/round-$round"
+        for f in send.log recv.log; do scrub < "$WORK/$f" > "$OUT/round-$round/$f"; done
     fi
     docker exec $N-a sh -c 'pkill -f "sender.*send" || true' >/dev/null 2>&1
     docker exec $N-b sh -c 'pkill -f "srsendd.*recv" || true' >/dev/null 2>&1
