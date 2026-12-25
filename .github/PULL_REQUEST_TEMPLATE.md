@@ -1,14 +1,7 @@
-## What changes
+<!-- What does this change, and why? One or two sentences. Write "Closes #123" if it fixes an issue. -->
 
-<!-- One or two sentences. Link the issue: Closes #123 -->
 
-## How it was tested
+<!-- How did you check it? A command, a device, or "not tested". -->
 
-<!-- Commands you ran, and devices if it touches a transfer -->
 
-## Checklist
-
-- [ ] Goes to `develop`, not `main`
-- [ ] `cargo fmt`, `cargo clippy` and `cargo test` pass
-- [ ] No tickets, keys, tokens or IP addresses in the diff, the logs or the screenshots
-- [ ] CHANGELOG.md has a line, if a user would notice the change
+<!-- Pull requests go to develop, not main. -->
