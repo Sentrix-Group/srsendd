@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sender no longer announces itself on the local network by default, and the receiver no longer looks for it there. `--mdns` turns local network discovery on. `--no-mdns` is still accepted and does nothing. The Android app no longer asks for the multicast permission.
 - The three packages (`srsendd`, `srsendd-core`, `srsendd-proto`) carry the licence files and a readme. The README links and images are full addresses, so they show on crates.io as well as on GitHub.
 - Exit code 5 (`REFUSED`) is in the exit code tables, and `SECURITY.md` says the latest release gets fixes.
+- Website: planned things are labelled "soon" ("segera") instead of a version that is already out, and the title and description of the app page say that it sends as well as receives.
 
 ## [0.1.0] - 2026-12-24
 

@@ -1,6 +1,6 @@
 [meta]
-title = "Terima file di browser Anda · srsendd"
-description = "Buka tautan srsendd atau tempel tiket untuk menerima file di browser. Selalu lewat relay, diperiksa dari ujung ke ujung."
+title = "Kirim dan terima file di browser Anda · srsendd"
+description = "Kirim file dari browser Anda, atau buka tautan srsendd atau tempel tiket untuk menerimanya. Selalu lewat relay, diperiksa dari ujung ke ujung."
 
 [page]
 skip = "Lewati ke isi"
