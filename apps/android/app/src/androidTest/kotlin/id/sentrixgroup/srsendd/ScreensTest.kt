@@ -207,21 +207,23 @@ class ScreensTest {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {})
             HistoryOffDialog({}, {})
         }
-        shot("licenses") {
-            LicensesScreen(
-                context.assets.open("open-source-licenses.txt").bufferedReader().readLines().take(120),
-                {},
-            )
-        }
+        val packages = readLicenceIndex(context.assets.open("licenses/index.json").bufferedReader().use { it.readText() })
+        shot("licenses") { LicensesScreen(packages, "", {}, {}, {}) }
         shot("unreadable") { UnreadableDialog(listOf("IMG_2043.jpg", "trip/<U+202E>gpj.exe", "notes.txt"), true, {}, {}) }
         shot("unreadable-none") { UnreadableDialog(listOf("IMG_2043.jpg"), false, {}, {}) }
         // The end of Settings, which is below the fold on a phone.
         shot("settings-end", then = { compose.onNodeWithTag("made-by").performScrollTo() }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
         }
-        // The camera on, as bright as it gets: the hint must still read. Last, so that the other pictures keep their numbers.
+        // The camera on, as bright as it gets: the hint must still read. After the others, so that they keep their numbers.
         shot("scan-camera") {
             ScanScreen("", false, true, {}, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
+        }
+        // The licence list while searching, and one text.
+        shot("licenses-search") { LicensesScreen(packages, "iroh", {}, {}, {}) }
+        val iroh = packages.first { it.name == "iroh" }
+        shot("licence-text") {
+            LicenceTextScreen(iroh, context.assets.open("licenses/texts/" + iroh.text).bufferedReader().use { it.readLines() }, {})
         }
     }
 

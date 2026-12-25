@@ -5,3 +5,10 @@ intro = [
   "Teks lisensi ditampilkan seperti yang ditulis penciptanya, dalam bahasa Inggris, dan tidak diterjemahkan.",
 ]
 back = "Kembali ke srsendd"
+search = "Cari paket"
+packages = "Paket"
+no_file = "tidak menyertakan berkas lisensi"
+repository = "repositori"
+text_of = "Teks lisensi untuk"
+to_list = "Kembali ke daftar"
+none = "Tidak ada paket yang cocok."
