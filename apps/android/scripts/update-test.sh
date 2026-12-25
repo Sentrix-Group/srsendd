@@ -10,8 +10,10 @@
 # refused and the installed version stays; B is installed without anyone
 # touching the screen. Then the nightly build, installed beside the normal app:
 # it refuses the normal APK and a nightly release that is not a pre-release,
-# and updates from NA to NB. Before that, every reason an update can fail
-# for: the log names it and the Version row in Settings says it.
+# and updates from NA to NB. Before that, the reasons a check or a download
+# can fail for: the log names each and the Version row in Settings says it.
+# What the app says after the system installer answered is an ordinary device
+# test, InstallAnswerTest, run by install-answer-test.sh.
 set -euo pipefail
 A=$1; B=$2; C=$3; D=$4; NA=$5; NB=$6
 normal=id.sentrixgroup.srsendd
@@ -191,38 +193,6 @@ expect_refusal() { # label reason, after something was published
   echo "ok   $1 was refused ($2), versionCode still $start"
 }
 
-# ---- An install the person does not allow. The system installs an update of an
-# app by itself without asking, but not twice in a short time: after one such
-# update, with that time made long, it asks, and Back says no.
-adb install -r "$A" > /dev/null
-adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow
-adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
-start=$(code_of)
-adb shell "run-as $pkg sh -c 'mkdir -p files && echo http://10.0.2.2:$port/latest.json > files/update-endpoint.txt'"
-adb shell pm set-silent-updates-policy --throttle-time 3600 > /dev/null
-mode ""
-publish 0.1.1 "$B"
-check
-for _ in $(seq 90); do
-  [ "$(code_of)" != "$start" ] && break
-  sleep 2
-done
-[ "$(code_of)" != "$start" ] || fail "before the cancelled install: the first update was not installed"
-adb install -r -d "$A" > /dev/null || fail "before the cancelled install: cannot go back to the first build"
-[ "$(code_of)" = "$start" ] || fail "before the cancelled install: the first build is not installed again"
-check
-wait_log "installer says -1" 60 || fail "an install by an app that is not its own installer: the system did not ask"
-for _ in $(seq 6); do
-  sleep 4
-  logged "failed: NotInstalled" && break
-  adb shell input keyevent KEYCODE_BACK
-done
-logged "failed: NotInstalled" || fail "a cancelled install: the log does not say NotInstalled"
-[ "$(code_of)" = "$start" ] || fail "a cancelled install changed the installed version"
-shown "The install was refused or cancelled" || fail "a cancelled install: Settings does not say so"
-echo "ok   a cancelled install: nothing installed, and Settings says so"
-adb shell pm set-silent-updates-policy --reset > /dev/null
-
 setup "$A" latest.json
 
 # One reason: what the log names it, and what Settings says. Nothing is installed.
@@ -254,7 +224,9 @@ publish 0.1.0 "$A"
 mode fail 2 503
 check
 wait_log "nothing newer" 60 || fail "two errors and then an answer: the check did not go on"
-logged "trying again (2 of 3)" || fail "two errors and then an answer: it was not tried again twice"
+# Two errors make two more tries, whichever check met them.
+again=$(adb logcat -d -s srsendd-update:V | grep -c "trying again" || true)
+[ "$again" -ge 2 ] || fail "two errors and then an answer: tried again $again times, not twice"
 if logged "failed:"; then fail "two errors and then an answer: it said failed"; fi
 echo "ok   two errors of the server, then an answer: the check went on"
 mode ""
