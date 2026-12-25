@@ -46,7 +46,7 @@ private fun indentOf(line: String) = line.length - line.trimStart(' ', '\t').len
  * on a line. So the lines of one paragraph become one line.
  *
  * A line is joined to the one before only when that one is long enough to have
- * been wrapped (50 characters) and the line continues it: indented the same,
+ * been wrapped (45 characters) and the line continues it: indented the same,
  * or under the text of a list item. Blank lines, headings, list items, centred
  * lines, ruled lines, addresses and copyright lines stay as they are. In doubt nothing is joined. No
  * word is lost or moved.
@@ -57,7 +57,7 @@ fun joinParagraphs(lines: List<String>): List<String> {
     var wanted = 0
     for (line in lines) {
         val last = before
-        if (last != null && line.isNotBlank() && last.trimEnd().length >= 50 &&
+        if (last != null && line.isNotBlank() && last.trimEnd().length >= 45 &&
             wordy.containsMatchIn(last) && wordy.containsMatchIn(line) &&
             !listItem.containsMatchIn(line) && !ownLine.containsMatchIn(line) && indentOf(line) == wanted
         ) {
