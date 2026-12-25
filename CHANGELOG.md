@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A transfer that started through the relay because no direct path was there moves to a direct path when one opens, without showing a lost connection on either side. Until now it stayed on the relay to the end (#108).
 - Full screen, the screen with the link: Esc and Ctrl+C stop at once while no device is connected. With a device connected they ask first, and the question and its keys are shown. `c` copies the link every time, also while the question is open.
 
 ## [0.1.0] - 2026-12-24

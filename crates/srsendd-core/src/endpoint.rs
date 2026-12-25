@@ -67,6 +67,11 @@ impl NetworkChanges {
     pub fn changed(&self) {
         self.0.send_modify(|n| *n = n.wrapping_add(1));
     }
+
+    /// Hears every change reported from now on.
+    pub(crate) fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.0.subscribe()
+    }
 }
 
 impl Default for NetworkChanges {
@@ -433,6 +438,28 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
             }
         }
     })
+}
+
+/// Returns once the selected path of `conn` is a direct one, and never if it
+/// does not become one. Says nothing to anybody.
+pub(crate) async fn direct(conn: &Connection) {
+    // Subscribe before the snapshot so that nothing is missed.
+    let mut changes = conn.path_events();
+    let now = conn
+        .paths()
+        .iter()
+        .any(|p| p.is_selected() && !p.remote_addr().is_relay());
+    if now {
+        return;
+    }
+    while let Some(change) = changes.next().await {
+        if let PathEvent::Selected { remote_addr, .. } = change
+            && !remote_addr.is_relay()
+        {
+            return;
+        }
+    }
+    std::future::pending().await
 }
 
 /// Where resume state is kept: `SRSENDD_DATA_DIR`, else the platform's per-user
@@ -1004,8 +1031,9 @@ mod tests {
     }
 
     /// A relay with little room: a TCP forwarder that lets this many bytes a
-    /// second through each way, so that a transfer through it lasts.
-    async fn narrow(url: &str, bytes_per_second: u64) -> String {
+    /// second through each way, so that a transfer through it lasts. The
+    /// number can be changed while it runs.
+    async fn narrow(url: &str, bytes_per_second: Arc<std::sync::atomic::AtomicU64>) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let target = url
             .trim_start_matches("http://")
@@ -1019,13 +1047,15 @@ mod tests {
                 let server = tokio::net::TcpStream::connect(&target).await.unwrap();
                 let (client, server) = (client.into_split(), server.into_split());
                 for (mut from, mut to) in [(client.0, server.1), (server.0, client.1)] {
+                    let bytes_per_second = bytes_per_second.clone();
                     tokio::spawn(async move {
                         let mut bytes = vec![0u8; 16 * 1024];
                         while let Ok(n @ 1..) = from.read(&mut bytes).await {
                             if to.write_all(&bytes[..n]).await.is_err() {
                                 break;
                             }
-                            let pause = n as u64 * 1_000_000 / bytes_per_second;
+                            let speed = bytes_per_second.load(std::sync::atomic::Ordering::Relaxed);
+                            let pause = n as u64 * 1_000_000 / speed;
                             tokio::time::sleep(Duration::from_micros(pause)).await;
                         }
                     });
@@ -1035,22 +1065,43 @@ mod tests {
         format!("http://{address}")
     }
 
+    /// What a transfer that started on the relay showed while a direct path came up.
+    struct Moved {
+        /// Each path the receiver showed, and whether the direct path was open by then.
+        paths: Vec<(Path, bool)>,
+        reconnecting: u32,
+        /// `Connected` and `Accepted` on the receiver.
+        connected: u32,
+        accepted: u32,
+        /// The progress the receiver showed went down at some point.
+        went_back: bool,
+        /// What the sender showed as trouble.
+        warnings: Vec<String>,
+        done: Done,
+        took: Duration,
+    }
+
     /// Issue #108. The direct path is shut when the receiver dials, so the dial
-    /// through the relay alone wins. Then the direct path opens while most of the
-    /// file is still to come. The transfer has to move to it, once, and neither
-    /// side may take the move for a lost connection.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_transfer_that_started_on_the_relay_moves_to_a_direct_path_that_opens() {
+    /// through the relay alone wins. The path opens when the receiver holds
+    /// `open_at` bytes. With `closes` it is cut both ways again as soon as the
+    /// receiver has a direct connection ready, before it greets on it.
+    async fn relay_then_direct(
+        name: &str,
+        size: usize,
+        relay_speed: u64,
+        open_at: u64,
+        closes: bool,
+    ) -> Moved {
         use std::io::Write;
-        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+        const SHUT: u8 = 0;
+        const OPEN: u8 = 1;
+        const CUT: u8 = 2;
 
-        const SIZE: usize = 24 * 1024 * 1024;
-        // About 24 s through the relay: the direct path has time to be found.
-        const RELAY_SPEED: u64 = 1024 * 1024;
-
-        let dir = std::env::temp_dir().join(format!("srsendd-move-{}", std::process::id()));
+        let began = std::time::Instant::now();
+        let dir = std::env::temp_dir().join(format!("srsendd-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let body: Vec<u8> = (0..SIZE)
+        let body: Vec<u8> = (0..size)
             .map(|i| (i % 251) as u8 ^ (i >> 16) as u8)
             .collect();
         let file = dir.join("big.bin");
@@ -1060,7 +1111,8 @@ mod tests {
             .unwrap();
 
         let (_up, url) = relay_server().await;
-        let url = narrow(&url, RELAY_SPEED).await;
+        let speed = Arc::new(std::sync::atomic::AtomicU64::new(relay_speed));
+        let url = narrow(&url, speed.clone()).await;
         let port = std::net::UdpSocket::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -1088,12 +1140,13 @@ mod tests {
             }
         };
 
-        // The direct path: a forwarder between the two, shut at first. Shut, it
-        // carries packets to the sender and drops the answers, as in the test above.
-        let open = Arc::new(AtomicBool::new(false));
+        // The direct path: a forwarder between the two. Shut, it carries packets
+        // to the sender and drops the answers, as in the test above. Cut, it
+        // carries nothing.
+        let state = Arc::new(AtomicU8::new(SHUT));
         let inward = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let forwarder = inward.local_addr().unwrap();
-        let gate = open.clone();
+        let gate = state.clone();
         let forward = tokio::spawn(async move {
             let mut packet = vec![0u8; 65536];
             let mut receiver = None;
@@ -1101,10 +1154,13 @@ mod tests {
                 let Ok((n, from)) = inward.recv_from(&mut packet).await else {
                     continue;
                 };
+                let now = gate.load(SeqCst);
                 if from.port() != port {
                     receiver = Some(from);
-                    let _ = inward.send_to(&packet[..n], ("127.0.0.1", port)).await;
-                } else if let (true, Some(to)) = (gate.load(SeqCst), receiver) {
+                    if now != CUT {
+                        let _ = inward.send_to(&packet[..n], ("127.0.0.1", port)).await;
+                    }
+                } else if let (OPEN, Some(to)) = (now, receiver) {
                     let _ = inward.send_to(&packet[..n], to).await;
                 }
             }
@@ -1117,63 +1173,176 @@ mod tests {
         let mut receiver = receiving(relays(), crate::ticket::encode(addr));
         let out = receiver.out.clone();
 
-        // What the receiver showed, in order.
-        let mut paths = Vec::new();
-        let mut reconnecting = 0;
-        let mut opened_at = None;
+        let mut moved = Moved {
+            paths: Vec::new(),
+            reconnecting: 0,
+            connected: 0,
+            accepted: 0,
+            went_back: false,
+            warnings: Vec::new(),
+            done: Done {
+                files: 0,
+                bytes: 0,
+                moved: 0,
+            },
+            took: Duration::ZERO,
+        };
+        let mut opened = false;
+        let mut shown = 0;
         while let Some(event) = receiver.events.recv().await {
             match event {
                 Event::Offer { reply, .. } => reply.send(true).unwrap(),
-                Event::Path(path) => paths.push((path, opened_at.is_some())),
-                Event::Reconnecting { .. } => reconnecting += 1,
-                Event::Progress { done, .. } if opened_at.is_none() && done >= 2 * 1024 * 1024 => {
-                    assert_eq!(
-                        paths.last().map(|p| p.0),
-                        Some(Path::Relay),
-                        "the relay did not win first: nothing was tested"
-                    );
-                    open.store(true, SeqCst);
-                    opened_at = Some(done);
+                Event::Connected => moved.connected += 1,
+                Event::Accepted { .. } => moved.accepted += 1,
+                Event::Path(path) => {
+                    println!("{:?} {path:?} at {shown} bytes", began.elapsed());
+                    moved.paths.push((path, opened));
+                }
+                Event::Reconnecting { .. } => moved.reconnecting += 1,
+                Event::Debug(line) if closes && line.contains("direct connection is ready") => {
+                    println!("{:?} cut", began.elapsed());
+                    state.store(CUT, SeqCst);
+                    // The rest need not take long: what is tested is over by then.
+                    speed.store(64 * 1024 * 1024, SeqCst);
+                }
+                Event::Progress { done, .. } => {
+                    moved.went_back |= done < shown;
+                    shown = shown.max(done);
+                    if !opened && done >= open_at {
+                        assert_eq!(
+                            moved.paths.last().map(|p| p.0),
+                            Some(Path::Relay),
+                            "the relay did not win first: nothing was tested"
+                        );
+                        println!("{:?} open at {done} bytes", began.elapsed());
+                        state.store(OPEN, SeqCst);
+                        opened = true;
+                    }
                 }
                 _ => {}
             }
         }
-        let done = receiver.done.await.unwrap().unwrap();
+        moved.done = receiver.done.await.unwrap().unwrap();
+        println!("{:?} received", began.elapsed());
         sender.await.unwrap().unwrap();
         forward.abort();
+        assert!(opened, "the direct path was never opened");
         assert_eq!(std::fs::read(out.join("big.bin")).unwrap(), body);
-        assert_eq!(done.bytes, SIZE as u64);
-        let opened_at = opened_at.expect("the direct path was never opened");
-        println!("direct path opened at {opened_at} of {SIZE} bytes; paths shown: {paths:?}");
-
-        // What the sender said meanwhile.
-        let mut warnings = Vec::new();
+        assert_eq!(moved.done.bytes, size as u64);
         while let Ok(event) = sent.try_recv() {
             if let Event::Warning(line) = event {
-                warnings.push(line);
+                moved.warnings.push(line);
             }
         }
-        let after: Vec<Path> = paths.iter().filter(|p| p.1).map(|p| p.0).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        moved.took = began.elapsed();
+        println!("{:?} in all; paths {:?}", moved.took, moved.paths);
+        moved
+    }
+
+    /// What every move must look like: once to the direct path, and to neither
+    /// side a lost connection or a second start.
+    fn a_quiet_move(moved: &Moved) {
+        let after: Vec<Path> = moved.paths.iter().filter(|p| p.1).map(|p| p.0).collect();
         assert_eq!(
             after,
             [Path::Direct],
-            "the transfer ended on the relay: after the direct path opened at {opened_at} of {SIZE} bytes the receiver showed {after:?}"
+            "the transfer did not move to the direct path once: {after:?}"
         );
+        assert_eq!(moved.reconnecting, 0, "shown as a lost connection");
         assert_eq!(
-            reconnecting, 0,
-            "the receiver showed a move as a lost connection"
+            (moved.connected, moved.accepted),
+            (1, 1),
+            "shown as a new start"
         );
+        assert!(!moved.went_back, "the progress went back");
         assert!(
-            warnings.is_empty(),
-            "the sender showed a move as trouble: {warnings:?}"
+            moved.warnings.is_empty(),
+            "the sender showed a move as trouble: {:?}",
+            moved.warnings
         );
-        // Nothing that was verified is sent again: at most what was in flight.
+        assert!(moved.took < Duration::from_secs(20), "{:?}", moved.took);
+    }
+
+    /// Issue #108: the direct path opens while most of the file is still to come.
+    /// A chunk takes about a second through this relay, so the session on it
+    /// ends on a whole chunk: nothing that was verified is sent again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_transfer_that_started_on_the_relay_moves_to_a_direct_path_that_opens() {
+        const SIZE: usize = 40 * 1024 * 1024;
+        let chunk = srsendd_proto::limits::CHUNK as u64;
+        let moved = relay_then_direct("move", SIZE, 4 * 1024 * 1024, 2 * 1024 * 1024, false).await;
+        a_quiet_move(&moved);
+        let kept = SIZE as u64 - moved.done.moved;
         assert!(
-            done.moved <= (SIZE + 2 * srsendd_proto::limits::CHUNK) as u64,
-            "{} bytes moved for a file of {SIZE}",
-            done.moved
+            kept >= chunk && kept.is_multiple_of(chunk),
+            "{kept} bytes were kept from the relay"
         );
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same on a relay where one chunk takes far longer than the receiver
+    /// waits for its end: the move happens all the same, in the middle of the
+    /// chunk, and that chunk is read again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_slow_relay_does_not_keep_the_transfer_from_moving() {
+        const SIZE: usize = 12 * 1024 * 1024;
+        let moved = relay_then_direct("slow", SIZE, 256 * 1024, 256 * 1024, false).await;
+        a_quiet_move(&moved);
+        // No chunk was whole yet, so all of it came over the direct path.
+        assert_eq!(moved.done.moved, SIZE as u64);
+    }
+
+    /// The direct path opens and is cut again before the receiver has greeted
+    /// on it. The transfer goes on, and the sender, which never got a greeting
+    /// on that path, shows no trouble: its session on the relay stays as it was
+    /// until the receiver greets it again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_direct_path_that_closes_again_does_not_break_the_transfer() {
+        const SIZE: usize = 3 * 1024 * 1024;
+        let moved = relay_then_direct("cut", SIZE, 256 * 1024, 256 * 1024, true).await;
+        assert!(
+            moved.warnings.is_empty(),
+            "the sender showed trouble: {:?}",
+            moved.warnings
+        );
+        assert!(moved.reconnecting <= 1, "{}", moved.reconnecting);
+    }
+
+    /// A connection that never greets is a second way to dial or a look for a
+    /// direct path: the sender says nothing about it but one line for the log.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_that_does_not_greet_is_not_shown_by_the_sender() {
+        let off = || Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
+        let mut sender = sending(off()).await;
+        let addr = crate::ticket::decode(&sender.ticket).unwrap();
+        let ep = bind(&off(), false, None).await.unwrap();
+        let conn = ep.connect(addr, srsendd_proto::limits::ALPN).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        conn.close(0u32.into(), b"");
+        let mut lines = Vec::new();
+        let wait = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(event) = sender._events.recv().await {
+                match event {
+                    Event::Debug(line) if line.contains("still waiting") => {
+                        lines.push(line);
+                        // A moment more, for anything that should not come.
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                        while let Ok(event) = sender._events.try_recv() {
+                            assert!(matches!(event, Event::Debug(_)), "{event:?}");
+                        }
+                        return;
+                    }
+                    Event::Debug(_) => {}
+                    other => panic!("the sender showed {other:?}"),
+                }
+            }
+        })
+        .await;
+        assert!(wait.is_ok(), "no line for the log");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        ep.close().await;
+        sender.stop.send(true).unwrap();
+        let _ = sender.done.await;
     }
 
     /// The ticket names one identity and another answers at its address.
