@@ -23,6 +23,7 @@ pub fn web_dir() -> PathBuf {
 pub const ASSETS: &[(&str, &str)] = &[
     ("vendor/sentrix-ui/tokens.css", "assets/tokens.css"),
     ("static/site.css", "assets/site.css"),
+    ("static/footer.css", "assets/footer.css"),
     ("static/brand/sentrix-group.svg", "assets/sentrix-group.svg"),
     (
         "static/brand/sentrix-group-dark.svg",
@@ -120,7 +121,7 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
             fs::create_dir_all(dir.join(route))?;
             fs::write(
                 dir.join(route).join("index.html"),
-                app::page(lang, &copy, route),
+                app::page(lang, &copy, &content.footer, route),
             )?;
         }
         fs::create_dir_all(dir.join("privacy"))?;

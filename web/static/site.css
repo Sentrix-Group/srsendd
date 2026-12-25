@@ -273,6 +273,18 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .table-box tbody th { font-weight: var(--sx-weight-semibold); white-space: nowrap; }
 .table-box tbody tr { border-top: 1px solid var(--sx-line); }
 .table-box tbody tr:last-child { background: rgba(212, 180, 131, 0.14); }
+/* A narrow screen: one card per tool, each answer under the name with its column's name. */
+@media (max-width: 37.5em) {
+  .table-box table { min-width: 0; }
+  .table-box table, .table-box tbody, .table-box tr, .table-box tbody th, .table-box td { display: block; }
+  .table-box thead { display: none; }
+  .table-box tbody tr { padding: var(--sx-space-4); }
+  .table-box tbody tr:first-child { border-top: 0; }
+  .table-box tbody th { padding: 0 0 var(--sx-space-2); font-size: var(--sx-text-lg); white-space: normal; }
+  .table-box td { display: flex; gap: var(--sx-space-3); padding: var(--sx-space-1) 0; }
+  .table-box td::before { content: attr(data-label); flex: 0 0 45%; color: var(--sx-mute); font-size: var(--sx-text-sm); }
+  .table-box td:last-child { flex-direction: column; gap: 2px; padding-top: var(--sx-space-2); }
+}
 .after { max-width: 46rem; margin-top: var(--sx-space-5); }
 
 /* Who makes it */
@@ -320,15 +332,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 /* Footer */
 .outro { padding-top: var(--sx-space-10); background: linear-gradient(180deg, rgba(212, 180, 131, 0) 0%, rgba(212, 180, 131, 0.18) 55%, rgba(212, 180, 131, 0.3) 100%); }
 .giant { display: block; width: 100%; height: auto; opacity: 0.55; }
-.footer { background: #141414; color: #b0b0b5; font-size: var(--sx-text-sm); }
-.footer-inner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sx-space-3) var(--sx-space-6); padding-block: var(--sx-space-6); }
-.footer a, .bright { color: #f5f5f5; }
-.footer span a { text-decoration: underline; text-underline-offset: 3px; }
-.footer .group { display: flex; }
-.footer .built a { text-decoration: underline; text-underline-offset: 3px; }
-.switch { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid #333336; border-radius: var(--sx-radius-pill); }
-.switch button { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--sx-radius-pill); background: transparent; color: #8e8e93; cursor: pointer; }
-.switch button[aria-pressed="true"] { background: #333336; color: #f5f5f5; }
+/* The footer itself is in footer.css, which the app pages share. */
 
 /* Motion, unless the visitor asked for less of it. */
 .fly-1 { animation: fly 11s steps(110) -2.4s infinite; }
@@ -390,7 +394,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   .terminal pre { padding: 18px; font-size: calc(var(--sx-text-base) * 0.8125); line-height: 1.7; }
   .outro { padding-top: var(--sx-space-6); }
   .giant { width: 50%; margin-inline: auto; }
-  .footer-inner { column-gap: var(--sx-space-4); }
   .outro .strip { height: 132px; }
   .outro .ground { background-size: 720px 132px; background-position: -210px bottom; }
 }

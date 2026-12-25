@@ -1,7 +1,7 @@
 //! The page template, shared by every language.
 
 use crate::art::{self, Icon};
-use crate::content::{Content, Licenses, Privacy};
+use crate::content::{Content, Footer, Licenses, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 
@@ -170,6 +170,7 @@ fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> St
 <script src="{root}assets/theme-init.js"></script>
 <link rel="stylesheet" href="{root}assets/tokens.css">
 <link rel="stylesheet" href="{root}assets/site.css">
+<link rel="stylesheet" href="{root}assets/footer.css">
 <script type="module" src="{root}assets/boot.js"></script>
 </head>"#,
         title = esc(title),
@@ -269,7 +270,7 @@ fn card(c: &Content) -> String {
 </div>
 </div>
 </div>
-<figcaption>{preview}{chip}</figcaption>
+<figcaption>{preview}</figcaption>
 </figure>
 "#,
         label = esc(&k.label),
@@ -305,7 +306,7 @@ fn hero(c: &Content) -> String {
 <p class="lead">{lead}</p>
 <p class="hero-links"><a class="cta cta-solid" href="app/">{app} <span aria-hidden="true">→</span></a><a class="cta cta-line" href="#how">{how}</a></p>
 <p class="hero-note">{note}</p>
-<div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
+<div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code></div>
 </div>
 {card}</section>
 <div class="stage">
@@ -316,7 +317,6 @@ fn hero(c: &Content) -> String {
         logo = art::logo().svg_inline(r#"class="h1-logo" aria-hidden="true""#),
         after = esc(&h.title_after),
         lead = esc(&h.lead),
-        soon = esc(&h.soon),
         app = esc(&h.app),
         note = esc(&h.note),
         how = esc(&h.how),
@@ -383,10 +383,13 @@ fn compare(c: &Content) -> String {
         .rows
         .iter()
         .map(|r| {
+            // Each cell carries its column's name: a narrow screen shows the row
+            // as a card and puts that name before the answer.
             let cells: String = r
                 .cells
                 .iter()
-                .map(|t| format!("<td>{}</td>", esc(t)))
+                .zip(&k.columns)
+                .map(|(t, column)| format!("<td data-label=\"{}\">{}</td>", esc(column), esc(t)))
                 .collect();
             format!("<tr><th scope=\"row\">{}</th>{cells}</tr>\n", esc(&r.name))
         })
@@ -649,41 +652,89 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
         )
     })
     .collect();
+    let bar = footer_bar(root, lang, f, &themes);
     format!(
         r#"<div class="outro">
 <div class="wide">{wordmark}</div>
 <div class="strip" aria-hidden="true"><span class="ground shifted"></span></div>
-<footer class="footer">
-<div class="footer-inner wide">
-<a class="group" href="https://sentrixgroup.id/" aria-label="{group}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>
-<p>{line}</p>
-<p class="built">{built_with} <a href="https://github.com/n0-computer/iroh">iroh</a> {built_and} <a href="{reliakit_url}">reliakit</a></p>
-<a href="{REPO}">{github}</a>
-<span class="bright">{license}</span>
-<a href="{root}{dir}privacy/">{privacy}</a>
-<a href="{root}{dir}licenses/">{licenses}</a>
-<span><a href="{REPO}/releases/tag/nightly">{nightly}</a> ({nightly_note})</span>
-<a href="{REPO}/blob/main/CHANGELOG.md">{changelog}</a>
-<span>{contact}: <a href="mailto:{EMAIL}">{EMAIL}</a></span>
-<div class="switch" role="group" aria-label="{theme}" data-theme-switch hidden>{themes}</div>
-</div>
-</footer>
-</div>
+{bar}</div>
 "#,
         wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
-        group = esc(&f.group),
-        root = root,
-        dir = lang.dir(),
-        privacy = esc(&f.privacy),
-        licenses = esc(&f.licenses),
-        nightly = esc(&f.nightly),
-        nightly_note = esc(&f.nightly_note),
-        changelog = esc(&f.changelog),
-        contact = esc(&f.contact),
+    )
+}
+
+/// The footer of an app page: the same groups and bottom row. The app has one
+/// theme, so the switch is left out.
+pub fn app_footer(root: &str, lang: Lang, f: &Footer) -> String {
+    footer_bar(root, lang, f, "")
+}
+
+/// Four groups of links, each link on its own line, and one bottom row.
+fn footer_bar(root: &str, lang: Lang, f: &Footer, themes: &str) -> String {
+    let dir = lang.dir();
+    let link =
+        |href: String, text: &str| format!("<li><a href=\"{href}\">{}</a></li>\n", esc(text));
+    let group = |head: &str, items: String| {
+        format!(
+            "<div class=\"footer-group\">\n<p class=\"footer-head\">{}</p>\n<ul>\n{items}</ul>\n</div>\n",
+            esc(head)
+        )
+    };
+    let product = [
+        link(format!("{root}{dir}app/"), &f.web_app),
+        link(format!("{REPO}/releases/latest"), &f.download),
+        format!(
+            "<li><a href=\"{REPO}/releases/tag/nightly\">{}</a> ({})</li>\n",
+            esc(&f.nightly),
+            esc(&f.nightly_note)
+        ),
+        link(format!("{REPO}/blob/main/CHANGELOG.md"), &f.changelog),
+    ]
+    .concat();
+    let project = [
+        link(REPO.to_string(), &f.github),
+        link(format!("{REPO}/blob/main/deploy/relay/README.md"), &f.relay),
+        link(format!("{REPO}/blob/main/SECURITY.md"), &f.security),
+    ]
+    .concat();
+    let legal = [
+        link(format!("{root}{dir}privacy/"), &f.privacy),
+        link(format!("{root}{dir}licenses/"), &f.licenses),
+        format!("<li>{}</li>\n", esc(&f.license)),
+    ]
+    .concat();
+    let contact = link(format!("mailto:{EMAIL}"), EMAIL);
+    let groups = [
+        group(&f.product, product),
+        group(&f.project, project),
+        group(&f.legal, legal),
+        group(&f.contact, contact),
+    ]
+    .concat();
+    let switch = if themes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"switch\" role=\"group\" aria-label=\"{}\" data-theme-switch hidden>{themes}</div>\n",
+            esc(&f.theme)
+        )
+    };
+    format!(
+        r#"<footer class="footer">
+<div class="footer-inner">
+<div class="footer-groups">
+{groups}</div>
+<div class="footer-bottom">
+<div class="footer-made">
+<p class="footer-mark"><a class="group" href="https://sentrixgroup.id/" aria-label="{group_name}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>{line}</p>
+<p class="built">{built_with} <a href="https://github.com/n0-computer/iroh">iroh</a> {built_and} <a href="{reliakit_url}">reliakit</a></p>
+</div>
+{switch}</div>
+</div>
+</footer>
+"#,
+        group_name = esc(&f.group),
         line = esc(&f.line),
-        github = esc(&f.github),
-        license = esc(&f.license),
-        theme = esc(&f.theme),
         built_with = esc(&f.built_with),
         built_and = esc(&f.built_and),
         reliakit_url = esc(&f.reliakit_url),

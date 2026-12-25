@@ -85,5 +85,7 @@ tables! {
         built_with: String, built_and: String, reliakit_url: String,
         light: String, dark: String,
         nightly: String, nightly_note: String, changelog: String, contact: String,
+        product: String, project: String, legal: String, web_app: String, download: String,
+        relay: String, security: String,
     }
 }

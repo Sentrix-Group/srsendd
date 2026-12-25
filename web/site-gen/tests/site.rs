@@ -51,7 +51,7 @@ fn output() -> Vec<(String, String)> {
     }
     for l in Lang::ALL {
         for route in app::ROUTES {
-            let html = app::page(l, &load_app(l).unwrap(), route);
+            let html = app::page(l, &load_app(l).unwrap(), &load(l).unwrap().footer, route);
             files.push((format!("{}{route}/index.html", l.dir()), html));
         }
     }
@@ -352,7 +352,12 @@ fn the_app_script_only_asks_for_strings_that_exist() {
 fn app_pages_have_a_strict_policy_and_no_inline_code() {
     for lang in Lang::ALL {
         for route in app::ROUTES {
-            let html = app::page(lang, &load_app(lang).unwrap(), route);
+            let html = app::page(
+                lang,
+                &load_app(lang).unwrap(),
+                &load(lang).unwrap().footer,
+                route,
+            );
             let policy = app::policy();
             assert!(html.contains(&format!("content=\"{policy}\"")));
             for needle in [
@@ -460,7 +465,7 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
         assert!(privacy_page.contains(&format!("licenses/\">{}</a>", c.footer.licenses)));
         let app_copy = load_app(l).unwrap();
         for route in app::ROUTES {
-            let html = app::page(l, &app_copy, route);
+            let html = app::page(l, &app_copy, &load(l).unwrap().footer, route);
             assert!(
                 html.contains(&format!("licenses/\">{}</a>", app_copy.page.licenses)),
                 "{route}"
@@ -546,7 +551,7 @@ fn app_pages_have_link_preview_tags_and_the_fragment_stays_in_the_browser() {
     for l in Lang::ALL {
         let app = load_app(l).unwrap();
         for route in app::ROUTES {
-            let html = app::page(l, &app, route);
+            let html = app::page(l, &app, &load(l).unwrap().footer, route);
             for tag in [
                 "property=\"og:title\"",
                 "property=\"og:description\"",
@@ -631,7 +636,10 @@ fn every_page() -> Vec<(String, String)> {
         ));
         let copy = load_app(l).unwrap();
         for route in app::ROUTES {
-            pages.push((format!("/{}{route}/", l.dir()), app::page(l, &copy, route)));
+            pages.push((
+                format!("/{}{route}/", l.dir()),
+                app::page(l, &copy, &load(l).unwrap().footer, route),
+            ));
         }
     }
     pages
@@ -970,45 +978,209 @@ fn the_new_parts_are_on_the_page_in_both_languages() {
     }
 }
 
+/// The same footer on every page, the app pages included: four groups with one
+/// link a line, then one bottom row.
 #[test]
-fn the_footer_links_to_the_nightly_builds_the_changelog_and_the_contact_address() {
+fn every_page_has_the_grouped_footer_with_one_link_a_line() {
+    let repo = "https://github.com/Sentrix-Group/srsendd";
+    let mut seen = 0;
     for (url, html) in every_page() {
-        // The app pages have no footer.
-        let Some(footer) = html.split("<footer").nth(1) else {
-            continue;
-        };
+        seen += 1;
+        assert_eq!(html.matches("<footer").count(), 1, "{url}: one footer");
+        assert!(
+            html.contains("assets/footer.css\">"),
+            "{url}: no footer.css"
+        );
+        let footer = html.split("<footer").nth(1).unwrap();
+        let footer = footer.split("</footer>").next().unwrap();
         let id = url.starts_with("/id/");
-        let (nightly, note, changelog, contact) = if id {
+        let heads = if id {
+            ["Produk", "Proyek", "Legal", "Kontak"]
+        } else {
+            ["Product", "Project", "Legal", "Contact"]
+        };
+        let found: Vec<&str> = footer
+            .split("<p class=\"footer-head\">")
+            .skip(1)
+            .map(|rest| rest.split("</p>").next().unwrap())
+            .collect();
+        assert_eq!(found, heads, "{url}");
+        let groups: Vec<&str> = footer
+            .split("<div class=\"footer-group\">")
+            .skip(1)
+            .collect();
+        let items = |group: &str| -> Vec<String> {
+            let list = group.split("</ul>").next().unwrap();
+            list.split("<li>")
+                .skip(1)
+                .map(|i| i.split("</li>").next().unwrap().to_string())
+                .collect()
+        };
+        let texts = if id {
             (
-                "Build nightly",
+                [
+                    "Aplikasi web",
+                    "Unduh",
+                    "Build nightly",
+                    "Catatan perubahan",
+                ],
                 "untuk uji coba, bisa rusak",
-                "Catatan perubahan",
-                "Kontak",
+                ["GitHub", "Relay sendiri", "Keamanan"],
+                ["Privasi", "Lisensi open source"],
+                "MIT atau Apache-2.0",
             )
         } else {
             (
-                "Nightly builds",
+                ["Web app", "Download", "Nightly builds", "Changelog"],
                 "for testing, may be broken",
-                "Changelog",
-                "Contact",
+                ["GitHub", "Run your own relay", "Security"],
+                ["Privacy", "Open source licences"],
+                "MIT or Apache-2.0",
             )
         };
-        assert!(footer.contains(&format!(
-            "<a href=\"https://github.com/Sentrix-Group/srsendd/releases/tag/nightly\">{nightly}</a> ({note})"
-        )), "{url}");
-        assert!(footer.contains(&format!(
-            "<a href=\"https://github.com/Sentrix-Group/srsendd/blob/main/CHANGELOG.md\">{changelog}</a>"
-        )), "{url}");
+        let product = items(groups[0]);
+        assert_eq!(product.len(), 4, "{url}");
         assert!(
-            footer.contains(&format!(
-                "{contact}: <a href=\"mailto:{EMAIL}\">{EMAIL}</a>"
-            )),
+            product[0].contains(&format!("app/\">{}</a>", texts.0[0])),
             "{url}"
         );
+        assert_eq!(
+            product[1],
+            format!("<a href=\"{repo}/releases/latest\">{}</a>", texts.0[1])
+        );
+        assert_eq!(
+            product[2],
+            format!(
+                "<a href=\"{repo}/releases/tag/nightly\">{}</a> ({})",
+                texts.0[2], texts.1
+            )
+        );
+        assert_eq!(
+            product[3],
+            format!(
+                "<a href=\"{repo}/blob/main/CHANGELOG.md\">{}</a>",
+                texts.0[3]
+            )
+        );
+        assert_eq!(
+            items(groups[1]),
+            [
+                format!("<a href=\"{repo}\">{}</a>", texts.2[0]),
+                format!(
+                    "<a href=\"{repo}/blob/main/deploy/relay/README.md\">{}</a>",
+                    texts.2[1]
+                ),
+                format!(
+                    "<a href=\"{repo}/blob/main/SECURITY.md\">{}</a>",
+                    texts.2[2]
+                ),
+            ],
+            "{url}"
+        );
+        let legal = items(groups[2]);
+        assert_eq!(legal.len(), 3, "{url}");
+        assert!(
+            legal[0].ends_with(&format!("privacy/\">{}</a>", texts.3[0])),
+            "{url}"
+        );
+        assert!(
+            legal[1].ends_with(&format!("licenses/\">{}</a>", texts.3[1])),
+            "{url}"
+        );
+        assert_eq!(legal[2], texts.4, "{url}");
+        assert_eq!(
+            items(groups[3]),
+            [format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")],
+            "{url}"
+        );
+        // One link a line: no list item holds two links.
+        for group in &groups {
+            for item in items(group) {
+                assert!(item.matches("<a ").count() <= 1, "{url}: {item}");
+            }
+        }
+        // The bottom row: the mark and the year, the credits under it, the switch last.
+        let bottom = footer
+            .split("<div class=\"footer-bottom\">")
+            .nth(1)
+            .unwrap();
+        let mark = bottom.find("sentrix-group-dark.svg").unwrap();
+        let line = bottom.find("© 2026 Sentrix Group").unwrap();
+        let built = bottom.find("<p class=\"built\">").unwrap();
+        assert!(mark < line && line < built, "{url}");
+        assert!(
+            bottom.contains("https://github.com/n0-computer/iroh")
+                && bottom.contains(">reliakit</a>")
+        );
+        // The app has one theme; every other page has the switch, after the credits.
+        let app = url.contains("/app/") || url.contains("/r/");
+        match bottom.find("data-theme-switch") {
+            Some(at) => assert!(!app && at > built, "{url}"),
+            None => assert!(app, "{url}: no theme switch"),
+        }
     }
-    // The landing pages have the footer for certain.
+    assert_eq!(seen, 10);
+    let css = fs::read_to_string(web_dir().join("static/footer.css")).unwrap();
+    assert!(css.contains(
+        ".footer-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));"
+    ));
+    assert!(css.contains("  .footer-groups { grid-template-columns: repeat(4, minmax(0, 1fr)); }"));
+}
+
+/// What is released carries no "soon"; what is not built keeps it.
+#[test]
+fn soon_is_only_on_what_is_not_built_yet() {
     for l in Lang::ALL {
-        assert!(page(l, &load(l).unwrap()).contains("releases/tag/nightly"));
+        let c = load(l).unwrap();
+        let html = page(l, &c);
+        let chip = format!("<span class=\"soon\">{}</span>", c.hero.soon);
+        // The command line and the app are released.
+        assert!(
+            html.contains("<code>srsendd send ./photos</code></div>"),
+            "{}",
+            l.code()
+        );
+        assert!(html.contains(&format!("<figcaption>{}</figcaption>", c.card.preview)));
+        // Comparing the security pattern, and short codes, are not built.
+        assert!(html.contains(&format!("{} {chip}</span></div>", c.card.compare)));
+        let short_codes = &c.why.items[1];
+        assert_eq!(short_codes.soon, Some(true));
+        assert!(html.contains(&format!("{} {chip}</h3>", short_codes.title)));
+        assert_eq!(html.matches("class=\"soon\"").count(), 2, "{}", l.code());
+        // In the app, storing files and SSH are not built.
+        let copy = load_app(l).unwrap();
+        let app_page = app::page(l, &copy, &c.footer, "app");
+        assert_eq!(app_page.matches("aria-disabled=\"true\"").count(), 2);
+        assert_eq!(
+            app_page
+                .matches(&format!("<span class=\"tag\">{}</span>", copy.page.soon))
+                .count(),
+            2
+        );
+    }
+}
+
+/// On a narrow screen each row of the comparison is a card, so every cell names its column.
+#[test]
+fn the_comparison_cells_name_their_column_for_the_narrow_cards() {
+    let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
+    assert!(css.contains("@media (max-width: 37.5em) {\n  .table-box table { min-width: 0; }"));
+    assert!(css.contains(".table-box td::before { content: attr(data-label);"));
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let html = page(l, &c);
+        let part = section(&html, "compare");
+        for row in &c.compare.rows {
+            for (cell, column) in row.cells.iter().zip(&c.compare.columns) {
+                assert!(
+                    part.contains(&format!("<td data-label=\"{column}\">{cell}</td>")),
+                    "{}: {} / {column}",
+                    l.code(),
+                    row.name
+                );
+            }
+        }
+        assert_eq!(part.matches("<td data-label=").count(), 16);
     }
 }
 
