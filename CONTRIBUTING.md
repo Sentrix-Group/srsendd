@@ -2,6 +2,8 @@
 
 srsendd is pre-alpha. Open an issue before starting anything large.
 
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## License of contributions
 
 Inbound equals outbound: srsendd is licensed under either of the

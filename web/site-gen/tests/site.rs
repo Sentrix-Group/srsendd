@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use site_gen::render::{Lang, licenses, page, privacy};
+use site_gen::render::{EMAIL, Lang, SCREENS, licenses, page, privacy};
 use site_gen::{
     ASSETS, app, art, generate, licence_texts, load, load_app, load_licenses, load_privacy, web_dir,
 };
@@ -203,7 +203,8 @@ fn two_builds_are_byte_identical() {
                 "id/privacy/index.html",
             ]
             .map(String::from),
-        );
+        )
+        .chain(SCREENS.map(|s| format!("assets/screens/{s}.png")));
     for name in names {
         assert_eq!(
             fs::read(one.join(&name)).unwrap(),
@@ -810,5 +811,226 @@ fn the_landing_page_has_the_download_buttons_and_no_text_says_not_released() {
         }
         // Mac users are sent to the web app.
         assert!(html.contains("macOS"), "{}", l.code());
+    }
+}
+
+/// The part of a page from one marker up to the next `</section>`.
+fn section<'a>(html: &'a str, id: &str) -> &'a str {
+    let start = html
+        .find(&format!("<section id=\"{id}\""))
+        .unwrap_or_else(|| panic!("no section #{id}"));
+    let end = html[start..].find("</section>").unwrap();
+    &html[start..start + end]
+}
+
+/// Each `<img ...>` tag of a page.
+fn images(html: &str) -> Vec<&str> {
+    html.split("<img ")
+        .skip(1)
+        .map(|rest| rest.split('>').next().unwrap())
+        .collect()
+}
+
+#[test]
+fn every_image_comes_from_the_site_and_has_its_size_and_alt_text() {
+    let mut seen = 0;
+    for (url, html) in every_page() {
+        assert!(!html.contains("style=\""), "{url}: inline style");
+        assert!(!html.contains("<script>"), "{url}: inline script");
+        assert!(!html.contains("<style"), "{url}: inline style sheet");
+        for tag in images(&html) {
+            seen += 1;
+            let tag = format!(" {tag}");
+            let src = values(&tag, "src");
+            assert_eq!(src.len(), 1, "{url}: {tag}");
+            assert!(
+                !src[0].contains(':') && !src[0].starts_with("//"),
+                "{url}: {} is not from the site",
+                src[0]
+            );
+            for attribute in ["width", "height", "alt"] {
+                assert_eq!(
+                    values(&tag, attribute).len(),
+                    1,
+                    "{url}: no {attribute} in {tag}"
+                );
+            }
+        }
+    }
+    assert!(seen >= 8, "only {seen} images");
+}
+
+#[test]
+fn the_four_screens_are_shown_with_their_real_size_a_caption_and_alt_text() {
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        assert_eq!(c.android.screens.len(), SCREENS.len());
+        let html = page(l, &c);
+        let part = section(&html, "android");
+        let tags = images(part);
+        assert_eq!(tags.len(), SCREENS.len(), "{}", l.code());
+        assert_eq!(part.matches("<figcaption").count(), SCREENS.len());
+        for ((tag, name), screen) in tags.iter().zip(SCREENS).zip(&c.android.screens) {
+            let tag = format!(" {tag}");
+            assert!(values(&tag, "src")[0].ends_with(&format!("assets/screens/{name}.png")));
+            assert!(
+                values(&tag, "alt")[0].len() > 20,
+                "{name}: the alt text says what is shown"
+            );
+            assert!(!screen.caption.is_empty());
+            // The PNG header: width and height are the two numbers after "IHDR".
+            let bytes = fs::read(web_dir().join(format!("static/screens/{name}.png"))).unwrap();
+            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{name}");
+            let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+            assert_eq!(values(&tag, "width")[0], number(16).to_string(), "{name}");
+            assert_eq!(values(&tag, "height")[0], number(20).to_string(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_comparison_scrolls_inside_its_own_box_and_links_to_no_other_product() {
+    let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
+    assert!(css.contains(".table-box { overflow-x: auto; }"));
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let html = page(l, &c);
+        let part = section(&html, "compare");
+        // One table, and it is inside the box that scrolls.
+        assert_eq!(html.matches("<table").count(), 1, "{}", l.code());
+        let boxed = part.split("<div class=\"table-box\"").nth(1).unwrap();
+        assert!(boxed.contains("<table>") && boxed.contains("tabindex=\"0\""));
+        assert!(boxed.find("</table>").unwrap() < boxed.find("</div>").unwrap());
+        assert!(
+            !part.contains("<a "),
+            "{}: a link in the comparison",
+            l.code()
+        );
+        assert_eq!(c.compare.rows.len(), 4);
+        assert_eq!(c.compare.rows[3].name, "srsendd");
+        for row in &c.compare.rows {
+            assert_eq!(row.cells.len(), c.compare.columns.len(), "{}", row.name);
+        }
+    }
+    // No address of another product anywhere on the site.
+    for (name, text) in output() {
+        let text = text.to_lowercase();
+        for host in [
+            "localsend.org",
+            "whatsapp.com",
+            "android.com",
+            "google.com",
+            "schollz",
+        ] {
+            assert!(!text.contains(host), "{name}: {host}");
+        }
+    }
+}
+
+#[test]
+fn the_new_parts_are_on_the_page_in_both_languages() {
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let html = page(l, &c);
+        assert!(html.contains(&format!(
+            "<p class=\"proof wide\"><strong>{}</strong>",
+            c.proof.value
+        )));
+        let proof = html.find("class=\"proof wide\"").unwrap();
+        assert!(
+            html.find("id=\"top\"").unwrap() < proof && proof < html.find("id=\"how\"").unwrap()
+        );
+        // The four questions that were there stay first, in their order.
+        assert_eq!(c.faq.items.len(), 14, "{}", l.code());
+        assert_eq!(html.matches("<details>").count(), 14);
+        let first = if l == Lang::En {
+            [
+                "Can I use it today?",
+                "Does it need internet?",
+                "Is it free?",
+                "Where do my files go?",
+            ]
+        } else {
+            [
+                "Sudah bisa dipakai?",
+                "Perlu internet?",
+                "Gratis?",
+                "File saya pergi ke mana?",
+            ]
+        };
+        for (item, q) in c.faq.items.iter().zip(first) {
+            assert_eq!(item.q, q);
+        }
+        let about = section(&html, "about");
+        assert_eq!(about.matches("<p>").count(), 4);
+        assert!(about.contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")));
+        assert!(about.contains(
+            "<a href=\"https://github.com/Sentrix-Group/srsendd/blob/main/SECURITY.md\">SECURITY.md</a>"
+        ));
+    }
+}
+
+#[test]
+fn the_footer_links_to_the_nightly_builds_the_changelog_and_the_contact_address() {
+    for (url, html) in every_page() {
+        // The app pages have no footer.
+        let Some(footer) = html.split("<footer").nth(1) else {
+            continue;
+        };
+        let id = url.starts_with("/id/");
+        let (nightly, note, changelog, contact) = if id {
+            (
+                "Build nightly",
+                "untuk uji coba, bisa rusak",
+                "Catatan perubahan",
+                "Kontak",
+            )
+        } else {
+            (
+                "Nightly builds",
+                "for testing, may be broken",
+                "Changelog",
+                "Contact",
+            )
+        };
+        assert!(footer.contains(&format!(
+            "<a href=\"https://github.com/Sentrix-Group/srsendd/releases/tag/nightly\">{nightly}</a> ({note})"
+        )), "{url}");
+        assert!(footer.contains(&format!(
+            "<a href=\"https://github.com/Sentrix-Group/srsendd/blob/main/CHANGELOG.md\">{changelog}</a>"
+        )), "{url}");
+        assert!(
+            footer.contains(&format!(
+                "{contact}: <a href=\"mailto:{EMAIL}\">{EMAIL}</a>"
+            )),
+            "{url}"
+        );
+    }
+    // The landing pages have the footer for certain.
+    for l in Lang::ALL {
+        assert!(page(l, &load(l).unwrap()).contains("releases/tag/nightly"));
+    }
+}
+
+#[test]
+fn nothing_says_that_srsendd_is_the_first_or_the_only_one() {
+    for (name, text) in output() {
+        if !name.ends_with(".html") {
+            continue;
+        }
+        let text = text.to_lowercase();
+        for claim in [
+            "the first tool",
+            "the first app",
+            "the only tool",
+            "the only app",
+            "the only one",
+            "satu-satunya alat",
+            "satu-satunya aplikasi",
+            "alat pertama",
+            "aplikasi pertama",
+        ] {
+            assert!(!text.contains(claim), "{name}: {claim:?}");
+        }
     }
 }

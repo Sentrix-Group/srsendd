@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nightly builds: after every change to the programs on `develop`, a workflow builds Linux x86_64 and arm64, Windows, the Termux command line and the Android app and replaces the files of one pre-release, `nightly`. The Android app in it is "srsendd Nightly" (`id.sentrixgroup.srsendd.nightly`), signed with its own key: it installs beside the normal app and updates itself only from that pre-release. A nightly build shows its own version, `<version>-nightly.<build>+<commit>`, in `srsendd --version`, the full screen and the app.
 
+- Website and README: one measured transfer, four screens of the Android app, a comparison with other tools, who makes srsendd, ten more questions, and links to the nightly builds, the changelog and a contact address. The README explains the Windows Firewall question and how to uninstall. The repository has a code of conduct and a pull request template.
+
 ### Changed
 
 - The sender no longer announces itself on the local network by default, and the receiver no longer looks for it there. `--mdns` turns local network discovery on. `--no-mdns` is still accepted and does nothing. The Android app no longer asks for the multicast permission.

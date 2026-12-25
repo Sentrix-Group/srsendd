@@ -5,6 +5,13 @@ use crate::content::{Content, Licenses, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 
+/// Where questions go. Shown as text and as a `mailto:` link.
+pub const EMAIL: &str = "hello@sentrixgroup.id";
+
+/// The screens of the Android app, in the order of the content files, 720 by 1465.
+pub const SCREENS: [&str; 4] = ["home", "incoming", "receiving", "done"];
+const SCREEN_SIZE: (u32, u32) = (720, 1465);
+
 /// Segments of the progress bar in the hero card.
 const SEGMENTS: usize = 24;
 
@@ -333,6 +340,88 @@ fn stats(c: &Content) -> String {
     format!("<ul class=\"stats wide\">\n{items}</ul>\n")
 }
 
+/// One measured transfer, under the hero.
+fn proof(c: &Content) -> String {
+    format!(
+        "<p class=\"proof wide\"><strong>{}</strong> <span class=\"mute\">{}</span></p>\n",
+        esc(&c.proof.value),
+        esc(&c.proof.text)
+    )
+}
+
+fn android(lang: Lang, c: &Content) -> String {
+    let (width, height) = SCREEN_SIZE;
+    let screens: String = c
+        .android
+        .screens
+        .iter()
+        .zip(SCREENS)
+        .map(|(s, file)| {
+            format!(
+                "<li><figure><img src=\"{}assets/screens/{file}.png\" width=\"{width}\" height=\"{height}\" alt=\"{}\" loading=\"lazy\"><figcaption class=\"mute\">{}</figcaption></figure></li>\n",
+                lang.root(),
+                esc(&s.alt),
+                esc(&s.caption)
+            )
+        })
+        .collect();
+    format!(
+        "<section id=\"android\" class=\"section wide\">\n<h2>{}</h2>\n<ul class=\"screens\">\n{screens}</ul>\n</section>\n",
+        esc(&c.android.title)
+    )
+}
+
+/// The table scrolls inside its own box, so that it never widens the page.
+fn compare(c: &Content) -> String {
+    let k = &c.compare;
+    let columns: String = k
+        .columns
+        .iter()
+        .map(|t| format!("<th scope=\"col\">{}</th>", esc(t)))
+        .collect();
+    let rows: String = k
+        .rows
+        .iter()
+        .map(|r| {
+            let cells: String = r
+                .cells
+                .iter()
+                .map(|t| format!("<td>{}</td>", esc(t)))
+                .collect();
+            format!("<tr><th scope=\"row\">{}</th>{cells}</tr>\n", esc(&r.name))
+        })
+        .collect();
+    format!(
+        "<section id=\"compare\" class=\"section wide\">\n{}<div class=\"card flat table-card\">{BAND}<div class=\"table-box\" role=\"region\" aria-label=\"{}\" tabindex=\"0\">\n<table>\n<thead><tr><td></td>{columns}</tr></thead>\n<tbody>\n{rows}</tbody>\n</table>\n</div></div>\n<p class=\"after\">{}</p>\n<p class=\"note mute\">{}</p>\n</section>\n",
+        heading(&k.title, &k.lead),
+        esc(&k.title),
+        esc(&k.after),
+        esc(&k.small)
+    )
+}
+
+/// The address and the name of the security file become links.
+fn about(c: &Content) -> String {
+    let text: String = c
+        .about
+        .text
+        .iter()
+        .map(|t| {
+            let t = esc(t)
+                .replace(EMAIL, &format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"))
+                .replace(
+                    "SECURITY.md",
+                    &format!("<a href=\"{REPO}/blob/main/SECURITY.md\">SECURITY.md</a>"),
+                );
+            format!("<p>{t}</p>\n")
+        })
+        .collect();
+    format!(
+        "<section id=\"about\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"about\">\n{text}</div>\n</section>\n",
+        esc(&c.about.title)
+    )
+}
+
 fn how(c: &Content) -> String {
     let cards: String = c
         .how
@@ -573,6 +662,9 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
 <span class="bright">{license}</span>
 <a href="{root}{dir}privacy/">{privacy}</a>
 <a href="{root}{dir}licenses/">{licenses}</a>
+<span><a href="{REPO}/releases/tag/nightly">{nightly}</a> ({nightly_note})</span>
+<a href="{REPO}/blob/main/CHANGELOG.md">{changelog}</a>
+<span>{contact}: <a href="mailto:{EMAIL}">{EMAIL}</a></span>
 <div class="switch" role="group" aria-label="{theme}" data-theme-switch hidden>{themes}</div>
 </div>
 </footer>
@@ -584,6 +676,10 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
         dir = lang.dir(),
         privacy = esc(&f.privacy),
         licenses = esc(&f.licenses),
+        nightly = esc(&f.nightly),
+        nightly_note = esc(&f.nightly_note),
+        changelog = esc(&f.changelog),
+        contact = esc(&f.contact),
         line = esc(&f.line),
         github = esc(&f.github),
         license = esc(&f.license),
@@ -605,7 +701,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
 <div class="intro">
 {header}{hero}</div>
 <main id="main">
-{stats}{how}{why}{cli}{status}{faq}</main>
+{proof}{stats}{how}{android}{why}{compare}{cli}{status}{faq}{about}</main>
 {footer}</body>
 </html>
 "##,
@@ -614,12 +710,16 @@ pub fn page(lang: Lang, c: &Content) -> String {
         skip = esc(&c.nav.skip),
         header = header(lang, c),
         hero = hero(c),
+        proof = proof(c),
         stats = stats(c),
         how = how(c),
+        android = android(lang, c),
         why = why(c),
+        compare = compare(c),
         cli = cli(c),
         status = status(c),
         faq = faq(c),
+        about = about(c),
         footer = footer(lang.root(), lang, c),
     )
 }

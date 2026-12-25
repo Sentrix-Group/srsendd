@@ -249,6 +249,36 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .number { font-size: calc(var(--sx-text-base) * 2.875); line-height: 1; letter-spacing: -0.03em; }
 .stats .mute { margin-top: var(--sx-space-2); }
 
+/* One measured transfer */
+.proof { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sx-space-2) var(--sx-space-5); padding-top: var(--sx-space-10); }
+.proof strong { font-family: var(--sx-font-display); font-size: var(--sx-text-2xl); letter-spacing: -0.02em; white-space: nowrap; }
+.proof span { flex: 1 1 280px; }
+
+/* The screens of the Android app */
+.screens { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sx-space-5); margin-top: var(--sx-space-8); }
+.screens figure { margin: 0; }
+.screens img { display: block; width: 100%; height: auto; border: 1px solid var(--sx-line); border-radius: var(--sx-radius-lg); box-shadow: 0 8px 24px rgba(20, 20, 20, 0.05); }
+.screens figcaption { margin-top: var(--sx-space-3); font-size: var(--sx-text-sm); }
+@media not (min-width: 53.75em) {
+  .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The comparison. A wide table scrolls inside its box, not the page. */
+.table-card { margin-top: var(--sx-space-8); box-shadow: none; }
+.table-box { overflow-x: auto; }
+.table-box table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: calc(var(--sx-text-base) * 0.9375); }
+.table-box th, .table-box td { padding: var(--sx-space-3) var(--sx-space-4); text-align: left; vertical-align: top; }
+.table-box thead th { color: var(--sx-mute); font-size: var(--sx-text-sm); font-weight: var(--sx-weight-semibold); }
+.table-box tbody th { font-weight: var(--sx-weight-semibold); white-space: nowrap; }
+.table-box tbody tr { border-top: 1px solid var(--sx-line); }
+.table-box tbody tr:last-child { background: rgba(212, 180, 131, 0.14); }
+.after { max-width: 46rem; margin-top: var(--sx-space-5); }
+
+/* Who makes it */
+.about { max-width: 46rem; margin-top: var(--sx-space-4); }
+.about p { margin-top: var(--sx-space-3); }
+.about a { text-decoration: underline; text-underline-offset: 3px; }
+
 /* Why */
 .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: var(--sx-space-8) var(--sx-space-10); margin-top: var(--sx-space-8); }
 .features li { display: flex; gap: var(--sx-space-4); }
@@ -292,6 +322,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .footer { background: #141414; color: #b0b0b5; font-size: var(--sx-text-sm); }
 .footer-inner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sx-space-3) var(--sx-space-6); padding-block: var(--sx-space-6); }
 .footer a, .bright { color: #f5f5f5; }
+.footer span a { text-decoration: underline; text-underline-offset: 3px; }
 .footer .group { display: flex; }
 .footer .built a { text-decoration: underline; text-underline-offset: 3px; }
 .switch { display: inline-flex; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid #333336; border-radius: var(--sx-radius-pill); }
@@ -337,7 +368,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   body { font-size: calc(var(--sx-text-base) * 0.9375); }
   .hero { padding-top: var(--sx-space-4); gap: var(--sx-space-6); padding-bottom: var(--sx-space-6); }
   .lead, .section-lead { font-size: var(--sx-text-base); }
-  .cards, .features { margin-top: var(--sx-space-5); }
+  .cards, .features, .screens, .table-card { margin-top: var(--sx-space-5); }
+  .screens { gap: var(--sx-space-3); }
+  .proof { padding-top: var(--sx-space-6); }
+  .proof strong { font-size: var(--sx-text-xl); }
   .cards { gap: var(--sx-space-3); }
   .band { height: 16px; background-size: 400px 16px; }
   .card-body { padding: 18px; }
