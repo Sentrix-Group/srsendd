@@ -739,7 +739,7 @@ private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.stat
     UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
     UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
     UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
-    UpdateState.Failed -> context.getString(R.string.updates_failed)
+    UpdateState.Failed -> context.getString(updateFailureText(u.failure))
 }
 
 private fun versionText(context: Context): String {
