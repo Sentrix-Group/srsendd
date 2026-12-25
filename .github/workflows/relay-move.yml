@@ -1,0 +1,60 @@
+name: relay-move
+# Issue #108 on real network devices: a transfer that started through the relay
+# moves to a direct path that opens. On demand, and when the script changes.
+on:
+  pull_request:
+    paths:
+      - crates/srsendd-e2e/net/relaymove.sh
+      - .github/workflows/relay-move.yml
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds
+        default: "20"
+permissions:
+  contents: read
+concurrency:
+  group: relay-move-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  relay-move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --locked -p srsendd
+      - run: cargo build --locked -p srsendd-core --example test_relay
+      - name: This sender, this receiver
+        env:
+          ROUNDS: ${{ inputs.rounds || '20' }}
+          OUT: ${{ runner.temp }}/relaymove-out/new
+        run: crates/srsendd-e2e/net/relaymove.sh
+      - name: Fetch the 0.1.0 sender and check it against the release's checksums
+        if: always()
+        run: |
+          mkdir old && cd old
+          base=https://github.com/Sentrix-Group/srsendd/releases/download/v0.1.0
+          file=srsendd-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL -o "$file" "$base/$file"
+          curl -sSfL -o SHA256SUMS "$base/SHA256SUMS"
+          grep " $file\$" SHA256SUMS | sha256sum -c -
+          tar xzf "$file"
+          find . -name srsendd -type f -exec cp {} "$RUNNER_TEMP/srsendd-0.1.0" \;
+          "$RUNNER_TEMP/srsendd-0.1.0" --version
+      - name: The 0.1.0 sender, this receiver
+        if: always()
+        env:
+          ROUNDS: ${{ inputs.rounds || '20' }}
+          SENDER: ${{ runner.temp }}/srsendd-0.1.0
+          OUT: ${{ runner.temp }}/relaymove-out/old-sender
+        run: crates/srsendd-e2e/net/relaymove.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relaymove-out
+          path: ${{ runner.temp }}/relaymove-out
+          if-no-files-found: ignore
+          retention-days: 7
