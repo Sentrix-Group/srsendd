@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- macOS: `install.sh` installs the command line tool on a Mac, Apple silicon and Intel, from 0.1.1 on. 0.1.0 has no macOS build, and the script says so. An Intel shell under Rosetta gets the Apple silicon build. A new Mac has no `~/.zshrc`, and zsh does not read `~/.profile`: the script makes `~/.zshrc`, so a new terminal finds `srsendd`. The line about uninstalling names the files that carry the PATH lines. Built and tested on GitHub's Macs, not on a Mac of ours.
+
 - Nightly builds: after every change to the programs on `develop`, a workflow builds Linux x86_64 and arm64, Windows, the Termux command line and the Android app and replaces the files of one pre-release, `nightly`. The Android app in it is "srsendd Nightly" (`id.sentrixgroup.srsendd.nightly`), signed with its own key: it installs beside the normal app and updates itself only from that pre-release. A nightly build shows its own version, `<version>-nightly.<build>+<commit>`, in `srsendd --version`, the full screen and the app.
 
 - Website and README: one measured transfer, four screens of the Android app, a comparison with other tools, who makes srsendd, ten more questions, and links to the nightly builds, the changelog and a contact address. The README explains the Windows Firewall question and how to uninstall. The repository has a code of conduct and a pull request template.
