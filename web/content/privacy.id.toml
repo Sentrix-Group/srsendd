@@ -20,7 +20,7 @@ title = "Alat baris perintah"
 text = [
   "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing.",
   "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
-  "Saat mengirim, srsendd mengumumkan diri di jaringan lokal (mDNS), dan saat menerima srsendd mencari pengirim di sana. srsendd juga dapat meminta router membuka port (UPnP, NAT-PMP, PCP). --no-mdns mematikan yang pertama dan --no-port-mapping yang kedua. --relay off tidak mematikan keduanya.",
+  "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
   "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
 ]

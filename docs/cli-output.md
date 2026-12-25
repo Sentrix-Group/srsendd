@@ -81,12 +81,13 @@ n0's public relays when neither srsendd relay answers within 5 seconds. Without
 
 ### Local discovery and port mapping
 
-By default a sender announces itself on the local network (mDNS), a receiver
-looks for it there, and both may ask the router to open a port (UPnP, NAT-PMP,
-PCP). `--no-mdns` turns off the first and `--no-port-mapping` the second; they
-work with `send` and `recv`. A ticket still carries the sender's addresses, so
-a transfer on one network works without either. `--relay off` does not turn
-them off.
+Local network discovery (mDNS) is off by default. `--mdns` turns it on: a
+sender then announces itself on the local network and a receiver looks for it
+there. `--no-mdns` is still accepted, hidden from `--help`, and does nothing.
+By default both sides may ask the router to open a port (UPnP, NAT-PMP, PCP);
+`--no-port-mapping` turns that off. Both flags work with `send` and `recv`. A
+ticket carries the sender's addresses, so a transfer on one network works
+without discovery. `--relay off` does not turn either of them on or off.
 
 ### Port
 

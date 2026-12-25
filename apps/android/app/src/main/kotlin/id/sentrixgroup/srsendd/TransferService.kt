@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -19,12 +18,10 @@ import androidx.core.content.ContextCompat
 /**
  * Keeps a transfer alive while the app is in the background: a foreground
  * service of type dataSync, started by the person's tap (offering, or
- * accepting). It holds the multicast lock that local discovery needs for as
- * long as an endpoint is open. The notification never carries the ticket.
+ * accepting). The notification never carries the ticket.
  */
 class TransferService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var lock: WifiManager.MulticastLock? = null
     private val tick = object : Runnable {
         override fun run() {
             refresh()
@@ -47,14 +44,6 @@ class TransferService : Service() {
             build(this, Transfers.current),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
-        if (lock == null) {
-            lock = getSystemService(WifiManager::class.java)
-                ?.createMulticastLock("srsendd")
-                ?.apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
-        }
         handler.removeCallbacks(tick)
         handler.post(tick)
         // Not sticky: after a kill there is nothing to continue; resuming is the person's tap.
@@ -90,16 +79,12 @@ class TransferService : Service() {
 
     private fun finish() {
         handler.removeCallbacks(tick)
-        lock?.let { if (it.isHeld) it.release() }
-        lock = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
-        lock?.let { if (it.isHeld) it.release() }
-        lock = null
         super.onDestroy()
     }
 

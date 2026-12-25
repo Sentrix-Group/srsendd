@@ -62,7 +62,8 @@ crashing input is kept as a workflow artifact for 30 days).
 
 ## Not covered by tests
 
-Two physical devices, real Wi-Fi, mDNS between machines, transfers through a
+Two physical devices, real Wi-Fi, `--mdns` between machines (the end-to-end
+tests only watch the multicast packets on one machine), transfers through a
 relay, and Termux.
 
 ## Known limits of the tests
