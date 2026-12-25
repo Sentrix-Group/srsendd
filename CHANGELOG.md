@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exit code 5 (`REFUSED`) is in the exit code tables, and `SECURITY.md` says the latest release gets fixes.
 - Website: planned things are labelled "soon" ("segera") instead of a version that is already out, and the title and description of the app page say that it sends as well as receives.
 
+### Fixed
+
+- Full screen, the screen with the link: Esc and Ctrl+C stop at once while no device is connected. With a device connected they ask first, and the question and its keys are shown. `c` copies the link every time, also while the question is open.
+
 ## [0.1.0] - 2026-12-24
 
 First release.
