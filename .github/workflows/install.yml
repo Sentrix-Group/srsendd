@@ -35,6 +35,40 @@ jobs:
       - name: Also in dash (the shell behind sh on Debian)
         run: dash -n install.sh
 
+  # A Mac of GitHub's, not one of ours. Not a required check: GitHub may have no
+  # runner to give, and then this job waits. The limit is for a job that started.
+  # macos-15 for the reason given in macos.yml.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      # As the release builds them.
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo build --release --locked -p srsendd --target aarch64-apple-darwin
+      - run: cargo build --release --locked -p srsendd --target x86_64-apple-darwin
+      - name: Both have a valid signature after stripping, and start
+        run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            file "target/$t/release/srsendd"
+            codesign -v --verbose=2 "target/$t/release/srsendd"
+          done
+          target/aarch64-apple-darwin/release/srsendd --version
+          if arch -x86_64 /usr/bin/true 2> /dev/null; then
+            arch -x86_64 target/x86_64-apple-darwin/release/srsendd --version
+            echo "The Intel build started under Rosetta." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::this runner has no Rosetta: the Intel build was not started"
+            echo "No Rosetta on this runner: the Intel build was NOT started." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install into an empty home folder, then a new zsh
+        run: sh tests/install/test.sh target/aarch64-apple-darwin/release/srsendd
+
   windows:
     runs-on: windows-latest
     steps:
