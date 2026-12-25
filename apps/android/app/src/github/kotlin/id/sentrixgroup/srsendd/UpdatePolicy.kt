@@ -95,6 +95,48 @@ object UpdatePolicy {
         if (m.groupValues[2] == name) m.groupValues[1].lowercase() else null
     }
 
+    /** A check that ended, with the reason the person is told. */
+    class Failed(val failure: UpdateFailure, message: String) : Exception(message)
+
+    /** What an HTTP status other than 200 means. */
+    fun failureOfStatus(code: Int): UpdateFailure = when (code) {
+        403, 429 -> UpdateFailure.TooMany
+        in 500..599 -> UpdateFailure.NoAnswer
+        else -> UpdateFailure.Other
+    }
+
+    /** The reason behind what went wrong. A network error of any kind is "no connection". */
+    fun failureOf(e: Throwable): UpdateFailure = when (e) {
+        is Failed -> e.failure
+        is java.io.IOException -> UpdateFailure.NoConnection
+        else -> UpdateFailure.Other
+    }
+
+    /** How often a request is made again after a connection error or an HTTP 5xx. */
+    const val RETRIES = 3
+
+    /** The wait before the first, second and third new try: 2, 4 and 8 seconds. */
+    fun waitBefore(retry: Int): Long = 2_000L shl (retry - 1)
+
+    /**
+     * Runs [block], and again up to [RETRIES] times when it ends with a connection
+     * error or an HTTP 5xx, with a short wait before each. Any other end is final.
+     */
+    fun <T> retrying(sleep: (Long) -> Unit, onRetry: (Int, Exception) -> Unit = { _, _ -> }, block: () -> T): T {
+        var retry = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: Exception) {
+                val why = failureOf(e)
+                if (retry >= RETRIES || (why != UpdateFailure.NoConnection && why != UpdateFailure.NoAnswer)) throw e
+                retry++
+                onRetry(retry, e)
+                sleep(waitBefore(retry))
+            }
+        }
+    }
+
     /** Null when the APK may be installed over this app, else the first reason it may not. */
     fun judge(
         ownPackage: String,

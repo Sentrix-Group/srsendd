@@ -264,6 +264,14 @@ class ScreensTest {
         }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
         }
+        // An update that did not work says why: the longest of the reasons.
+        shot("settings-update-failed", then = {
+            compose.onNodeWithTag("set-version").performScrollTo()
+            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
+                .assertTextEquals(localized.getString(updateFailureText(UpdateFailure.TooMany)))
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, updateFailureText(UpdateFailure.TooMany)))
+        }
         // The store build has no updater: the row is plain text.
         shot("settings-version-plain", then = {
             compose.onNodeWithTag("set-version").performScrollTo().assertHasNoClickAction()
