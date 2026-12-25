@@ -195,6 +195,7 @@
     <string name="history_off_keep">Simpan</string>
     <string name="licenses_title">Lisensi open source</string>
     <string name="set_about">Tentang</string>
+    <string name="about_text">Kirim file langsung ke perangkat lain, di sebelah Anda atau di kota lain.</string>
     <string name="set_website">Situs web</string>
     <string name="set_source">Kode sumber</string>
     <string name="set_problem">Laporkan masalah</string>

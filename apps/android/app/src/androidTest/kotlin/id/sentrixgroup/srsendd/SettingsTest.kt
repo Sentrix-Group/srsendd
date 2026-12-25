@@ -62,7 +62,7 @@ class SettingsTest {
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
         // The About group is below the fold on a small screen.
-        for (tag in listOf("about-title", "set-website", "set-source", "set-problem", "set-privacy", "set-licenses", "version", "made-by")) {
+        for (tag in listOf("about-title", "about-text", "set-website", "set-source", "set-problem", "set-privacy", "set-licenses", "version", "made-by")) {
             compose.onNodeWithTag(tag).assertExists()
         }
     }

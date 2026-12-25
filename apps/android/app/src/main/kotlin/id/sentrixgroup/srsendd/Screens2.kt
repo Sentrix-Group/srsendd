@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -62,15 +63,18 @@ fun ScanScreen(
         tabs = { Tabs(Tab.Receive, onTab) },
     ) {
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 320.dp).background(Colors.Camera).border(1.dp, Colors.Dash),
+            Modifier.fillMaxWidth().heightIn(min = 320.dp).background(Colors.Camera).border(1.dp, Colors.Dash).clipToBounds().testTag("scan-box"),
             contentAlignment = Alignment.Center,
         ) {
             if (cameraAllowed) camera(Modifier.matchParentSize())
             Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp)
+            // On its own dark plate: the picture behind it can be bright.
             T(
                 stringResource(R.string.scan_hint),
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+                Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
+                    .background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
                 weight = FontWeight.Medium,
+                align = TextAlign.Center,
             )
         }
         T(stringResource(R.string.paste_label), Modifier.padding(top = 18.dp, bottom = 8.dp), weight = FontWeight.Bold)
