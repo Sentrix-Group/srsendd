@@ -554,3 +554,80 @@ fn a_sender_that_was_tried_by_another_device_can_free_the_transfer() {
     let small = text(&a, 40, 20);
     assert!(small.contains("Another device tried"), "{small}");
 }
+
+fn ctrl_c() -> KeyEvent {
+    KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)
+}
+
+#[test]
+fn esc_on_the_link_screen_with_no_receiver_stops_at_once_and_goes_home() {
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_key(key(KeyCode::Esc));
+    assert!(!a.ask_stop, "nobody is connected: no question");
+    assert!(*stopped.borrow(), "the transfer was asked to stop");
+    assert!(!text(&a, 80, 24).contains("Stop this transfer?"));
+    // The transfer ends, and with it the link.
+    a.finished(Err(srsendd_core::Error::Cancelled));
+    assert_eq!(a.screen, Screen::Home);
+}
+
+#[test]
+fn esc_on_the_link_screen_with_a_receiver_asks_and_shows_the_question() {
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.ask_stop && !*stopped.borrow());
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(shown.contains("Stop this transfer?"), "{w}x{h}: {shown}");
+        assert!(
+            shown.contains("yes, stop") && shown.contains("no, go on"),
+            "{w}x{h}: {shown}"
+        );
+    }
+    // N goes back to the link.
+    a.on_key(key(KeyCode::Char('n')));
+    assert!(!a.ask_stop && a.screen == Screen::Link && !*stopped.borrow());
+    let shown = text(&a, 80, 24);
+    assert!(!shown.contains("Stop this transfer?") && shown.contains("copy link"));
+    // Esc on the question goes back as well.
+    a.on_key(key(KeyCode::Esc));
+    a.on_key(key(KeyCode::Esc));
+    assert!(!a.ask_stop && a.screen == Screen::Link && !*stopped.borrow());
+    // Y stops.
+    a.on_key(key(KeyCode::Esc));
+    a.on_key(key(KeyCode::Char('y')));
+    assert!(!a.ask_stop && *stopped.borrow());
+    a.finished(Err(srsendd_core::Error::Cancelled));
+    assert_eq!(a.screen, Screen::Home);
+}
+
+#[test]
+fn c_copies_the_link_every_time_on_the_link_screen() {
+    let mut a = at(Screen::Link);
+    let _stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_key(key(KeyCode::Char('c')));
+    assert!(a.copied_at.is_some(), "before Esc");
+    a.copied_at = None;
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.ask_stop);
+    a.on_key(key(KeyCode::Char('c')));
+    assert!(a.copied_at.is_some(), "while the question is shown");
+    assert!(a.ask_stop, "copying does not answer the question");
+    a.copied_at = None;
+    a.on_key(key(KeyCode::Char('n')));
+    a.on_key(key(KeyCode::Char('c')));
+    assert!(a.copied_at.is_some(), "after Esc and N");
+}
+
+#[test]
+fn ctrl_c_on_the_link_screen_with_no_receiver_stops_and_quits() {
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_key(ctrl_c());
+    assert!(a.quit && !a.ask_stop);
+    assert!(*stopped.borrow(), "the transfer was asked to stop");
+}

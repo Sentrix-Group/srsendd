@@ -311,6 +311,15 @@ impl App {
         self.running()
     }
 
+    /// Makes the app hold a transfer that runs, and gives the flag that transfer
+    /// would watch: true once it was asked to stop.
+    #[cfg(test)]
+    pub fn hold_a_transfer(&mut self) -> watch::Receiver<bool> {
+        let (stop, stopped) = watch::channel(false);
+        self.stop = Some(stop);
+        stopped
+    }
+
     // ---- what transfers report
 
     pub fn on_event(&mut self, event: Event) {
@@ -513,6 +522,8 @@ impl App {
                     }
                 }
                 KeyCode::Char('n' | 'N') | KeyCode::Esc => self.ask_stop = false,
+                // The link can be copied while the question is open.
+                KeyCode::Char('c' | 'C') if self.screen == Screen::Link => self.copy_link(),
                 _ => {}
             };
         }
@@ -578,7 +589,12 @@ impl App {
 
     /// Ctrl+C: stop what runs, after asking when something is moving; at rest, leave.
     fn interrupt(&mut self) {
-        if self.busy()
+        if self.screen == Screen::Link && !self.connected {
+            // Nobody is connected: there is nothing to ask about.
+            self.ask_stop = false;
+            self.stop_transfer();
+            self.quit = true;
+        } else if self.busy()
             && matches!(
                 self.screen,
                 Screen::Move | Screen::Link | Screen::Contact | Screen::Offer
@@ -602,6 +618,27 @@ impl App {
             self.ask_stop = true;
         } else {
             self.go(Screen::Home);
+        }
+    }
+
+    /// Esc on the link screen. With no device connected the link is cancelled at
+    /// once; with one, leaving is asked first. `connected` stays true after a
+    /// device connected and left without accepting, so that case still asks.
+    fn leave_link(&mut self) {
+        if !self.running() {
+            self.go(Screen::Home);
+        } else if self.connected {
+            self.ask_stop = true;
+        } else {
+            // The end of the transfer arrives as a result and goes home.
+            self.stop_transfer();
+        }
+    }
+
+    fn copy_link(&mut self) {
+        if let Some(link) = self.link() {
+            super::clip::copy(&link);
+            self.copied_at = Some(self.now);
         }
     }
 
@@ -714,14 +751,9 @@ impl App {
 
     fn key_link(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Esc => self.leave_or_ask(),
+            KeyCode::Esc => self.leave_link(),
             KeyCode::Char('f' | 'F') => self.free(),
-            KeyCode::Char('c' | 'C') => {
-                if let Some(link) = self.link() {
-                    super::clip::copy(&link);
-                    self.copied_at = Some(self.now);
-                }
-            }
+            KeyCode::Char('c' | 'C') => self.copy_link(),
             _ => {}
         }
     }
