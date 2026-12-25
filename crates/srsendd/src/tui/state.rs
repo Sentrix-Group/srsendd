@@ -12,6 +12,7 @@ use srsendd_proto::name::escape;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use super::look::Look;
 use super::paths;
 use super::settings::Settings;
 use crate::format::Meter;
@@ -84,6 +85,8 @@ pub struct App {
     pub text_mode: bool,
     /// A line under the field about what was typed.
     pub notice: Option<String>,
+    /// What the paths in the field are, on the Send screen.
+    pub look: Option<Look>,
     // The sender's side.
     pub names: Vec<String>,
     pub ticket: Option<String>,
@@ -146,6 +149,7 @@ impl App {
             editing_dir: false,
             text_mode: false,
             notice: None,
+            look: None,
             names: Vec::new(),
             ticket: None,
             copied_at: None,
@@ -185,6 +189,17 @@ impl App {
         self.entered = self.now;
         self.ask_stop = false;
         self.notice = None;
+    }
+
+    /// Reads the paths in the field again if the line changed. Called before a
+    /// draw, so that drawing never reads the disk.
+    pub fn look(&mut self) {
+        let line = self.input.trim();
+        if self.screen != Screen::Send || self.text_mode || line.is_empty() {
+            self.look = None;
+        } else if !self.look.as_ref().is_some_and(|l| l.is_at(line)) {
+            self.look = Some(Look::at(line));
+        }
     }
 
     /// Seconds on this screen, for the animations.
