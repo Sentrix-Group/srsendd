@@ -29,6 +29,13 @@ pub const ASSETS: &[(&str, &str)] = &[
         "assets/sentrix-group-dark.svg",
     ),
     ("static/og.png", "assets/og.png"),
+    ("static/screens/home.png", "assets/screens/home.png"),
+    ("static/screens/incoming.png", "assets/screens/incoming.png"),
+    (
+        "static/screens/receiving.png",
+        "assets/screens/receiving.png",
+    ),
+    ("static/screens/done.png", "assets/screens/done.png"),
     ("static/theme-init.js", "assets/theme-init.js"),
     ("static/lang-init.js", "assets/lang-init.js"),
     ("static/boot.js", "assets/boot.js"),
@@ -124,6 +131,7 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
         fs::write(dir.join("licenses/index.html"), licences)?;
     }
     fs::create_dir_all(out.join("assets/fonts"))?;
+    fs::create_dir_all(out.join("assets/screens"))?;
     for (name, bytes) in art::files()? {
         fs::write(out.join("assets").join(name), bytes)?;
     }

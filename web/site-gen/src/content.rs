@@ -26,9 +26,18 @@ tables! {
     Section { title: String, text: Vec<String>, items: Vec<String> }
     Licenses { title: String, description: String, intro: Vec<String>, back: String }
     Content {
-        meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
-        cli: Cli, status: Status, faq: Faq, footer: Footer,
+        meta: Meta, nav: Nav, hero: Hero, card: Card, proof: Stat, stats: Vec<Stat>, how: How,
+        android: Android, why: Why, compare: Compare, cli: Cli, status: Status, faq: Faq,
+        about: About, footer: Footer,
     }
+    Android { title: String, screens: Vec<Screen> }
+    Screen { caption: String, alt: String }
+    Compare {
+        title: String, lead: String, columns: Vec<String>, rows: Vec<CompareRow>, after: String,
+        small: String,
+    }
+    CompareRow { name: String, cells: Vec<String> }
+    About { title: String, text: Vec<String> }
     Meta { title: String, description: String }
     Nav {
         label: String, skip: String, how: String, security: String, status: String, faq: String,
@@ -75,5 +84,6 @@ tables! {
         line: String, group: String, github: String, license: String, theme: String, system: String,
         built_with: String, built_and: String, reliakit_url: String,
         light: String, dark: String,
+        nightly: String, nightly_note: String, changelog: String, contact: String,
     }
 }
