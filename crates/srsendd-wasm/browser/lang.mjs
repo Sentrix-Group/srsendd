@@ -214,11 +214,12 @@ async function run(type, label) {
           head: head ? getComputedStyle(head).display : null,
           labels: [...document.querySelectorAll(".table-box tbody td")].map((td) => getComputedStyle(td, "::before").content),
           wide: document.documentElement.scrollWidth,
+          small: [...document.querySelectorAll("footer a[href]")].filter((e) => e.getBoundingClientRect().height < 36).length,
         };
       });
       const phone = width < 600;
-      check(seen.groups === 4 && seen.columns === (phone ? 2 : 4) && seen.links && seen.wide <= width,
-        `${label}: footer of ${url} at ${width} px: ${seen.groups} groups in ${seen.columns} columns, one link a line ${seen.links}, scroll ${seen.wide}`);
+      check(seen.groups === 4 && seen.columns === (phone ? 2 : 4) && seen.links && seen.wide <= width && seen.small === 0,
+        `${label}: footer of ${url} at ${width} px: ${seen.groups} groups in ${seen.columns} columns, one link a line ${seen.links}, scroll ${seen.wide}, links under 36 px ${seen.small}`);
       if (seen.head !== null) {
         const cards = seen.head === "none" && seen.labels.length === 16 && seen.labels.every((l) => l !== "none" && l.length > 2);
         const table = seen.head !== "none" && seen.labels.every((l) => l === "none");
