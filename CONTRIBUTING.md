@@ -1,6 +1,6 @@
 # Contributing
 
-srsendd is pre-alpha. Open an issue before starting anything large.
+Open an issue before starting anything large.
 
 Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
@@ -35,6 +35,8 @@ The copy is in `web/content/`, one file per language with the same keys.
 
 ## Rules
 
+- Branch from `develop` and open the pull request against `develop`, not `main`.
+- AI tools are fine. Commits carry human names only: no `Co-Authored-By` line for an AI tool. You answer for what you send.
 - Dependencies point one way: `srsendd` -> `srsendd-core` -> `srsendd-proto`.
 - `srsendd-proto` does no I/O.
 - Versions go in `[workspace.dependencies]`. Add a dependency only with the code
