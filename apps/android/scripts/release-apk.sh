@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
-# Builds the signed release APK of the GitHub build and checks it.
+# Builds the signed APK of the GitHub build and checks it: the release, or the
+# nightly build when SRSENDD_NIGHTLY_RUN is set.
 #
 #   SRSENDD_KEYSTORE=... SRSENDD_KEYSTORE_PASSWORD=... SRSENDD_KEY_ALIAS=... \
 #   SRSENDD_KEY_PASSWORD=... apps/android/scripts/release-apk.sh OUT_DIR [VERSION_CODE_OFFSET]
+#
+# Nightly: SRSENDD_NIGHTLY_RUN is the versionCode (the run number of the nightly
+# workflow) and SRSENDD_NIGHTLY_COMMIT the short commit. The package is then
+# id.sentrixgroup.srsendd.nightly, the versionName VERSION-nightly.RUN+COMMIT and
+# the file srsendd-nightly-android.apk. Each kind is checked against its own
+# package, versionCode and versionName, and nothing else passes.
 #
 # The key comes only from the environment: the release workflow gets it from
 # secrets of a protected environment, the update test from a throwaway key made
@@ -17,8 +24,32 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?no Android SDK}}
 
 version=$(python3 "$root/apps/android/scripts/version.py" name)
-code=$(python3 "$root/apps/android/scripts/version.py" code)
-code=$((code + extra))
+if [ -n "${SRSENDD_NIGHTLY_RUN:-}" ]; then
+  kind=nightly
+  case "$SRSENDD_NIGHTLY_RUN" in ''|*[!0-9]*|0*) echo "SRSENDD_NIGHTLY_RUN is not a whole number above zero"; exit 1 ;; esac
+  commit=${SRSENDD_NIGHTLY_COMMIT:?no commit for the nightly build}
+  case "$commit" in *[!0-9a-f]*) echo "SRSENDD_NIGHTLY_COMMIT is not a short commit"; exit 1 ;; esac
+  [ "$extra" = 0 ] || { echo "a nightly build takes no versionCode offset"; exit 1; }
+  package=id.sentrixgroup.srsendd.nightly
+  code=$SRSENDD_NIGHTLY_RUN
+  name="$version-nightly.$code+$commit"
+  file=srsendd-nightly-android.apk
+  gradle_args=(-PnightlyRun="$code" -PnightlyCommit="$commit")
+  task=assembleGithubNightly
+  # The library says the same version as the app.
+  export SRSENDD_VERSION="$name"
+else
+  kind=release
+  package=id.sentrixgroup.srsendd
+  code=$(python3 "$root/apps/android/scripts/version.py" code)
+  code=$((code + extra))
+  name=$version
+  file="srsendd-$version-android.apk"
+  gradle_args=(-PversionCodeExtra="$extra")
+  task=assembleGithubRelease
+  # A release never carries another version text than its own.
+  unset SRSENDD_VERSION
+fi
 
 bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 export AR="$bin/llvm-ar"
@@ -35,9 +66,9 @@ done
 # Only the update test builds a debuggable release (see build.gradle.kts).
 test_flag=()
 [ "${SRSENDD_UPDATE_TEST:-}" = 1 ] && test_flag=(-PupdateTest=true)
-(cd "$root/apps/android" && ./gradlew --no-daemon -PversionCodeExtra="$extra" "${test_flag[@]}" assembleGithubRelease)
-apk="$root/apps/android/app/build/outputs/apk/github/release/app-github-release.apk"
-[ -f "$apk" ] || { echo "no release APK was built (unsigned?)"; exit 1; }
+(cd "$root/apps/android" && ./gradlew --no-daemon "${gradle_args[@]}" "${test_flag[@]}" "$task")
+apk="$root/apps/android/app/build/outputs/apk/github/$kind/app-github-$kind.apk"
+[ -f "$apk" ] || { echo "no $kind APK was built (unsigned?)"; exit 1; }
 
 # The signature is valid, v2 or later, and there is exactly one signer.
 apksigner=$(ls "$sdk"/build-tools/*/apksigner | sort -V | tail -1)
@@ -46,21 +77,23 @@ apksigner=$(ls "$sdk"/build-tools/*/apksigner | sort -V | tail -1)
 signers=$("$apksigner" verify --verbose "$apk" | sed -n 's/^Number of signers: //p')
 [ "$signers" = 1 ] || { echo "expected one signer, got $signers"; exit 1; }
 
-# The version inside the APK is the one of the workspace.
+# The package and the version inside the APK are the ones of this kind: the
+# whole value between the quotes is compared, so the nightly package does not
+# pass for the release and the release does not pass for the nightly.
 aapt2=$(ls "$sdk"/build-tools/*/aapt2 | sort -V | tail -1)
 badge=$("$aapt2" dump badging "$apk" | sed -n "s/^package: //p")
-echo "$badge" | grep -q "name='id.sentrixgroup.srsendd'" || { echo "wrong package: $badge"; exit 1; }
-echo "$badge" | grep -q "versionCode='$code'" || { echo "wrong versionCode, wanted $code: $badge"; exit 1; }
-echo "$badge" | grep -q "versionName='$version'" || { echo "wrong versionName, wanted $version: $badge"; exit 1; }
+echo "$badge" | grep -qF "name='$package'" || { echo "wrong package, wanted $package: $badge"; exit 1; }
+echo "$badge" | grep -qF "versionCode='$code'" || { echo "wrong versionCode, wanted $code: $badge"; exit 1; }
+echo "$badge" | grep -qF "versionName='$name'" || { echo "wrong versionName, wanted $name: $badge"; exit 1; }
 
-# A release for people is never debuggable.
+# A build for people is never debuggable.
 if [ "${SRSENDD_UPDATE_TEST:-}" != 1 ] && "$aapt2" dump badging "$apk" | grep -q "application-debuggable"; then
-  echo "the release APK is debuggable"; exit 1
+  echo "the $kind APK is debuggable"; exit 1
 fi
 
 # The self update is in this build and the GitHub permission with it.
 "$aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES || { echo "the github build lacks the install permission"; exit 1; }
 
 mkdir -p "$out"
-cp "$apk" "$out/srsendd-$version-android.apk"
-echo "built $out/srsendd-$version-android.apk (versionCode $code)"
+cp "$apk" "$out/$file"
+echo "built $out/$file ($package, versionName $name, versionCode $code)"

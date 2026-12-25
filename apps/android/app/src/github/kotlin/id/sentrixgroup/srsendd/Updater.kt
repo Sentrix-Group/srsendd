@@ -35,7 +35,8 @@ import org.json.JSONObject
  *
  * Asked once, off until the person says yes, and it can be turned off in
  * Settings. Once a day, on an unmetered network (Wi-Fi), it reads the latest
- * release of the project, downloads the APK, checks its hash against the
+ * release of the project (the nightly build reads the release tagged "nightly"
+ * and takes the versionCode from its nightly.json), downloads the APK, checks its hash against the
  * release's SHA256SUMS, checks that it is this app, signed by this app's key
  * and newer ([UpdatePolicy]), and installs it only when no transfer is running.
  * On Android 12 and later the install needs no tap when this app installed
@@ -48,7 +49,6 @@ object Updater : SelfUpdate {
     private const val WORK = "updates"
     private const val CHANNEL = "updates"
     private const val NOTIFICATION = 3
-    private const val RELEASES = "https://api.github.com/repos/Sentrix-Group/srsendd/releases/latest"
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
 
     override var enabled by mutableStateOf(false)
@@ -140,7 +140,7 @@ object Updater : SelfUpdate {
             val override = File(context.filesDir, "update-endpoint.txt")
             if (override.isFile) return override.readText().trim()
         }
-        return RELEASES
+        return UpdatePolicy.endpointOf(UpdatePolicy.channelOf(context.packageName))
     }
 
     /** One check, from the worker: finds, downloads, verifies, and installs when idle. */
@@ -152,8 +152,8 @@ object Updater : SelfUpdate {
         Log.i("srsendd-update", "check started")
         state = UpdateState.Checking
         return try {
-            val release = fetchRelease(endpoint(context))
-            val expected = UpdatePolicy.codeOf(release.version)
+            val release = fetchRelease(UpdatePolicy.channelOf(context.packageName), endpoint(context))
+            val expected = release.code
             val own = ownInfo(context)
             if (expected == null || expected <= own.first) {
                 Log.i("srsendd-update", "nothing newer: this build is ${own.first}, the release says ${expected ?: "nothing I understand"}")
@@ -165,7 +165,7 @@ object Updater : SelfUpdate {
             state = UpdateState.Downloading
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val apk = File(dir, release.apkName)
-            val sums = String(download(release.sumsUrl, 1 shl 20), Charsets.UTF_8)
+            val sums = release.sums ?: String(download(release.sumsUrl, 1 shl 20), Charsets.UTF_8)
             val want = UpdatePolicy.hashFor(sums, release.apkName) ?: error("no hash for ${release.apkName}")
             if (!apk.isFile || sha256(apk) != want) {
                 downloadTo(release.apkUrl, apk, MAX_APK_BYTES)
@@ -209,24 +209,54 @@ object Updater : SelfUpdate {
         }
     }
 
-    private class Release(val version: String, val apkName: String, val apkUrl: String, val sumsUrl: String)
+    /**
+     * What a release offers: the version to show, the versionCode it must have,
+     * the APK and the checksum list ([sums] when it was already read).
+     */
+    private class Release(
+        val version: String,
+        val code: Long?,
+        val apkName: String,
+        val apkUrl: String,
+        val sumsUrl: String,
+        val sums: String?,
+    )
 
-    private fun fetchRelease(url: String): Release {
+    private fun fetchRelease(channel: UpdatePolicy.Channel, url: String): Release {
         val json = JSONObject(String(download(url, 4L shl 20), Charsets.UTF_8))
-        if (json.optBoolean("draft") || json.optBoolean("prerelease")) error("not a release")
-        val version = UpdatePolicy.versionOfTag(json.getString("tag_name")) ?: error("not a plain version")
-        val name = "srsendd-$version-android.apk"
+        val tag = json.getString("tag_name")
+        if (!UpdatePolicy.takes(channel, tag, json.optBoolean("draft"), json.optBoolean("prerelease"))) {
+            error("not a release for this app")
+        }
+        val plain = UpdatePolicy.versionOfTag(tag)
+        val name = UpdatePolicy.apkNameOf(channel, plain) ?: error("not a plain version")
         var apk: String? = null
-        var sums: String? = null
+        var sumsUrl: String? = null
+        var infoUrl: String? = null
         val assets = json.getJSONArray("assets")
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             when (a.getString("name")) {
                 name -> apk = a.getString("browser_download_url")
-                "SHA256SUMS" -> sums = a.getString("browser_download_url")
+                "SHA256SUMS" -> sumsUrl = a.getString("browser_download_url")
+                UpdatePolicy.NIGHTLY_INFO -> infoUrl = a.getString("browser_download_url")
             }
         }
-        return Release(version, name, apk ?: error("no APK in the release"), sums ?: error("no SHA256SUMS in the release"))
+        val apkUrl = apk ?: error("no APK in the release")
+        val sumsAt = sumsUrl ?: error("no SHA256SUMS in the release")
+        if (channel == UpdatePolicy.Channel.Release) {
+            val version = plain ?: error("not a plain version")
+            return Release(version, UpdatePolicy.codeOf(version), name, apkUrl, sumsAt, null)
+        }
+        val sums = String(download(sumsAt, 1 shl 20), Charsets.UTF_8)
+        // Nightly: the tag never changes, so the version comes from nightly.json,
+        // which has to be the file the checksum list names.
+        val bytes = download(infoUrl ?: error("no nightly.json in the release"), 64L shl 10)
+        val want = UpdatePolicy.hashFor(sums, UpdatePolicy.NIGHTLY_INFO) ?: error("no hash for nightly.json")
+        if (hex(MessageDigest.getInstance("SHA-256").digest(bytes)) != want) error("the hash of nightly.json does not match")
+        val info = String(bytes, Charsets.UTF_8)
+        val code = UpdatePolicy.nightlyCode(info) ?: error("no versionCode in nightly.json")
+        return Release(UpdatePolicy.nightlyName(info) ?: "nightly $code", code, name, apkUrl, sumsAt, sums)
     }
 
     /** A connection to an https address (plain http only to the emulator's host, for the update test). */

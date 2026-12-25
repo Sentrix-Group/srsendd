@@ -425,3 +425,20 @@ fn no_qr_code_is_drawn_when_output_is_not_a_terminal() {
         );
     }
 }
+
+/// A build that was given no other text shows the workspace version. A nightly
+/// build is given its own text in `SRSENDD_VERSION`; its workflow checks that.
+#[test]
+fn version_is_the_workspace_version_when_no_other_text_was_given() {
+    if option_env!("SRSENDD_VERSION").is_some_and(|v| !v.is_empty()) {
+        return;
+    }
+    let out = std::process::Command::new(bin())
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        concat!("srsendd ", env!("CARGO_PKG_VERSION"))
+    );
+}

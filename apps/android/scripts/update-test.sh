@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # The self update on a running emulator: builds A (installed), B (newer, same
-# key), C (newer, another key) and a debug build (another package), all made by
-# the workflow with throwaway keys. A local server plays GitHub's releases.
+# key), C (newer, another key), a debug build (another package) and two nightly
+# builds NA and NB (the nightly package, their own key), all made by the
+# workflow with throwaway keys. A local server plays GitHub's releases.
 #
-#   update-test.sh A.apk B.apk C.apk DEBUG.apk
+#   update-test.sh A.apk B.apk C.apk DEBUG.apk NIGHTLY_A.apk NIGHTLY_B.apk
 #
-# Expected: C, the debug build and an old build are all refused and the
-# installed version stays; B is installed without anyone touching the screen.
+# Expected: C, the debug build, the nightly build and an old build are all
+# refused and the installed version stays; B is installed without anyone
+# touching the screen. Then the nightly build, installed beside the normal app:
+# it refuses the normal APK and a nightly release that is not a pre-release,
+# and updates from NA to NB.
 set -euo pipefail
-A=$1; B=$2; C=$3; D=$4
-pkg=id.sentrixgroup.srsendd
+A=$1; B=$2; C=$3; D=$4; NA=$5; NB=$6
+normal=id.sentrixgroup.srsendd
+nightly=id.sentrixgroup.srsendd.nightly
+# The app under test: the normal one first, the nightly build later.
+pkg=$normal
 here=$(mktemp -d)
 serve="$here/serve"; mkdir -p "$serve"
 port=8765
@@ -46,6 +53,21 @@ publish() { # version file
 JSON
 }
 
+# What GitHub's "release by tag" says for the nightly release: one fixed APK
+# name, and nightly.json with the versionCode, both in SHA256SUMS.
+publish_nightly() { # versionCode file [prerelease]
+  local code=$1 file=$2 pre=${3:-true} name=srsendd-nightly-android.apk
+  cp "$file" "$serve/$name"
+  printf '{"versionCode": %s, "versionName": "0.1.0-nightly.%s+abc1234", "commit": "abc1234"}\n' "$code" "$code" > "$serve/nightly.json"
+  (cd "$serve" && sha256sum "$name" nightly.json > SHA256SUMS)
+  cat > "$serve/nightly-release.json" <<JSON
+{"tag_name":"nightly","draft":false,"prerelease":$pre,"assets":[
+ {"name":"$name","browser_download_url":"http://10.0.2.2:$port/$name"},
+ {"name":"nightly.json","browser_download_url":"http://10.0.2.2:$port/nightly.json"},
+ {"name":"SHA256SUMS","browser_download_url":"http://10.0.2.2:$port/SHA256SUMS"}]}
+JSON
+}
+
 (cd "$serve" && python3 -m http.server "$port" --bind 0.0.0.0 > "$here/http.log" 2>&1) &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
@@ -78,20 +100,23 @@ wait_ready
 # only takes a name as the installer when that package exists, so the app is
 # installed once and then installed again with its own name: this is the state
 # after its first update, the only one in which no tap is needed.
-adb install -r "$A" > /dev/null
-adb install -r -i "$pkg" "$A" > /dev/null
-[ -n "$(adb shell dumpsys package "$pkg" | grep "installerPackageName=$pkg")" ] || fail "the test setup did not make the app its own installer"
-adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow
-adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
-start=$(code_of)
-echo "installed versionCode $start"
-adb shell "run-as $pkg sh -c 'mkdir -p files && echo http://10.0.2.2:$port/latest.json > files/update-endpoint.txt'"
+setup() { # file, the release information it reads
+  adb install -r "$1" > /dev/null
+  adb install -r -i "$pkg" "$1" > /dev/null
+  [ -n "$(adb shell dumpsys package "$pkg" | grep "installerPackageName=$pkg")" ] || fail "the test setup did not make the app its own installer"
+  adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow
+  adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+  start=$(code_of)
+  echo "installed $pkg versionCode $start"
+  adb shell "run-as $pkg sh -c 'mkdir -p files && echo http://10.0.2.2:$port/$2 > files/update-endpoint.txt'"
+}
+setup "$A" latest.json
 
 check() { # starts the app, which turns updates on and checks at once
   adb logcat -c
   adb shell am force-stop "$pkg"
   local out pid=""
-  out=$(adb shell am start -W -n "$pkg/.MainActivity" --ez srsendd.update_test true 2>&1 | tr -d '\r') || fail "am start failed: $out"
+  out=$(adb shell am start -W -n "$pkg/$normal.MainActivity" --ez srsendd.update_test true 2>&1 | tr -d '\r') || fail "am start failed: $out"
   case "$out" in
     *"Status: ok"*) ;;
     *) fail "the app did not start: $out" ;;
@@ -111,14 +136,17 @@ check() { # starts the app, which turns updates on and checks at once
 }
 refused() { # label version file reason
   publish "$2" "$3"
+  expect_refusal "$1" "$4"
+}
+expect_refusal() { # label reason, after something was published
   check
   for _ in $(seq 60); do
-    adb logcat -d -s srsendd-update:V | grep -q "refused: $4" && break
+    adb logcat -d -s srsendd-update:V | grep -q "refused: $2" && break
     sleep 2
   done
-  adb logcat -d -s srsendd-update:V | grep -q "refused: $4" || fail "$1: no refusal ($4)"
+  adb logcat -d -s srsendd-update:V | grep -q "refused: $2" || fail "$1: no refusal ($2)"
   [ "$(code_of)" = "$start" ] || fail "$1: the installed version changed"
-  echo "ok   $1 was refused ($4), versionCode still $start"
+  echo "ok   $1 was refused ($2), versionCode still $start"
 }
 
 # Other signer: the right package and a newer code, signed with another key.
@@ -127,6 +155,9 @@ refused "another signer" 0.1.1 "$C" OtherSigner
 refused "another package" 0.1.2 "$D" OtherPackage
 # Not what the release says: version 0.1.2 announced, an older APK delivered.
 refused "an older build" 0.1.2 "$A" 'Not\|Wrong'
+
+# The nightly build is another application, with another key: not for the normal app.
+refused "the nightly build" 0.1.1 "$NB" OtherPackage
 
 # The real update: same package, same key, newer.
 publish 0.1.1 "$B"
@@ -143,4 +174,46 @@ echo "ok   updated from $start to $now with no one touching the screen"
 # The app is still ours, with the same data folder and signer.
 [ -n "$(adb shell dumpsys package "$pkg" | grep "installerPackageName=$pkg")" ] && echo "ok   still installed by itself"
 adb shell "run-as $pkg ls files" > /dev/null && echo "ok   the app data is still there"
+normal_code=$now
+
+# ---- The nightly build, beside the normal app.
+pkg=$nightly
+setup "$NA" nightly-release.json
+[ "$(pkg=$normal; code_of)" = "$normal_code" ] || fail "installing the nightly build changed the normal app"
+adb shell pm list packages | tr -d '\r' | grep -qx "package:$normal" || fail "the normal app is gone"
+adb shell pm list packages | tr -d '\r' | grep -qx "package:$nightly" || fail "the nightly build is not installed"
+echo "ok   the normal app ($normal_code) and the nightly build ($start) are installed side by side"
+
+# The normal APK is another application: not for the nightly build, even from the nightly release.
+publish_nightly 2 "$B"
+expect_refusal "the normal APK" OtherPackage
+
+# The nightly release has to be marked as a pre-release.
+publish_nightly 2 "$NB" false
+check
+for _ in $(seq 60); do
+  adb logcat -d -s srsendd-update:V | grep -q "failed: not a release for this app" && break
+  sleep 2
+done
+adb logcat -d -s srsendd-update:V | grep -q "failed: not a release for this app" || fail "a nightly release that is not a pre-release was not refused"
+[ "$(code_of)" = "$start" ] || fail "a nightly release that is not a pre-release was installed"
+echo "ok   a nightly release that is not a pre-release was refused, versionCode still $start"
+
+# Not the build nightly.json names: versionCode 3 announced, NB (2) delivered.
+publish_nightly 3 "$NB"
+expect_refusal "a build nightly.json does not name" WrongVersion
+
+# The real nightly update: NA to NB.
+publish_nightly 2 "$NB"
+check
+for _ in $(seq 90); do
+  [ "$(code_of)" != "$start" ] && break
+  sleep 2
+done
+now=$(code_of)
+[ "$now" = 2 ] || fail "the nightly versionCode is $now, wanted 2"
+echo "ok   the nightly build updated from $start to $now with no one touching the screen"
+[ "$(pkg=$normal; code_of)" = "$normal_code" ] || fail "the nightly update changed the normal app"
+adb shell pm list packages | tr -d '\r' | grep -qx "package:$normal" || fail "the normal app is gone"
+echo "ok   both are still installed: $normal $normal_code, $nightly $now"
 echo "update test passed"

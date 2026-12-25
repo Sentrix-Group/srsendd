@@ -1,0 +1,314 @@
+# Builds develop after every change to the programs and keeps ONE pre-release
+# with the newest build: tag `nightly`, title "srsendd Nightly". The files are
+# replaced and the tag is moved to the built commit. It is never "latest", so
+# install.sh, the website and the normal app's updater never see it.
+#
+# The Android app in it is another application than the normal one
+# (id.sentrixgroup.srsendd.nightly, "srsendd Nightly"), signed with its own
+# nightly key, so both can be installed and neither can update the other.
+# docs/releasing.md has the details. release.yml is the release; this is not.
+name: nightly
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "crates/**"
+      - "apps/android/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/nightly.yml"
+
+permissions:
+  contents: read
+
+# One run at a time. A run that has started is never cancelled, so publishing is
+# never cut off in the middle; of the runs that wait, only the newest is kept.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  # The certificate of the nightly key. Public: it is what an APK is checked against.
+  NIGHTLY_CERT_SHA256: "09:A8:04:2F:25:3D:75:A0:4F:78:A9:81:FC:78:99:E5:2B:A0:D2:74:6B:94:96:E9:67:D8:7D:51:96:DC:AB:FE"
+
+jobs:
+  # One version text for every file of this build:
+  # <workspace version>-nightly.<run number>+<short commit>.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.make.outputs.name }}
+      code: ${{ steps.make.outputs.code }}
+      commit: ${{ steps.make.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The version of every manifest agrees
+        run: python3 apps/android/scripts/version.py check
+      - id: make
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          version=$(python3 apps/android/scripts/version.py name)
+          commit=${GITHUB_SHA::7}
+          {
+            echo "name=$version-nightly.$RUN+$commit"
+            echo "code=$RUN"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+          echo "nightly $version-nightly.$RUN+$commit (versionCode $RUN)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same builds as release.yml, without macOS.
+          # Linux: static, with no libc to match on the other side.
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-22.04, musl: true, run: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-22.04-arm, musl: true, run: true }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, musl: false, run: true }
+          # Android, for Termux: needs a device to run, so it is only built.
+          - { target: aarch64-linux-android, os: ubuntu-latest, musl: false, run: false }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      # What `srsendd --version` and the full screen show in this build.
+      SRSENDD_VERSION: ${{ needs.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add "$TARGET"
+        shell: bash
+      - name: Install the musl C compiler
+        if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Point Cargo at the Android NDK
+        if: matrix.target == 'aarch64-linux-android'
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang"
+          } >> "$GITHUB_ENV"
+      - name: Link the C runtime statically on Windows
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: bash
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+      - run: cargo build --release --locked -p srsendd --target "$TARGET"
+        shell: bash
+      - name: Check the binary
+        shell: bash
+        env:
+          RUNNABLE: ${{ matrix.run }}
+        run: |
+          ext=""
+          case "$TARGET" in *windows*) ext=".exe" ;; esac
+          bin="target/$TARGET/release/srsendd$ext"
+          case "$TARGET" in
+            *musl*)
+              # A static binary has no interpreter and no shared libraries.
+              if readelf -l "$bin" | grep -q INTERP || readelf -d "$bin" 2>/dev/null | grep -q NEEDED; then
+                echo "::error::$bin is not static"
+                exit 1
+              fi
+              ;;
+          esac
+          if [ "$RUNNABLE" = "true" ]; then
+            got=$("$bin" --version | tr -d '\r')
+            echo "$got"
+            # The program says which nightly build it is.
+            [ "$got" = "srsendd $SRSENDD_VERSION" ] || { echo "::error::--version says '$got', wanted 'srsendd $SRSENDD_VERSION'"; exit 1; }
+          fi
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist package
+          ext=""
+          case "$TARGET" in *windows*) ext=".exe" ;; esac
+          cp "target/$TARGET/release/srsendd$ext" LICENSE-MIT LICENSE-APACHE README.md package/
+          # The licences of the crates in this very binary. The crate list must be the
+          # committed one, so that a changed dependency cannot ship unlisted.
+          py=$(command -v python3 || command -v python)
+          "$py" apps/android/scripts/licenses.py crates --target "$TARGET" --out "$RUNNER_TEMP/crates.txt"
+          diff -u "licenses/cli-$TARGET.crates" "$RUNNER_TEMP/crates.txt" \
+            || { echo "::error::licenses/cli-$TARGET.crates is out of date: run licenses.py regenerate"; exit 1; }
+          "$py" apps/android/scripts/licenses.py cli --target "$TARGET" --out package/THIRD-PARTY-LICENSES.txt
+          case "$TARGET" in
+            *windows*) (cd package && 7z a "../dist/srsendd-$TARGET.zip" . > /dev/null) ;;
+            *) tar -czf "dist/srsendd-$TARGET.tar.gz" -C package . ;;
+          esac
+          {
+            echo "| $TARGET | binary $(wc -c < "package/srsendd$ext") bytes"
+            echo "| archive $(wc -c < "$(ls dist/*)") bytes |"
+          } | tr '\n' ' ' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: srsendd-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: android (signed nightly APK)
+    needs: version
+    runs-on: ubuntu-latest
+    # The only job that can read the nightly key: secrets of this environment,
+    # which only runs for the branch develop. Nothing here prints them. The
+    # release key lives in another environment and is never used here.
+    environment: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Write the key to a file that only this job can read
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NIGHTLY_KEYSTORE }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::the nightly environment has no NIGHTLY_KEYSTORE secret; see docs/releasing.md"; exit 1; }
+          umask 077
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nightly.jks"
+          echo "SRSENDD_KEYSTORE=$RUNNER_TEMP/nightly.jks" >> "$GITHUB_ENV"
+      - name: Build, sign and check the APK
+        env:
+          # One password for the store and the key.
+          SRSENDD_KEYSTORE_PASSWORD: ${{ secrets.NIGHTLY_KEYSTORE_PASSWORD }}
+          SRSENDD_KEY_PASSWORD: ${{ secrets.NIGHTLY_KEYSTORE_PASSWORD }}
+          SRSENDD_KEY_ALIAS: srsendd-nightly
+          SRSENDD_NIGHTLY_RUN: ${{ needs.version.outputs.code }}
+          SRSENDD_NIGHTLY_COMMIT: ${{ needs.version.outputs.commit }}
+        run: apps/android/scripts/release-apk.sh "$RUNNER_TEMP/apk"
+      - name: The certificate is the nightly one
+        run: |
+          apk="$RUNNER_TEMP/apk/srsendd-nightly-android.apk"
+          sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
+          apksigner=$(find "$sdk/build-tools" -name apksigner | sort -V | tail -1)
+          # Not empty by luck: the reading fails when apksigner prints no digest.
+          got=$("$apksigner" verify --verbose --print-certs "$apk" | apps/android/scripts/cert-of.sh)
+          echo "certificate SHA-256: $got" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! apps/android/scripts/cert-matches.sh "$got" "$NIGHTLY_CERT_SHA256"; then
+            echo "::error::the APK is signed with another key than the nightly key (NIGHTLY_CERT_SHA256 in this workflow)"
+            exit 1
+          fi
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/nightly.jks"
+      - name: Keep the licences of the app beside it
+        run: cp apps/android/app/src/main/assets/open-source-licenses.txt "$RUNNER_TEMP/apk/srsendd-nightly-android-THIRD-PARTY-LICENSES.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: srsendd-nightly-android
+          path: ${{ runner.temp }}/apk/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish the nightly pre-release
+    needs: [version, build, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the one pre-release `nightly`, its files and its tag
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NAME: ${{ needs.version.outputs.name }}
+      CODE: ${{ needs.version.outputs.code }}
+      TAG: nightly
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Every file is here, under its fixed name
+        run: |
+          cd dist
+          want="srsendd-x86_64-unknown-linux-musl.tar.gz srsendd-aarch64-unknown-linux-musl.tar.gz srsendd-x86_64-pc-windows-msvc.zip srsendd-aarch64-linux-android.tar.gz srsendd-nightly-android.apk srsendd-nightly-android-THIRD-PARTY-LICENSES.txt"
+          for f in $want; do [ -f "$f" ] || { echo "::error::missing from the nightly build: $f"; exit 1; }; done
+          # What the nightly app reads to know which build this is.
+          printf '{"versionCode": %s, "versionName": "%s", "commit": "%s"}\n' "$CODE" "$NAME" "$GITHUB_SHA" > nightly.json
+          sha256sum srsendd-* nightly.json > SHA256SUMS
+          cat nightly.json SHA256SUMS
+      - name: Move the tag to the built commit
+        id: tag
+        run: |
+          # A release that is made below makes the tag when there is none yet.
+          old=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null) || old=""
+          moved=true
+          if [ -n "$old" ] && [ "$old" != "$GITHUB_SHA" ]; then
+            if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null 2> move.err; then
+              # For example: the workflow files differ between the two commits and this
+              # token may not move a tag across that. The tag then stays, and the
+              # release text says which commit the files are from.
+              moved=false
+              echo "::warning::the tag $TAG could not be moved to $GITHUB_SHA and stays at $old: $(head -c 300 move.err | tr '\n' ' ')"
+            fi
+          fi
+          {
+            echo "moved=$moved"
+            echo "old=$old"
+          } >> "$GITHUB_OUTPUT"
+      - name: Replace the pre-release
+        env:
+          MOVED: ${{ steps.tag.outputs.moved }}
+          OLD: ${{ steps.tag.outputs.old }}
+        run: |
+          {
+            echo "Built from the \`develop\` branch, commit [\`$GITHUB_SHA\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA), as \`$NAME\`, on $(date -u '+%Y-%m-%d %H:%M UTC')."
+            echo
+            echo "This is not a release. It is built after every change and may be broken. For normal use take the [latest release]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest)."
+            echo
+            echo "The Android app here is \"srsendd Nightly\" (\`srsendd-nightly-android.apk\`). It installs beside the normal app, has its own key and updates itself only from this page."
+            echo
+            echo "Check a download with \`sha256sum -c SHA256SUMS\`. The licences of what is inside are in each archive (\`THIRD-PARTY-LICENSES.txt\`) and for the app in \`srsendd-nightly-android-THIRD-PARTY-LICENSES.txt\`."
+            if [ "$MOVED" != true ]; then
+              echo
+              echo "The tag \`$TAG\` could not be moved and still points to \`$OLD\`. The files are from the commit named above."
+            fi
+          } > body.md
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "srsendd Nightly" --notes-file body.md --prerelease --latest=false --draft=false
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "srsendd Nightly" --notes-file body.md --prerelease --latest=false
+          fi
+          # The checksum list goes last, so that it never names files that are not there yet.
+          for f in dist/*; do
+            [ "$f" = dist/SHA256SUMS ] || gh release upload "$TAG" "$f" -R "$GITHUB_REPOSITORY" --clobber
+          done
+          gh release upload "$TAG" dist/SHA256SUMS -R "$GITHUB_REPOSITORY" --clobber
+          # A file of an earlier build that this build does not have is removed.
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | while read -r name; do
+            [ -f "dist/$name" ] || gh release delete-asset "$TAG" "$name" -R "$GITHUB_REPOSITORY" --yes
+          done
+      - name: It is a pre-release, not the latest, with every file
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isPrerelease,isDraft,assets,url > release.json
+          python3 - <<'PY'
+          import json, os
+          r = json.load(open("release.json"))
+          have = sorted(a["name"] for a in r["assets"])
+          want = sorted(os.listdir("dist"))
+          assert r["isPrerelease"] and not r["isDraft"], r
+          assert have == want, (have, want)
+          print(r["url"])
+          PY
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null) || latest=""
+          [ "$latest" != "$TAG" ] || { echo "::error::the nightly pre-release became the latest release"; exit 1; }
+          {
+            echo "### srsendd Nightly $NAME"
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
+            echo "tag at $(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha), built commit $GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"

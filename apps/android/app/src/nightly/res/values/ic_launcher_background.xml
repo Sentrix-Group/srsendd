@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same arrow as the normal app on another background colour. -->
+<resources>
+    <color name="launcher_background">#5a2a82</color>
+</resources>
