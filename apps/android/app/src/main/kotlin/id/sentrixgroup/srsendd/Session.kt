@@ -83,6 +83,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
         !sending && accepted && phase == Phase.Failed && !declinedHere &&
             (failure == Native.STOPPED || failure == Native.LOST) && now - endedAt <= CONTINUE_WINDOW_MS
     var phase by mutableStateOf(Phase.Starting)
+
+    /** A sender whose receiver is there and has not said yes yet: nothing moves until it does. */
+    val awaitingAccept: Boolean get() = sending && phase == Phase.Connected
     var ticket by mutableStateOf<String?>(null)
     var offer by mutableStateOf<Summary?>(summary)
     var done by mutableLongStateOf(0)
