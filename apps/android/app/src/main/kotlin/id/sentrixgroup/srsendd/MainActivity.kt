@@ -200,7 +200,10 @@ private fun AppRoot(incoming: String) {
     }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraAllowed = granted
-        if (!granted) page = Page.Camera
+        if (!granted) {
+            cameraFrom = Page.Scan
+            page = Page.Camera
+        }
     }
     LaunchedEffect(page) {
         if (page == Page.Scan && !cameraAllowed && !asked) {
@@ -233,6 +236,79 @@ private fun AppRoot(incoming: String) {
             page = Page.Check
         }
     }
+    // ---- A photo or a video from the phone's camera app ------------------
+    var shotDialog by rememberSaveable { mutableStateOf(false) }
+    // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
+    var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var shotVideo by rememberSaveable { mutableStateOf(false) }
+    // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
+    var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
+    remember { Transfers.shotsAtStart(shotPath?.let { File(it).parentFile }) }
+
+    fun shotBack(taken: Boolean) {
+        val file = shotPath?.let { File(it) }
+        shotPath = null
+        val uri = if (taken && file != null && file.length() > 0) {
+            try {
+                Shots.uriOf(context, file)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        } else {
+            null
+        }
+        if (Transfers.shotDone(file, taken, shotVideo, uri)) page = Page.Check
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { shotBack(it) }
+    val takeVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { shotBack(it) }
+
+    fun shoot(video: Boolean) {
+        val file = Shots.newFile(context, video)
+        shotPath = file.path
+        shotVideo = video
+        Transfers.shotStarted(file)
+        try {
+            val uri = Shots.uriOf(context, file)
+            val fake = Shots.camera
+            if (fake != null) {
+                shotBack(fake(context, uri, video))
+            } else if (video) {
+                takeVideo.launch(uri)
+            } else {
+                takePhoto.launch(uri)
+            }
+        } catch (_: ActivityNotFoundException) {
+            shotBack(false)
+            Toast.makeText(context, R.string.no_camera_app, Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            shotBack(false)
+            Toast.makeText(context, R.string.no_camera_app, Toast.LENGTH_LONG).show()
+        }
+    }
+    // The manifest names CAMERA, so the camera app may only be asked once it is granted.
+    val askCameraForShot = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraAllowed = granted
+        if (granted) {
+            shoot(shotVideo)
+        } else {
+            cameraFrom = page
+            page = Page.Camera
+        }
+    }
+
+    fun shotChosen(video: Boolean) {
+        shotDialog = false
+        shotVideo = video
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            shoot(video)
+        } else {
+            askCameraForShot.launch(Manifest.permission.CAMERA)
+        }
+    }
+    if (shotDialog) {
+        CameraDialog(onPhoto = { shotChosen(false) }, onVideo = { shotChosen(true) }, onDismiss = { shotDialog = false })
+    }
+
     val files = { pickFiles.launch(arrayOf("*/*")) }
     val media = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val folder = { pickFolder.launch(null) }
@@ -421,7 +497,7 @@ private fun AppRoot(incoming: String) {
 
     BackHandler(enabled = page != Page.Home) {
         page = when (page) {
-            Page.Camera -> Page.Scan
+            Page.Camera -> cameraFrom
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.Settings
@@ -468,7 +544,7 @@ private fun AppRoot(incoming: String) {
         )
     }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onHistory = ::openHistory)
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory)
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -488,6 +564,7 @@ private fun AppRoot(incoming: String) {
                 onAdd = files,
                 onGo = { Transfers.sendPicks() },
                 onOpen = { openPick(context, it) },
+                onCamera = { shotDialog = true },
             )
         }
         Page.Scan -> ScanScreen(
@@ -589,23 +666,23 @@ private fun AppRoot(incoming: String) {
             onClearAll = { clearAllDialog = true },
         )
         Page.Camera -> ProblemScreen(
-            barTitle = stringResource(R.string.receive_title),
+            barTitle = stringResource(if (cameraFrom == Page.Scan) R.string.receive_title else R.string.camera),
             view = ProblemView(
                 Icons.camera,
                 stringResource(R.string.camera_title),
-                stringResource(R.string.camera_text),
+                stringResource(if (cameraFrom == Page.Scan) R.string.camera_text else R.string.camera_text_shot),
                 stringResource(R.string.open_settings),
-                stringResource(R.string.paste_link),
+                stringResource(if (cameraFrom == Page.Scan) R.string.paste_link else R.string.back),
             ),
             detail = null,
-            onClose = { page = Page.Scan },
+            onClose = { page = cameraFrom },
             onMain = {
                 context.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             },
-            onOther = { page = Page.Scan },
+            onOther = { page = cameraFrom },
         )
     }
 }

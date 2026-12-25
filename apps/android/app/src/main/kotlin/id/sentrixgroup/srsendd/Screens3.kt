@@ -226,6 +226,20 @@ fun LanguageDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> U
     }
 }
 
+/** Asked after "Camera": a photo or a video? The phone's own camera app takes it. */
+@Composable
+fun CameraDialog(onPhoto: () -> Unit, onVideo: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp),
+        ) {
+            T(stringResource(R.string.camera), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            PrimaryButton(stringResource(R.string.camera_photo), onPhoto, Modifier.padding(bottom = 10.dp).testTag("shot-photo"))
+            OutlineButton(stringResource(R.string.camera_video), onVideo, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("shot-video"))
+        }
+    }
+}
+
 /** Asked when the history is turned off: clear what is there? */
 @Composable
 fun HistoryOffDialog(onClear: () -> Unit, onKeep: () -> Unit) {
