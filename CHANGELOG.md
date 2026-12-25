@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android, a licence text: the lines of a paragraph are joined, so the screen wraps them once and no word stands alone on a line.
 - Android, the licence list: a gap between the search box and the first row.
 - Android, the scan screen: the hint stands under the gold corners with a gap, not on them.
+- Website: the button in the header is "Download" and leads to the downloads, the Android section has a download button, and the note under the main buttons and the question about internet say that the web app always needs internet and is slower.
 - Open source licences, website and Android app: the packages are a list with name, version and licence and a search, and a package opens its licence text. Before, both showed one text of about 25,000 lines. Every text is still included.
 - The sender no longer announces itself on the local network by default, and the receiver no longer looks for it there. `--mdns` turns local network discovery on. `--no-mdns` is still accepted and does nothing. The Android app no longer asks for the multicast permission.
 - The three packages (`srsendd`, `srsendd-core`, `srsendd-proto`) carry the licence files and a readme. The README links and images are full addresses, so they show on crates.io as well as on GitHub.

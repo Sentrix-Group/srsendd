@@ -36,7 +36,7 @@ tables! {
         android: Android, why: Why, compare: Compare, cli: Cli, status: Status, faq: Faq,
         about: About, footer: Footer,
     }
-    Android { title: String, screens: Vec<Screen> }
+    Android { title: String, download: String, screens: Vec<Screen> }
     Screen { caption: String, alt: String }
     Compare {
         title: String, lead: String, columns: Vec<String>, rows: Vec<CompareRow>, after: String,
@@ -47,7 +47,7 @@ tables! {
     Meta { title: String, description: String }
     Nav {
         label: String, skip: String, how: String, security: String, status: String, faq: String,
-        language: String, star: String, github: String, menu: String,
+        language: String, star: String, download: String, menu: String,
     }
     Hero {
         title_before: String, title_after: String, lead: String, soon: String, app: String, note: String, how: String,

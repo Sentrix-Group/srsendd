@@ -11,7 +11,7 @@ status = "Status"
 faq = "FAQ"
 language = "Bahasa Indonesia"
 star = "Star"
-github = "Open the web app"
+download = "Download"
 menu = "Menu"
 
 [hero]
@@ -20,7 +20,7 @@ title_after = "straight to another device."
 lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a ticket you paste."
 soon = "soon"
 app = "Open the web app"
-note = "Nothing to install. Works on phones and computers."
+note = "The web app runs in your browser. It needs internet and is slower, up to 2 MB per second. The Android app and the command line connect directly when they can."
 how = "How it works"
 strip = "Pixel parcels on the ground, a few flying to the right"
 
@@ -79,6 +79,7 @@ tag = "browser"
 
 [android]
 title = "The Android app"
+download = "Download for Android"
 
 [[android.screens]]
 caption = "Choose what to send."
@@ -195,7 +196,7 @@ a = "Yes. Open the web app in a browser, or download the command line tool or th
 
 [[faq.items]]
 q = "Does it need internet?"
-a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Internet is only needed to send across networks."
+a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Internet is only needed to send across networks. The web app is the exception: it always needs internet."
 
 [[faq.items]]
 q = "Is it free?"
