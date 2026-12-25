@@ -487,6 +487,7 @@ private fun AppRoot(incoming: String) {
                 onRemove = { Transfers.remove(it) },
                 onAdd = files,
                 onGo = { Transfers.sendPicks() },
+                onOpen = { openPick(context, it) },
             )
         }
         Page.Scan -> ScanScreen(
@@ -697,6 +698,26 @@ private fun openPublished(context: Context, uris: List<Uri>) {
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
+    }
+}
+
+/**
+ * A file on the check screen opens in the app that handles it, with the read
+ * permission this app was given for it passed on. When no app takes it, or
+ * the permission may not be passed on, a line says so.
+ */
+internal fun openPick(context: Context, pick: Pick) {
+    val item = if (pick.folder) null else pick.items.singleOrNull()
+    val uri = item?.uri ?: return
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, item.mime ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
         Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
     }
 }
