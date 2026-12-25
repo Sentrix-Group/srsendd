@@ -18,6 +18,12 @@
     <!-- Check, text -->
     <string name="check_title">Check first</string>
     <string name="add_file">+ Add file</string>
+    <string name="camera">Camera</string>
+    <string name="camera_photo">Photo</string>
+    <string name="camera_video">Video</string>
+    <string name="add_camera">+ Camera</string>
+    <string name="no_camera_app">No camera app on this phone.</string>
+    <string name="camera_text_shot">Allow the camera to take a photo or a video.</string>
     <string name="total">Total</string>
     <string name="make_link">Create QR and link</string>
     <string name="remove_item">Remove %1$s</string>

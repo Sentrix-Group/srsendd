@@ -81,7 +81,8 @@ object TestMedia {
         }
     }
 
-    private fun encode(file: File) {
+    /** One second of one colour as an MP4 in [file], encoded on the device. */
+    fun encode(file: File) {
         val width = 320
         val height = 240
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
