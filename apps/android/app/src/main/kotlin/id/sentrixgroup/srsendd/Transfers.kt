@@ -15,8 +15,21 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 
-/** One file the app will offer. [size] below zero marks an empty folder. */
-class Item(val path: String, val size: Long, val mtime: Long, val temp: File? = null, val opener: () -> Int)
+/**
+ * One file the app will offer. [size] below zero marks an empty folder.
+ * [uri] and [mime] are what the picker gave: the check screen shows a small
+ * picture from them and opens the file with them. A file that was copied to
+ * [temp] keeps the address it was picked at; the copy itself is shown to no other app.
+ */
+class Item(
+    val path: String,
+    val size: Long,
+    val mtime: Long,
+    val temp: File? = null,
+    val uri: Uri? = null,
+    val mime: String? = null,
+    val opener: () -> Int,
+)
 
 /** What the person picked: a file, or a whole folder. */
 class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
@@ -299,6 +312,11 @@ object Transfers {
             // Keep what the column said; the open for sending reports a real problem.
         }
         val shown = path ?: name ?: uri.lastPathSegment ?: "file"
+        val mime = try {
+            context.contentResolver.getType(uri)
+        } catch (_: Exception) {
+            null
+        }
         if (size < 0) {
             // A pipe or a provider that does not say: the sender must know the
             // size before it offers, so copy it here.
@@ -319,7 +337,7 @@ object Transfers {
                 dir.deleteRecursively()
                 return Read.Bad(shown)
             }
-            return Read.Ok(Item(shown, copy.length(), mtime, dir) {
+            return Read.Ok(Item(shown, copy.length(), mtime, dir, uri, mime) {
                 try {
                     ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
                 } catch (_: Exception) {
@@ -327,7 +345,7 @@ object Transfers {
                 }
             })
         }
-        return Read.Ok(Item(shown, size, mtime) {
+        return Read.Ok(Item(shown, size, mtime, null, uri, mime) {
             try {
                 context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: -1
             } catch (_: Exception) {

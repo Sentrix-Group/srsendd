@@ -271,6 +271,21 @@ class ScreensTest {
         }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
         }
+        // Real files, so that the pictures are the ones the phone makes of them.
+        val previews = listOf(
+            Triple("IMG_2041.jpg", TestMedia.picture(context, "IMG_2041.jpg"), "image/jpeg"),
+            Triple("clip.mp4", TestMedia.video(context), "video/mp4"),
+            Triple("report.pdf", TestMedia.pdf(context), "application/pdf"),
+        ).map { (name, uri, mime) -> Pick(name, false, listOf(Item(name, 2_400_000, 0, null, uri, mime) { -1 })) } +
+            listOf(pick("song.mp3", 5_100_000), pick("backup.zip", 48_000_000), pick("notes.txt", 2_100), pick("data.bin", 900_000)) +
+            Pick("Trip 2026", true, listOf(Item("Trip 2026/a.jpg", 311_000_000, 0) { -1 }))
+        try {
+            shot("check-previews", then = {
+                compose.waitUntil(30_000) { compose.onAllNodesWithTag("check-thumb", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+            }) { CheckScreen(previews, false, {}, {}, {}, {}) }
+        } finally {
+            TestMedia.deleteAll(context)
+        }
     }
 
     private val sampleHistory: List<HistoryEntry>
