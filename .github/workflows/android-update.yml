@@ -33,6 +33,22 @@ jobs:
           java-version: "21"
       - run: rustup toolchain install
       - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Read the build cache of the android-build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-build-${{ hashFiles('Cargo.lock') }}
+      - name: Read the Gradle cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
       - name: Make two throwaway keys (they exist only in this job)
         run: |
           for n in 1 2; do
