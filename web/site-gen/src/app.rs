@@ -4,7 +4,7 @@
 //! browser never sends to a server, and is kept out of search results.
 
 use crate::art;
-use crate::content::App;
+use crate::content::{App, Footer};
 use crate::render::{Lang, SITE};
 
 /// The pages below a language directory.
@@ -53,7 +53,7 @@ fn strings(app: &App) -> String {
 }
 
 /// One page of the app, `route` being one of [`ROUTES`].
-pub fn page(lang: Lang, app: &App, route: &str) -> String {
+pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
     // The page is at `<lang dir>/<route>/index.html`.
     let root = match lang {
         Lang::En => "../",
@@ -136,6 +136,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
 <link rel="preload" href="{root}assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{root}assets/app.css">
+<link rel="stylesheet" href="{root}assets/footer.css">
 </head>
 <body data-route="{route}">
 <a class="skip" href="#screen">{skip}</a>
@@ -161,7 +162,7 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
 <p class="foot">{note} <a href="{root}{dir}licenses/">{licenses}</a></p>
 <p class="foot made"><a href="https://sentrixgroup.id/"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt="">{made_by}</a></p>
 </div>
-<script type="application/json" id="strings">{json}</script>
+{footer}<script type="application/json" id="strings">{json}</script>
 <script type="application/json" id="relays">{relays}</script>
 <script type="module" src="{root}assets/app.js"></script>
 </body>
@@ -192,5 +193,6 @@ pub fn page(lang: Lang, app: &App, route: &str) -> String {
         licenses = esc(&p.licenses),
         made_by = esc(&p.made_by),
         json = strings(app),
+        footer = crate::render::app_footer(root, lang, footer),
     )
 }

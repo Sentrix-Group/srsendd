@@ -196,6 +196,37 @@ async function run(type, label) {
       }
     }
   }
+
+  // The footer and the comparison: two columns of footer groups and one card per tool on a
+  // phone, four columns and a table on a wide screen, and never a page wider than the screen.
+  for (const url of ["/", "/id/", "/privacy/", "/id/licenses/", "/app/", "/id/r/"]) {
+    for (const width of [320, 360, 1280]) {
+      const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(150);
+      const seen = await page.evaluate(() => {
+        const groups = [...document.querySelectorAll(".footer-group")].map((g) => g.getBoundingClientRect());
+        const head = document.querySelector(".table-box thead");
+        return {
+          groups: groups.length,
+          columns: new Set(groups.map((g) => Math.round(g.x))).size,
+          links: [...document.querySelectorAll(".footer-group li")].every((li, i, all) => i === 0 || li.parentElement !== all[i - 1].parentElement || li.getBoundingClientRect().y > all[i - 1].getBoundingClientRect().y),
+          head: head ? getComputedStyle(head).display : null,
+          labels: [...document.querySelectorAll(".table-box tbody td")].map((td) => getComputedStyle(td, "::before").content),
+          wide: document.documentElement.scrollWidth,
+        };
+      });
+      const phone = width < 600;
+      check(seen.groups === 4 && seen.columns === (phone ? 2 : 4) && seen.links && seen.wide <= width,
+        `${label}: footer of ${url} at ${width} px: ${seen.groups} groups in ${seen.columns} columns, one link a line ${seen.links}, scroll ${seen.wide}`);
+      if (seen.head !== null) {
+        const cards = seen.head === "none" && seen.labels.length === 16 && seen.labels.every((l) => l !== "none" && l.length > 2);
+        const table = seen.head !== "none" && seen.labels.every((l) => l === "none");
+        check(phone ? cards : table, `${label}: comparison of ${url} at ${width} px is ${phone ? "cards with the column names" : "a table"} (head ${seen.head})`);
+      }
+      await context.close();
+    }
+  }
   await browser.close();
 }
 
