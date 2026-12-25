@@ -49,7 +49,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-clippy-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -97,7 +97,7 @@ jobs:
           python -m pip install --disable-pip-version-check pywinpty
           python tests/tui/transfer_windows.py target/debug/srsendd.exe
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -147,7 +147,7 @@ jobs:
           key: cargo-${{ runner.os }}-1.91-msrv-${{ hashFiles('Cargo.lock') }}
       - run: cargo +1.91 build --workspace --all-targets --locked
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -187,7 +187,7 @@ jobs:
             exit 1
           fi
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -238,7 +238,7 @@ jobs:
             [ $((align)) -ge 16384 ] || { echo "::error::segment aligned to $align, not 16 KB"; exit 1; }
           done
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -340,7 +340,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -350,7 +350,7 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-build-${{ hashFiles('Cargo.lock') }}
       - name: Write the Gradle cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -385,7 +385,7 @@ jobs:
           key: avd-${{ matrix.api }}-x86_64-google_apis-pixel_5-v1
       # Only a run that may write the cache makes the snapshot: one more start of the emulator.
       - name: Make the emulator snapshot (pushes to develop only)
-        if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'pull_request'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api }}
@@ -397,7 +397,7 @@ jobs:
           disable-animations: false
           script: echo "The snapshot is made."
       - name: Write the emulator snapshot (pushes to develop only)
-        if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -483,7 +483,7 @@ jobs:
         working-directory: crates/srsendd-wasm/browser
         run: node perf.mjs "$GITHUB_WORKSPACE/target/release/srsendd" "$GITHUB_WORKSPACE/target/release/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -522,7 +522,7 @@ jobs:
             exit 1
           fi
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -558,7 +558,7 @@ jobs:
             cargo +nightly-2026-12-15 fuzz run "$target" -- -max_total_time=20
           done
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        if: github.event_name == 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
