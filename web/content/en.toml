@@ -249,6 +249,7 @@ a = "The Android app checks for a new version if you allow it. On a computer, ru
 [about]
 title = "Who makes it"
 text = [
+  "srsendd sends files from device to device: nothing is stored on a server on the way. Every transfer is encrypted, every file is checked when it arrives, and a transfer that stops continues where it stopped. It is free and has no ads.",
   "srsendd is made by Sentrix Group in Indonesia and maintained by Satya Kwik Pianto.",
   "It exists because we could not find one tool that works with no internet, works between two cities, needs no account and has an Android app. So we built one.",
   "The code is open under the MIT or Apache-2.0 license. What runs on your device is what you can read, and anyone can run their own relay.",
