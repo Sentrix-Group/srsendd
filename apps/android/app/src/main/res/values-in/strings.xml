@@ -65,8 +65,8 @@
     <string name="log_via">lewat</string>
     <string name="log_resumed">lanjut dari %1$s</string>
     <string name="log_text">teks</string>
-    <string name="route_wifi">WiFi</string>
-    <string name="route_internet">internet</string>
+    <string name="route_wifi">langsung · satu jaringan</string>
+    <string name="route_internet">langsung · internet</string>
     <string name="route_relay">relay</string>
 
     <string name="lost_bar">Terputus</string>

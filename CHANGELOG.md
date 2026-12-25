@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Website: planned things are labelled "soon" ("segera") instead of a version that is already out, and the title and description of the app page say that it sends as well as receives.
 - Android, home: the parcel moves slowly along the line from one phone to the other and repeats. It stays in the centre when animations are off in the system settings.
 - Android, Settings: About starts with one line on what the app does, and "Made by Sentrix Group" is centred.
+- The Android app and the full screen name the route of a transfer with the same words: "direct · same network", "direct · internet" or "relay". Android used to say "WiFi" also for a device on a cable.
 
 ### Fixed
 

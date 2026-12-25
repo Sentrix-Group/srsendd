@@ -387,9 +387,21 @@ fn lost_connection_and_relay_routes_are_shown() {
     a.via_relay = true;
     let shown = text(&a, 80, 24);
     assert!(
-        shown.contains("Through a relay") && shown.contains("The relay cannot read files"),
+        shown.contains("  ·  relay") && shown.contains("The relay cannot read files"),
         "{shown}"
     );
+    a.via_relay = false;
+    a.direct = true;
+    for (local, name) in [
+        (true, "direct · same network"),
+        (false, "direct · internet"),
+    ] {
+        a.peer_local = local;
+        for (w, h) in [(80, 24), (40, 24)] {
+            let shown = text(&a, w, h);
+            assert!(shown.contains(name), "{shown}");
+        }
+    }
 }
 
 #[test]

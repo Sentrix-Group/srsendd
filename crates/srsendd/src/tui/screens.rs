@@ -664,11 +664,11 @@ fn offer(app: &App, s: &mut Surface, n: bool) {
 
 fn route(app: &App) -> &'static str {
     if app.via_relay {
-        "Through a relay"
+        "relay"
     } else if app.direct && app.peer_local {
-        "Same network, direct"
+        "direct · same network"
     } else if app.direct {
-        "Direct"
+        "direct · internet"
     } else {
         "Connecting"
     }
