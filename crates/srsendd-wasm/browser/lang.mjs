@@ -228,6 +228,66 @@ async function run(type, label) {
       await context.close();
     }
   }
+
+  // The licence page: a list of packages, one text at a time. With no script a name
+  // still opens its text; with the script a search narrows the list.
+  for (const url of ["/licenses/", "/id/licenses/"]) {
+    for (const script of [false, true]) {
+      const context = await browser.newContext({ locale: "en-US", viewport: { width: 360, height: 800 }, javaScriptEnabled: script });
+      const page = await context.newPage();
+      await page.goto(origin + url);
+      await settle(page);
+      const how = `${label}: ${url} ${script ? "with" : "without"} a script`;
+      const rows = page.locator("#licence-list li");
+      const texts = page.locator(".licence-text");
+      const shown = () => texts.evaluateAll((all) => all.filter((e) => getComputedStyle(e).display !== "none").map((e) => e.id));
+      const total = await rows.count();
+      check(total > 100 && (await shown()).length === 0, `${how}: ${total} packages and no text open`);
+      const iroh = page.locator("#licence-list a.licence-name", { hasText: /^iroh$/ });
+      const target = (await iroh.getAttribute("href")).slice(1);
+      const box = await iroh.boundingBox();
+      check(box && box.height >= 36, `${how}: the name is a target of at least 36 px (${box && Math.round(box.height)})`);
+      await iroh.click();
+      await page.waitForTimeout(150);
+      const open = await shown();
+      const body = open.length === 1 ? await page.locator(`#${open[0]} pre`).textContent() : "";
+      check(open.length === 1 && open[0] === target && body.length > 500 && /license/i.test(body), `${how}: iroh opens its text alone (${open.join(",")})`);
+      await page.locator(`#${target} a[href="#packages"]`).click();
+      await page.waitForTimeout(150);
+      check((await shown()).length === 0 && (await rows.first().isVisible()), `${how}: back to the list closes the text`);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      check(wide <= 360, `${how}: no sideways scroll at 360 px (${wide})`);
+      const field = page.locator("#licence-search");
+      if (!script) {
+        check(await field.isHidden(), `${how}: no search field that would do nothing`);
+      } else {
+        const visible = () => rows.evaluateAll((all) => all.filter((e) => !e.hidden).length);
+        await field.fill("IROH");
+        const some = await visible();
+        check(some >= 1 && some < 20 && (await page.locator("#licence-none").isHidden()), `${how}: "IROH" leaves ${some} packages`);
+        await field.fill("no such package");
+        check((await visible()) === 0 && (await page.locator("#licence-none").isVisible()), `${how}: a search with no match says so`);
+        await field.fill("");
+        check((await visible()) === total, `${how}: an empty search shows all again`);
+        const b = await field.boundingBox();
+        check(b && b.height >= 43.9, `${how}: the search field is at least 44 px high`);
+      }
+      if (process.env.LICENCE_SHOTS && label === "chromium") {
+        const name = `${process.env.LICENCE_SHOTS}/web${url.startsWith("/id") ? "-id" : "-en"}`;
+        if (script) {
+          await page.screenshot({ path: `${name}-list.png` });
+          await field.fill("iroh");
+          await page.screenshot({ path: `${name}-search.png` });
+          await iroh.click();
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: `${name}-text.png` });
+        } else {
+          await page.screenshot({ path: `${name}-list-no-script.png` });
+        }
+      }
+      await context.close();
+    }
+  }
   await browser.close();
 }
 

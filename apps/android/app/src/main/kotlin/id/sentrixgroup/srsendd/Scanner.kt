@@ -28,6 +28,8 @@ fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
     val view = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
+            // A view in the tree, not a surface of its own: only that is cut at the edge of its box.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
     }

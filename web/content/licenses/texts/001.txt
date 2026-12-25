@@ -1,0 +1,2 @@
+MIT OR Apache-2.0. Copyright (c) 2026 PT Sentrix Teknologi Digital (Sentrix Group) and the srsendd contributors.
+https://github.com/Sentrix-Group/srsendd

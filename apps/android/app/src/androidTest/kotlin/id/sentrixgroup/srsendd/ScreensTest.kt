@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.activity.compose.setContent
 import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.res.stringResource
@@ -17,6 +19,7 @@ import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertTrue
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.semantics.SemanticsActions
@@ -92,7 +95,7 @@ class ScreensTest {
         val dir = File(context.filesDir, "out/screens/$lang").apply { mkdirs() }
         val real = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density, fontScale)
         var n = 0
-        fun shot(name: String, content: @Composable () -> Unit) {
+        fun shot(name: String, then: () -> Unit = {}, content: @Composable () -> Unit) {
             current.value = {
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides real) {
                     if (narrow) {
@@ -104,6 +107,8 @@ class ScreensTest {
                     }
                 }
             }
+            compose.waitForIdle()
+            then()
             compose.waitForIdle()
             if (narrow) checkClipping(name)
             Thread.sleep(400)
@@ -202,14 +207,24 @@ class ScreensTest {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {})
             HistoryOffDialog({}, {})
         }
-        shot("licenses") {
-            LicensesScreen(
-                context.assets.open("open-source-licenses.txt").bufferedReader().readLines().take(120),
-                {},
-            )
-        }
+        val packages = readLicenceIndex(context.assets.open("licenses/index.json").bufferedReader().use { it.readText() })
+        shot("licenses") { LicensesScreen(packages, "", {}, {}, {}) }
         shot("unreadable") { UnreadableDialog(listOf("IMG_2043.jpg", "trip/<U+202E>gpj.exe", "notes.txt"), true, {}, {}) }
         shot("unreadable-none") { UnreadableDialog(listOf("IMG_2043.jpg"), false, {}, {}) }
+        // The end of Settings, which is below the fold on a phone.
+        shot("settings-end", then = { compose.onNodeWithTag("made-by").performScrollTo() }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
+        }
+        // The camera on, as bright as it gets: the hint must still read. After the others, so that they keep their numbers.
+        shot("scan-camera") {
+            ScanScreen("", false, true, {}, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
+        }
+        // The licence list while searching, and one text.
+        shot("licenses-search") { LicensesScreen(packages, "iroh", {}, {}, {}) }
+        val iroh = packages.first { it.name == "iroh" }
+        shot("licence-text") {
+            LicenceTextScreen(iroh, context.assets.open("licenses/texts/" + iroh.text).bufferedReader().use { it.readLines() }, {})
+        }
     }
 
     private val sampleHistory: List<HistoryEntry>

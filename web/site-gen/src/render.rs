@@ -841,9 +841,13 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
     )
 }
 
-/// Renders the page of third party licences of one language. The notice around
-/// the list is translated; the licence texts below it are not.
-pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
+/// Renders the page of third party licences of one language: the packages as
+/// a list, and under it every licence text once. A name in the list leads to
+/// its text. The notice around the list is translated; the texts are not.
+///
+/// It works without a script: the style sheet shows the one text that was
+/// asked for. `licenses.js` only adds the search.
+pub fn licenses(lang: Lang, c: &Content, l: &Licenses, list: &crate::LicenceList) -> String {
     let root = format!("../{}", lang.root());
     let other = lang.other();
     let intro: String = l
@@ -851,6 +855,55 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
         .iter()
         .map(|t| format!("<p>{}</p>\n", esc(t)))
         .collect();
+    let id = |file: &str| format!("text-{}", file.trim_end_matches(".txt"));
+    let mut rows = String::new();
+    for p in &list.packages {
+        let name = if p.text.is_empty() {
+            format!("<span class=\"licence-name\">{}</span>", esc(&p.name))
+        } else {
+            format!(
+                "<a class=\"licence-name\" href=\"#{}\">{}</a>",
+                id(&p.text),
+                esc(&p.name)
+            )
+        };
+        let note = if p.text.is_empty() {
+            format!(" <span class=\"licence-note\">{}</span>", esc(&l.no_file))
+        } else {
+            String::new()
+        };
+        let source = if p.repository.starts_with("https://") {
+            format!(
+                " <a class=\"licence-source\" href=\"{}\" rel=\"noopener noreferrer\">{}</a>",
+                esc(&p.repository),
+                esc(&l.repository)
+            )
+        } else {
+            String::new()
+        };
+        rows.push_str(&format!(
+            "<li lang=\"en\">{name} <span class=\"licence-version\">{version}</span> <span class=\"licence-kind\">{kind}</span>{note}{source}</li>\n",
+            version = esc(&p.version),
+            kind = esc(&p.license),
+        ));
+    }
+    let mut texts = String::new();
+    for (file, text) in &list.texts {
+        let users: Vec<String> = list
+            .packages
+            .iter()
+            .filter(|p| &p.text == file)
+            .map(|p| esc(format!("{} {}", p.name, p.version).trim()))
+            .collect();
+        texts.push_str(&format!(
+            "<section class=\"licence-text\" id=\"{id}\">\n<h2>{of} <span lang=\"en\">{users}</span></h2>\n<p><a href=\"#packages\">{to_list}</a></p>\n<pre class=\"licenses\" lang=\"en\" tabindex=\"0\">{text}</pre>\n</section>\n",
+            id = id(file),
+            of = esc(&l.text_of),
+            users = users.join(", "),
+            to_list = esc(&l.to_list),
+            text = esc(text),
+        ));
+    }
     format!(
         r##"<!doctype html>
 <html lang="{code}">
@@ -864,9 +917,14 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
 <main id="main" class="wide prose">
 <h1>{title}</h1>
 {intro}<p><a href="{root}{dir}">{back}</a></p>
-<pre class="licenses" lang="en" tabindex="0">{texts}</pre>
-</main>
-{footer}</body>
+<h2 id="packages">{packages}</h2>
+<p class="licence-search" hidden><label for="licence-search">{search}</label> <input id="licence-search" type="search" autocomplete="off" spellcheck="false"></p>
+<p class="licence-none" id="licence-none" hidden>{none}</p>
+<ul class="licence-list" id="licence-list">
+{rows}</ul>
+{texts}</main>
+{footer}<script src="{root}assets/licenses.js"></script>
+</body>
 </html>
 "##,
         code = lang.code(),
@@ -883,7 +941,9 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
         switch = lang_switch(lang, &format!("{root}{}licenses/", other.dir())),
         title = esc(&l.title),
         back = esc(&l.back),
-        texts = esc(texts),
+        packages = esc(&l.packages),
+        search = esc(&l.search),
+        none = esc(&l.none),
         footer = footer(&root, lang, c),
     )
 }

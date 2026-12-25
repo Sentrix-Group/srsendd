@@ -194,7 +194,11 @@
     <string name="history_off_text">Riwayat tidak disimpan lagi. Mau hapus yang sudah ada? File tidak ikut terhapus.</string>
     <string name="history_off_keep">Simpan</string>
     <string name="licenses_title">Lisensi open source</string>
+    <string name="licenses_search">Cari paket</string>
+    <string name="licenses_none">Tidak ada paket yang cocok.</string>
+    <string name="licenses_no_file">Paket ini tidak menyertakan berkas lisensi. Lisensinya disebut di atas.</string>
     <string name="set_about">Tentang</string>
+    <string name="about_text">Kirim file langsung ke perangkat lain, di sebelah Anda atau di kota lain.</string>
     <string name="set_website">Situs web</string>
     <string name="set_source">Kode sumber</string>
     <string name="set_problem">Laporkan masalah</string>

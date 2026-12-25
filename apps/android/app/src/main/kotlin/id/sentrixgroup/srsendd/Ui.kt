@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -375,6 +376,18 @@ fun tripPosition(): Float {
         infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
         label = "parcel",
     ).value
+}
+
+/** The slow trip of the parcel on the home screen, 0 to 1, as a state: read it where the layout is placed. */
+@Composable
+fun driftPosition(): State<Float> {
+    val transition = rememberInfiniteTransition(label = "drift")
+    return transition.animateFloat(
+        0f,
+        1f,
+        infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
+        label = "parcel",
+    )
 }
 
 @Composable

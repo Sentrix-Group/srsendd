@@ -17,19 +17,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -168,6 +175,7 @@ fun SettingsScreen(
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)
+        T(stringResource(R.string.about_text), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 10.dp).testTag("about-text"), size = 14.sp, color = Colors.Body)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         SettingRow(stringResource(R.string.set_website), Modifier.testTag("set-website"), onClick = onWebsite)
         SettingRow(stringResource(R.string.set_source), Modifier.testTag("set-source"), onClick = onSource)
@@ -181,7 +189,7 @@ fun SettingsScreen(
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 18.dp).focusRing().clickable(role = Role.Button, onClick = onMadeBy).testTag("made-by").padding(horizontal = 4.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.Image(
@@ -228,13 +236,85 @@ fun HistoryOffDialog(onClear: () -> Unit, onKeep: () -> Unit) {
 
 // ---- Lisensi -----------------------------------------------------------
 
+/** The packages, with a search. [packages] is null until the index is read. */
 @Composable
-fun LicensesScreen(lines: List<String>, onBack: () -> Unit) {
+fun LicensesScreen(
+    packages: List<LicencePackage>?,
+    query: String,
+    onQuery: (String) -> Unit,
+    onOpen: (LicencePackage) -> Unit,
+    onBack: () -> Unit,
+    state: LazyListState = rememberLazyListState(),
+) {
+    val shown = remember(packages, query) { matchingPackages(packages.orEmpty(), query) }
+    val hint = stringResource(R.string.licenses_search)
     FullWidth(Modifier.background(Colors.Bg)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             SubHeader(stringResource(R.string.licenses_title), onBack)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("licenses")) {
-                items(lines) { line -> T(line.ifEmpty { " " }, size = 11.sp, color = Colors.Body, lineHeight = 1.4f) }
+            Box(
+                Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(min = 54.dp).background(Colors.Panel).border(1.dp, Colors.Gray)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    query,
+                    onQuery,
+                    Modifier.fillMaxWidth().testTag("licence-search").semantics { contentDescription = hint },
+                    textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
+                    cursorBrush = SolidColor(Colors.Gold),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) T(hint, color = Colors.Gray)
+                        inner()
+                    },
+                )
+            }
+            if (packages != null && shown.isEmpty()) {
+                T(stringResource(R.string.licenses_none), Modifier.padding(20.dp).testTag("licence-none"), color = Colors.Body)
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("licenses"), state = state) {
+                items(shown) { p -> LicenceRow(p, onOpen) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicenceRow(p: LicencePackage, onOpen: (LicencePackage) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("licence-row").focusRing().clickable(role = Role.Button) { onOpen(p) }
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            T(p.name, size = 16.sp, weight = FontWeight.Medium)
+            T(listOf(p.version, p.license).filter { it.isNotEmpty() }.joinToString("  "), size = 12.sp, color = Colors.Body)
+        }
+        T(">", color = Colors.Gray, size = 16.sp)
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+}
+
+/** The licence text of one package. [lines] is null until the text is read; only this one text is in memory. */
+@Composable
+fun LicenceTextScreen(p: LicencePackage, lines: List<String>?, onBack: () -> Unit) {
+    FullWidth(Modifier.background(Colors.Bg)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            SubHeader(stringResource(R.string.licenses_title), onBack)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("licence-text")) {
+                item {
+                    Column(Modifier.padding(bottom = 12.dp)) {
+                        T(listOf(p.name, p.version).filter { it.isNotEmpty() }.joinToString(" "), Modifier.testTag("licence-name"), size = 18.sp, weight = FontWeight.Bold)
+                        T(p.license, size = 14.sp, color = Colors.Gold)
+                        if (p.repository.isNotEmpty()) T(p.repository, size = 12.sp, color = Colors.Body)
+                        if (p.text.isEmpty()) T(stringResource(R.string.licenses_no_file), Modifier.padding(top = 12.dp).testTag("licence-no-file"), color = Colors.Body)
+                    }
+                }
+                items(lines.orEmpty()) { line ->
+                    T(line.ifEmpty { " " }, Modifier.testTag("licence-line"), size = 11.sp, color = Colors.Body, lineHeight = 1.4f)
+                }
             }
         }
     }

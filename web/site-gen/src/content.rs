@@ -24,7 +24,13 @@ tables! {
         contact: String, sections: Vec<Section>,
     }
     Section { title: String, text: Vec<String>, items: Vec<String> }
-    Licenses { title: String, description: String, intro: Vec<String>, back: String }
+    Licenses {
+        title: String, description: String, intro: Vec<String>, back: String,
+        search: String, packages: String, no_file: String, repository: String,
+        text_of: String, to_list: String, none: String,
+    }
+    LicenceIndex { packages: Vec<Package> }
+    Package { name: String, version: String, license: String, repository: String, text: String }
     Content {
         meta: Meta, nav: Nav, hero: Hero, card: Card, proof: Stat, stats: Vec<Stat>, how: How,
         android: Android, why: Why, compare: Compare, cli: Cli, status: Status, faq: Faq,

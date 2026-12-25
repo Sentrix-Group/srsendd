@@ -15,16 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Open source licences, website and Android app: the packages are a list with name, version and licence and a search, and a package opens its licence text. Before, both showed one text of about 25,000 lines. Every text is still included.
 - The sender no longer announces itself on the local network by default, and the receiver no longer looks for it there. `--mdns` turns local network discovery on. `--no-mdns` is still accepted and does nothing. The Android app no longer asks for the multicast permission.
 - The three packages (`srsendd`, `srsendd-core`, `srsendd-proto`) carry the licence files and a readme. The README links and images are full addresses, so they show on crates.io as well as on GitHub.
 - Exit code 5 (`REFUSED`) is in the exit code tables, and `SECURITY.md` says the latest release gets fixes.
 - Website: the footer is four groups of links (product, project, legal, contact) with one link a line, on every page and in the app. On a narrow screen the comparison shows one card per tool instead of a table that scrolls. The "soon" label is gone from the command line example and from the caption of the app preview, which are released.
 - Website: planned things are labelled "soon" ("segera") instead of a version that is already out, and the title and description of the app page say that it sends as well as receives.
+- Android, home: the parcel moves slowly along the line from one phone to the other and repeats. It stays in the centre when animations are off in the system settings.
+- Android, Settings: About starts with one line on what the app does, and "Made by Sentrix Group" is centred.
 
 ### Fixed
 
 - A transfer that started through the relay because no direct path was there moves to a direct path when one opens, without showing a lost connection on either side. Until now it stayed on the relay to the end (#108).
 - Full screen, the screen with the link: Esc and Ctrl+C stop at once while no device is connected. With a device connected they ask first, and the question and its keys are shown. `c` copies the link every time, also while the question is open.
+- Android, scanning: on a wide screen the camera picture ran out of its box and behind the field for a link. It stays inside now, and the hint under the frame has a dark background, so it reads on a bright picture.
 
 ## [0.1.0] - 2026-12-24
 

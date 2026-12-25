@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -162,9 +163,16 @@ fun Tabs(active: Tab, onSelect: (Tab) -> Unit) {
 
 // ---- Illustrations -----------------------------------------------------
 
-/** Two phones with a dotted path and a parcel on it. */
+/** Where the left edge of the big parcel is, in dp, on a picture [width] dp wide: between the two phones, in the centre at 0.5. */
+fun driftLeft(width: Float, lap: Float): Float = 46f + (width - 162f).coerceAtLeast(0f) * lap
+
+/**
+ * Two phones with a dotted path and a parcel on it. [moving] is the look of a
+ * running transfer. [drifting] is for the home screen: the big parcel goes
+ * slowly along the line, with no hop.
+ */
 @Composable
-fun Courier(modifier: Modifier = Modifier, moving: Boolean) {
+fun Courier(modifier: Modifier = Modifier, moving: Boolean, drifting: Boolean = false) {
     val lap = if (moving) tripPosition() else 0.5f
     BoxWithConstraints(modifier.fillMaxWidth().height(84.dp)) {
         val w = maxWidth
@@ -176,6 +184,15 @@ fun Courier(modifier: Modifier = Modifier, moving: Boolean) {
         val y = if (moving) 28.dp - (kotlin.math.sin(lap * Math.PI) * 22).toFloat().dp else 20.dp
         if (moving) {
             Sprite(R.drawable.sprite_parcel, 56.dp, 40.dp, Modifier.offset(x, y))
+        } else if (drifting && !reducedMotion()) {
+            // Read where the layout is placed, not where it is composed: the screen is not built again for every frame.
+            val trip = driftPosition()
+            Sprite(
+                R.drawable.sprite_parcel,
+                70.dp,
+                50.dp,
+                Modifier.offset { IntOffset(driftLeft(w.value, trip.value).dp.roundToPx(), 20.dp.roundToPx()) },
+            )
         } else {
             Sprite(R.drawable.sprite_parcel, 70.dp, 50.dp, Modifier.align(Alignment.TopCenter).offset(y = 20.dp))
         }
@@ -198,7 +215,7 @@ fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, 
             ChoiceRow(Icons.text, stringResource(R.string.text), onText, Modifier.testTag("choice-text"))
         },
     ) {
-        Box(Modifier.padding(bottom = 28.dp)) { Courier(moving = false) }
+        Box(Modifier.padding(bottom = 28.dp)) { Courier(moving = false, drifting = true) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             H1(stringResource(R.string.home_title), Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(8.dp))

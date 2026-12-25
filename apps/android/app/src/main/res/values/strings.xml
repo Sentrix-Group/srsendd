@@ -207,7 +207,11 @@
     <string name="history_off_text">History is no longer kept. Delete what is there? The files are not deleted.</string>
     <string name="history_off_keep">Keep</string>
     <string name="licenses_title">Open source licenses</string>
+    <string name="licenses_search">Search packages</string>
+    <string name="licenses_none">No package matches.</string>
+    <string name="licenses_no_file">This package ships no licence file. Its licence is named above.</string>
     <string name="set_about">About</string>
+    <string name="about_text">Send files straight to another device, next to you or a city away.</string>
     <string name="set_website">Website</string>
     <string name="set_source">Source code</string>
     <string name="set_problem">Report a problem</string>
