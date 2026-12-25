@@ -10,13 +10,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import kotlin.math.abs
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 /**
  * The scan screen with the real camera on, at the size of a phone and of a
- * tablet: is the picture of the camera inside its box? Looks at the screen as
- * a person sees it, since the camera draws on a surface of its own.
+ * tablet: the picture of the camera stays inside its box. Looks at the screen
+ * as a person sees it, since a camera can draw on a surface of its own.
  */
 class CameraBoxTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -89,5 +90,11 @@ class CameraBoxTest {
         }
         File(File(context.filesDir, "out/screens/camera").apply { mkdirs() }, "report.txt").writeText(lines.joinToString("\n") + "\n")
         for (line in lines) android.util.Log.i("CameraBoxTest", line)
+        for (line in lines.drop(1)) {
+            val seen = Regex("""inside (\d+) of (\d+)""").find(line)!!.groupValues
+            assertTrue("the camera shows no picture, so nothing was tested: $line", seen[1].toLong() * 2 > seen[2].toLong())
+            val outside = Regex("""(below|left|right) (\d+) of""").findAll(line).map { it.groupValues[2].toLong() }.toList()
+            assertTrue("the camera picture is outside its box: $line", outside.size == 3 && outside.all { it == 0L })
+        }
     }
 }

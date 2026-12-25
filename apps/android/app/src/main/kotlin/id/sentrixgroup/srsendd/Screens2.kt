@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -62,7 +63,7 @@ fun ScanScreen(
         tabs = { Tabs(Tab.Receive, onTab) },
     ) {
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 320.dp).background(Colors.Camera).border(1.dp, Colors.Dash).testTag("scan-box"),
+            Modifier.fillMaxWidth().heightIn(min = 320.dp).background(Colors.Camera).border(1.dp, Colors.Dash).clipToBounds().testTag("scan-box"),
             contentAlignment = Alignment.Center,
         ) {
             if (cameraAllowed) camera(Modifier.matchParentSize())
