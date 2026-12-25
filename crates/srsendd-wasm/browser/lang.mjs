@@ -125,7 +125,8 @@ async function run(type, label) {
     await context.close();
   }
 
-  // The two buttons that open the web app, on both home pages, on a phone and on a desktop.
+  // The hero button opens the web app and the nav button leads to the downloads, on both
+  // home pages, on a phone and on a desktop.
   for (const [url, home, saved] of [["/", "/", "en"], ["/id/", "/id/", "id"]]) {
     for (const [width, kind] of [[360, "phone"], [1280, "desktop"]]) {
       for (const which of ["hero", "nav"]) {
@@ -143,11 +144,52 @@ async function run(type, label) {
           await page.locator("#menu a.pill-solid").click();
         }
         await settle(page);
+        if (which === "nav") {
+          // The page scrolls smoothly: wait until the section has arrived.
+          await page.waitForFunction(() => Math.abs(document.getElementById("cli").getBoundingClientRect().top) < 4, null, { timeout: 8000 }).catch(() => {});
+          const top = await page.evaluate(() => document.getElementById("cli").getBoundingClientRect().top);
+          const links = await page.locator("#cli .downloads a").count();
+          check(at(page) === home + "#cli" && Math.abs(top) < 4 && links >= 4, `${label}: the nav button on ${url} at ${kind} width shows the downloads (at ${at(page)}, section ${Math.round(top)} px from the top, ${links} links)`);
+          await context.close();
+          continue;
+        }
         const want = home + "app/";
         check(at(page) === want && !answers.includes(404), `${label}: the ${which} button on ${url} at ${kind} width lands on ${want} (got ${at(page)})`);
         check((await page.locator("#screen, .tabs").count()) > 0 && (await page.locator("h1").first().textContent()).trim().length > 0, `${label}: ${want} is a working app page after the ${which} button`);
         await context.close();
       }
+    }
+  }
+
+  // The home page at 320, 400 and 1280 px: the header is one line, nothing scrolls sideways,
+  // and the note under the hero buttons and the Android download button are inside the screen.
+  for (const url of ["/", "/id/"]) {
+    for (const width of [320, 400, 1280]) {
+      const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(150);
+      const seen = await page.evaluate(() => {
+        const shown = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+        const items = [...document.querySelectorAll(".header .brand, .header .menu-button, .header .nav > a, .header .lang-switch")].filter(shown).map((e) => e.getBoundingClientRect());
+        const mid = items.map((b) => b.y + b.height / 2);
+        const inside = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return b.x >= 0 && b.right <= innerWidth && b.height > 0; };
+        return { items: items.length, spread: Math.max(...mid) - Math.min(...mid), wide: document.documentElement.scrollWidth, note: inside(".hero-note"), get: inside(".android-get a"), getHeight: document.querySelector(".android-get a").getBoundingClientRect().height };
+      });
+      check(seen.items >= 2 && seen.spread < 12 && seen.wide <= width && seen.note && seen.get && seen.getHeight >= 44,
+        `${label}: home ${url} at ${width} px: ${seen.items} header items on one line (spread ${Math.round(seen.spread)} px), scroll ${seen.wide}, note inside ${seen.note}, Android button inside ${seen.get} and ${Math.round(seen.getHeight)} px high`);
+      if (process.env.SITE_SHOTS && label === "chromium") {
+        const name = `${process.env.SITE_SHOTS}/home${url.startsWith("/id") ? "-id" : "-en"}-${width}`;
+        await page.screenshot({ path: `${name}-top.png` });
+        await page.locator("#android").scrollIntoViewIfNeeded();
+        await page.locator(".android-get").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${name}-android.png` });
+        if (width < 600 && (await page.locator(".menu-button").isVisible())) {
+          await page.evaluate(() => scrollTo(0, 0));
+          await page.locator(".menu-button").click();
+          await page.screenshot({ path: `${name}-menu.png` });
+        }
+      }
+      await context.close();
     }
   }
 
