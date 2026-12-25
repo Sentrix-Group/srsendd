@@ -2,19 +2,22 @@ name: Feature request
 description: Suggest a change or addition
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: "Write in English or Indonesian, whichever is easier. / Tulis dalam bahasa Inggris atau Indonesia, mana yang lebih mudah."
   - type: textarea
     id: problem
     attributes:
-      label: What problem are you trying to solve?
+      label: "What problem are you trying to solve? / Masalah apa yang ingin Anda selesaikan?"
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: What would you like srsendd to do?
+      label: "What would you like srsendd to do? / Apa yang Anda ingin srsendd lakukan?"
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternatives you considered
+      label: "Alternatives you considered / Alternatif yang sudah Anda pertimbangkan"
