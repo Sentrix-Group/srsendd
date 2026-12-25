@@ -354,6 +354,8 @@ private fun AppRoot(incoming: String) {
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
                     link = link,
                     copied = copied,
+                    otherTried = session.otherTried,
+                    onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
                     onBack = { closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check) },
                     onCopy = {
                         if (link != null) {
@@ -384,6 +386,7 @@ private fun AppRoot(incoming: String) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
                 waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
+                onFree = if (session.sending) ({ Transfers.release() }) else null,
             )
             View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
@@ -759,6 +762,8 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
         )
         Problem.Declined -> ProblemView(Icons.hand, stringResource(R.string.declined_title), stringResource(R.string.declined_text), stringResource(R.string.send_again), close)
         Problem.NotFound -> ProblemView(Icons.wifi, stringResource(R.string.notfound_title), stringResource(R.string.notfound_text), again, close)
+        Problem.Busy -> ProblemView(Icons.hand, stringResource(R.string.busy_title), stringResource(R.string.busy_text), stringResource(R.string.scan_again), close)
+        Problem.Released -> ProblemView(Icons.hand, stringResource(R.string.released_title), stringResource(R.string.released_text), stringResource(R.string.scan_again), close)
         Problem.Cancelled -> ProblemView(Icons.hand, stringResource(R.string.cancelled_title), stringResource(R.string.cancelled_text), again, close)
         Problem.Damaged -> ProblemView(Icons.disk, stringResource(R.string.damaged_title), stringResource(R.string.damaged_text), again, close)
         else -> ProblemView(Icons.wifi, stringResource(R.string.failed_title), stringResource(R.string.failed_text), again, close)

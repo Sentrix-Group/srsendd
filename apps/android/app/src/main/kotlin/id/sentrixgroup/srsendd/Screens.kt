@@ -424,6 +424,8 @@ fun WaitingScreen(
     onBack: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
+    otherTried: Int = 0,
+    onFree: (() -> Unit)? = null,
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.waiting_title), onBack) },
@@ -436,6 +438,9 @@ fun WaitingScreen(
                 )
                 PrimaryButton(stringResource(R.string.share), onShare, Modifier.weight(1f), height = 54.dp, size = 15.sp)
             }
+            if (onFree != null) {
+                OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("free"))
+            }
             T(
                 stringResource(R.string.keep_open),
                 Modifier.fillMaxWidth().padding(top = 16.dp),
@@ -444,6 +449,14 @@ fun WaitingScreen(
             )
         },
     ) {
+        if (otherTried > 0) {
+            T(
+                stringResource(R.string.other_tried),
+                Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("other-tried"),
+                color = Colors.Orange,
+                align = TextAlign.Center,
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             T(what, weight = FontWeight.Bold)
             T(size, color = Colors.Body)

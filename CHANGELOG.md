@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android: a receiver is told when the sender is already sending to another device ("Receiver is busy") or gave the transfer to another device ("Taken by another device"), with what to do. A sender sees that another device tried and was turned away, and has a button "Let another device receive" that frees the transfer (#130).
 - macOS: `install.sh` installs the command line tool on a Mac, Apple silicon and Intel, from 0.1.1 on. 0.1.0 has no macOS build, and the script says so. An Intel shell under Rosetta gets the Apple silicon build. A new Mac has no `~/.zshrc`, and zsh does not read `~/.profile`: the script makes `~/.zshrc`, so a new terminal finds `srsendd`. The line about uninstalling names the files that carry the PATH lines. Built and tested on GitHub's Macs, not on a Mac of ours.
 - Android: "Camera" on the Send screen takes a photo or a video with the phone's own camera app and puts it on the check screen. The shot is kept only for the transfer, in the app's cache, and is deleted with it; nothing goes to the gallery.
 

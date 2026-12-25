@@ -196,6 +196,7 @@ fun MovingScreen(
     onCancel: () -> Unit,
     /** Set while a sender waits for the other device to accept: the line to show where the progress will be. */
     waiting: String? = null,
+    onFree: (() -> Unit)? = null,
 ) {
     Frame(
         header = { SubHeader(title, onBack) },
@@ -206,6 +207,9 @@ fun MovingScreen(
                 color = Colors.Body,
                 align = TextAlign.Center,
             )
+            if (onFree != null) {
+                OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("free"))
+            }
             OutlineButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth().testTag("stop"))
         },
     ) {
