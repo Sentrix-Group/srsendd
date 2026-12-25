@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Full screen, the Send screen: a path that does not exist shows no parcel and no "Press Enter", and a folder shows the files in it and their size, for example "4 files · 994 MB", counted in the background.
 - Full screen, the screen with the link: Esc and Ctrl+C stop at once while no device is connected. With a device connected they ask first, and the question and its keys are shown. `c` copies the link every time, also while the question is open.
 - Android, scanning: on a wide screen the camera picture ran out of its box and behind the field for a link. It stays inside now, and the hint under the frame has a dark background, so it reads on a bright picture.
 
