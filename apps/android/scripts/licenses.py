@@ -10,8 +10,13 @@ Each list names the Rust crates that are linked into that build, with the
 licence texts that ship in each crate, in their original language. Android also
 lists its fonts and libraries; the web list the fonts the pages download.
 
+Beside each of the two lists there is an index for a screen that shows the
+packages one by one: index.json names every package with its version, licence,
+repository and the text it uses, and texts/ holds every text once
+(apps/android/app/src/main/assets/licenses/ and web/content/licenses/).
+
 Committed: the Android list (apps/android/app/src/main/assets/open-source-licenses.txt),
-the web list (web/content/third-party-licenses.txt) and, for each release target,
+the web list (web/content/third-party-licenses.txt), the two indexes and, for each release target,
 the crate names and versions (licenses/cli-<target>.crates). The text of a
 command line archive's THIRD-PARTY-LICENSES.txt is written when the archive is
 built, from the crates of that target, and the release workflow checks that the
@@ -37,6 +42,15 @@ WEB_PACKAGES = ["srsendd-wasm", "site-wasm"]
 WEB_TARGET = "wasm32-unknown-unknown"
 ANDROID_OUT = os.path.join(ROOT, "apps/android/app/src/main/assets/open-source-licenses.txt")
 WEB_OUT = os.path.join(ROOT, "web/content/third-party-licenses.txt")
+ANDROID_INDEX = os.path.join(ROOT, "apps/android/app/src/main/assets/licenses")
+WEB_INDEX = os.path.join(ROOT, "web/content/licenses")
+REPOSITORY = "https://github.com/Sentrix-Group/srsendd"
+ANDROID_LIBRARIES = [
+    ("AndroidX (core, activity, lifecycle, documentfile, camera, WorkManager)", "https://developer.android.com/jetpack/androidx"),
+    ("Jetpack Compose", "https://developer.android.com/jetpack/compose"),
+    ("Kotlin coroutines", "https://github.com/Kotlin/kotlinx.coroutines"),
+    ("ZXing core", "https://github.com/zxing/zxing"),
+]
 FONT_OFL = os.path.join(ROOT, "apps/android/app/src/main/assets/licenses/JetBrainsMono-OFL.txt")
 WEB_FONTS = [
     ("Inter", "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)", "web/static/fonts/inter-OFL.txt"),
@@ -67,6 +81,17 @@ def crate_lines(packages, target):
     return sorted(f"{n} {v}" for n, v in shipped(packages, target) if not n.startswith(("srsendd", "site-wasm", "site-gen")))
 
 
+class Who(str):
+    """The line of a package in a list, with the package it stands for."""
+    package = None
+
+
+def who_of(p):
+    who = Who(f'{p["name"]} {p["version"]}  ({p["license"] or "see the crate"})' + (f'  {p["repository"]}' if p["repository"] else ""))
+    who.package = {"name": p["name"], "version": p["version"], "license": p["license"] or "", "repository": p["repository"] or ""}
+    return who
+
+
 def texts(directory):
     found = []
     for name in sorted(os.listdir(directory)):
@@ -89,7 +114,7 @@ def collect(packages, target):
             continue
         directory = os.path.dirname(p["manifest_path"])
         found = texts(directory)
-        who = f'{p["name"]} {p["version"]}  ({p["license"] or "see the crate"})' + (f'  {p["repository"]}' if p["repository"] else "")
+        who = who_of(p)
         if not found:
             lone.append(who)
             continue
@@ -118,6 +143,73 @@ def crates_section(groups, lone, what):
     return out
 
 
+def index_of(groups, lone, first):
+    """The packages and the texts of a list. `first` are the entries that are
+    not crates: (name, licence, repository, text or None). Returns the index
+    and the texts by file name."""
+    files = {}
+    packages = []
+
+    def keep(text):
+        name = f"{len(files) + 1:03}.txt"
+        files[name] = text.strip("\n") + "\n"
+        return name
+
+    own = {}
+    for name, licence, repository, text in first:
+        if text is not None and text not in own:
+            own[text] = keep(text)
+        packages.append({"name": name, "version": "", "license": licence, "repository": repository, "text": own.get(text, "")})
+    crates = []
+    for g in sorted(groups.values(), key=lambda g: g["users"][0]):
+        name = keep("\n".join(f"[{n}]\n{text}\n" for n, text in g["texts"]))
+        crates += [dict(u.package, text=name) for u in g["users"]]
+    crates += [dict(u.package, text="") for u in lone]
+    packages += sorted(crates, key=lambda c: (c["name"].lower(), c["version"]))
+    return {"packages": packages}, files
+
+
+def apache_text(groups):
+    """The Apache License 2.0 as most crates ship it, for the libraries that name it and ship no file here."""
+    seen = {}
+    for g in groups.values():
+        for name, text in g["texts"]:
+            if "APACHE" in name.upper() and "Apache License" in text[:400] and "Version 2.0" in text[:400]:
+                seen[text] = seen.get(text, 0) + 1
+    return max(sorted(seen), key=lambda text: seen[text]) if seen else None
+
+
+def index_files(index, files):
+    """Every file of an index folder, by its path below the folder."""
+    out = {"index.json": json.dumps(index, indent=1, sort_keys=True) + "\n"}
+    out.update({f"texts/{name}": text for name, text in files.items()})
+    return out
+
+
+def read_tree(directory):
+    """The index and the texts that are in a folder now."""
+    have = {}
+    for sub in ["", "texts"]:
+        d = os.path.join(directory, sub)
+        if not os.path.isdir(d):
+            continue
+        for name in sorted(os.listdir(d)):
+            path = os.path.join(d, name)
+            if os.path.isfile(path) and (sub == "texts" or name == "index.json"):
+                with open(path, "r", encoding="utf-8", newline="") as f:
+                    have[f"{sub}/{name}" if sub else name] = f.read()
+    return have
+
+
+def write_tree(directory, files):
+    os.makedirs(os.path.join(directory, "texts"), exist_ok=True)
+    for stale in set(read_tree(directory)) - set(files):
+        os.remove(os.path.join(directory, stale))
+    for name, text in files.items():
+        with open(os.path.join(directory, name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+
 def write(path, out):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
@@ -133,6 +225,19 @@ def android_text():
     out.append("Android libraries\n=================\nAndroidX (core, activity, lifecycle, documentfile, camera, and WorkManager in the GitHub build), Jetpack Compose, Kotlin coroutines and ZXing core are used under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). The Apache License text is included below with the Rust crates that use it.\n")
     out += crates_section(groups, lone, "the app")
     return out, len(groups), len(lone)
+
+
+def android_index():
+    groups, lone = collect(["srsendd-android"], "aarch64-linux-android")
+    with open(FONT_OFL, "r", encoding="utf-8") as f:
+        font = "Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono). SIL Open Font License 1.1.\n\n" + f.read()
+    first = [
+        ("srsendd", "MIT OR Apache-2.0", REPOSITORY, MIT_LINE),
+        ("JetBrains Mono (font)", "OFL-1.1", "https://github.com/JetBrains/JetBrainsMono", font),
+    ]
+    apache = apache_text(groups)
+    first += [(name, "Apache-2.0", url, apache) for name, url in ANDROID_LIBRARIES]
+    return index_files(*index_of(groups, lone, first))
 
 
 def cli_text(target):
@@ -158,6 +263,22 @@ def web_text():
             out.append(f.read().strip("\n") + "\n")
     out += crates_section(groups, lone, "the WebAssembly files of the website and the web app")
     return out, len(groups), len(lone)
+
+
+def web_index():
+    groups, lone = {}, []
+    for package in WEB_PACKAGES:
+        g, l = collect([package], WEB_TARGET)
+        for key, value in g.items():
+            have = groups.setdefault(key, {"users": [], "texts": value["texts"]})
+            have["users"] = sorted(set(have["users"]) | set(value["users"]))
+        lone = sorted(set(lone) | set(l))
+    first = [("srsendd", "MIT OR Apache-2.0", REPOSITORY, MIT_LINE)]
+    for name, copyright, path in WEB_FONTS:
+        with open(os.path.join(ROOT, path), "r", encoding="utf-8") as f:
+            url = copyright[copyright.index("(") + 1:copyright.index(")")]
+            first.append((f"{name} (font)", "OFL-1.1", url, f"{copyright}. SIL Open Font License 1.1.\n\n" + f.read()))
+    return index_files(*index_of(groups, lone, first))
 
 
 def main():
@@ -189,6 +310,8 @@ def main():
             write(os.path.join(ROOT, f"licenses/cli-{target}.crates"), crate_lines(["srsendd"], target))
         write(WEB_OUT, web_text()[0])
         write(ANDROID_OUT, android_text()[0])
+        write_tree(WEB_INDEX, web_index())
+        write_tree(ANDROID_INDEX, android_index())
     else:
         check()
 
@@ -213,6 +336,9 @@ def check():
     have = open(ANDROID_OUT, encoding="utf-8").read() if os.path.exists(ANDROID_OUT) else None
     if have != want:
         stale.append("apps/android/app/src/main/assets/open-source-licenses.txt")
+    for directory, want in [(WEB_INDEX, web_index()), (ANDROID_INDEX, android_index())]:
+        if read_tree(directory) != want:
+            stale.append(os.path.relpath(directory, ROOT) + "/ (index.json and texts)")
     if stale:
         print("out of date: " + ", ".join(stale), file=sys.stderr)
         print("regenerate them: python3 apps/android/scripts/licenses.py regenerate", file=sys.stderr)
