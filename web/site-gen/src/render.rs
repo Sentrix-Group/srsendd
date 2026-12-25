@@ -417,7 +417,7 @@ fn about(c: &Content) -> String {
         })
         .collect();
     format!(
-        "<section id=\"about\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"about\">\n{text}</div>\n</section>\n",
+        "<section id=\"about\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"makers\">\n{text}</div>\n</section>\n",
         esc(&c.about.title)
     )
 }
