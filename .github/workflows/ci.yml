@@ -1,8 +1,9 @@
 name: ci
 
 on:
+  # develop too: its runs write the caches that pull requests read.
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -16,6 +17,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Smaller build folders, which is what the caches hold.
+  CARGO_INCREMENTAL: 0
 
 jobs:
   fmt:
@@ -35,7 +38,26 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-clippy-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-clippy-${{ hashFiles('Cargo.lock') }}
 
   test:
     name: test (${{ matrix.os }})
@@ -49,6 +71,15 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-test-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --workspace --locked
       - name: The certificate comparison of the release workflow
         if: runner.os == 'Linux'
@@ -65,6 +96,16 @@ jobs:
           cargo build -p srsendd --locked
           python -m pip install --disable-pip-version-check pywinpty
           python tests/tui/transfer_windows.py target/debug/srsendd.exe
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-test-${{ hashFiles('Cargo.lock') }}
 
   deny:
     runs-on: ubuntu-latest
@@ -95,7 +136,26 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.91 --profile minimal
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-1.91-msrv-${{ hashFiles('Cargo.lock') }}
       - run: cargo +1.91 build --workspace --all-targets --locked
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-1.91-msrv-${{ hashFiles('Cargo.lock') }}
 
   engine-wasm32:
     runs-on: ubuntu-latest
@@ -105,6 +165,15 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-engine-wasm32-${{ hashFiles('Cargo.lock') }}
       - run: cargo build -p srsendd-wasm --target wasm32-unknown-unknown --locked
       - name: Show that the post-quantum key exchange is in the browser build
         run: |
@@ -117,6 +186,16 @@ jobs:
             echo "::error::the browser build pulled in a native networking crate"
             exit 1
           fi
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-engine-wasm32-${{ hashFiles('Cargo.lock') }}
 
   android-bridge:
     runs-on: ubuntu-latest
@@ -126,6 +205,15 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add aarch64-linux-android
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-bridge-${{ hashFiles('Cargo.lock') }}
       - name: Point Cargo at the Android NDK
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -149,6 +237,16 @@ jobs:
           "$READELF" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | while read -r align; do
             [ $((align)) -ge 16384 ] || { echo "::error::segment aligned to $align, not 16 KB"; exit 1; }
           done
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-bridge-${{ hashFiles('Cargo.lock') }}
 
   android-build:
     runs-on: ubuntu-latest
@@ -163,6 +261,22 @@ jobs:
           java-version: "21"
       - run: rustup toolchain install
       - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-build-${{ hashFiles('Cargo.lock') }}
+      - name: Read the Gradle cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
       - name: Build the library for both ABIs
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -225,6 +339,24 @@ jobs:
             target/release/srsendd
           if-no-files-found: error
           retention-days: 3
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-build-${{ hashFiles('Cargo.lock') }}
+      - name: Write the Gradle cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
 
   android-emulator:
     needs: android-build
@@ -243,12 +375,44 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Read the emulator snapshot
+        id: avd
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ matrix.api }}-x86_64-google_apis-pixel_5-v1
+      # Only a run that may write the cache makes the snapshot: one more start of the emulator.
+      - name: Make the emulator snapshot (pushes to develop only)
+        if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "The snapshot is made."
+      - name: Write the emulator snapshot (pushes to develop only)
+        if: steps.avd.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ matrix.api }}-x86_64-google_apis-pixel_5-v1
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           profile: pixel_5
+          # With a snapshot the device starts from it and never writes it back.
+          force-avd-creation: ${{ steps.avd.outputs.cache-hit != 'true' }}
+          emulator-options: ${{ steps.avd.outputs.cache-hit == 'true' && '-no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           disable-animations: true
           script: |
             chmod +x target/release/srsendd apps/android/scripts/interop.sh apps/android/scripts/device-tests.sh
@@ -271,6 +435,18 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ~/.cargo/bin/wasm-bindgen*
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-browser-interop-${{ hashFiles('Cargo.lock') }}
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: cargo build --locked -p srsendd
       - run: cargo build --locked -p srsendd-core --example test_relay
@@ -306,6 +482,19 @@ jobs:
         continue-on-error: true
         working-directory: crates/srsendd-wasm/browser
         run: node perf.mjs "$GITHUB_WORKSPACE/target/release/srsendd" "$GITHUB_WORKSPACE/target/release/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ~/.cargo/bin/wasm-bindgen*
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-browser-interop-${{ hashFiles('Cargo.lock') }}
 
   proto-wasm32:
     runs-on: ubuntu-latest
@@ -315,6 +504,15 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-proto-wasm32-${{ hashFiles('Cargo.lock') }}
       - run: cargo build -p srsendd-proto --target wasm32-unknown-unknown --locked
       - name: Reject runtime and networking crates in srsendd-proto
         run: |
@@ -323,6 +521,16 @@ jobs:
             echo "::error::srsendd-proto must not depend on I/O crates"
             exit 1
           fi
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-proto-wasm32-${{ hashFiles('Cargo.lock') }}
 
   fuzz-build:
     runs-on: ubuntu-latest
@@ -331,12 +539,37 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install nightly-2026-12-15 --profile minimal
+      - name: Read the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            fuzz/target
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-${{ runner.os }}-nightly-2026-12-15-fuzz-build-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock') }}
       - run: cargo +nightly-2026-12-15 install cargo-fuzz --version 0.13.2 --locked
       - name: Run every fuzz target briefly
         run: |
           for target in $(cargo +nightly-2026-12-15 fuzz list); do
             cargo +nightly-2026-12-15 fuzz run "$target" -- -max_total_time=20
           done
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            fuzz/target
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-${{ runner.os }}-nightly-2026-12-15-fuzz-build-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock') }}
 
   zizmor:
     runs-on: ubuntu-latest
@@ -356,6 +589,14 @@ jobs:
           persist-credentials: false
       # A workflow that GitHub rejects (a bad expression, a wrong key) fails at once
       # on every push; this finds it before. Pinned by version and hash.
+      - name: The release and the nightly workflow use no cache
+        run: |
+          bash tests/release/no-cache.sh
+          # The check itself: it must find the caches of this workflow.
+          if bash tests/release/no-cache.sh .github/workflows/ci.yml > /dev/null; then
+            echo "::error::the check does not see a cache where there is one"
+            exit 1
+          fi
       - name: Check every workflow file
         run: |
           v=1.7.12
