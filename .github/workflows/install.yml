@@ -54,6 +54,8 @@ jobs:
       - run: cargo build --release --locked -p srsendd --target x86_64-apple-darwin
       - name: Both have a valid signature after stripping, and start
         run: |
+          # As the release does: the linker signs the arm64 build and not the Intel one.
+          codesign --force -s - target/x86_64-apple-darwin/release/srsendd
           for t in aarch64-apple-darwin x86_64-apple-darwin; do
             file "target/$t/release/srsendd"
             codesign -v --verbose=2 "target/$t/release/srsendd"

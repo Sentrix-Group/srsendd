@@ -117,7 +117,10 @@ jobs:
               fi
               ;;
             *apple-darwin*)
-              # Stripping must leave the signature valid: a Mac does not start a binary without one.
+              # The linker signs an arm64 binary itself ("ad hoc", with no key) and leaves an Intel
+              # one unsigned: sign that one the same way. Then both must hold a valid signature
+              # after stripping: an Apple silicon Mac does not start a binary without one.
+              case "$TARGET" in x86_64*) codesign --force -s - "$bin" ;; esac
               codesign -v "$bin"
               ;;
           esac
