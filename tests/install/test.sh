@@ -76,7 +76,7 @@ grep -q "from:.*$work/home/.profile" "$work/out2" && ! grep -q "bashrc" "$work/o
 
 # The whole install as a Mac with an empty home folder, on any system: the archive holds this system's build.
 mkdir "$work/machome"
-cp "$work/rel/srsendd-$t.tar.gz" "$work/rel/srsendd-aarch64-apple-darwin.tar.gz"
+[ "$t" = aarch64-apple-darwin ] || cp "$work/rel/srsendd-$t.tar.gz" "$work/rel/srsendd-aarch64-apple-darwin.tar.gz"
 sums
 macinst() { HOME="$work/machome" PATH="$(mac arm64 0):/usr/bin:/bin" SRSENDD_BASE_URL="$work/rel" sh "$root/install.sh"; }
 macinst > "$work/mac1" 2>&1 || { cat "$work/mac1"; no "install as a Mac"; }
