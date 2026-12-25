@@ -21,15 +21,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - name: Read the build cache of the test job
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-test-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --locked -p srsendd
       - run: sh tests/install/test.sh target/debug/srsendd
       - name: Also in dash (the shell behind sh on Debian)
@@ -42,15 +33,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - name: Read the build cache of the test job
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-test-${{ hashFiles('Cargo.lock') }}
       - run: cargo build --locked -p srsendd
       - name: Windows PowerShell 5.1 (the one every Windows has)
         shell: powershell
