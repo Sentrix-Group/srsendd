@@ -150,6 +150,8 @@ private fun AppRoot(incoming: String) {
     }
     var prefill by rememberSaveable { mutableStateOf("") }
     var historyFrom by rememberSaveable { mutableStateOf(Page.Home) }
+    // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
+    var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
     // The licence text that is open, and what was typed in the search of the list.
     var licenceOpen by remember { mutableStateOf<LicencePackage?>(null) }
@@ -241,8 +243,6 @@ private fun AppRoot(incoming: String) {
     // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
     var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
     var shotVideo by rememberSaveable { mutableStateOf(false) }
-    // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
-    var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     remember { Transfers.shotsAtStart(shotPath?.let { File(it).parentFile }) }
 
     fun shotBack(taken: Boolean) {
