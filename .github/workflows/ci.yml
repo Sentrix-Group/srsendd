@@ -50,7 +50,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-clippy-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -99,7 +99,7 @@ jobs:
           python -m pip install --disable-pip-version-check pywinpty
           python tests/tui/transfer_windows.py target/debug/srsendd.exe
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -150,7 +150,7 @@ jobs:
           key: cargo-${{ runner.os }}-1.91-msrv-${{ hashFiles('Cargo.lock') }}
       - run: cargo +1.91 build --workspace --all-targets --locked
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -191,7 +191,7 @@ jobs:
             exit 1
           fi
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -243,7 +243,7 @@ jobs:
             [ $((align)) -ge 16384 ] || { echo "::error::segment aligned to $align, not 16 KB"; exit 1; }
           done
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -347,7 +347,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -357,7 +357,7 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-build-${{ hashFiles('Cargo.lock') }}
       - name: Write the Gradle cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.gradle.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.gradle.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -459,7 +459,7 @@ jobs:
         working-directory: crates/srsendd-wasm/browser
         run: node perf.mjs "$GITHUB_WORKSPACE/target/release/srsendd" "$GITHUB_WORKSPACE/target/release/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -480,16 +480,6 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
-      - name: Read the build cache
-        id: cargo
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-proto-wasm32-${{ hashFiles('Cargo.lock') }}
       - run: cargo build -p srsendd-proto --target wasm32-unknown-unknown --locked
       - name: Reject runtime and networking crates in srsendd-proto
         run: |
@@ -498,16 +488,6 @@ jobs:
             echo "::error::srsendd-proto must not depend on I/O crates"
             exit 1
           fi
-      - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-proto-wasm32-${{ hashFiles('Cargo.lock') }}
 
   fuzz-build:
     runs-on: ubuntu-latest
@@ -516,38 +496,12 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install nightly-2026-12-15 --profile minimal
-      - name: Read the build cache
-        id: cargo
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            fuzz/target
-            ~/.cargo/bin/cargo-fuzz
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
-          key: cargo-${{ runner.os }}-nightly-2026-12-15-fuzz-build-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock') }}
       - run: cargo +nightly-2026-12-15 install cargo-fuzz --version 0.13.2 --locked
       - name: Run every fuzz target briefly
         run: |
           for target in $(cargo +nightly-2026-12-15 fuzz list); do
             cargo +nightly-2026-12-15 fuzz run "$target" -- -max_total_time=20
           done
-      - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'pull_request' && steps.cargo.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            fuzz/target
-            ~/.cargo/bin/cargo-fuzz
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
-          key: cargo-${{ runner.os }}-nightly-2026-12-15-fuzz-build-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock') }}
 
   zizmor:
     runs-on: ubuntu-latest
