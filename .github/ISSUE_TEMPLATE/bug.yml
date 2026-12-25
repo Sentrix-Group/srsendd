@@ -4,34 +4,37 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Do not report security problems here. Use private vulnerability reporting.
+      value: "Write in English or Indonesian, whichever is easier. / Tulis dalam bahasa Inggris atau Indonesia, mana yang lebih mudah."
+  - type: markdown
+    attributes:
+      value: "Do not report security problems here. Use private vulnerability reporting. / Jangan laporkan masalah keamanan di sini. Gunakan private vulnerability reporting."
   - type: textarea
     id: what
     attributes:
-      label: What happened, and what did you expect?
+      label: "What happened, and what did you expect? / Apa yang terjadi, dan apa yang Anda harapkan?"
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
+      label: "Steps to reproduce / Langkah untuk mengulang"
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: srsendd version or commit
+      label: "srsendd version or commit / Versi srsendd atau commit"
     validations:
       required: true
   - type: input
     id: platform
     attributes:
-      label: Operating systems and network (sender and receiver)
+      label: "Operating systems and network (sender and receiver) / Sistem operasi dan jaringan (pengirim dan penerima)"
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: Logs
-      description: Remove tickets, addresses and file names you do not want public.
+      label: "Logs / Log"
+      description: "Remove tickets, addresses and file names you do not want public. / Hapus tiket, alamat dan nama file yang tidak ingin Anda tampilkan ke publik."
       render: text

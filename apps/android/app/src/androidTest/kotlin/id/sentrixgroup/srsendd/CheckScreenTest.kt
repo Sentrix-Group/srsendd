@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -98,6 +100,24 @@ class CheckScreenTest {
         }
         compose.waitForIdle()
         assertNotNull(compose.activity)
+    }
+
+    /**
+     * The tests' screen runs its effects on a dispatcher that goes on wherever a wait ended.
+     * A picture that came back on the reading thread was then put on the screen from there,
+     * while the main thread drew: now and then that broke the two hundred photos below.
+     */
+    @Test
+    fun aPictureComesBackOnTheMainThread() {
+        val uri = TestMedia.picture(context, "thread.jpg")
+        var found = false
+        var thread: Thread? = null
+        runBlocking(Dispatchers.Unconfined) {
+            found = Thumbs.load(context, uri, 64) != null
+            thread = Thread.currentThread()
+        }
+        assertTrue("no picture", found)
+        assertEquals(android.os.Looper.getMainLooper().thread, thread)
     }
 
     /** Two hundred photos of 12 megapixels each: only the rows on the screen exist, and no picture is read whole. */
