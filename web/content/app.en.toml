@@ -1,6 +1,6 @@
 [meta]
-title = "Receive files in your browser · srsendd"
-description = "Open a srsendd link or paste a ticket to receive files in your browser. Always through a relay, checked end to end."
+title = "Send and receive files in your browser · srsendd"
+description = "Send files from your browser, or open a srsendd link or paste a ticket to receive them. Always through a relay, checked end to end."
 
 [page]
 skip = "Skip to the content"
