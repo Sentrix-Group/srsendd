@@ -243,7 +243,8 @@ private fun AppRoot(incoming: String) {
     // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
     var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
     var shotVideo by rememberSaveable { mutableStateOf(false) }
-    remember { Transfers.shotsAtStart(shotPath?.let { File(it).parentFile }) }
+    // Once per start of the screen. The camera's answer may come before or after this: a shot that was taken is held by its pick by then.
+    LaunchedEffect(Unit) { Transfers.shotsAtStart(shotPath?.let { File(it).parentFile }) }
 
     fun shotBack(taken: Boolean) {
         val file = shotPath?.let { File(it) }
