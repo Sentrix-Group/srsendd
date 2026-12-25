@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -150,6 +151,9 @@ private fun AppRoot(incoming: String) {
     var prefill by rememberSaveable { mutableStateOf("") }
     var historyFrom by rememberSaveable { mutableStateOf(Page.Home) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
+    // The licence text that is open, and what was typed in the search of the list.
+    var licenceOpen by remember { mutableStateOf<LicencePackage?>(null) }
+    var licenceQuery by rememberSaveable { mutableStateOf("") }
     var historyOffDialog by rememberSaveable { mutableStateOf(false) }
     var clearAllDialog by rememberSaveable { mutableStateOf(false) }
     val session = Transfers.current
@@ -420,9 +424,11 @@ private fun AppRoot(incoming: String) {
             Page.Camera -> Page.Scan
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
-            Page.Licenses -> Page.Settings
+            Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.Settings
             Page.Home -> Page.Home
         }
+        // Back from a licence text goes to the list, back from the list to Settings.
+        if (licenceOpen != null) licenceOpen = null else licenceQuery = ""
         if (page == Page.Home && Transfers.picks.isNotEmpty()) Transfers.clearPicks()
     }
     if (languageDialog) {
@@ -532,16 +538,47 @@ private fun AppRoot(incoming: String) {
             )
         }
         Page.Licenses -> {
-            val lines by produceState(emptyList<String>()) {
+            // The index is small. A text is read when it is opened, one at a time:
+            // all of them together do not fit the heap of a small device.
+            val packages by produceState<List<LicencePackage>?>(null) {
                 value = withContext(Dispatchers.IO) {
                     try {
-                        context.assets.open("open-source-licenses.txt").bufferedReader().readLines()
+                        readLicenceIndex(context.assets.open("licenses/index.json").bufferedReader().use { it.readText() })
                     } catch (_: Exception) {
                         emptyList()
                     }
                 }
             }
-            LicensesScreen(lines, onBack = { page = Page.Settings })
+            val list = rememberLazyListState()
+            val open = licenceOpen
+            if (open == null) {
+                LicensesScreen(
+                    packages,
+                    licenceQuery,
+                    onQuery = { licenceQuery = it },
+                    onOpen = { licenceOpen = it },
+                    onBack = {
+                        licenceQuery = ""
+                        page = Page.Settings
+                    },
+                    state = list,
+                )
+            } else {
+                val lines by produceState<List<String>?>(null, open) {
+                    value = if (open.text.isEmpty()) {
+                        emptyList()
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                context.assets.open("licenses/texts/" + open.text).bufferedReader().use { it.readLines() }
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        }
+                    }
+                }
+                LicenceTextScreen(open, lines, onBack = { licenceOpen = null })
+            }
         }
         Page.History -> HistoryScreen(
             entries = History.entries,
