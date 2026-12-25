@@ -382,8 +382,12 @@ fn qr_modules(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
     (side + 3 + 40 <= s.w && rows + 4 <= s.h).then_some(grid)
 }
 
+const ASK_STOP: &str = "Stop this transfer?";
+
 fn link(app: &App, s: &mut Surface, n: bool) {
-    let keys: &[(&str, &str)] = if app.other_tried > 0 {
+    let keys: &[(&str, &str)] = if app.ask_stop {
+        &[("c", "copy link"), ("Y", "yes, stop"), ("N", "no, go on")]
+    } else if app.other_tried > 0 {
         &[("c", "copy link"), ("f", "free it"), ("Esc", "cancel")]
     } else {
         &[("c", "copy link"), ("Esc", "cancel")]
@@ -405,7 +409,19 @@ fn link(app: &App, s: &mut Surface, n: bool) {
         .copied_at
         .is_some_and(|t| app.now.saturating_duration_since(t).as_secs() < 4);
     let status = |s: &mut Surface, y: i32, x: i32| {
-        if copied {
+        if app.ask_stop {
+            s.put(x, y, ASK_STOP, OR, true, None);
+            if copied {
+                s.put(
+                    x + ASK_STOP.len() as i32 + 1,
+                    y,
+                    "✓ Copied",
+                    GR,
+                    false,
+                    None,
+                );
+            }
+        } else if copied {
             s.put(x, y, "✓ Copied", GR, false, None);
         } else if app.other_tried > 0 {
             let text = if n {
@@ -486,6 +502,11 @@ fn link(app: &App, s: &mut Surface, n: bool) {
         y += 1;
     }
     y += 1;
+    if app.ask_stop {
+        // The question takes the place of the lines below the link.
+        status(s, y, 3);
+        return;
+    }
     if copied {
         s.put(3, y, "✓ Copied", GR, false, None);
         y += 1;
