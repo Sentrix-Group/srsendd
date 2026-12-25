@@ -21,6 +21,14 @@ here=$(mktemp -d)
 serve="$here/serve"; mkdir -p "$serve"
 port=8765
 
+# Whether exactly this package is installed. The list is read whole first: a
+# grep that stops at the first match would end the pipe early, which pipefail
+# counts as a failure.
+has_package() {
+  local list
+  list=$(adb shell pm list packages | tr -d '\r')
+  printf '%s\n' "$list" | grep -x "package:$1" > /dev/null
+}
 code_of() { adb shell dumpsys package "$pkg" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1; }
 fail() {
   echo "FAIL: $*"
@@ -180,8 +188,8 @@ normal_code=$now
 pkg=$nightly
 setup "$NA" nightly-release.json
 [ "$(pkg=$normal; code_of)" = "$normal_code" ] || fail "installing the nightly build changed the normal app"
-adb shell pm list packages | tr -d '\r' | grep -qx "package:$normal" || fail "the normal app is gone"
-adb shell pm list packages | tr -d '\r' | grep -qx "package:$nightly" || fail "the nightly build is not installed"
+has_package "$normal" || fail "the normal app is gone"
+has_package "$nightly" || fail "the nightly build is not installed"
 echo "ok   the normal app ($normal_code) and the nightly build ($start) are installed side by side"
 
 # The normal APK is another application: not for the nightly build, even from the nightly release.
@@ -214,6 +222,7 @@ now=$(code_of)
 [ "$now" = 2 ] || fail "the nightly versionCode is $now, wanted 2"
 echo "ok   the nightly build updated from $start to $now with no one touching the screen"
 [ "$(pkg=$normal; code_of)" = "$normal_code" ] || fail "the nightly update changed the normal app"
-adb shell pm list packages | tr -d '\r' | grep -qx "package:$normal" || fail "the normal app is gone"
+has_package "$normal" || fail "the normal app is gone"
+has_package "$nightly" || fail "the nightly build is gone"
 echo "ok   both are still installed: $normal $normal_code, $nightly $now"
 echo "update test passed"
