@@ -35,13 +35,34 @@ export function size(bytes) {
 }
 
 export const base = (path) => path.split("/").pop();
-export const show = (...nodes) => screen.replaceChildren(...nodes);
+// How many screens were shown. The first one is the page as it opens.
+let shown = 0;
+export const show = (...nodes) => {
+  shown += 1;
+  screen.replaceChildren(...nodes);
+};
 export const row = (label, value) => el("div", { class: "kv" }, el("span", { class: "k" }, label), " ", value);
 
 // Moves the keyboard focus to the first thing a screen offers, so that a
-// screen reader announces the change and the keys work at once.
+// screen reader announces the change and the keys work at once. Not on the
+// screen the page opens with: nobody has acted yet, and a focus there only
+// draws a ring around a button the person did not choose.
 export function focusFirst() {
-  screen.querySelector("[data-focus]")?.focus();
+  if (shown > 1) screen.querySelector("[data-focus]")?.focus();
+}
+
+// Which of the two the page is doing: the tab that is marked, the heading and
+// the title of the browser tab.
+export function mark(tab) {
+  for (const button of document.querySelectorAll("[data-tab]")) {
+    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  const heading = document.getElementById("heading");
+  const text = heading?.dataset[tab];
+  if (!text) return;
+  heading.textContent = text;
+  document.title = `${text.replace(/\.$/, "")} · srsendd`;
 }
 
 let engine = null;
