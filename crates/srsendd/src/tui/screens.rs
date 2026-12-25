@@ -68,7 +68,7 @@ fn frame(s: &mut Surface, crumb: &str, keys: &[(&str, &str)], bare: bool, tag: b
         }
         let x = if s.color { 8 } else { 1 };
         s.put(x, 1, "srsendd", GO, true, None);
-        s.put(x + 8, 1, env!("CARGO_PKG_VERSION"), MU, false, None);
+        s.put(x + 8, 1, srsendd_core::VERSION_TEXT, MU, false, None);
         s.put(x, 2, crumb, if tag { MU } else { TX }, false, None);
     }
     s.rule(1, s.h - 2, s.w - 2);

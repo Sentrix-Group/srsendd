@@ -19,6 +19,15 @@ val releaseCode: Int = run {
     major.toInt() * 1_000_000 + minor.toInt() * 10_000 + patch.toInt() * 100 + extra
 }
 
+
+// A nightly build has its own numbers, given by the nightly workflow: the
+// versionCode is the run number of that workflow, which rises by itself, and
+// the versionName says which build of which commit it is. The numbers of the
+// normal app above do not change.
+val nightlyRun: Int = (project.findProperty("nightlyRun") as String?)?.toInt() ?: 1
+val nightlyCommit: String = (project.findProperty("nightlyCommit") as String?) ?: "local"
+val nightlyVersion = "$releaseVersion-nightly.$nightlyRun+$nightlyCommit"
+
 android {
     namespace = "id.sentrixgroup.srsendd"
     compileSdk {
@@ -84,6 +93,16 @@ android {
             if (project.hasProperty("updateTest")) isDebuggable = true
             if (!keystore.isNullOrEmpty()) signingConfig = signingConfigs.getByName("release")
         }
+        // The build of develop that the nightly workflow publishes: the release build
+        // under another application id, so that it installs beside the normal app,
+        // with its own name, icon colour, version and key (the nightly workflow gives
+        // its own key through the same environment variables). Never debuggable,
+        // except in the update test, like release.
+        create("nightly") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".nightly"
+            matchingFallbacks += "release"
+        }
     }
 
     buildFeatures {
@@ -105,6 +124,19 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = false
+    }
+}
+
+androidComponents {
+    // Nightly exists only as the GitHub build: it updates itself from the nightly release.
+    beforeVariants(selector().withBuildType("nightly")) { variant ->
+        if (variant.productFlavors.any { it.second == "store" }) variant.enable = false
+    }
+    onVariants(selector().withBuildType("nightly")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(nightlyRun)
+            output.versionName.set(nightlyVersion)
+        }
     }
 }
 

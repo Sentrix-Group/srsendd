@@ -1,8 +1,11 @@
 package id.sentrixgroup.srsendd
 
+import id.sentrixgroup.srsendd.UpdatePolicy.Channel
 import id.sentrixgroup.srsendd.UpdatePolicy.Refusal
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdatePolicyTest {
@@ -72,6 +75,98 @@ class UpdatePolicyTest {
         assertEquals("0.1.0", UpdatePolicy.versionOfTag("0.1.0"))
         assertNull(UpdatePolicy.versionOfTag("v0.1.0-rc1"))
         assertNull(UpdatePolicy.versionOfTag("nightly"))
+    }
+
+    private val nightly = "$me.nightly"
+
+    @Test
+    fun theApplicationIdSaysWhichReleasesAnAppFollows() {
+        assertEquals(Channel.Release, UpdatePolicy.channelOf(me))
+        assertEquals(Channel.Nightly, UpdatePolicy.channelOf(nightly))
+        // Only the end of the id counts, and the debug build is not nightly.
+        assertEquals(Channel.Release, UpdatePolicy.channelOf("$me.debug"))
+        assertEquals(Channel.Release, UpdatePolicy.channelOf("id.nightly.srsendd"))
+        assertEquals(
+            "https://api.github.com/repos/Sentrix-Group/srsendd/releases/latest",
+            UpdatePolicy.endpointOf(Channel.Release),
+        )
+        assertEquals(
+            "https://api.github.com/repos/Sentrix-Group/srsendd/releases/tags/nightly",
+            UpdatePolicy.endpointOf(Channel.Nightly),
+        )
+    }
+
+    @Test
+    fun theNormalAppTakesOnlyAPublishedReleaseWithAPlainVersion() {
+        assertTrue(UpdatePolicy.takes(Channel.Release, "v0.1.1", draft = false, prerelease = false))
+        assertFalse(UpdatePolicy.takes(Channel.Release, "v0.1.1", draft = false, prerelease = true))
+        assertFalse(UpdatePolicy.takes(Channel.Release, "v0.1.1", draft = true, prerelease = false))
+        // The nightly release is refused twice over: its tag and its pre-release mark.
+        assertFalse(UpdatePolicy.takes(Channel.Release, "nightly", draft = false, prerelease = true))
+        assertFalse(UpdatePolicy.takes(Channel.Release, "nightly", draft = false, prerelease = false))
+    }
+
+    @Test
+    fun theNightlyBuildTakesOnlyTheNightlyPreRelease() {
+        assertTrue(UpdatePolicy.takes(Channel.Nightly, "nightly", draft = false, prerelease = true))
+        // Not marked as a pre-release: refused.
+        assertFalse(UpdatePolicy.takes(Channel.Nightly, "nightly", draft = false, prerelease = false))
+        assertFalse(UpdatePolicy.takes(Channel.Nightly, "nightly", draft = true, prerelease = true))
+        // A normal release, also a pre-release of one, is not for the nightly build.
+        assertFalse(UpdatePolicy.takes(Channel.Nightly, "v0.1.1", draft = false, prerelease = false))
+        assertFalse(UpdatePolicy.takes(Channel.Nightly, "v0.2.0-rc1", draft = false, prerelease = true))
+        assertFalse(UpdatePolicy.takes(Channel.Nightly, "Nightly", draft = false, prerelease = true))
+    }
+
+    @Test
+    fun eachChannelLooksForItsOwnApkName() {
+        assertEquals("srsendd-0.1.1-android.apk", UpdatePolicy.apkNameOf(Channel.Release, "0.1.1"))
+        assertNull(UpdatePolicy.apkNameOf(Channel.Release, null))
+        assertEquals("srsendd-nightly-android.apk", UpdatePolicy.apkNameOf(Channel.Nightly, null))
+        assertEquals("srsendd-nightly-android.apk", UpdatePolicy.apkNameOf(Channel.Nightly, "0.1.1"))
+    }
+
+    @Test
+    fun theNightlyVersionCodeComesFromNightlyJson() {
+        val info = """{"versionCode": 42, "versionName": "0.1.0-nightly.42+abc1234", "commit": "abc1234"}"""
+        assertEquals(42L, UpdatePolicy.nightlyCode(info))
+        assertEquals("0.1.0-nightly.42+abc1234", UpdatePolicy.nightlyName(info))
+        assertEquals(7L, UpdatePolicy.nightlyCode("""{"versionCode":7}"""))
+        for (bad in listOf(
+            "",
+            "{}",
+            """{"versionCode": 0}""",
+            """{"versionCode": -3}""",
+            """{"versionCode": "42"}""",
+            """{"versionCode": 4.2}""",
+            """{"versionCode": 99999999999}""",
+            """{"versionCode": 3000000000}""",
+            """{"code": 42}""",
+        )) assertNull(bad, UpdatePolicy.nightlyCode(bad))
+        assertNull(UpdatePolicy.nightlyName("""{"versionCode": 42}"""))
+        assertNull(UpdatePolicy.nightlyName("""{"versionName": "<b>x</b>"}"""))
+    }
+
+    @Test
+    fun aNightlyBuildUpdatesOnlyToANewerNightlyOfTheSameKey() {
+        val nightlyKey = setOf("cc".repeat(32))
+        fun judgeNightly(pkg: String? = nightly, code: Long = 43, signers: Set<String> = nightlyKey, expected: Long = 43) =
+            UpdatePolicy.judge(nightly, 42, nightlyKey, pkg, code, signers, expected)
+        assertNull(judgeNightly())
+        // The normal app is another package, whatever its version and key.
+        assertEquals(Refusal.OtherPackage, judgeNightly(pkg = me, code = 10_100, signers = key, expected = 10_100))
+        assertEquals(Refusal.OtherPackage, judgeNightly(pkg = me, signers = nightlyKey))
+        assertEquals(Refusal.OtherSigner, judgeNightly(signers = key))
+        assertEquals(Refusal.NotNewer, judgeNightly(code = 42, expected = 42))
+        assertEquals(Refusal.NotNewer, judgeNightly(code = 41, expected = 41))
+        // Not the build nightly.json names.
+        assertEquals(Refusal.WrongVersion, judgeNightly(code = 44, expected = 43))
+    }
+
+    @Test
+    fun theNormalAppRefusesANightlyBuild() {
+        assertEquals(Refusal.OtherPackage, judge(pkg = nightly))
+        assertEquals(Refusal.OtherPackage, judge(pkg = nightly, signers = setOf("cc".repeat(32)), code = 43, expected = 43))
     }
 
     @Test

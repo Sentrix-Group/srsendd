@@ -22,7 +22,7 @@ use ui::{Role, Ui};
 
 /// Send files straight to another device.
 #[derive(Debug, Parser)]
-#[command(name = "srsendd", version, about)]
+#[command(name = "srsendd", version = srsendd_core::VERSION_TEXT, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,

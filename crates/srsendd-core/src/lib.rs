@@ -19,6 +19,14 @@ mod stall;
 mod ticket;
 mod wire;
 
+/// The version this build shows: the workspace version, or the text given at
+/// build time in `SRSENDD_VERSION` (a nightly build says which one it is).
+/// The command line, the full screen and the Android library all show this.
+pub const VERSION_TEXT: &str = match option_env!("SRSENDD_VERSION") {
+    Some(text) if !text.is_empty() => text,
+    _ => env!("CARGO_PKG_VERSION"),
+};
+
 pub use endpoint::{Network, NetworkChanges, Relay, data_dir};
 pub use error::Error;
 pub use event::{Done, Event, LIST_MAX, Path, Summary, TopEntry};

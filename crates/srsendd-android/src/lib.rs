@@ -123,7 +123,7 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_version(
     _class: JClass,
 ) -> jstring {
     guard(std::ptr::null_mut(), || {
-        env.new_string(env!("CARGO_PKG_VERSION"))
+        env.new_string(srsendd_core::VERSION_TEXT)
             .map_or(std::ptr::null_mut(), JString::into_raw)
     })
 }

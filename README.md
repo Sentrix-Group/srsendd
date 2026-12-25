@@ -55,6 +55,8 @@ Both install for the current user without admin rights, check the download again
 
 **Android.** Download the `.apk` file from the latest release on the releases page and open it (allow installs from your browser when Android asks). This build checks for updates itself. In Termux, the `srsendd-aarch64-linux-android` archive is the command line.
 
+**Nightly.** A build of `develop` after every change, for testing, which may be broken: the [nightly pre-release](https://github.com/Sentrix-Group/srsendd/releases/tag/nightly). Its Android app installs beside the normal one.
+
 To build from source instead (Rust 1.91 or newer):
 
 ```sh

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The nightly build has its own name, so that it is told apart beside the normal app. -->
+<resources>
+    <string name="app_name" translatable="false">srsendd Nightly</string>
+</resources>
