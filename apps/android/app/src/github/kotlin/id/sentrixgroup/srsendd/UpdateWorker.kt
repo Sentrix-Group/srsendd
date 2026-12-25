@@ -10,6 +10,6 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
     override fun doWork(): Result {
         Log.i("srsendd-update", "the check job is running")
         Updater.start(applicationContext)
-        return if (Updater.run(applicationContext)) Result.success() else Result.retry()
+        return if (Updater.run(applicationContext, inputData.getBoolean(Updater.ASKED_NOW, false))) Result.success() else Result.retry()
     }
 }

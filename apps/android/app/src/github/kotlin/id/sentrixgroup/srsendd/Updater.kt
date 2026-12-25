@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -47,6 +48,9 @@ object Updater : SelfUpdate {
     private const val ENABLED = "enabled"
     private const val ASKED = "asked"
     private const val WORK = "updates"
+
+    /** The key of a worker's input: this check was asked for by the person. */
+    const val ASKED_NOW = "asked_now"
     private const val CHANNEL = "updates"
     private const val NOTIFICATION = 3
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
@@ -103,23 +107,21 @@ object Updater : SelfUpdate {
         )
     }
 
+    /** The person asked: this check runs with the daily check off too, and installs what it finds. */
     override fun checkNow(context: Context) {
-        if (!enabled) {
-            Log.i("srsendd-update", "check not queued: updates are off")
-            return
-        }
         state = UpdateState.Checking
         // Also on mobile data: the person asked, so the Wi-Fi rule does not apply.
         WorkManager.getInstance(context).enqueueUniqueWork(
             "$WORK-now",
             ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<UpdateWorker>().build(),
+            OneTimeWorkRequestBuilder<UpdateWorker>().setInputData(Data.Builder().putBoolean(ASKED_NOW, true).build()).build(),
         )
     }
 
     override fun onIdle(context: Context) {
         val file = ready ?: return
-        if (enabled && !busy()) install(context, file)
+        // Something is ready only after a check that was allowed: the daily one, or one the person asked for.
+        if (!busy()) install(context, file)
     }
 
     override fun allowInstalls(context: Context) {
@@ -143,9 +145,12 @@ object Updater : SelfUpdate {
         return UpdatePolicy.endpointOf(UpdatePolicy.channelOf(context.packageName))
     }
 
-    /** One check, from the worker: finds, downloads, verifies, and installs when idle. */
-    fun run(context: Context): Boolean {
-        if (!enabled) {
+    /**
+     * One check, from the worker: finds, downloads, verifies, and installs when idle.
+     * With the daily check off only a check the person asked for ([askedNow]) runs.
+     */
+    fun run(context: Context, askedNow: Boolean = false): Boolean {
+        if (!enabled && !askedNow) {
             Log.i("srsendd-update", "check skipped: updates are off")
             return true
         }

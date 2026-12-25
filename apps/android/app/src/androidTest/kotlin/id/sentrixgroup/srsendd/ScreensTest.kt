@@ -7,7 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.activity.compose.setContent
 import androidx.test.core.app.ActivityScenario
@@ -18,6 +23,7 @@ import java.io.File
 import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -216,7 +222,13 @@ class ScreensTest {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
         }
         // The camera on, as bright as it gets: the hint must still read. After the others, so that they keep their numbers.
-        shot("scan-camera") {
+        shot("scan-camera", then = {
+            // The hint stands clear of the gold corners, at every text size.
+            val frame = compose.onNodeWithTag("scan-frame", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val hint = compose.onNodeWithTag("scan-hint", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val gap = (hint.top - frame.bottom) / real.density
+            assertTrue("the hint is $gap dp under the frame", gap >= 8f)
+        }) {
             ScanScreen("", false, true, {}, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
         }
         // The licence list while searching, and one text.
@@ -224,6 +236,40 @@ class ScreensTest {
         val iroh = packages.first { it.name == "iroh" }
         shot("licence-text") {
             LicenceTextScreen(iroh, context.assets.open("licenses/texts/" + iroh.text).bufferedReader().use { it.readLines() }, {})
+        }
+        // A text with paragraphs: their lines are joined, so no word stands alone on a line.
+        val font = packages.first { it.name == "JetBrains Mono (font)" }
+        shot("licence-text-font") {
+            LicenceTextScreen(font, context.assets.open("licenses/texts/" + font.text).bufferedReader().use { it.readLines() }, {})
+        }
+        // Settings of the build that updates itself: the Version row checks, and says what it found.
+        var checks = 0
+        fun updates(on: Boolean, status: Int, allow: Boolean = false) =
+            UpdatesRow(on, localized.getString(status, "0.1.1"), allow, {}, { checks++ }, {})
+        shot("settings-updates-off", then = {
+            compose.onNodeWithTag("set-version").performScrollTo()
+            assertTrue(compose.onAllNodesWithTag("updates-check").fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodesWithTag("updates-allow").fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.updates_idle))
+            compose.onNodeWithTag("version", useUnmergedTree = true).assertTextEquals("0.1.0")
+            // The daily check is off, and a tap still checks.
+            compose.onNodeWithTag("set-version").performClick()
+            assertEquals(1, checks)
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
+        }
+        shot("settings-updates-allow", then = {
+            compose.onNodeWithTag("updates-allow").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
+        }
+        // The store build has no updater: the row is plain text.
+        shot("settings-version-plain", then = {
+            compose.onNodeWithTag("set-version").performScrollTo().assertHasNoClickAction()
+            assertTrue(compose.onAllNodesWithTag("updates-status", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
         }
     }
 

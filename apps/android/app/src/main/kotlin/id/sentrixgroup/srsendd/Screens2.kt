@@ -67,15 +67,17 @@ fun ScanScreen(
             contentAlignment = Alignment.Center,
         ) {
             if (cameraAllowed) camera(Modifier.matchParentSize())
-            Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp)
-            // On its own dark plate: the picture behind it can be bright.
-            T(
-                stringResource(R.string.scan_hint),
-                Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
-                    .background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
-                weight = FontWeight.Medium,
-                align = TextAlign.Center,
-            )
+            // The hint stands under the frame with a gap, however many lines it takes.
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.testTag("scan-frame")) { Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp) }
+                // On its own dark plate: the picture behind it can be bright.
+                T(
+                    stringResource(R.string.scan_hint),
+                    Modifier.padding(top = 10.dp).background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
+                    weight = FontWeight.Medium,
+                    align = TextAlign.Center,
+                )
+            }
         }
         T(stringResource(R.string.paste_label), Modifier.padding(top = 18.dp, bottom = 8.dp), weight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

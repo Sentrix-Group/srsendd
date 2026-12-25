@@ -220,9 +220,8 @@
     <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
     <string name="updates_yes">Ya, perbarui</string>
     <string name="updates_no">Tidak, nanti saja</string>
-    <string name="updates_check_now">Cek sekarang</string>
     <string name="updates_allow">Izinkan memasang pembaruan</string>
-    <string name="updates_idle">Belum dicek</string>
+    <string name="updates_idle">Ketuk untuk cek versi baru</string>
     <string name="updates_checking">Memeriksa</string>
     <string name="updates_up_to_date">Ini versi terbaru</string>
     <string name="updates_downloading">Mengunduh %1$s</string>

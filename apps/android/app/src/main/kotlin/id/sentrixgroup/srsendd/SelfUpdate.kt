@@ -41,7 +41,7 @@ interface SelfUpdate {
     /** The answer to the question, or the switch in Settings. */
     fun choose(context: Context, on: Boolean)
 
-    /** Checks now, instead of waiting for the daily check. */
+    /** Checks now because the person asked: also when the daily check is off. Installs what it finds. */
     fun checkNow(context: Context)
 
     /** A transfer ended: a waiting update may install. */
