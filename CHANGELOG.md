@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Website: the text about srsendd starts with what it is: from device to device, encrypted, checked, continues where it stopped, free and without ads.
 - Android, the check screen before sending: a photo and a video show a small picture of themselves, other files an icon of their kind, and a tap on a file opens it in the phone's own app. The list stays light with hundreds of files.
 - Android, Settings: a tap on the Version row checks for a new version and shows the result under it. It works with "Update automatically" off too, which then only stops the daily check. The "Check now" button is gone, and "Allow installing updates" stands under the Version row when it is needed.
 - Android, a licence text: the lines of a paragraph are joined, so the screen wraps them once and no word stands alone on a line.

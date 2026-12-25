@@ -1055,7 +1055,41 @@ fn the_new_parts_are_on_the_page_in_both_languages() {
             assert_eq!(item.q, q);
         }
         let about = section(&html, "about");
-        assert_eq!(about.matches("<p>").count(), 4);
+        assert_eq!(about.matches("<p>").count(), 5);
+        // What it is comes before who makes it: every point of the short text is there.
+        let what = about.split("<p>").nth(1).unwrap();
+        let points: [&str; 6] = if l == Lang::Id {
+            [
+                "dari perangkat ke perangkat",
+                "dienkripsi",
+                "diperiksa",
+                "dilanjutkan",
+                "Gratis",
+                "tanpa iklan",
+            ]
+        } else {
+            [
+                "from device to device",
+                "encrypted",
+                "checked",
+                "continues where it stopped",
+                "free",
+                "no ads",
+            ]
+        };
+        for point in points {
+            assert!(what.contains(point), "{point}");
+        }
+        for word in [
+            " first",
+            " only",
+            " best",
+            "pertama",
+            "satu-satunya",
+            "terbaik",
+        ] {
+            assert!(!what.contains(word), "{word}");
+        }
         assert!(about.contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")));
         assert!(about.contains(
             "<a href=\"https://github.com/Sentrix-Group/srsendd/blob/main/SECURITY.md\">SECURITY.md</a>"
