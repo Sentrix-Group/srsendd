@@ -68,7 +68,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("device-name-dialog", "moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
+        val dialog = name in setOf("mobile-question", "device-name-dialog", "moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -402,6 +402,16 @@ class ScreensTest {
                 ),
                 {}, {}, {}, {},
             )
+        }
+        // The phone fell to mobile data: what is left, and the two answers.
+        shot("mobile-question", then = {
+            compose.onNodeWithTag("mobile-text", useUnmergedTree = true)
+                .assertTextEquals(localized.getString(R.string.mobile_question_text, Format.bytes(600_000_000)))
+            compose.onNodeWithTag("mobile-continue").assertTextEquals(localized.getString(R.string.mobile_continue))
+            compose.onNodeWithTag("mobile-stop").assertTextEquals(localized.getString(R.string.mobile_stop))
+        }) {
+            MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {})
+            MobileDataDialog(Format.bytes(600_000_000), {}, {})
         }
     }
 

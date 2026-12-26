@@ -76,6 +76,9 @@ object Native {
 
     @JvmStatic external fun stop(handle: Long)
 
+    /** A sender sends nothing while it is held; the transfer is not over. */
+    @JvmStatic external fun hold(handle: Long, held: Boolean)
+
     /** A sender takes the transfer back from the device that holds it. */
     @JvmStatic external fun release(handle: Long)
 

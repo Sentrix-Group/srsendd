@@ -21,6 +21,9 @@ object Link {
     /** Whether the phone has a default network (Wi-Fi, mobile data, a hotspot), validated or not. */
     var online by mutableStateOf(true)
 
+    /** Whether the default network is mobile data: what a transfer would use, and pay for. */
+    var cellular by mutableStateOf(false)
+
     /** Attempts without an answer after which the other side is the likelier cause. */
     const val ATTEMPTS_BEFORE_NO_ANSWER = 3
 

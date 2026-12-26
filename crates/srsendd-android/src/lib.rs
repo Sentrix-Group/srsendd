@@ -301,6 +301,18 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_release(
     guard((), || Engine::global().release(handle));
 }
 
+/// Holds a sender while its person is asked something, or lets it go on. While
+/// it is held it sends nothing; the transfer is not over.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_hold(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    held: jboolean,
+) {
+    guard((), || Engine::global().hold(handle, held != 0));
+}
+
 /// What this device calls itself in the transfers that start from now on; null
 /// for no name. The other side sees it.
 #[unsafe(no_mangle)]

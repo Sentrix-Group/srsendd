@@ -108,11 +108,48 @@ impl Release {
     }
 }
 
+/// Lets a front end hold a sender without ending the transfer: a phone that
+/// fell from Wi-Fi to mobile data and has to ask first. While it is held the
+/// sender sends nothing and takes nobody in. The receiver sees a lost
+/// connection, keeps what it has and dials again, as after any loss, and the
+/// sender waits for it as long as for a receiver that went away. Cheap to
+/// clone; all clones act together.
+#[derive(Debug, Clone)]
+pub struct Hold(Arc<watch::Sender<bool>>);
+
+impl Default for Hold {
+    fn default() -> Self {
+        Self(Arc::new(watch::channel(false).0))
+    }
+}
+
+impl Hold {
+    /// A handle for one sender, not held.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Holds the sender, or lets it go on.
+    pub fn set(&self, held: bool) {
+        self.0.send_if_modified(|now| {
+            let changed = *now != held;
+            *now = held;
+            changed
+        });
+    }
+
+    fn watch(&self) -> watch::Receiver<bool> {
+        self.0.subscribe()
+    }
+}
+
 /// Settings of a sender.
 #[derive(Debug, Clone)]
 pub struct SendConfig {
     /// Frees the transfer for another device.
     pub release: Release,
+    /// Holds the sender while a front end asks its person something.
+    pub hold: Hold,
     /// What to send.
     pub content: Content,
     /// Relays.
@@ -159,6 +196,8 @@ struct Reached {
     accepted: bool,
     /// The receiver closed the connection itself, the way it does when it is stopped.
     peer_stopped: bool,
+    /// This side ended the session because it is held.
+    held: bool,
     /// Counted up when `connected` is set, by the loop that waits for sessions.
     present: Option<Arc<AtomicUsize>>,
     /// Handed in like `present`: what this device calls itself.
@@ -230,7 +269,16 @@ pub(crate) async fn send_on(
         .as_deref()
         .and_then(srsendd_proto::name::device)
         .map(Arc::from);
-    let result = serve_until_done(&ep, &entries, &events, &mut stop, &config.release, name).await;
+    let result = serve_until_done(
+        &ep,
+        &entries,
+        &events,
+        &mut stop,
+        &config.release,
+        &config.hold,
+        name,
+    )
+    .await;
     if result.is_ok() {
         // The receiver has said that all arrived: nothing more to tell it.
         let _ = tokio::time::timeout(endpoint::END_CLOSE, ep.close()).await;
@@ -247,12 +295,14 @@ async fn serve_until_done(
     events: &Sink,
     stop: &mut watch::Receiver<bool>,
     release: &Release,
+    hold: &Hold,
     name: Option<Arc<str>>,
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
     let wait = resume_wait();
     let claims = Arc::new(Claims::new(wait));
     let mut freed = release.watch();
+    let held = hold.watch();
     let flag = stop.clone();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(Reached, Result<Done, Error>)>();
     // Devices that greeted and whose session has not ended.
@@ -265,6 +315,11 @@ async fn serve_until_done(
                 let Some(incoming) = incoming else {
                     return Err(Error::Failed("the network endpoint closed".to_string()));
                 };
+                // Held: nobody is taken in, and no reply uses the network.
+                if *held.borrow() {
+                    incoming.ignore();
+                    continue;
+                }
                 if !plausible(&incoming) || !gate.admit() {
                     if let Some(line) = gate.dropped() {
                         let _ = events.send(Event::Debug(line));
@@ -275,6 +330,7 @@ async fn serve_until_done(
                 }
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
+                let held = held.clone();
                 let claims = claims.clone();
                 let present = present.clone();
                 let name = name.clone();
@@ -284,7 +340,7 @@ async fn serve_until_done(
                         name,
                         ..Reached::default()
                     };
-                    let result = session(incoming, entries, events, stop, &claims, &mut reached).await;
+                    let result = session(incoming, entries, events, stop, held, &claims, &mut reached).await;
                     let _ = done.send((reached, result));
                 });
             }
@@ -314,7 +370,8 @@ async fn serve_until_done(
                         let line = waiting_line(&e, &reached, wait);
                         // A receiver dials two ways and drops the slower one, and
                         // one on a relay looks for a direct path: neither greets.
-                        let _ = events.send(if reached.connected {
+                        // A session this side ended to hold is no news either.
+                        let _ = events.send(if reached.connected && !reached.held {
                             Event::Warning(line)
                         } else {
                             Event::Debug(line)
@@ -355,6 +412,7 @@ async fn session(
     entries: Arc<Vec<Entry>>,
     events: Sink,
     mut stop: watch::Receiver<bool>,
+    mut held: watch::Receiver<bool>,
     claims: &Claims,
     reached: &mut Reached,
 ) -> Result<Done, Error> {
@@ -368,9 +426,19 @@ async fn session(
     let result = tokio::select! {
         r = serve(&conn, entries, &events, claims, reached, &mut watcher) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
+        // Held: the connection ends the way a lost one does, so the receiver
+        // keeps what it has and comes back.
+        () = wait_stop(&mut held) => {
+            reached.held = true;
+            Err(Error::Lost("held on this side".to_string()))
+        }
     };
     if let Some(watcher) = watcher {
         watcher.abort();
+    }
+    if reached.held {
+        conn.close(close::DONE.into(), b"");
+        return result;
     }
     // A stream that the receiver stopped is seen a moment before the close frame that says
     // why: a receiver whose disk is full or whose file could not be written closes
@@ -928,6 +996,7 @@ mod waiting_tests {
             accepted: true,
             peer_stopped: true,
             present: None,
+            held: false,
             name: None,
         };
         assert_eq!(
@@ -939,6 +1008,7 @@ mod waiting_tests {
             accepted: true,
             peer_stopped: false,
             present: None,
+            held: false,
             name: None,
         };
         assert_eq!(
@@ -950,6 +1020,7 @@ mod waiting_tests {
             accepted: false,
             peer_stopped: true,
             present: None,
+            held: false,
             name: None,
         };
         assert_eq!(
