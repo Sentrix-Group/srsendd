@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android, check screen: a tap on a photo or a video opens a large preview inside the app, with the name and the size under it, "Close" and "Remove from the list". It works for every source (photo picker, file picker, camera, share) because the app reads the file itself and hands nothing to another app. A video shows one still picture with a play mark; other files open in the phone's own app as before (#144).
 - Android: a receiver is told when the sender is already sending to another device ("The sender is busy") or gave the transfer to another device ("Taken by another device"), with what to do. A sender sees that another device tried and was turned away, and has a button "Let another device receive" that frees the transfer. While a transfer runs it asks first, because the transfer stops (#130).
 - Android and the full screen: while a transfer goes through a relay or straight over the internet, one line says "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster." It never shows on the same network. A narrow terminal says it in fewer words (#112).
 - A short README in Chinese, Japanese, Spanish, Portuguese and Indonesian in `docs/readme`, and a line with the languages at the top of `README.md` (#166).

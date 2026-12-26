@@ -119,6 +119,8 @@
     <string name="copy_text">Copy text</string>
     <string name="text_received">Text received</string>
     <string name="open_file">Open file</string>
+    <string name="open_preview">Open preview</string>
+    <string name="preview_remove">Remove from the list</string>
     <string name="open_folder">Open folder</string>
     <string name="finish">Done</string>
     <string name="no_app_for_file">No app can open this file.</string>
