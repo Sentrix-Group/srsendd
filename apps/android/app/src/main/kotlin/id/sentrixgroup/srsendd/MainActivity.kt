@@ -155,6 +155,9 @@ private fun AppRoot(incoming: String) {
     // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
     var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
+    // "Send feedback": the two choices, and the address when the phone has no mail app.
+    var feedbackDialog by rememberSaveable { mutableStateOf(false) }
+    var noMailDialog by rememberSaveable { mutableStateOf(false) }
     // The licence text that is open, and what was typed in the search of the list.
     var licenceOpen by remember { mutableStateOf<LicencePackage?>(null) }
     var licenceQuery by rememberSaveable { mutableStateOf("") }
@@ -311,6 +314,29 @@ private fun AppRoot(incoming: String) {
     if (shotDialog) {
         CameraDialog(onPhoto = { shotChosen(false) }, onVideo = { shotChosen(true) }, onDismiss = { shotDialog = false })
     }
+    if (feedbackDialog) {
+        FeedbackDialog(
+            onEmail = {
+                feedbackDialog = false
+                if (!Feedback.mail(context, appVersion(context))) noMailDialog = true
+            },
+            onGithub = {
+                feedbackDialog = false
+                openLink(context, Feedback.GITHUB)
+            },
+            onDismiss = { feedbackDialog = false },
+        )
+    }
+    if (noMailDialog) {
+        NoMailDialog(
+            address = Feedback.ADDRESS,
+            onCopy = {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("srsendd", Feedback.ADDRESS))
+                noMailDialog = false
+            },
+            onDismiss = { noMailDialog = false },
+        )
+    }
 
     val files = { pickFiles.launch(arrayOf("*/*")) }
     val media = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
@@ -388,6 +414,7 @@ private fun AppRoot(incoming: String) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
                 waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
+                hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
                 onFree = if (session.sending) ({ freeing = true }) else null,
             )
             View.Contacting -> ContactingScreen(
@@ -620,7 +647,7 @@ private fun AppRoot(incoming: String) {
                 onTab = ::goTab,
                 onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
                 onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
-                onProblem = { openLink(context, "https://github.com/Sentrix-Group/srsendd/issues") },
+                onFeedback = { feedbackDialog = true },
                 onMadeBy = { openLink(context, "https://sentrixgroup.id") },
                 updates = Dist.updates?.let { u ->
                     UpdatesRow(
@@ -838,6 +865,13 @@ private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.stat
     UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
     UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
     UpdateState.Failed -> context.getString(updateFailureText(u.failure))
+}
+
+/** The version of the app alone, for the feedback mail. */
+private fun appVersion(context: Context): String = try {
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
+} catch (_: Exception) {
+    "?"
 }
 
 private fun versionText(context: Context): String {

@@ -7,7 +7,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::style::Color;
-use srsendd_core::{Done, Summary, TopEntry};
+use srsendd_core::{Done, Event, Path, Summary, TopEntry};
 
 use super::pixels::Depth;
 use super::render;
@@ -388,6 +388,71 @@ fn lost_connection_and_relay_routes_are_shown() {
     let shown = text(&a, 80, 24);
     assert!(
         shown.contains("Through a relay") && shown.contains("The relay cannot read files"),
+        "{shown}"
+    );
+}
+
+/// Issue #112: two people next to each other on different networks are told
+/// that there is a faster way. On one network they are not.
+#[test]
+fn a_path_that_leaves_the_network_suggests_the_same_wifi() {
+    const HINT: &str = "Use the same Wi-Fi";
+    let moving = || {
+        let mut a = at(Screen::Move);
+        a.direct = false;
+        a
+    };
+    // Nothing is known about the path yet.
+    let a = moving();
+    assert!(!text(&a, 80, 24).contains(HINT));
+    // Through a relay, next to the relay's own line.
+    let mut a = moving();
+    a.on_event(Event::Path(Path::Relay));
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("or a hotspot, it is much faster.")
+            && shown.contains("The relay cannot read files"),
+        "{shown}"
+    );
+    // A narrow screen has one row for it, in fewer words.
+    let small = text(&a, 40, 20);
+    assert!(
+        small.contains("Relay. Close by? Use the same Wi-Fi."),
+        "{small}"
+    );
+    // Direct, and where the other device is has not been told yet.
+    let mut a = moving();
+    a.on_event(Event::Path(Path::Direct));
+    assert!(!text(&a, 80, 24).contains(HINT));
+    // Direct over the internet.
+    a.on_event(Event::PeerNetwork { local: false });
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("or a hotspot, it is much faster."),
+        "{shown}"
+    );
+    let small = text(&a, 40, 20);
+    assert!(
+        small.contains("Close by? Use the same Wi-Fi.") && !small.contains("Relay."),
+        "{small}"
+    );
+    // Direct on the same network: never.
+    let mut a = moving();
+    a.on_event(Event::Path(Path::Direct));
+    a.on_event(Event::PeerNetwork { local: true });
+    assert!(!text(&a, 80, 24).contains(HINT));
+    assert!(!text(&a, 40, 20).contains(HINT));
+    // A path that changes forgets where the old one went.
+    a.on_event(Event::PeerNetwork { local: false });
+    a.on_event(Event::Path(Path::Direct));
+    assert!(!text(&a, 80, 24).contains(HINT));
+    // A warning has the row first.
+    let mut a = moving();
+    a.on_event(Event::Path(Path::Relay));
+    a.warn = Some("a warning".into());
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("a warning") && !shown.contains(HINT),
         "{shown}"
     );
 }

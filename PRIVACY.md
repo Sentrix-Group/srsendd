@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 23 December 2026
+Last updated: 26 December 2026
 
 PT Sentrix Teknologi Digital ("we") is the controller for srsendd, its relays and
 <https://srsendd.com>. Contact: <hello@sentrixgroup.id>.
@@ -117,6 +117,10 @@ transfer, so share it only with the person you mean to.
 ## Email
 
 If you write to hello@sentrixgroup.id, we get your address and what you wrote.
+"Send feedback" in the Android app opens your own mail app with a mail to that
+address. The text starts with the app version, the Android version and the phone
+model, which you see and can delete before you send it. srsendd does not send
+the mail, you do.
 Cloudflare Email Routing forwards the mail to a Gmail account. We keep it as
 long as needed to answer and follow up, and delete it when it is no longer
 needed or when you ask.

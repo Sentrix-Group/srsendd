@@ -68,6 +68,7 @@
     <string name="receiving">Receiving</string>
     <string name="sending">Sending</string>
     <string name="waiting_accept">Waiting for the other device to accept</string>
+    <string name="nearby_hint">Next to each other? Use the same Wi-Fi or a hotspot, it is much faster.</string>
     <string name="cancel">Cancel</string>
     <string name="speed">%1$s/s</string>
     <string name="time_left_seconds">%1$d s left</string>
@@ -222,7 +223,15 @@
     <string name="about_text">Send files straight to another device, next to you or a city away.</string>
     <string name="set_website">Website</string>
     <string name="set_source">Source code</string>
-    <string name="set_problem">Report a problem</string>
+    <string name="set_feedback">Send feedback</string>
+    <string name="set_feedback_hint">A problem or an idea</string>
+    <string name="feedback_email">By email</string>
+    <string name="feedback_github">On GitHub</string>
+    <string name="feedback_subject">srsendd: feedback</string>
+    <string name="feedback_lead">Your problem or idea:</string>
+    <string name="feedback_no_mail">No mail app on this phone</string>
+    <string name="feedback_write_to">Write to this address from any mail you use:</string>
+    <string name="feedback_copy">Copy the address</string>
     <string name="made_by">Made by Sentrix Group</string>
     <string name="fact_time">Time</string>
     <string name="fact_average">Average speed</string>
@@ -255,6 +264,7 @@
     <string name="updates_failed_limit">Too many requests to GitHub. Try again later</string>
     <string name="updates_failed_mismatch">The file did not match. Nothing was installed</string>
     <string name="updates_failed_install">The install was refused or cancelled</string>
+    <string name="updates_failed_space">Not enough free storage for the update. Free some space, then tap to check again</string>
     <string name="updates_channel">Updates</string>
     <string name="updates_ready_title">Update ready</string>
     <string name="updates_ready_text">Tap to install srsendd %1$s</string>
