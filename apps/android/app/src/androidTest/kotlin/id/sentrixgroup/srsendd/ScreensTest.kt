@@ -152,11 +152,21 @@ class ScreensTest {
         shot("scan") { ScanScreen("", false, false, {}, {}) {} }
         shot("offer") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
         shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}) }
+        // A sender before the other device accepted: the line, and no "0%".
+        shot("moving-waiting", then = {
+            compose.onNodeWithTag("waiting-accept", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.waiting_accept))
+            assertEquals(0, compose.onAllNodesWithTag("progress", useUnmergedTree = true).fetchSemanticsNodes().size)
+        }) {
+            MovingScreen(localized.getString(R.string.sending), 0, null, null, lines, {}, {}, localized.getString(R.string.waiting_accept))
+        }
         shot("contacting") { ContactingScreen({}, {}) }
         shot("lost") { LostScreen(62, 2, Lost.Reconnecting, 0, {}, {}) }
         shot("lost-no-network") { LostScreen(62, 2, Lost.NoNetwork, 0, {}, {}) }
         shot("lost-no-answer") { LostScreen(62, 4, Lost.NoAnswer, 0, {}, {}) }
-        shot("done-received") {
+        // Several files: the button opens their folder and says so.
+        shot("done-received", then = {
+            compose.onNodeWithTag("open-file").assertTextEquals(localized.getString(R.string.open_folder))
+        }) {
             DoneScreen(
                 true,
                 3,

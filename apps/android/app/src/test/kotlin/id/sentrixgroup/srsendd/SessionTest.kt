@@ -9,6 +9,24 @@ class SessionTest {
     private val summary = "{}"
 
     @Test
+    fun aSenderWaitsForTheOtherDeviceToAcceptUntilItDoes() {
+        val s = Session(sending = true)
+        assertEquals("nobody is there yet", false, s.awaitingAccept)
+        s.apply(Native.CONNECTED, null, null, 0, 0)
+        assertEquals("connected, not accepted", true, s.awaitingAccept)
+        s.apply(Native.ACCEPTED, null, null, 0, 0)
+        assertEquals("accepted: it moves", false, s.awaitingAccept)
+        assertEquals(Phase.Running, s.phase)
+    }
+
+    @Test
+    fun aReceiverNeverWaitsForTheOtherDeviceToAccept() {
+        val s = Session(sending = false)
+        s.apply(Native.CONNECTED, null, null, 0, 0)
+        assertEquals(false, s.awaitingAccept)
+    }
+
+    @Test
     fun theRouteIsWifiOnlyForALocalPeer() {
         val s = Session(sending = false)
         assertNull(s.route)

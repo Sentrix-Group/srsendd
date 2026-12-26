@@ -383,6 +383,7 @@ private fun AppRoot(incoming: String) {
                 lines = logLines(session),
                 onBack = { asking = true },
                 onCancel = { asking = true },
+                waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
             )
             View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
@@ -440,7 +441,7 @@ private fun AppRoot(incoming: String) {
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
-                    onOpen = { openPublished(context, session.published) },
+                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                 )
@@ -764,15 +765,15 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
     }
 }
 
-/** One file opens in the app that handles it; several open the Download list. */
+/** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
 private fun openPublished(context: Context, uris: List<Uri>) {
-    val intent = if (uris.size == 1) {
-        Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    } else {
-        Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+    if (uris.size != 1) {
+        openFolder(context, "")
+        return
     }
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
