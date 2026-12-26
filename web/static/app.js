@@ -3,7 +3,7 @@
 // The ticket is read from the URL fragment and removed from the address bar at
 // once. It is never sent anywhere except to the engine, which dials the sender
 // through a relay. Nothing is stored before the person presses Accept.
-import { SEGMENTS, T, base, el, findTicket, focusFirst, loadEngine, row, screen, show, size } from "./ui.js";
+import { SEGMENTS, T, base, el, findTicket, focusFirst, loadEngine, mark, row, screen, show, size } from "./ui.js";
 import { sendScreen } from "./send.js";
 
 // ---------------------------------------------------------------- the form
@@ -505,10 +505,7 @@ function finished(items, saved, sink) {
 // The tabs. A tab is only switched when nothing is in progress.
 function select(tab, force = false) {
   if (!force && !screen.querySelector("[data-idle]")) return;
-  for (const button of document.querySelectorAll("[data-tab]")) {
-    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  }
+  mark(tab);
   if (tab === "send") sendScreen();
   else form();
 }
@@ -542,6 +539,8 @@ try {
   decoded = decodeURIComponent(fragment);
 } catch {}
 const fromLink = fragment ? findTicket(decoded) : null;
+// A link is for receiving, whichever of the two pages it opened.
+if (fromLink || fragment || document.body.dataset.route === "r") mark("receive");
 if (fromLink) connect(fromLink);
 else if (fragment || document.body.dataset.route === "r") form(fragment ? T("bad_ticket") : null);
 else select("send", true);

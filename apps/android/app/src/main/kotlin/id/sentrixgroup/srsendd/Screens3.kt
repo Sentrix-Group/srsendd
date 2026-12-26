@@ -125,7 +125,7 @@ fun SettingsScreen(
     onTab: (Tab) -> Unit,
     onWebsite: () -> Unit = {},
     onSource: () -> Unit = {},
-    onProblem: () -> Unit = {},
+    onFeedback: () -> Unit = {},
     onMadeBy: () -> Unit = {},
     updates: UpdatesRow? = null,
 ) {
@@ -176,7 +176,7 @@ fun SettingsScreen(
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         SettingRow(stringResource(R.string.set_website), Modifier.testTag("set-website"), onClick = onWebsite)
         SettingRow(stringResource(R.string.set_source), Modifier.testTag("set-source"), onClick = onSource)
-        SettingRow(stringResource(R.string.set_problem), Modifier.testTag("set-problem"), onClick = onProblem)
+        SettingRow(stringResource(R.string.set_feedback), Modifier.testTag("set-feedback"), hint = stringResource(R.string.set_feedback_hint), onClick = onFeedback)
         SettingRow(stringResource(R.string.set_privacy), Modifier.testTag("set-privacy"), onClick = onPrivacy)
         SettingRow(stringResource(R.string.set_licenses), Modifier.testTag("set-licenses"), onClick = onLicenses)
         // With an updater a tap on the row checks for a new version; the store build shows plain text.
@@ -236,6 +236,36 @@ fun CameraDialog(onPhoto: () -> Unit, onVideo: () -> Unit, onDismiss: () -> Unit
             T(stringResource(R.string.camera), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
             PrimaryButton(stringResource(R.string.camera_photo), onPhoto, Modifier.padding(bottom = 10.dp).testTag("shot-photo"))
             OutlineButton(stringResource(R.string.camera_video), onVideo, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("shot-video"))
+        }
+    }
+}
+
+/** Asked after "Send feedback": by email, or on GitHub? */
+@Composable
+fun FeedbackDialog(onEmail: () -> Unit, onGithub: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp).testTag("feedback-dialog"),
+        ) {
+            T(stringResource(R.string.set_feedback), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            PrimaryButton(stringResource(R.string.feedback_email), onEmail, Modifier.padding(bottom = 10.dp).testTag("feedback-email"))
+            OutlineButton(stringResource(R.string.feedback_github), onGithub, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("feedback-github"))
+        }
+    }
+}
+
+/** The phone has no mail app: the address, to copy and use elsewhere. */
+@Composable
+fun NoMailDialog(address: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp).testTag("no-mail-dialog"),
+        ) {
+            T(stringResource(R.string.feedback_no_mail), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.feedback_write_to), Modifier.padding(top = 8.dp), color = Colors.Body)
+            T(address, Modifier.padding(top = 4.dp, bottom = 22.dp).testTag("feedback-address"), size = 16.sp, weight = FontWeight.Medium)
+            PrimaryButton(stringResource(R.string.feedback_copy), onCopy, Modifier.padding(bottom = 10.dp).testTag("feedback-copy"))
+            OutlineButton(stringResource(R.string.close), onDismiss, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("feedback-close"))
         }
     }
 }

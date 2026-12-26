@@ -92,6 +92,57 @@ class UpdateFailureTest {
     }
 
     @Test
+    fun aFullStorageHasItsOwnReasonAndIsNotTriedAgain() {
+        assertEquals(true, UpdatePolicy.isNoSpace(IOException("write failed: ENOSPC (No space left on device)")))
+        assertEquals(true, UpdatePolicy.isNoSpace(IOException("wrapped", IOException("No space left on device"))))
+        assertEquals(false, UpdatePolicy.isNoSpace(IOException("unexpected end of stream")))
+        assertEquals(false, UpdatePolicy.isNoSpace(IOException()))
+        val full = Failed(UpdateFailure.NoSpace, "the storage is full")
+        assertEquals(UpdateFailure.NoSpace, UpdatePolicy.failureOf(full))
+        val (thrown, calls, waits) = attempt { throw full }
+        assertSame(full, thrown)
+        assertEquals(1, calls)
+        assertEquals(emptyList<Long>(), waits)
+    }
+
+    @Test
+    fun aDownloadWithNothingKeptTakesTheWholeFile() {
+        assertEquals(UpdatePolicy.Resume.Append, UpdatePolicy.resumeOf(0, 200, null))
+        assertEquals(UpdatePolicy.Resume.Fail, UpdatePolicy.resumeOf(0, 206, "bytes 0-9/10"))
+        for (code in listOf(403, 404, 416, 500)) assertEquals("$code", UpdatePolicy.Resume.Fail, UpdatePolicy.resumeOf(0, code, null))
+    }
+
+    @Test
+    fun aDownloadThatWasCutShortContinuesWhereItWas() {
+        assertEquals(UpdatePolicy.Resume.Append, UpdatePolicy.resumeOf(1000, 206, "bytes 1000-4999/5000"))
+        assertEquals(UpdatePolicy.Resume.Append, UpdatePolicy.resumeOf(1000, 206, " bytes 1000-4999/* "))
+    }
+
+    @Test
+    fun anAnswerThatIsNotTheRestIsNeverWrittenAfterWhatWasKept() {
+        // The whole file again: start over with this answer.
+        assertEquals(UpdatePolicy.Resume.Restart, UpdatePolicy.resumeOf(1000, 200, null))
+        // Another part of the file, no word about which part, or more kept than the file has: from zero, with a new request.
+        assertEquals(UpdatePolicy.Resume.Again, UpdatePolicy.resumeOf(1000, 206, "bytes 0-4999/5000"))
+        assertEquals(UpdatePolicy.Resume.Again, UpdatePolicy.resumeOf(1000, 206, "bytes 10000-10999/20000"))
+        assertEquals(UpdatePolicy.Resume.Again, UpdatePolicy.resumeOf(1000, 206, null))
+        assertEquals(UpdatePolicy.Resume.Again, UpdatePolicy.resumeOf(1000, 416, "bytes */500"))
+        for (code in listOf(403, 404, 500)) assertEquals("$code", UpdatePolicy.Resume.Fail, UpdatePolicy.resumeOf(1000, code, null))
+    }
+
+    @Test
+    fun aCheckIsOverdueAfterADayAndAHalf() {
+        val hour = 60L * 60 * 1000
+        val now = 1_000 * hour
+        assertEquals(true, UpdatePolicy.overdue(0, now))
+        assertEquals(false, UpdatePolicy.overdue(now - 1 * hour, now))
+        assertEquals(false, UpdatePolicy.overdue(now - 35 * hour, now))
+        assertEquals(true, UpdatePolicy.overdue(now - 36 * hour, now))
+        // The clock went back: the time of the last check says nothing.
+        assertEquals(true, UpdatePolicy.overdue(now + hour, now))
+    }
+
+    @Test
     fun retryingGivesBackWhatTheBlockGives() {
         assertEquals("ok", UpdatePolicy.retrying(sleep = { fail("no wait when it works") }) { "ok" })
     }

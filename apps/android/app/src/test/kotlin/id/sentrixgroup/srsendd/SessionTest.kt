@@ -27,6 +27,20 @@ class SessionTest {
     }
 
     @Test
+    fun onlyAPathThatLeavesTheNetworkIsFarApart() {
+        val s = Session(sending = false)
+        assertEquals("nothing known yet", false, s.farApart)
+        s.apply(Native.PATH, null, null, 0, 0)
+        assertEquals("direct, and where the other device is was not told yet", false, s.farApart)
+        s.apply(Native.PEER_NETWORK, null, null, 1, 0)
+        assertEquals("the same network", false, s.farApart)
+        s.apply(Native.PEER_NETWORK, null, null, 0, 0)
+        assertEquals("direct over the internet", true, s.farApart)
+        s.apply(Native.PATH, null, null, 1, 0)
+        assertEquals("through a relay", true, s.farApart)
+    }
+
+    @Test
     fun theRouteIsWifiOnlyForALocalPeer() {
         val s = Session(sending = false)
         assertNull(s.route)
@@ -85,6 +99,21 @@ class SessionTest {
         assertEquals(2, s.reconnecting)
         s.apply(Native.PROGRESS, null, null, 6, 10)
         assertEquals(0, s.reconnecting)
+    }
+
+    @Test
+    fun aSenderCountsOtherDevicesAndWaitsAgainWhenFreed() {
+        val s = Session(sending = true)
+        s.apply(Native.ACCEPTED, null, null, 0, 0)
+        s.apply(Native.PROGRESS, null, null, 5, 10)
+        s.apply(Native.OTHER_DEVICE_TRIED, null, null, 0, 0)
+        s.apply(Native.OTHER_DEVICE_TRIED, null, null, 0, 0)
+        assertEquals(2, s.otherTried)
+        s.apply(Native.RELEASED, null, null, 0, 0)
+        assertEquals(0, s.otherTried)
+        assertEquals(Phase.Waiting, s.phase)
+        assertEquals(false, s.accepted)
+        assertEquals(0L, s.done)
     }
 
     @Test

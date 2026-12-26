@@ -11,6 +11,12 @@ class ProblemTest {
     }
 
     @Test
+    fun aBusySenderAndATransferGivenAwayHaveTheirOwnScreens() {
+        assertEquals(Problem.Busy, problemFor(Native.BUSY, false, "busy"))
+        assertEquals(Problem.Released, problemFor(Native.RELEASED_FAILURE, false, "released"))
+    }
+
+    @Test
     fun stoppingOneselfShowsNoProblem() {
         assertNull(problemFor(Native.STOPPED, true, null))
     }

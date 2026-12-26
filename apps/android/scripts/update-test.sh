@@ -12,6 +12,7 @@
 # it refuses the normal APK and a nightly release that is not a pre-release,
 # and updates from NA to NB. Before that, the reasons a check or a download
 # can fail for: the log names each and the Version row in Settings says it.
+# The download of B is cut short once and has to continue where it was.
 # What the app says after the system installer answered is an ordinary device
 # test, InstallAnswerTest, run by install-answer-test.sh.
 set -euo pipefail
@@ -245,15 +246,22 @@ refused "an older build" 0.1.2 "$A" 'Not\|Wrong'
 # The nightly build is another application, with another key: not for the normal app.
 refused "the nightly build" 0.1.1 "$NB" OtherPackage
 
-# The real update: same package, same key, newer.
+# The real update: same package, same key, newer. Its download is cut short
+# once, after 300000 bytes: the next try asks for the rest only, and the whole
+# file still has to match its hash to be installed.
 publish 0.1.1 "$B"
+[ "$(stat -c %s "$B")" -gt 600000 ] || fail "the APK is too small to cut its download"
+mode cut 1 300000
 check
 for _ in $(seq 90); do
   [ "$(code_of)" != "$start" ] && break
   sleep 2
 done
+mode ""
 now=$(code_of)
 [ "$now" != "$start" ] || fail "the update was not installed"
+logged "the download continues at 300000 bytes" || fail "the download that was cut short did not continue where it was"
+echo "ok   a download that was cut short continued at 300000 bytes"
 want=$(( start + 100 ))
 [ "$now" = "$want" ] || fail "versionCode is $now, wanted $want"
 echo "ok   updated from $start to $now with no one touching the screen"

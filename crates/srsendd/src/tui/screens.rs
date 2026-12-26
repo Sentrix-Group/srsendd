@@ -673,6 +673,18 @@ fn route(app: &App) -> &'static str {
     }
 }
 
+/// The two devices are not on one network: through a relay, or direct over
+/// the internet. Never on the same network, and not while the path is unknown.
+fn far_apart(app: &App) -> bool {
+    app.via_relay || (app.direct && app.peer_far)
+}
+
+/// What to tell two people who may sit next to each other (issue #112).
+const NEARBY: &str = "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster.";
+/// A narrow screen has one row for the route and this, 36 cells wide.
+const NEARBY_RELAY: &str = "Relay. Close by? Use the same Wi-Fi.";
+const NEARBY_DIRECT: &str = "Close by? Use the same Wi-Fi.";
+
 fn moving(app: &App, s: &mut Surface, n: bool) {
     let keys: &[(&str, &str)] = if app.ask_stop {
         &[("Y", "yes, stop"), ("N", "no, go on")]
@@ -830,8 +842,14 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
             line.push_str(&format!("  ·  {}", route(app)));
         }
         s.put(8, y + 3, &line, MU, false, None);
+        let far = far_apart(app);
         if n {
-            s.put(3, y + 4, route(app), MU, false, None);
+            let words = match (far, via) {
+                (false, _) => route(app),
+                (true, true) => NEARBY_RELAY,
+                (true, false) => NEARBY_DIRECT,
+            };
+            s.put(3, y + 4, words, MU, false, None);
         } else if via {
             s.put(
                 8,
@@ -844,6 +862,19 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
         }
         if let Some(w) = &app.warn {
             s.put(3, y + 5, &shorten(w, (s.w - 4) as usize), OR, false, None);
+        }
+        // Wide: the row below the numbers, or below the relay's line. A warning
+        // in that row comes first.
+        let row = if via { y + 5 } else { y + 4 };
+        if far && !n && !(app.warn.is_some() && row == y + 5) {
+            s.put(
+                8,
+                row,
+                &shorten(NEARBY, (s.w - 9) as usize),
+                MU,
+                false,
+                None,
+            );
         }
     }
 }
