@@ -94,6 +94,23 @@ receiver tells the sender.
 - After a lost connection the next one starts from the receiver's resume state:
   the sender's number begins at the bytes the resume already holds.
 
+## Device names
+
+Each side may say what it calls itself, so that a person sees "From Google
+Pixel 8" before they accept.
+
+- The name is in `Hello`, `ext` key `3`, as UTF-8. Builds from before it send
+  none and ignore the key.
+- It is a claim and nothing more: anybody can send any name. It is never used
+  to decide anything.
+- At most 32 characters. Both the side that sends it and the side that reads
+  it turn white space into single spaces, drop control and direction
+  characters and cut what is longer. A value that is not UTF-8, or longer than
+  512 bytes, is no name.
+- The default is the kind of device and never something of the owner: the
+  maker and model on Android, the browser and system in the web app, and
+  "Windows computer", "Linux computer" or "Mac" for the program.
+
 ## One transfer, one receiver
 
 A receiver has a new network identity every time it starts, so a sender cannot
@@ -141,7 +158,7 @@ A `u32` little-endian length followed by at most 64 KiB of payload, encoded with
 
 | Tag | Message | From | Meaning |
 |---|---|---|---|
-| 0 | `Hello { version }` | both | Opens the session. Version 1. `ext` key 1 announces progress messages, key 2 (receiver) holds the claim token. |
+| 0 | `Hello { version }` | both | Opens the session. Version 1. `ext` key 1 announces progress messages, key 2 (receiver) holds the claim token, key 3 holds the name the device gives itself. |
 | 1 | `Offer { count, total_bytes }` | sender | Announces an offer. |
 | 2 | `Items { items }` | sender | The next items, repeated until `count` is reached. |
 | 3 | `Resume { have }` | receiver | What is already stored. Zero or more, before `Accept`. |
@@ -201,6 +218,7 @@ steps. It refuses an offer that differs from the one the user accepted.
 | Total file size per offer | 1 TiB |
 | Path | 1024 bytes, 32 components of at most 255 bytes |
 | Text | 32 KiB |
+| Device name | 32 characters |
 
 ## Ending a connection
 

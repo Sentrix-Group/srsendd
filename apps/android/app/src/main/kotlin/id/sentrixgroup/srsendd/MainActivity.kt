@@ -155,6 +155,7 @@ private fun AppRoot(incoming: String) {
     // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
     var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
+    var nameDialog by rememberSaveable { mutableStateOf(false) }
     // "Send feedback": the two choices, and the address when the phone has no mail app.
     var feedbackDialog by rememberSaveable { mutableStateOf(false) }
     var noMailDialog by rememberSaveable { mutableStateOf(false) }
@@ -404,6 +405,7 @@ private fun AppRoot(incoming: String) {
                 folder = Storage.SHOWN_FOLDER,
                 onDecline = { Transfers.answer(context, false) },
                 onAccept = { Transfers.answer(context, true) },
+                from = session.peer,
             )
             View.Moving -> MovingScreen(
                 title = stringResource(if (session.sending) R.string.sending else R.string.receiving),
@@ -413,7 +415,11 @@ private fun AppRoot(incoming: String) {
                 lines = logLines(session),
                 onBack = { asking = true },
                 onCancel = { asking = true },
-                waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
+                waiting = when {
+                    !session.awaitingAccept -> null
+                    session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
+                    else -> stringResource(R.string.waiting_accept)
+                },
                 hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
                 onFree = if (session.sending) ({ freeing = true }) else null,
             )
@@ -554,6 +560,19 @@ private fun AppRoot(incoming: String) {
         if (licenceOpen != null) licenceOpen = null else licenceQuery = ""
         if (page == Page.Home && Transfers.picks.isNotEmpty()) Transfers.clearPicks()
     }
+    if (nameDialog) {
+        DeviceNameDialog(
+            current = Prefs.deviceName,
+            default = DeviceName.default(),
+            onSave = { typed ->
+                nameDialog = false
+                Prefs.chooseDeviceName(typed)
+                // For the transfers that start from now on.
+                Native.deviceName(Prefs.shownDeviceName())
+            },
+            onDismiss = { nameDialog = false },
+        )
+    }
     if (languageDialog) {
         LanguageDialog(
             current = Prefs.language,
@@ -635,6 +654,8 @@ private fun AppRoot(incoming: String) {
                 ),
                 location = Storage.SHOWN_FOLDER,
                 keepHistory = keep,
+                deviceName = Format.safe(Prefs.shownDeviceName()),
+                onDeviceName = { nameDialog = true },
                 onLanguage = { languageDialog = true },
                 onNotifications = { openNotificationSettings(context) },
                 onLocation = { openFolder(context, "") },

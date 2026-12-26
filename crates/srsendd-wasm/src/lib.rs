@@ -204,6 +204,8 @@ pub struct Receiver {
     negotiated: String,
     /// Both sides announced progress messages.
     reports: bool,
+    /// What the sender calls itself, if it said so.
+    peer: Option<String>,
 }
 
 #[wasm_bindgen]
@@ -215,7 +217,10 @@ impl Receiver {
     ///
     /// When the ticket is not one, the sender does not answer, or it does not
     /// speak this version of the protocol.
-    pub async fn connect(ticket: String) -> Result<Receiver, JsError> {
+    ///
+    /// `name` is what this browser calls itself to the sender, like "Firefox
+    /// on Linux"; without one no name is sent.
+    pub async fn connect(ticket: String, name: Option<String>) -> Result<Receiver, JsError> {
         let addr = relay_only(&ticket)?;
         let expected = addr.id;
         tls::watch();
@@ -237,18 +242,25 @@ impl Receiver {
             .open_bi()
             .await
             .map_err(|e| fail(format!("connection lost: {e}")))?;
+        // A sender that does not know a key ignores it.
+        let mut ext = Ext::from([(msg::hello::PROGRESS, vec![1])]);
+        if let Some(name) = name.as_deref().and_then(srsendd_proto::name::device) {
+            ext.insert(msg::hello::NAME, name.into_bytes());
+        }
         write(
             &mut tx,
             &Control::Hello {
                 version: VERSION,
-                ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
+                ext,
             },
         )
         .await?;
-        let reports = match read(&mut rx).await?.0 {
-            Control::Hello { version, ext } if version == VERSION => {
-                ext.contains_key(&msg::hello::PROGRESS)
-            }
+        let (reports, peer) = match read(&mut rx).await?.0 {
+            Control::Hello { version, ext } if version == VERSION => (
+                ext.contains_key(&msg::hello::PROGRESS),
+                ext.get(&msg::hello::NAME)
+                    .and_then(|n| srsendd_proto::name::device_from(n)),
+            ),
             Control::Hello { version, .. } => {
                 return Err(fail(format!(
                     "the sender runs another srsendd (protocol {version}, this page {VERSION})"
@@ -266,7 +278,14 @@ impl Receiver {
             offer,
             negotiated,
             reports,
+            peer,
         })
+    }
+
+    /// What the sender calls itself, cleaned and at most 32 characters, or
+    /// nothing when it sent no name. Anybody can claim any name.
+    pub fn peer(&self) -> Option<String> {
+        self.peer.clone()
     }
 
     /// What the two ends agreed for encryption, in words: the key exchange

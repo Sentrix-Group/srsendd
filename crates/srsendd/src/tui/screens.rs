@@ -578,6 +578,18 @@ fn offer(app: &App, s: &mut Surface, n: bool) {
     let r = if n { s.w - 3 } else { 56 };
     let t = if n { 4 } else { 5 };
     s.put(3, t, "Accept these files?", TX, true, None);
+    // What the sender calls itself. Anybody can claim any name.
+    if let Some(peer) = &app.peer {
+        // The narrow screen has no room for the word before the longest name.
+        let room = (r - 3).max(8) as usize;
+        let from = format!("From {peer}");
+        let line = if from.chars().count() <= room {
+            from
+        } else {
+            shorten(peer, room)
+        };
+        s.put(3, t + 1, &line, MU, false, None);
+    }
     let sum = &app.summary;
     let mut rows: Vec<(String, String)> = Vec::new();
     if sum.text {
@@ -755,14 +767,13 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
             false,
             None,
         );
-        s.put(
-            if back { 3 } else { r0 - 12 },
-            13,
-            "Other device",
-            MU,
-            false,
-            None,
-        );
+        // The name the other device gave itself, once it said one.
+        let other = shorten(app.peer.as_deref().unwrap_or("Other device"), 20);
+        if back {
+            s.put(3, 13, &other, MU, false, None);
+        } else {
+            s.right(r0, 13, &other, MU, false);
+        }
     }
     let y = if n { 13 } else { 15 };
     let bw = s.w - 6;
@@ -1036,6 +1047,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
     };
     let items = [
         ("Save files to", dir),
+        ("Device name", app.settings.device_name()),
         (
             "Connection",
             if app.settings.same_network {
@@ -1057,7 +1069,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             s.put(3, y, "▸", GO, false, None);
         }
         s.put(5, y, a, if on { GO } else { TX }, true, None);
-        if i == 0 && app.editing_dir {
+        if (i == 0 && app.editing_dir) || (i == 1 && app.editing_name) {
             continue;
         }
         let b = shorten(b, (s.w - 5 - 5 - a.len() as i32 - 2).max(6) as usize);
@@ -1078,9 +1090,23 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
         if let Some(note) = &app.notice {
             s.put(5, q + 1, note, RD, false, None);
         }
+    } else if app.editing_name {
+        field(s, app, y0 + st + 1);
+        s.put(
+            5,
+            q,
+            &shorten(
+                "Type a name, then press Enter. Empty: the default.",
+                (s.w - 5) as usize,
+            ),
+            MU,
+            false,
+            None,
+        );
     } else {
         let hint = [
             "Where received files go.",
+            "What the other device sees. Not your own name.",
             "Automatic, or same network only.",
             "Turn off for a plain screen.",
         ][app.ssel];

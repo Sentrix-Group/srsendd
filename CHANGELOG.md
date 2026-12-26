@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Both sides see a name for the other device, before a receiver accepts and while a sender waits: "From Google Pixel 8". The default says the kind of device and nothing about the owner: maker and model on Android, browser and system in the web app ("Chrome on Windows"), and "Windows computer", "Linux computer" or "Mac" for the program. It can be changed in Settings on Android and in the full screen, and with `--name`. Names are claims, at most 32 characters, cleaned on both sides; 0.1.0 sends none and still works both ways (#110).
 - Android: a receiver is told when the sender is already sending to another device ("The sender is busy") or gave the transfer to another device ("Taken by another device"), with what to do. A sender sees that another device tried and was turned away, and has a button "Let another device receive" that frees the transfer. While a transfer runs it asks first, because the transfer stops (#130).
 - Android and the full screen: while a transfer goes through a relay or straight over the internet, one line says "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster." It never shows on the same network. A narrow terminal says it in fewer words (#112).
 - A short README in Chinese, Japanese, Spanish, Portuguese and Indonesian in `docs/readme`, and a line with the languages at the top of `README.md` (#166).

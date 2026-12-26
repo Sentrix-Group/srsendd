@@ -110,7 +110,8 @@ srsendd send --text "hello"          # or: echo hello | srsendd send
 ```
 
 `recv --yes` skips the question. `--json` prints one event per line. `--relay
-<url>` uses only that relay, `--relay off` none. An interrupted transfer resumes
+<url>` uses only that relay, `--relay off` none. The other side sees a name for
+your device, "Linux computer" for example; `--name "Desk"` sets another. An interrupted transfer resumes
 when the same `recv` command runs again, also after the sender was restarted
 and gave a new ticket. Ctrl+C on the receiver keeps what it has, and the sender
 waits 5 minutes for it to come back. Ctrl+C on the sender cancels.

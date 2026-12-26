@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.activity.compose.setContent
@@ -67,7 +68,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
+        val dialog = name in setOf("device-name-dialog", "moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -231,10 +232,10 @@ class ScreensTest {
             MovingScreen(localized.getString(R.string.sending), 62, speed, left, lines, {}, {}, onFree = {})
             FreeDialog({ kept++ }, { freed++ })
         }
-        shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}) }
-        shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, false, {}, {}, {}, {}, {}, {}, {}) }
+        shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}) }
+        shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, false, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}) }
         shot("language") {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {})
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
             LanguageDialog("", {}, {})
         }
         shot("history") { HistoryScreen(sampleHistory, {}, {}, {}, {}) }
@@ -244,7 +245,7 @@ class ScreensTest {
             ClearHistoryDialog({}, {})
         }
         shot("history-off") {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, false, {}, {}, {}, {}, {}, {}, {})
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, false, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
             HistoryOffDialog({}, {})
         }
         val packages = readLicenceIndex(context.assets.open("licenses/index.json").bufferedReader().use { it.readText() })
@@ -288,13 +289,13 @@ class ScreensTest {
             compose.onNodeWithTag("set-check").performClick()
             assertEquals(1, checks)
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
         }
         shot("settings-updates-allow", then = {
             compose.onNodeWithTag("updates-allow").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
         }
         // An update that did not work says why: the longest of the reasons.
         shot("settings-update-failed", then = {
@@ -302,7 +303,7 @@ class ScreensTest {
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
                 .assertTextEquals(localized.getString(updateFailureText(UpdateFailure.TooMany)))
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, updateFailureText(UpdateFailure.TooMany)))
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, updateFailureText(UpdateFailure.TooMany)))
         }
         // The store build has no updater: no group for it, and the version on About is plain text.
         shot("settings-store", then = {
@@ -311,7 +312,7 @@ class ScreensTest {
             }
             compose.onNodeWithTag("set-about").performScrollTo().assertIsDisplayed()
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {})
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
         }
         shot("about", then = {
             compose.onNodeWithTag("set-version").assertHasNoClickAction()
@@ -357,6 +358,33 @@ class ScreensTest {
         }) {
             HomeScreen({}, {}, {}, {}, {})
             NoMailDialog(Feedback.ADDRESS, {}, {})
+        }
+        // The names the devices give themselves: on the offer with the note about people you know, on the
+        // sender's wait, in Settings and in the history. The longest name there can be must fit.
+        val longest = "W".repeat(DeviceName.MAX)
+        shot("offer-from", then = {
+            compose.onNodeWithTag("offer-from", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.offer_from, "Chrome on Windows"))
+            compose.onNodeWithText(localized.getString(R.string.offer_note, Storage.SHOWN_FOLDER), useUnmergedTree = true).assertExists()
+        }) { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}, from = "Chrome on Windows") }
+        shot("offer-from-longest") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}, from = longest) }
+        shot("waiting-accept-named") {
+            MovingScreen(localized.getString(R.string.sending), 0, null, null, lines, {}, {}, waiting = localized.getString(R.string.waiting_accept_named, "Linux computer"))
+        }
+        shot("device-name-dialog") {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
+            DeviceNameDialog("", "Google Pixel 8", {}, {})
+        }
+        shot("settings-longest-name") {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, longest, {}, {}, {}, {}, {}, {}, {}, {})
+        }
+        shot("history-names") {
+            HistoryScreen(
+                listOf(
+                    HistoryEntry(2, true, listOf("IMG_2041.jpg"), 1, 4_200_000, 1_766_400_000_000L, Outcome.Done, false, emptyList(), "Chrome on Windows"),
+                    HistoryEntry(1, false, listOf("report.pdf"), 1, 2_400_000, 1_766_400_000_000L - 3_600_000, Outcome.Done, false, listOf("report.pdf"), longest),
+                ),
+                {}, {}, {}, {},
+            )
         }
     }
 

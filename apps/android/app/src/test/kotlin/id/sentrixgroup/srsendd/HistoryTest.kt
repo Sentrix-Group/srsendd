@@ -49,6 +49,39 @@ class HistoryTest {
     }
 
     @Test
+    fun theNameOfTheOtherDeviceComesBackAfterARestart() {
+        History.add(HistoryEntry(now++, false, listOf("a.jpg"), 1, 10, now, Outcome.Done, false, listOf("a.jpg"), "Google Pixel 8"))
+        History.add(entry("no-name.jpg"))
+        History.use(file)
+        assertEquals(listOf(null, "Google Pixel 8"), History.entries.map { it.peer })
+    }
+
+    /** A history written before names were kept is still read, and is not lost at the update. */
+    @Test
+    fun aHistoryFromBeforeNamesIsStillRead() {
+        java.io.DataOutputStream(file.outputStream()).use { out ->
+            out.writeInt(1)
+            out.writeInt(1)
+            out.writeLong(7)
+            out.writeBoolean(true)
+            out.writeInt(2)
+            out.writeLong(300)
+            out.writeLong(1_000)
+            out.writeInt(Outcome.Done.ordinal)
+            out.writeBoolean(false)
+            out.writeInt(1)
+            out.writeUTF("old.jpg")
+            out.writeInt(0)
+        }
+        History.use(file)
+        val e = History.entries.single()
+        assertEquals("old.jpg", e.names.single())
+        assertEquals(2, e.files)
+        assertEquals(300L, e.bytes)
+        assertEquals(null, e.peer)
+    }
+
+    @Test
     fun onlyTheLastHundredAreKept() {
         repeat(130) { History.add(entry("f$it")) }
         assertEquals(100, History.entries.size)

@@ -19,6 +19,10 @@ PT Sentrix Teknologi Digital ("we") is the controller for srsendd, its relays an
 
 The receiver gets the names, sizes and modification times of what you offer, and
 the content once they accept. Both sides can learn each other's IP addresses.
+From 0.1.1 each side also sees the name the other device gives itself. By
+default that is the kind of device, such as the maker and model of a phone,
+"Chrome on Windows" or "Linux computer", never your own name or the name you
+gave the device. You can set another name; 0.1.0 sends none.
 
 A ticket holds a random ID made for that run, the relay addresses and your IP
 addresses, including your public and local network addresses. Anyone who has the

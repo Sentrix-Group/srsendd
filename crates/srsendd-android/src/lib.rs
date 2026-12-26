@@ -301,6 +301,24 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_release(
     guard((), || Engine::global().release(handle));
 }
 
+/// What this device calls itself in the transfers that start from now on; null
+/// for no name. The other side sees it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_deviceName(
+    mut env: JNIEnv,
+    _class: JClass,
+    name: JString,
+) {
+    guard((), || {
+        let name = if name.as_raw().is_null() {
+            None
+        } else {
+            string(&mut env, &name)
+        };
+        Engine::global().set_name(name);
+    });
+}
+
 /// The system reported a new network (`ConnectivityManager`).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_networkChanged(
