@@ -3780,6 +3780,7 @@ name = "site-gen"
 version = "0.1.0"
 dependencies = [
  "png",
+ "qrcode",
  "serde",
  "serde_json",
  "toml",

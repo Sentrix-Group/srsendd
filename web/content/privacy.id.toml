@@ -79,6 +79,15 @@ items = [
 ]
 
 [[sections]]
+title = "Formulir pesan"
+text = [
+  "Situs ini punya formulir untuk menulis ke kami. Kami menerima topik yang Anda pilih, isi pesan, dan alamat email jika Anda mengisinya. Alamat itu hanya dipakai untuk membalas Anda. Tidak ada yang terkirim sebelum Anda menekan tombolnya.",
+  "Formulir dikirim lewat Cloudflare ke akun Gmail kami. Cloudflare melihat alamat IP Anda. Kami memakainya hanya untuk membatasi jumlah pesan dari satu alamat, dan tidak memasukkannya ke email. Pesan disimpan seperti email lain (lihat Email).",
+]
+items = [
+]
+
+[[sections]]
 title = "Email"
 text = [
   "Jika Anda menulis ke hello@sentrixgroup.id, kami menerima alamat dan isi pesan Anda. Mulai 0.1.1, \"Kirim masukan\" di aplikasi Android membuka aplikasi email Anda sendiri dengan email ke alamat itu. Teksnya diawali versi aplikasi, versi Android, dan model HP, yang Anda lihat dan bisa Anda hapus sebelum mengirim. Email itu Anda yang mengirim, bukan srsendd. Cloudflare Email Routing meneruskan email itu ke akun Gmail. Kami menyimpannya selama diperlukan untuk membalas dan menindaklanjuti, lalu menghapusnya saat sudah tidak diperlukan atau saat Anda minta.",
@@ -89,7 +98,7 @@ items = [
 [[sections]]
 title = "Dasar pemrosesan"
 text = [
-  "Kami menjalankan relay dan menyimpan log keamanan berdasarkan kepentingan kami yang sah.",
+  "Kami menjalankan relay dan menyimpan log keamanan berdasarkan kepentingan kami yang sah. Isi formulir pesan kami proses berdasarkan persetujuan Anda.",
 ]
 items = [
 ]

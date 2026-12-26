@@ -1,6 +1,5 @@
 //! The page template, shared by every language.
 
-use crate::art::{self, Icon};
 use crate::content::{Content, Footer, Licenses, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
@@ -10,12 +9,17 @@ const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
 /// Where questions go. Shown as text and as a `mailto:` link.
 pub const EMAIL: &str = "hello@sentrixgroup.id";
 
-/// The screens of the Android app, in the order of the content files, 720 by 1465.
-pub const SCREENS: [&str; 4] = ["home", "incoming", "receiving", "done"];
-const SCREEN_SIZE: (u32, u32) = (720, 1465);
+/// Where the contact form posts to. Named in the policy of the home page.
+pub const CONTACT: &str = "https://contact.srsendd.com";
 
-/// Segments of the progress bar in the hero card.
-const SEGMENTS: usize = 24;
+/// The screens of the Android app, in the order of the content files. They
+/// are files in `assets/web/screens`.
+pub const SCREENS: [&str; 4] = [
+    "android-home",
+    "android-incoming",
+    "android-receiving",
+    "android-done",
+];
 
 /// Where the site is published. Canonical links, language alternates, the
 /// sitemap and social previews need full URLs; the pages themselves link
@@ -94,34 +98,16 @@ fn esc(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// A line icon on a 24 by 24 grid.
-fn line_icon(size: u8, path: &str) -> String {
-    format!(
-        r#"<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>"#
-    )
-}
-
-/// The chip on whatever is not built yet.
-fn soon(c: &Content, on: Option<bool>) -> String {
-    if on == Some(true) {
-        format!(r#" <span class="soon">{}</span>"#, esc(&c.hero.soon))
-    } else {
-        String::new()
-    }
-}
-
-const BAND: &str = r#"<div class="band" aria-hidden="true"></div>"#;
-
-fn heading(title: &str, lead: &str) -> String {
-    format!(
-        "<h2>{}</h2>\n<p class=\"section-lead mute\">{}</p>\n",
-        esc(title),
-        esc(lead)
-    )
+/// Which page a head belongs to. Only the home page has the contact form and
+/// may reach its address.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Home,
+    Text,
 }
 
 /// `root` leads back to the site root, `sub` is the page below a language directory.
-fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> String {
+fn head(lang: Lang, kind: Kind, root: &str, sub: &str, title: &str, description: &str) -> String {
     let alternates: String = Lang::ALL
         .iter()
         .map(|l| {
@@ -136,11 +122,18 @@ fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> St
     let image = format!("{SITE}{SOCIAL_IMAGE}");
     let locale = lang.locale();
     let other_locale = lang.other().locale();
+    let (connect, script) = match kind {
+        Kind::Home => (
+            format!("'self' {CONTACT}"),
+            format!("<script src=\"{root}assets/site.js\" defer></script>\n"),
+        ),
+        Kind::Text => ("'self'".to_string(), String::new()),
+    };
     format!(
         r#"<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src {connect}; base-uri 'none'; form-action 'none'">
 <script src="{root}assets/lang-init.js"></script>
 <title>{title}</title>
 <meta name="description" content="{description}">
@@ -168,40 +161,13 @@ fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> St
 <meta name="twitter:image" content="{image}">
 <meta name="twitter:image:alt" content="{title}">
 <link rel="preload" href="{root}assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="{root}assets/fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{root}assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script src="{root}assets/theme-init.js"></script>
-<link rel="stylesheet" href="{root}assets/tokens.css">
 <link rel="stylesheet" href="{root}assets/site.css">
-<link rel="stylesheet" href="{root}assets/footer.css">
 <script type="module" src="{root}assets/boot.js"></script>
-</head>"#,
+{script}</head>"#,
         title = esc(title),
         description = esc(description),
-    )
-}
-
-/// The language switch "ID | EN", in the same order in both languages. The current
-/// language is plain bold text; the other one is the only `a[data-lang]` of the page
-/// (the scripts find it that way) and carries the full name of its language.
-pub fn lang_switch(lang: Lang, href: &str) -> String {
-    let other = lang.other();
-    let now = format!(
-        "<b class=\"lang-now\" lang=\"{}\" aria-current=\"true\">{}</b>",
-        lang.code(),
-        lang.code().to_uppercase()
-    );
-    let go = format!(
-        "<a class=\"lang-go\" href=\"{href}\" hreflang=\"{c}\" lang=\"{c}\" data-lang=\"{c}\" aria-label=\"{name}\">{label}</a>",
-        c = other.code(),
-        name = other.native(),
-        label = other.code().to_uppercase()
-    );
-    let (first, second) = match lang {
-        Lang::Id => (now, go),
-        Lang::En => (go, now),
-    };
-    format!(
-        "<span class=\"lang-switch\">{first}<span class=\"lang-sep\" aria-hidden=\"true\">|</span>{second}</span>"
     )
 }
 
@@ -249,247 +215,270 @@ pub fn lang_menu(lang: Lang, href: &str) -> String {
     )
 }
 
-fn header(lang: Lang, c: &Content) -> String {
-    let n = &c.nav;
-    let other = lang.other();
-    let star = line_icon(
-        16,
-        r#"<path d="M12 2l3 6.5 7 .8-5.2 4.7 1.5 7L12 17.5 5.7 21l1.5-7L2 9.3l7-.8z"/>"#,
-    );
-    format!(
-        r##"<header class="header wide">
-<a class="brand" href="#top">{logo}<span>srsendd</span></a>
-<button type="button" class="pill pill-line menu-button" popovertarget="menu">{menu_icon}{menu}</button>
-<nav class="nav" id="menu" popover aria-label="{label}">
-<a href="#how">{how}</a>
-<a href="#why">{security}</a>
-<a href="#status">{status}</a>
-<a href="#faq">{faq}</a>
-{switch}
-<a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
-<a class="pill pill-solid" href="#cli">{download}</a>
-</nav>
-</header>
-"##,
-        logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
-        menu_icon = line_icon(16, r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
-        menu = esc(&n.menu),
-        label = esc(&n.label),
-        how = esc(&n.how),
-        security = esc(&n.security),
-        status = esc(&n.status),
-        faq = esc(&n.faq),
-        switch = lang_switch(lang, &format!("{}{}", lang.root(), other.dir())),
-        star_icon = star,
-        star_text = esc(&n.star),
-        download = esc(&n.download),
-    )
-}
-
-fn card(c: &Content) -> String {
-    let k = &c.card;
-    let segments = "<i></i>".repeat(SEGMENTS);
-    let states = |a: &str, b: &str, d: &str| {
-        format!(
-            r#"<span class="on-incoming">{}</span><span class="on-receiving">{}</span><span class="on-received">{}</span>"#,
-            esc(a),
-            esc(b),
-            esc(d)
-        )
+/// A picture from `assets/web` with what the page adds to it: a class that
+/// the style sheet moves it by, and its name in the language of the page. The
+/// name replaces the one in the file (its `<title>` or its `aria-label`).
+fn picture(name: &str, class: &str, label: &str) -> String {
+    let mut out = svg(name);
+    if !class.is_empty() {
+        let at = out
+            .find("class=\"")
+            .unwrap_or_else(|| panic!("assets/web/{name}.svg: no class on the picture"));
+        out.insert_str(at + "class=\"".len(), &format!("{class} "));
+    }
+    let named = |out: &str, open: &str, close: &str| -> Option<(usize, usize)> {
+        let tag = out.find(open)?;
+        let start = tag + out[tag..].find(if open.ends_with('"') { '"' } else { '>' })? + 1;
+        let end = start + out[start..].find(close)?;
+        Some((start, end))
     };
+    let (start, end) = named(&out, "<title", "</title>")
+        .or_else(|| named(&out, "aria-label=\"", "\""))
+        .unwrap_or_else(|| panic!("assets/web/{name}.svg: no name to translate"));
+    out.replace_range(start..end, &esc(label));
+    out
+}
+
+/// Width and height of a PNG in `assets/web`, read from its header.
+pub fn png_size(name: &str) -> (u32, u32) {
+    let path = crate::web_dir().join("../assets/web").join(name);
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("assets/web/{name}: {e}"));
+    assert!(
+        bytes.len() > 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "assets/web/{name} is not a PNG"
+    );
+    let number =
+        |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    (number(16), number(20))
+}
+
+/// A screenshot with its caption.
+fn shot(root: &str, file: &str, s: &crate::content::Screen) -> String {
+    let (width, height) = png_size(&format!("screens/{file}.png"));
     format!(
-        r#"<figure class="hero-card">
-<div class="card" data-card data-state="incoming" data-total-mb="414" role="group" aria-label="{label}">
-{BAND}
-<div class="card-head"><strong class="stack">{titles}</strong><span class="path">{path}</span></div>
-<ul class="files">
-<li><span>{folder}</span><span class="size">{folder_size}</span></li>
-<li><span>{file}</span><span class="size">{file_size}</span></li>
-</ul>
-<div class="compare">{pattern}<span>{compare}{chip}</span></div>
-<div class="card-foot stack">
-<div class="on-incoming ask"><span class="ask-text">{nothing}</span><span class="fake-button">{decline}</span><span class="fake-button fake-solid">{accept}</span></div>
-<div class="progress">
-<div class="bar" aria-hidden="true">{segments}</div>
-<p class="on-receiving count"><span data-mb>0 MB / 414 MB</span><span data-percent>0%</span></p>
-<p class="on-received saved">{saved}</p>
-</div>
-</div>
-</div>
-<figcaption>{preview}</figcaption>
-</figure>
-"#,
-        label = esc(&k.label),
-        titles = states(&k.incoming, &k.receiving, &k.received),
-        path = esc(&k.path),
-        folder = esc(&k.folder),
-        folder_size = esc(&k.folder_size),
-        file = esc(&k.file),
-        file_size = esc(&k.file_size),
-        pattern = art::security_pattern().svg_inline(&format!(
-            r#"class="pattern" role="img" aria-label="{}""#,
-            esc(&k.pattern)
-        )),
-        compare = esc(&k.compare),
-        nothing = esc(&k.nothing),
-        decline = esc(&k.decline),
-        accept = esc(&k.accept),
-        saved = esc(&k.saved),
-        preview = esc(&k.preview),
-        chip = soon(c, Some(true)),
+        "<figure><img src=\"{root}assets/web/screens/{file}.png\" alt=\"{}\" width=\"{width}\" height=\"{height}\" loading=\"lazy\"><figcaption>{}</figcaption></figure>\n",
+        esc(&s.alt),
+        esc(&s.caption)
     )
 }
 
-fn hero(c: &Content) -> String {
+/// A text for a link: everything but letters, digits and `-_.~/` is escaped.
+fn enc(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// The file of the Android app in the release of this version.
+pub fn apk_url() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    format!("{REPO}/releases/download/v{version}/srsendd-{version}-android.apk")
+}
+
+/// The logo and the name, the links of the page if it has any, and the
+/// language menu. The same on the home page, the privacy page and the licences.
+fn header(root: &str, home: &str, links: &str, label: &str, menu: &str) -> String {
+    format!(
+        "<header class=\"w\" id=\"top\">\n<nav aria-label=\"{}\"><a class=\"logo\" href=\"{home}\"><img src=\"{root}assets/web/icons/logo.svg\" width=\"26\" height=\"26\" alt=\"\">srsendd</a>{links}{menu}</nav>\n</header>\n",
+        esc(label)
+    )
+}
+
+fn hero(lang: Lang, c: &Content) -> String {
     let h = &c.hero;
-    let flyers: String = (1..=3)
-        .map(|i| format!(r#"<span class="fly fly-{i}"><i></i><b></b></span>"#))
+    let facts: String = c
+        .facts
+        .iter()
+        .map(|f| {
+            format!(
+                "<div><b>{}</b><span>{}</span></div>\n",
+                esc(&f.value),
+                esc(&f.text)
+            )
+        })
         .collect();
     format!(
-        r##"<section id="top" class="hero wide">
-<div class="hero-copy">
-<h1><span class="h1-first">{before} {logo}</span> <span>{after}</span></h1>
-<p class="lead">{lead}</p>
-<p class="hero-links"><a class="cta cta-solid" href="app/">{app} <span aria-hidden="true">→</span></a><a class="cta cta-line" href="#how">{how}</a></p>
-<p class="hero-note">{note}</p>
-<div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code></div>
-</div>
-{card}</section>
-<div class="stage">
-<div class="strip" role="img" aria-label="{strip}">{flyers}<span class="fly drop"><i></i><b></b></span><span class="ground"></span></div>
-</div>
-"##,
-        before = esc(&h.title_before),
-        logo = art::logo().svg_inline(r#"class="h1-logo" aria-hidden="true""#),
-        after = esc(&h.title_after),
+        "<div class=\"w hero\">\n{light}\n{dark}\n<h1>{title}</h1>\n<p class=\"lead\">{lead}</p>\n<div class=\"acts\"><a class=\"btn\" href=\"#devices\">{choose}</a><a class=\"btn line\" href=\"{root}{dir}app/\">{app}</a></div>\n</div>\n<div class=\"w\">\n<div class=\"facts\">\n{facts}</div>\n</div>\n",
+        light = picture("pictures/banner-light", "art-banner", &h.banner),
+        dark = picture("pictures/banner-dark", "art-banner", &h.banner),
+        title = esc(&h.title),
         lead = esc(&h.lead),
+        choose = esc(&h.choose),
         app = esc(&h.app),
-        note = esc(&h.note),
-        how = esc(&h.how),
-        card = card(c),
-        strip = esc(&h.strip),
+        root = lang.root(),
+        dir = lang.dir(),
     )
 }
 
-fn stats(c: &Content) -> String {
-    let items: String = c
-        .stats
+fn bullets(items: &[String]) -> String {
+    let items: String = items
         .iter()
-        .map(|s| {
+        .map(|i| format!("<li>{}</li>", esc(i)))
+        .collect();
+    format!("<ul>{items}</ul>\n")
+}
+
+/// Five devices. Each box is a tab and its panel changes in place. With no
+/// script the boxes stay away and every panel shows.
+fn devices(lang: Lang, c: &Content) -> String {
+    let d = &c.devices;
+    let root = lang.root();
+    let app = format!("{root}{}app/", lang.dir());
+    let boxes: String = [
+        ("android", &d.android.name, &d.android.note, false),
+        ("web", &d.web.name, &d.web.note, false),
+        ("terminal", &d.terminal.name, &d.terminal.note, false),
+        ("ios", &d.ios.name, &d.soon, true),
+        ("windows", &d.windows.name, &d.soon, true),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (id, name, note, soon))| {
+        format!(
+            "<button type=\"button\" role=\"tab\" id=\"t-{id}\" aria-controls=\"p-{id}\" aria-selected=\"{}\" tabindex=\"{}\" class=\"box{}\"><span class=\"tape\"></span>{}<b>{}</b><small>{}</small></button>\n",
+            i == 0,
+            if i == 0 { "0" } else { "-1" },
+            if *soon { " soon" } else { "" },
+            svg(&format!("icons/device-{id}")),
+            esc(name),
+            esc(note)
+        )
+    })
+    .collect();
+    let a = &d.android;
+    let screens: String = a
+        .screens
+        .iter()
+        .zip(SCREENS)
+        .map(|(s, file)| shot(root, file, s))
+        .collect();
+    let android = format!(
+        "<div class=\"panel\" id=\"p-android\">\n<div class=\"info\"><h3>{}</h3><p>{}</p>{}<div class=\"get\"><a class=\"btn\" href=\"{}\">{}</a><div class=\"qr\"><img src=\"{root}assets/qr-apk.svg\" width=\"132\" height=\"132\" alt=\"{}\"><p><b>{}</b>{}</p></div></div></div>\n<div class=\"phones\">\n{screens}</div>\n</div>\n",
+        esc(&a.title),
+        esc(&a.text),
+        bullets(&a.items),
+        apk_url(),
+        esc(&a.download),
+        esc(&a.qr_alt),
+        esc(&a.scan),
+        esc(&a.scan_note),
+    );
+    let w = &d.web;
+    let web_shot = crate::content::Screen {
+        caption: w.caption.clone(),
+        alt: w.alt.clone(),
+    };
+    let web = format!(
+        "<div class=\"panel\" id=\"p-web\">\n<div class=\"info\"><h3>{}</h3><p>{}</p>{}<a class=\"btn\" href=\"{app}\">{}</a></div>\n{}</div>\n",
+        esc(&w.title),
+        esc(&w.text),
+        bullets(&w.items),
+        esc(&w.open),
+        shot(root, "web-send", &web_shot),
+    );
+    let t = &d.terminal;
+    let shots: String = t
+        .shots
+        .iter()
+        .zip(["terminal-sending", "terminal-sent"])
+        .map(|(s, file)| shot(root, file, s))
+        .collect();
+    let terminal = format!(
+        "<div class=\"panel\" id=\"p-terminal\">\n<div class=\"info\"><h3>{}</h3><p>{}</p>{}<a class=\"btn\" href=\"{LATEST}\">{}</a><div class=\"cmd\"><b>{}</b><code>curl -fsSL {LATEST}/download/install.sh | sh</code><b>{}</b><code>irm {LATEST}/download/install.ps1 | iex</code></div></div>\n<div class=\"two\">\n{shots}</div>\n</div>\n",
+        esc(&t.title),
+        esc(&t.text),
+        bullets(&t.items),
+        esc(&t.download),
+        esc(&t.unix),
+        esc(&t.windows),
+    );
+    let ios = format!(
+        "<div class=\"panel\" id=\"p-ios\">\n<div class=\"info\"><h3>{}</h3><p>{}</p><a class=\"btn\" href=\"{app}\">{}</a></div>\n<div class=\"wait\">{}</div>\n</div>\n",
+        esc(&d.ios.title),
+        esc(&d.ios.text),
+        esc(&d.ios.open),
+        svg("icons/device-ios"),
+    );
+    let windows = format!(
+        "<div class=\"panel\" id=\"p-windows\">\n<div class=\"info\"><h3>{}</h3><p>{}</p><a class=\"btn\" href=\"#p-terminal\" data-go=\"terminal\">{}</a></div>\n<div class=\"wait\">{}</div>\n</div>\n",
+        esc(&d.windows.title),
+        esc(&d.windows.text),
+        esc(&d.windows.see),
+        svg("icons/device-windows"),
+    );
+    format!(
+        "<section id=\"devices\">\n<div class=\"w\" data-tabs>\n<h2>{}</h2>\n<p class=\"lead\">{}</p>\n<div class=\"boxes\" role=\"tablist\" aria-label=\"{}\" hidden>\n{boxes}</div>\n{android}{web}{terminal}{ios}{windows}</div>\n</section>\n",
+        esc(&d.title),
+        esc(&d.lead),
+        esc(&d.label),
+    )
+}
+
+/// The recording. It is the file of the README, 960 by 615.
+fn film(lang: Lang, c: &Content) -> String {
+    format!(
+        "<section class=\"film\">\n<div class=\"w\">\n<h2>{}</h2>\n<p class=\"lead\">{}</p>\n<img src=\"{}assets/demo.gif\" width=\"960\" height=\"615\" loading=\"lazy\" alt=\"{}\">\n</div>\n</section>\n",
+        esc(&c.film.title),
+        esc(&c.film.lead),
+        lang.root(),
+        esc(&c.film.alt),
+    )
+}
+
+fn steps(c: &Content) -> String {
+    let items: String = c
+        .steps
+        .items
+        .iter()
+        .zip(["pick", "scan", "receive"])
+        .map(|(s, file)| {
             format!(
-                "<li><p class=\"number\">{}</p><p class=\"mute\">{}</p></li>\n",
-                esc(&s.value),
+                "<li>{}<h3>{}</h3><p>{}</p></li>\n",
+                picture(&format!("pictures/step-{file}"), "", &s.alt),
+                esc(&s.title),
                 esc(&s.text)
             )
         })
         .collect();
-    format!("<ul class=\"stats wide\">\n{items}</ul>\n")
-}
-
-/// One measured transfer, under the hero.
-fn proof(c: &Content) -> String {
     format!(
-        "<p class=\"proof wide\"><strong>{}</strong> <span class=\"mute\">{}</span></p>\n",
-        esc(&c.proof.value),
-        esc(&c.proof.text)
+        "<section id=\"how\">\n<div class=\"w\">\n<h2>{}</h2>\n<ol class=\"steps\">\n{items}</ol>\n</div>\n</section>\n",
+        esc(&c.steps.title)
     )
 }
 
-fn android(lang: Lang, c: &Content) -> String {
-    let (width, height) = SCREEN_SIZE;
-    let screens: String = c
-        .android
-        .screens
+fn paths(lang: Lang, c: &Content) -> String {
+    let p = &c.paths;
+    let last = p.notes.len().saturating_sub(1);
+    let notes: String = p
+        .notes
         .iter()
-        .zip(SCREENS)
-        .map(|(s, file)| {
-            format!(
-                "<li><figure><img src=\"{}assets/screens/{file}.png\" width=\"{width}\" height=\"{height}\" alt=\"{}\" loading=\"lazy\"><figcaption class=\"mute\">{}</figcaption></figure></li>\n",
-                lang.root(),
-                esc(&s.alt),
-                esc(&s.caption)
-            )
+        .enumerate()
+        .map(|(i, n)| {
+            // The last note is about a relay of your own, and leads to how.
+            let link = if i == last {
+                format!(
+                    " <a href=\"{REPO}/blob/main/deploy/relay/README.md\">{}</a>",
+                    esc(&p.how)
+                )
+            } else {
+                String::new()
+            };
+            format!("<p><b>{}</b>{}{link}</p>\n", esc(&n.title), esc(&n.text))
         })
         .collect();
+    let code = lang.code();
     format!(
-        "<section id=\"android\" class=\"section wide\">\n<h2>{}</h2>\n<ul class=\"screens\">\n{screens}</ul>\n<p class=\"android-get\"><a class=\"cta cta-solid\" href=\"{LATEST}\">{}</a></p>\n</section>\n",
-        esc(&c.android.title),
-        esc(&c.android.download)
-    )
-}
-
-/// The table scrolls inside its own box, so that it never widens the page.
-fn compare(c: &Content) -> String {
-    let k = &c.compare;
-    let columns: String = k
-        .columns
-        .iter()
-        .map(|t| format!("<th scope=\"col\">{}</th>", esc(t)))
-        .collect();
-    let rows: String = k
-        .rows
-        .iter()
-        .map(|r| {
-            // Each cell carries its column's name: a narrow screen shows the row
-            // as a card and puts that name before the answer.
-            let cells: String = r
-                .cells
-                .iter()
-                .zip(&k.columns)
-                .map(|(t, column)| format!("<td data-label=\"{}\">{}</td>", esc(column), esc(t)))
-                .collect();
-            format!("<tr><th scope=\"row\">{}</th>{cells}</tr>\n", esc(&r.name))
-        })
-        .collect();
-    format!(
-        "<section id=\"compare\" class=\"section wide\">\n{}<div class=\"card flat table-card\">{BAND}<div class=\"table-box\" role=\"region\" aria-label=\"{}\" tabindex=\"0\">\n<table>\n<thead><tr><td></td>{columns}</tr></thead>\n<tbody>\n{rows}</tbody>\n</table>\n</div></div>\n<p class=\"after\">{}</p>\n<p class=\"note mute\">{}</p>\n</section>\n",
-        heading(&k.title, &k.lead),
-        esc(&k.title),
-        esc(&k.after),
-        esc(&k.small)
-    )
-}
-
-/// The address and the name of the security file become links.
-fn about(c: &Content) -> String {
-    let text: String = c
-        .about
-        .text
-        .iter()
-        .map(|t| {
-            let t = esc(t)
-                .replace(EMAIL, &format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"))
-                .replace(
-                    "SECURITY.md",
-                    &format!("<a href=\"{REPO}/blob/main/SECURITY.md\">SECURITY.md</a>"),
-                );
-            format!("<p>{t}</p>\n")
-        })
-        .collect();
-    format!(
-        "<section id=\"about\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"makers\">\n{text}</div>\n</section>\n",
-        esc(&c.about.title)
-    )
-}
-
-fn how(c: &Content) -> String {
-    let cards: String = c
-        .how
-        .cards
-        .iter()
-        .map(|k| {
-            format!(
-                "<li class=\"card\">{BAND}<div class=\"card-body\"><h3>{}{}</h3><p class=\"mute\">{}</p><p class=\"tag\">{}</p></div></li>\n",
-                esc(&k.title),
-                soon(c, k.soon),
-                esc(&k.text),
-                esc(&k.tag)
-            )
-        })
-        .collect();
-    format!(
-        "<section id=\"how\" class=\"section wide\">\n{}<ul class=\"cards\">\n{cards}</ul>\n</section>\n",
-        heading(&c.how.title, &c.how.lead)
+        "<section class=\"path\" id=\"relay\">\n<div class=\"w\">\n<h2>{}</h2>\n<p class=\"lead\">{}</p>\n{}\n{}\n<div class=\"note\">\n{notes}</div>\n</div>\n</section>\n",
+        esc(&p.title),
+        esc(&p.lead),
+        picture(&format!("pictures/path-light-{code}"), "art-path", &p.alt),
+        picture(&format!("pictures/path-dark-{code}"), "art-path", &p.alt),
     )
 }
 
@@ -498,167 +487,17 @@ fn why(c: &Content) -> String {
         .why
         .items
         .iter()
-        .zip(Icon::ALL)
-        .map(|(item, icon)| {
-            // A linked title stretches its link over the whole item.
-            let (class, title) = match &item.doc {
-                Some(doc) => (
-                    " class=\"linked\"",
-                    format!(
-                        "<a href=\"{REPO}/blob/main/{}\">{}</a>",
-                        esc(doc),
-                        esc(&item.title)
-                    ),
-                ),
-                None => ("", esc(&item.title)),
-            };
+        .map(|i| {
             format!(
-                "<li{class}><span class=\"tile\">{}</span><div><h3>{title}{}</h3><p class=\"mute\">{}</p></div></li>\n",
-                icon.canvas("currentColor").svg_inline(r#"aria-hidden="true""#),
-                soon(c, item.soon),
-                esc(&item.text)
+                "<li><h3>{}</h3><p>{}</p></li>\n",
+                esc(&i.title),
+                esc(&i.text)
             )
         })
         .collect();
     format!(
-        "<section id=\"why\" class=\"section wide\">\n{}<ul class=\"features\">\n{items}</ul>\n</section>\n",
-        heading(&c.why.title, &c.why.lead)
-    )
-}
-
-fn cli(c: &Content) -> String {
-    let t = &c.cli;
-    let panels = [
-        (
-            "cargo",
-            &t.cargo,
-            "$ cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd"
-                .to_string(),
-        ),
-        (
-            "download",
-            &t.download,
-            format!("{}\n{}", t.download_platforms, t.download_from),
-        ),
-        (
-            "termux",
-            &t.termux,
-            format!(
-                "{}\n$ srsendd recv <ticket> --out ~/storage/downloads",
-                t.termux_comment
-            ),
-        ),
-    ];
-    let tabs: String = panels
-        .iter()
-        .enumerate()
-        .map(|(i, (id, label, _))| {
-            format!(
-                r#"<button type="button" role="tab" id="tab-{id}" aria-controls="panel-{id}" aria-selected="{}">{}</button>"#,
-                i == 0,
-                esc(label)
-            )
-        })
-        .collect();
-    let panels: String = panels
-        .iter()
-        .map(|(id, label, code)| {
-            format!(
-                "<div class=\"panel\" id=\"panel-{id}\"><p class=\"panel-label\">{}</p><pre class=\"code\" tabindex=\"0\"><code>{}</code></pre></div>\n",
-                esc(label),
-                esc(code)
-            )
-        })
-        .collect();
-    format!(
-        r#"<section id="cli" class="section wide split">
-<div class="split-copy">
-<h2>{title}</h2>
-<p class="section-lead mute">{lead}</p>
-<div data-tabs>
-<div class="tablist" role="tablist" aria-label="{tabs_label}" hidden>{tabs}</div>
-{panels}</div>
-<p class="dl-label">{dl_label}</p>
-<p class="downloads">{downloads}</p>
-<p class="note mute">{note}</p>
-</div>
-<div class="terminal">
-{BAND}
-<pre tabindex="0" aria-label="{terminal_label}"><span class="dim">{sender}</span>
-<span class="dim">$</span> srsendd send ./photos
-Files    3
-Size     412 MB
-Ticket
-<span class="gold">endpointabc…</span>
-Waiting for a receiver.
-
-<span class="dim">{receiver}</span>
-<span class="dim">$</span> srsendd recv <span class="gold">endpointabc…</span>
-Accept? [y/N] y
-100%  direct
-<span class="ok">RECEIVED  3 files, 412 MB</span>
-<span class="ok">VERIFIED  BLAKE3 matches</span></pre>
-</div>
-</section>
-"#,
-        title = esc(&t.title),
-        lead = esc(&t.lead),
-        tabs_label = esc(&t.tabs_label),
-        note = esc(&t.note),
-        dl_label = esc(&t.dl_label),
-        downloads = downloads(t),
-        terminal_label = esc(&t.terminal_label),
-        sender = esc(&t.sender),
-        receiver = esc(&t.receiver),
-    )
-}
-
-/// Buttons to the files of the latest release. The app's file name has the version in
-/// it, so it goes to the release page.
-fn downloads(t: &crate::content::Cli) -> String {
-    let files = [
-        (
-            &t.dl_windows,
-            format!("{LATEST}/download/srsendd-x86_64-pc-windows-msvc.zip"),
-        ),
-        (
-            &t.dl_linux,
-            format!("{LATEST}/download/srsendd-x86_64-unknown-linux-musl.tar.gz"),
-        ),
-        (
-            &t.dl_linux_arm,
-            format!("{LATEST}/download/srsendd-aarch64-unknown-linux-musl.tar.gz"),
-        ),
-        (&t.dl_android, LATEST.to_string()),
-        (&t.dl_all, LATEST.to_string()),
-    ];
-    files
-        .iter()
-        .map(|(label, href)| {
-            format!(
-                r#"<a class="cta cta-line" href="{href}" rel="noopener">{}</a>"#,
-                esc(label)
-            )
-        })
-        .collect()
-}
-
-fn status(c: &Content) -> String {
-    let cards: String = c
-        .status
-        .cards
-        .iter()
-        .map(|k| {
-            format!(
-                "<li class=\"card flat\">{BAND}<div class=\"card-body\"><h3>{}</h3><p class=\"mute\">{}</p></div></li>\n",
-                esc(&k.label),
-                esc(&k.text)
-            )
-        })
-        .collect();
-    format!(
-        "<section id=\"status\" class=\"section wide\">\n{}<ul class=\"cards status\">\n{cards}</ul>\n</section>\n",
-        heading(&c.status.title, &c.status.lead)
+        "<section class=\"tight\" id=\"why\">\n<div class=\"w\">\n<h2>{}</h2>\n<ul class=\"why\">\n{items}</ul>\n</div>\n</section>\n",
+        esc(&c.why.title)
     )
 }
 
@@ -669,42 +508,288 @@ fn faq(c: &Content) -> String {
         .iter()
         .map(|i| {
             format!(
-                "<details><summary>{}<span class=\"chev\" aria-hidden=\"true\">+</span></summary><p class=\"mute\">{}</p></details>\n",
+                "<details><summary>{}</summary><p>{}</p></details>\n",
                 esc(&i.q),
                 esc(&i.a)
             )
         })
         .collect();
     format!(
-        "<section id=\"faq\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"faq\">\n{items}</div>\n</section>\n",
+        "<section id=\"faq\" class=\"tight\">\n<div class=\"w\">\n<h2>{}</h2>\n<div class=\"faq\">\n{items}</div>\n</div>\n</section>\n",
         esc(&c.faq.title)
     )
 }
 
-fn footer(root: &str, lang: Lang, c: &Content) -> String {
-    let f = &c.footer;
-    let themes: String = [
-        ("system", &f.system, r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>"#),
-        ("light", &f.light, r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>"#),
-        ("dark", &f.dark, r#"<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>"#),
+/// The names, the address and the name of the security file become links.
+fn about(c: &Content) -> String {
+    let text: String = c
+        .about
+        .text
+        .iter()
+        .map(|t| {
+            let t = esc(t)
+                .replace(
+                    "Sentrix Group",
+                    "<a href=\"https://sentrixgroup.id/\">Sentrix Group</a>",
+                )
+                .replace(
+                    "Satya Kwik Pianto",
+                    "<a href=\"https://satyakwok.dev/\">Satya Kwik Pianto</a>",
+                )
+                .replace(EMAIL, &format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"))
+                .replace(
+                    "SECURITY.md",
+                    &format!("<a href=\"{REPO}/blob/main/SECURITY.md\">SECURITY.md</a>"),
+                );
+            format!("<p>{t}</p>\n")
+        })
+        .collect();
+    format!(
+        "<section class=\"tight\" id=\"about\">\n<div class=\"w\">\n<h2>{}</h2>\n<div class=\"about\">\n{text}</div>\n</div>\n</section>\n",
+        esc(&c.about.title)
+    )
+}
+
+/// The message form. It needs the script, so it is hidden until the script
+/// runs; without one the mail address stands in its place.
+fn form(lang: Lang, c: &Content) -> String {
+    let f = &c.form;
+    let mail = format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>");
+    let picks: String = [
+        ("question", &f.question),
+        ("idea", &f.idea),
+        ("problem", &f.problem),
+        ("help", &f.help),
     ]
     .iter()
-    .map(|(value, label, path)| {
+    .enumerate()
+    .map(|(i, (value, label))| {
         format!(
-            r#"<button type="button" data-theme-value="{value}" aria-label="{l}" title="{l}" aria-pressed="{}">{}</button>"#,
+            "<label class=\"pick\"><input type=\"radio\" name=\"topic\" value=\"{value}\"{}><span>{}</span></label>",
+            if i == 0 { " checked" } else { "" },
+            esc(label)
+        )
+    })
+    .collect();
+    format!(
+        r#"<section id="contact">
+<div class="w">
+<div><h2>{title}</h2><p class="lead">{lead}</p></div>
+<div>
+<p class="mail-plain">{plain}</p>
+<form class="mail" novalidate hidden data-to="{CONTACT}" data-language="{code}" data-mail="{EMAIL}" data-empty="{empty}" data-bad="{bad}" data-wait="{wait}" data-ok="{ok}" data-failed="{failed}" data-busy="{busy}">
+<fieldset aria-label="{topic}">{picks}</fieldset>
+<label class="f">{message}<textarea name="message" maxlength="4000" required></textarea></label>
+<label class="f"><span>{email} <small>{email_note}</small></span><input type="email" name="email" maxlength="200" autocomplete="email"></label>
+<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<p class="pv">{note} <a href="{root}{dir}privacy/">{privacy}</a></p>
+<button class="btn">{send}</button>
+<p class="st" role="status"></p>
+</form>
+</div>
+</div>
+</section>
+"#,
+        title = esc(&f.title),
+        lead = esc(&f.lead),
+        plain = esc(&f.mail).replace(EMAIL, &mail),
+        code = lang.code(),
+        empty = esc(&f.empty),
+        bad = esc(&f.bad),
+        wait = esc(&f.wait),
+        ok = esc(&f.ok),
+        failed = esc(&f.failed),
+        busy = esc(&f.busy),
+        topic = esc(&f.topic),
+        message = esc(&f.message),
+        email = esc(&f.email),
+        email_note = esc(&f.email_note),
+        note = esc(&f.note),
+        root = lang.root(),
+        dir = lang.dir(),
+        privacy = esc(&f.privacy),
+        send = esc(&f.send),
+    )
+}
+
+/// The gold band: seven ways to pass srsendd on. All but the copy button are
+/// links that work with no script. The script adds the copy before Instagram
+/// and TikTok open, and the share sheet of the device to "other apps".
+fn help(lang: Lang, c: &Content) -> String {
+    let h = &c.help;
+    let url = format!("{SITE}{}", lang.dir());
+    let both = enc(&format!("{}: {url}", h.share));
+    let out = |href: String, label: &str, icon: &str, more: &str| {
+        format!(
+            "<a href=\"{href}\" target=\"_blank\" rel=\"noopener\" aria-label=\"{l}\" title=\"{l}\"{more}>{}</a>",
+            svg(&format!("icons/{icon}")),
+            l = esc(label)
+        )
+    };
+    // Mail where the device has no share sheet.
+    let more = format!(
+        "<a href=\"mailto:?subject=srsendd&amp;body={both}\" aria-label=\"{l}\" title=\"{l}\" data-more>{}</a>",
+        svg("icons/more"),
+        l = esc(&h.more)
+    );
+    format!(
+        "<section class=\"help\" id=\"help\">\n<div class=\"w\">\n<div><h2>{title}</h2><p>{text}</p></div>\n<div>\n<div class=\"share\" data-url=\"{url}\" data-text=\"{share}\" data-done=\"{done}\" data-paste=\"{paste}\"><button type=\"button\" aria-label=\"{copy}\" title=\"{copy}\" data-copy hidden>{copy_icon}</button>{whatsapp}{instagram}{tiktok}{x}{more}{star}</div>\n<p class=\"said\" aria-live=\"polite\"></p>\n</div>\n</div>\n</section>\n",
+        title = esc(&h.title),
+        text = esc(&h.text),
+        share = esc(&h.share),
+        done = esc(&h.copied),
+        paste = esc(&h.paste),
+        copy = esc(&h.copy),
+        copy_icon = svg("icons/copy"),
+        whatsapp = out(
+            format!("https://wa.me/?text={both}"),
+            "WhatsApp",
+            "whatsapp",
+            ""
+        ),
+        instagram = out(
+            "https://www.instagram.com/".to_string(),
+            "Instagram",
+            "instagram",
+            " data-copy"
+        ),
+        tiktok = out(
+            "https://www.tiktok.com/".to_string(),
+            "TikTok",
+            "tiktok",
+            " data-copy"
+        ),
+        x = out(
+            format!(
+                "https://x.com/intent/post?text={}&amp;url={}",
+                enc(&format!("{}:", h.share)),
+                enc(&url)
+            ),
+            "X",
+            "x",
+            ""
+        ),
+        star = out(REPO.to_string(), &h.star, "star", ""),
+    )
+}
+
+/// The footer of the home page, the privacy page and the licences: the large
+/// name, four columns of links, and one last row with the theme switch.
+fn footer(root: &str, lang: Lang, c: &Content) -> String {
+    let f = &c.footer;
+    let dir = lang.dir();
+    let link = |href: String, text: &str| format!("<a href=\"{href}\">{}</a>", esc(text));
+    let column = |head: &str, items: String| format!("<div><b>{}</b>{items}</div>\n", esc(head));
+    let columns = [
+        column(
+            &f.product,
+            [
+                link(format!("{root}{dir}app/"), &f.web_app),
+                link(LATEST.to_string(), &f.download),
+                link(format!("{REPO}/releases/tag/nightly"), &f.nightly),
+                link(format!("{REPO}/blob/main/CHANGELOG.md"), &f.changelog),
+            ]
+            .concat(),
+        ),
+        column(
+            &f.project,
+            [
+                link(REPO.to_string(), &f.github),
+                link(format!("{REPO}/discussions"), &f.discussions),
+                link(format!("{REPO}/blob/main/deploy/relay/README.md"), &f.relay),
+                link(format!("{REPO}/blob/main/SECURITY.md"), &f.security),
+            ]
+            .concat(),
+        ),
+        column(
+            &f.legal,
+            [
+                link(format!("{root}{dir}privacy/"), &f.privacy),
+                link(format!("{root}{dir}licenses/"), &f.licenses),
+                format!("<span>{}</span>", esc(&f.license)),
+            ]
+            .concat(),
+        ),
+        column(&f.contact, link(format!("mailto:{EMAIL}"), EMAIL)),
+    ]
+    .concat();
+    let themes: String = [
+        ("system", &f.system),
+        ("light", &f.light),
+        ("dark", &f.dark),
+    ]
+    .iter()
+    .map(|(value, label)| {
+        format!(
+            "<button type=\"button\" data-theme-value=\"{value}\" aria-label=\"{l}\" title=\"{l}\" aria-pressed=\"{}\">{}</button>",
             *value == "system",
-            line_icon(14, path),
+            svg(&format!("icons/theme-{value}")),
             l = esc(label)
         )
     })
     .collect();
-    let bar = footer_bar(root, lang, f, &themes);
     format!(
-        r#"<div class="outro">
-<div class="wide">{wordmark}</div>
-{bar}</div>
-"#,
-        wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
+        "<footer>\n<div class=\"w\">\n{wordmark}\n<div class=\"cols\">\n{columns}</div>\n<div class=\"end\"><img src=\"{root}assets/web/icons/sentrix-group.svg\" width=\"23\" height=\"22\" alt=\"\"><a href=\"https://sentrixgroup.id/\">{line}</a><div class=\"built\"><span>{built}</span><a href=\"https://iroh.computer/\">{iroh}</a><a href=\"{reliakit_url}\">{reliakit}reliakit</a></div><div class=\"switch\" role=\"group\" aria-label=\"{theme}\" data-theme-switch hidden>{themes}</div></div>\n</div>\n</footer>\n",
+        wordmark = svg("pictures/wordmark"),
+        line = esc(&f.line),
+        built = esc(&f.built_with),
+        iroh = svg("icons/iroh"),
+        reliakit_url = esc(&f.reliakit_url),
+        reliakit = svg("icons/reliakit"),
+        theme = esc(&f.theme),
+    )
+}
+
+/// Renders the home page of one language.
+pub fn page(lang: Lang, c: &Content) -> String {
+    let n = &c.nav;
+    let links: String = [
+        ("#devices", &n.devices),
+        ("#how", &n.how),
+        ("#relay", &n.relay),
+        ("#faq", &n.faq),
+    ]
+    .iter()
+    .map(|(href, text)| format!("<a class=\"m\" href=\"{href}\">{}</a>", esc(text)))
+    .collect::<String>()
+        + &format!(
+            "<a class=\"m\" href=\"{REPO}\">{}</a>",
+            esc(&c.footer.github)
+        );
+    let menu = lang_menu(lang, &format!("{}{}", lang.root(), lang.other().dir()));
+    format!(
+        r##"<!doctype html>
+<html lang="{code}">
+{head}
+<body>
+<a class="skip" href="#main">{skip}</a>
+{header}<main id="main">
+{hero}{devices}{film}{steps}{paths}{why}{faq}{about}{form}{help}</main>
+{footer}</body>
+</html>
+"##,
+        code = lang.code(),
+        head = head(
+            lang,
+            Kind::Home,
+            lang.root(),
+            "",
+            &c.meta.title,
+            &c.meta.description
+        ),
+        skip = esc(&n.skip),
+        header = header(lang.root(), "#top", &links, &n.label, &menu),
+        hero = hero(lang, c),
+        devices = devices(lang, c),
+        film = film(lang, c),
+        steps = steps(c),
+        paths = paths(lang, c),
+        why = why(c),
+        faq = faq(c),
+        about = about(c),
+        form = form(lang, c),
+        help = help(lang, c),
+        footer = footer(lang.root(), lang, c),
     )
 }
 
@@ -721,121 +806,6 @@ pub fn app_footer(root: &str, lang: Lang, f: &Footer) -> String {
         line = esc(&f.line),
         privacy = esc(&f.privacy),
         licenses = esc(&f.licenses),
-    )
-}
-
-/// Four groups of links, each link on its own line, and one bottom row.
-fn footer_bar(root: &str, lang: Lang, f: &Footer, themes: &str) -> String {
-    let dir = lang.dir();
-    let link =
-        |href: String, text: &str| format!("<li><a href=\"{href}\">{}</a></li>\n", esc(text));
-    let group = |head: &str, items: String| {
-        format!(
-            "<div class=\"footer-group\">\n<p class=\"footer-head\">{}</p>\n<ul>\n{items}</ul>\n</div>\n",
-            esc(head)
-        )
-    };
-    let product = [
-        link(format!("{root}{dir}app/"), &f.web_app),
-        link(format!("{REPO}/releases/latest"), &f.download),
-        format!(
-            "<li><a href=\"{REPO}/releases/tag/nightly\">{}</a> ({})</li>\n",
-            esc(&f.nightly),
-            esc(&f.nightly_note)
-        ),
-        link(format!("{REPO}/blob/main/CHANGELOG.md"), &f.changelog),
-    ]
-    .concat();
-    let project = [
-        link(REPO.to_string(), &f.github),
-        link(format!("{REPO}/blob/main/deploy/relay/README.md"), &f.relay),
-        link(format!("{REPO}/blob/main/SECURITY.md"), &f.security),
-    ]
-    .concat();
-    let legal = [
-        link(format!("{root}{dir}privacy/"), &f.privacy),
-        link(format!("{root}{dir}licenses/"), &f.licenses),
-        format!("<li>{}</li>\n", esc(&f.license)),
-    ]
-    .concat();
-    // On the app pages the address may break after the "@" only, so a phone
-    // never cuts it before ".id". The other pages keep their footer as it is.
-    let contact = if themes.is_empty() {
-        format!(
-            "<li><a href=\"mailto:{EMAIL}\"><span class=\"mail\">{}</span></a></li>\n",
-            esc(EMAIL).replacen('@', "@<wbr>", 1)
-        )
-    } else {
-        link(format!("mailto:{EMAIL}"), EMAIL)
-    };
-    let groups = [
-        group(&f.product, product),
-        group(&f.project, project),
-        group(&f.legal, legal),
-        group(&f.contact, contact),
-    ]
-    .concat();
-    let switch = if themes.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "<div class=\"switch\" role=\"group\" aria-label=\"{}\" data-theme-switch hidden>{themes}</div>\n",
-            esc(&f.theme)
-        )
-    };
-    format!(
-        r#"<footer class="footer">
-<div class="footer-inner">
-<div class="footer-groups">
-{groups}</div>
-<div class="footer-bottom">
-<div class="footer-made">
-<p class="footer-mark"><a class="group" href="https://sentrixgroup.id/" aria-label="{group_name}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>{line}</p>
-<p class="built">{built_with} <a href="https://github.com/n0-computer/iroh">iroh</a> {built_and} <a href="{reliakit_url}">reliakit</a></p>
-</div>
-{switch}</div>
-</div>
-</footer>
-"#,
-        group_name = esc(&f.group),
-        line = esc(&f.line),
-        built_with = esc(&f.built_with),
-        built_and = esc(&f.built_and),
-        reliakit_url = esc(&f.reliakit_url),
-    )
-}
-
-/// Renders the whole page for one language.
-pub fn page(lang: Lang, c: &Content) -> String {
-    format!(
-        r##"<!doctype html>
-<html lang="{code}">
-{head}
-<body>
-<a class="skip" href="#main">{skip}</a>
-<div class="intro">
-{header}{hero}</div>
-<main id="main">
-{proof}{stats}{how}{android}{why}{compare}{cli}{status}{faq}{about}</main>
-{footer}</body>
-</html>
-"##,
-        code = lang.code(),
-        head = head(lang, lang.root(), "", &c.meta.title, &c.meta.description),
-        skip = esc(&c.nav.skip),
-        header = header(lang, c),
-        hero = hero(c),
-        proof = proof(c),
-        stats = stats(c),
-        how = how(c),
-        android = android(lang, c),
-        why = why(c),
-        compare = compare(c),
-        cli = cli(c),
-        status = status(c),
-        faq = faq(c),
-        about = about(c),
-        footer = footer(lang.root(), lang, c),
     )
 }
 
@@ -871,11 +841,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
 {head}
 <body>
 <a class="skip" href="#main">{skip}</a>
-<header class="header wide">
-<a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
-{switch}
-</header>
-<main id="main" class="wide prose">
+{header}<main id="main" class="w prose">
 <h1>{title}</h1>
 <p class="mute">{updated}</p>
 <p>{intro} <a href="mailto:{contact}">{contact}</a></p>
@@ -887,6 +853,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
         code = lang.code(),
         head = head(
             lang,
+            Kind::Text,
             &root,
             "privacy/",
             &format!("{} · srsendd", p.title),
@@ -894,8 +861,13 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
         ),
         skip = esc(&c.nav.skip),
         dir = lang.dir(),
-        logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
-        switch = lang_switch(lang, &format!("{root}{}privacy/", other.dir())),
+        header = header(
+            &root,
+            &format!("{root}{}", lang.dir()),
+            "",
+            &c.nav.label,
+            &lang_menu(lang, &format!("{root}{}privacy/", other.dir()))
+        ),
         title = esc(&p.title),
         updated = esc(&p.updated),
         intro = esc(&p.intro),
@@ -974,11 +946,7 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, list: &crate::LicenceList
 {head}
 <body>
 <a class="skip" href="#main">{skip}</a>
-<header class="header wide">
-<a class="brand" href="{root}{dir}">{logo}<span>srsendd</span></a>
-{switch}
-</header>
-<main id="main" class="wide prose">
+{header}<main id="main" class="w prose">
 <h1>{title}</h1>
 {intro}<p><a href="{root}{dir}">{back}</a></p>
 <h2 id="packages">{packages}</h2>
@@ -994,6 +962,7 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, list: &crate::LicenceList
         code = lang.code(),
         head = head(
             lang,
+            Kind::Text,
             &root,
             "licenses/",
             &format!("{} · srsendd", l.title),
@@ -1001,8 +970,13 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, list: &crate::LicenceList
         ),
         skip = esc(&c.nav.skip),
         dir = lang.dir(),
-        logo = art::logo().svg_inline(r#"class="brand-logo" aria-hidden="true""#),
-        switch = lang_switch(lang, &format!("{root}{}licenses/", other.dir())),
+        header = header(
+            &root,
+            &format!("{root}{}", lang.dir()),
+            "",
+            &c.nav.label,
+            &lang_menu(lang, &format!("{root}{}licenses/", other.dir()))
+        ),
         title = esc(&l.title),
         back = esc(&l.back),
         packages = esc(&l.packages),

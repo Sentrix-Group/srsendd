@@ -79,6 +79,15 @@ items = [
 ]
 
 [[sections]]
+title = "Contact form"
+text = [
+  "The website has a form to write to us. We get the topic you pick, your message and, if you fill it in, your email address. The address is only used to answer you. Nothing is sent until you press the button.",
+  "The form is sent through Cloudflare to our Gmail account. Cloudflare sees your IP address. We use it only to limit how many messages one address can send, and we do not put it in the mail. We keep the message as we keep email (see Email).",
+]
+items = [
+]
+
+[[sections]]
 title = "Email"
 text = [
   "If you write to hello@sentrixgroup.id, we get your address and what you wrote. From 0.1.1, \"Send feedback\" in the Android app opens your own mail app with a mail to that address. The text starts with the app version, the Android version and the phone model, which you see and can delete before you send it. srsendd does not send the mail, you do. Cloudflare Email Routing forwards the mail to a Gmail account. We keep it as long as needed to answer and follow up, and delete it when it is no longer needed or when you ask.",
@@ -89,7 +98,7 @@ items = [
 [[sections]]
 title = "Legal basis"
 text = [
-  "We run the relays and keep security logs on the basis of our legitimate interest.",
+  "We run the relays and keep security logs on the basis of our legitimate interest. We use what you send in the contact form on the basis of your consent.",
 ]
 items = [
 ]
