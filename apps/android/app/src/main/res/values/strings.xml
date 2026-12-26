@@ -67,6 +67,7 @@
     <!-- Moving -->
     <string name="receiving">Receiving</string>
     <string name="sending">Sending</string>
+    <string name="waiting_accept">Waiting for the other device to accept</string>
     <string name="cancel">Cancel</string>
     <string name="speed">%1$s/s</string>
     <string name="time_left_seconds">%1$d s left</string>
@@ -117,6 +118,7 @@
     <string name="copy_text">Copy text</string>
     <string name="text_received">Text received</string>
     <string name="open_file">Open file</string>
+    <string name="open_folder">Open folder</string>
     <string name="finish">Done</string>
     <string name="no_app_for_file">No app can open this file.</string>
     <string name="publishing">Saving to Download…</string>

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A short README in Chinese, Japanese, Spanish, Portuguese and Indonesian in `docs/readme`, and a line with the languages at the top of `README.md` (#166).
 - macOS: `install.sh` installs the command line tool on a Mac, Apple silicon and Intel, from 0.1.1 on. 0.1.0 has no macOS build, and the script says so. An Intel shell under Rosetta gets the Apple silicon build. A new Mac has no `~/.zshrc`, and zsh does not read `~/.profile`: the script makes `~/.zshrc`, so a new terminal finds `srsendd`. The line about uninstalling names the files that carry the PATH lines. Built and tested on GitHub's Macs, not on a Mac of ours.
 - Android: "Camera" on the Send screen takes a photo or a video with the phone's own camera app and puts it on the check screen. The shot is kept only for the transfer, in the app's cache, and is deleted with it; nothing goes to the gallery.
 
@@ -18,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Web app page: the heading and the title of the browser tab say what the page does ("Send files straight to another device.", "Receive files on this device."). The two tabs that work come first. The limits (5 GiB, 1,000 files) stand under the choose buttons. The drop area shows only with a mouse. No focus is set when the page opens. The licences and "Made by" links stand in the footer only, the footer lines up with the app and sits at the bottom of a short page, and the mail address is no longer cut before ".id" on a phone (#168).
 - Android, updates: when an update does not work, Settings says why: no connection, GitHub did not answer, too many requests, the file did not match, or the install was refused or cancelled. After a connection error or an error of GitHub's server (HTTP 5xx) the app tries again up to three times, a few seconds apart, before it says so.
 - Website: the text about srsendd starts with what it is: from device to device, encrypted, checked, continues where it stopped, free and without ads.
 - Android, the check screen before sending: a photo and a video show a small picture of themselves, other files an icon of their kind, and a tap on a file opens it in the phone's own app. The list stays light with hundreds of files.
@@ -39,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Android, updates: a download you started with a tap on the Version row goes on when you leave the app, with a notification while it runs. A download that was cut short continues where it was the next time, and the whole file is still checked against its hash before anything is installed. On a phone that never ran the daily check, the app checks when it is opened and the last check is older than a day and a half, on Wi-Fi as before (#143).
 - Android, updates: a full storage is no longer shown as "No connection". Settings says that there is not enough free storage, and the download is not tried again by itself.
+- Android, sending: until the other device accepts, the screen says "Waiting for the other device to accept" and shows no percent. It said "Sending 0%" before (#116).
+- Android, the Done screen after several files: the button is "Open folder" and opens Download/srsendd in the files app. It was "Open file" and opened the general list of downloads (#117).
 - Full screen, the Send screen: a path that does not exist shows no parcel and no "Press Enter", and a folder shows the files in it and their size, for example "4 files · 994 MB", counted in the background.
 - Full screen, the screen with the link: Esc and Ctrl+C stop at once while no device is connected. With a device connected they ask first, and the question and its keys are shown. `c` copies the link every time, also while the question is open.
 - Android, scanning: on a wide screen the camera picture ran out of its box and behind the field for a link. It stays inside now, and the hint under the frame has a dark background, so it reads on a bright picture.

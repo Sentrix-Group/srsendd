@@ -26,6 +26,9 @@ html { background: var(--bg); }
 body {
   margin: 0;
   min-height: 100vh;
+  /* The footer sits at the bottom of the window when the page is short. */
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
   color: var(--text);
   font: 400 14px/1.6 "JetBrains Mono", ui-monospace, monospace;
@@ -37,7 +40,15 @@ a:hover { color: var(--gold-light); }
 .skip { position: absolute; left: -999px; top: 0; background: var(--gold); color: #141414; padding: 8px 12px; }
 .skip:focus { left: 8px; top: 8px; z-index: 2; }
 
-.app { max-width: 720px; margin: 0 auto; padding: 20px 16px 32px; display: flex; flex-direction: column; gap: 18px; }
+.app { width: 100%; max-width: 720px; margin: 0 auto; padding: 20px 16px 32px; display: flex; flex-direction: column; gap: 18px; flex: 1 0 auto; }
+/* The footer lines up with the app: the same width and the same edges. */
+.footer .footer-inner { max-width: 720px; padding-inline: 16px; }
+/* The mail address: the whole width on a phone, and a break after the "@" or
+   not at all, so that it is never cut before ".id". */
+.footer .mail { overflow-wrap: normal; word-break: normal; }
+@media (max-width: 44.99em) { .footer .footer-group:last-child { grid-column: 1 / -1; } }
+/* On a wide screen the footer is as narrow as the app, so Contact is as wide as the address. */
+@media (min-width: 45em) { .footer .footer-groups { grid-template-columns: repeat(3, minmax(0, 1fr)) max-content; } }
 
 .top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .brand { display: flex; align-items: center; min-height: 44px; gap: 8px; color: var(--text); text-decoration: none; font-weight: 800; font-size: 1.1875rem; white-space: nowrap; flex: 0 1 auto; }
@@ -46,7 +57,7 @@ a:hover { color: var(--gold-light); }
 .top nav { display: flex; align-items: center; gap: 12px; }
 .about { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding-inline: 2px; color: var(--text); font-size: 1rem; white-space: nowrap; }
 @media (max-width: 400px) {
-  .app { padding-inline: 12px; }
+  .app, .footer .footer-inner { padding-inline: 12px; }
   .top, .top nav { gap: 12px; }
   .brand { font-size: 1rem; gap: 6px; }
   .brand svg { width: 22px; height: 16px; }
@@ -55,7 +66,7 @@ a:hover { color: var(--gold-light); }
   .lang-switch .lang-now, .lang-switch .lang-go { padding-inline: 0; }
 }
 @media (max-width: 340px) {
-  .app { padding-inline: 8px; }
+  .app, .footer .footer-inner { padding-inline: 8px; }
   .brand { font-size: 0.9375rem; gap: 4px; }
   .brand svg { width: 18px; height: 13px; }
   .about { font-size: 0.875rem; }
@@ -81,6 +92,12 @@ h1 { margin: 0; font-weight: 800; font-size: 26px; line-height: 1.15; letter-spa
 .tab[aria-current="page"] { background: var(--gold); color: #141414; border-color: var(--gold); box-shadow: 4px 4px 0 var(--gold-shadow); }
 .tab[aria-disabled="true"] { color: var(--muted); border-color: #3a3a3c; cursor: default; }
 .tag { font-weight: 400; font-size: 11px; border: 1px solid currentColor; padding: 1px 5px; opacity: 0.8; }
+/* On a phone the two that work are the first row; the two that are not built
+   yet sit below, smaller and quieter. */
+@media (max-width: 719.98px) {
+  .tab[aria-disabled="true"] { min-height: 32px; font-size: 11px; font-weight: 400; border-style: dashed; }
+  .tab[aria-disabled="true"] .tag { font-size: 10px; border: 0; padding: 0; }
+}
 
 .panel { border: 1px solid var(--text); background: var(--panel); }
 .dither { height: 18px; background: repeating-linear-gradient(90deg, var(--gold) 0 6px, var(--gold-shadow) 6px 12px, var(--panel) 12px 18px, var(--gold-dark) 18px 24px, var(--panel) 24px 36px); image-rendering: pixelated; }
@@ -129,8 +146,6 @@ input[type="text"]::placeholder { color: var(--muted); }
 
 .note { margin: 0; color: var(--muted); font-size: 12px; }
 .foot { margin: 0; color: var(--muted); font-size: 12px; }
-.foot a { display: inline-flex; align-items: center; min-height: 44px; }
-.foot.made a { gap: 8px; }
 
 button.tab { cursor: pointer; }
 a.tab { cursor: default; }
@@ -140,7 +155,10 @@ textarea {
 }
 textarea::placeholder { color: var(--muted); }
 input[type="text"][readonly] { color: var(--gold-light); }
-.drop { border: 1px dashed var(--muted); padding: 18px 12px; text-align: center; color: var(--muted); }
+/* Shown with a mouse only: nothing can be dropped with a finger. A drop on the
+   screen works everywhere all the same. */
+.drop { display: none; border: 1px dashed var(--muted); padding: 18px 12px; text-align: center; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) { .drop { display: block; } }
 .drop.over { border-color: var(--gold); color: var(--gold); }
 .link { background: none; border: 0; padding: 8px 0 8px 8px; color: var(--gold); font: inherit; cursor: pointer; text-decoration: underline; min-height: 36px; }
 .qr { width: 200px; height: 200px; align-self: center; border: 4px solid #f5f5f5; background: #f5f5f5; }
