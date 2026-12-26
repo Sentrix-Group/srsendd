@@ -67,7 +67,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice")
+        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -152,6 +152,12 @@ class ScreensTest {
         shot("scan") { ScanScreen("", false, false, {}, {}) {} }
         shot("offer") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
         shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}) }
+        // Not on one network: the line about the same Wi-Fi, whole, under the progress.
+        shot("moving-far", then = {
+            compose.onNodeWithTag("nearby-hint", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.nearby_hint))
+        }) {
+            MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}, hint = localized.getString(R.string.nearby_hint))
+        }
         // A sender before the other device accepted: the line, and no "0%".
         shot("moving-waiting", then = {
             compose.onNodeWithTag("waiting-accept", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.waiting_accept))
@@ -206,6 +212,24 @@ class ScreensTest {
         shot("moving-cancel") {
             MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {})
             CancelDialog(62, {}, {})
+        }
+        // Asked before a running transfer is given to another device: it says
+        // that the transfer stops, and each button does its own thing only.
+        var kept = 0
+        var freed = 0
+        shot("free-ask", then = {
+            compose.onNodeWithTag("free-text", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.free_text))
+            compose.onNodeWithTag("free-keep").assertTextEquals(localized.getString(R.string.free_cancel))
+            compose.onNodeWithTag("free-confirm").assertTextEquals(localized.getString(R.string.free_for_other))
+            compose.onNodeWithTag("free-keep").performClick()
+            compose.waitForIdle()
+            check(kept == 1 && freed == 0) { "Cancel: kept $kept, freed $freed" }
+            compose.onNodeWithTag("free-confirm").performClick()
+            compose.waitForIdle()
+            check(kept == 1 && freed == 1) { "Confirm: kept $kept, freed $freed" }
+        }) {
+            MovingScreen(localized.getString(R.string.sending), 62, speed, left, lines, {}, {}, onFree = {})
+            FreeDialog({ kept++ }, { freed++ })
         }
         shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0 (srsendd 0.1.0)", true, {}, {}, {}, {}, {}, {}, {}) }
         shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {}) }
@@ -307,6 +331,21 @@ class ScreensTest {
         shot("camera-choice") {
             HomeScreen({}, {}, {}, {}, {})
             CameraDialog({}, {}, {})
+        }
+        // "Send feedback": the two choices, and the address on a phone with no mail app.
+        shot("feedback-choice", then = {
+            compose.onNodeWithTag("feedback-email").assertTextEquals(localized.getString(R.string.feedback_email))
+            compose.onNodeWithTag("feedback-github").assertTextEquals(localized.getString(R.string.feedback_github))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            FeedbackDialog({}, {}, {})
+        }
+        shot("feedback-no-mail", then = {
+            compose.onNodeWithTag("feedback-address", useUnmergedTree = true).assertTextEquals(Feedback.ADDRESS)
+            compose.onNodeWithTag("feedback-copy").assertTextEquals(localized.getString(R.string.feedback_copy))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            NoMailDialog(Feedback.ADDRESS, {}, {})
         }
     }
 

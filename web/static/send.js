@@ -7,6 +7,10 @@ import { SEGMENTS, T, el, focusFirst, loadEngine, row, screen, show, size } from
 // the last byte is out: a bigger offer is better sent with the program.
 const MAX_BYTES = 5 * 1024 ** 3;
 const MAX_ITEMS = 1000;
+// The two limits as the page says them, in the line under the buttons and in
+// the errors alike: both are made from the numbers above.
+const MAX_SIZE_TEXT = `${MAX_BYTES / 1024 ** 3} GiB`;
+const MAX_ITEMS_TEXT = MAX_ITEMS.toLocaleString(document.documentElement.lang || "en");
 
 const relays = () => JSON.parse(document.getElementById("relays").textContent);
 
@@ -36,21 +40,11 @@ export function sendScreen(problem) {
       el("button", { type: "button", class: "button solid", "data-focus": true, onclick: () => files.click() }, T("choose_files")),
       el("button", { type: "button", class: "button", onclick: () => folder.click() }, T("choose_folder")),
     ),
+    el("p", { class: "muted", id: "limits" }, T("limits", { size: MAX_SIZE_TEXT, count: MAX_ITEMS_TEXT })),
     files,
     folder,
     drop,
   );
-  for (const type of ["dragenter", "dragover"]) {
-    panel.addEventListener(type, (event) => {
-      event.preventDefault();
-      drop.classList.add("over");
-    });
-  }
-  panel.addEventListener("dragleave", () => drop.classList.remove("over"));
-  panel.addEventListener("drop", (event) => {
-    event.preventDefault();
-    add([...(event.dataTransfer?.files ?? [])]);
-  });
 
   const text = el("textarea", { id: "text", rows: "3", placeholder: T("text_placeholder"), "aria-label": T("text_label") });
   const list = el("ul", { class: "items", "aria-label": T("files") });
@@ -85,25 +79,41 @@ export function sendScreen(problem) {
     begin([{ kind: "text", body }], []);
   };
   const start = () => {
-    if (chosen.length > MAX_ITEMS) return sendScreen(T("too_many", { max: MAX_ITEMS }));
-    if (total > MAX_BYTES) return sendScreen(T("too_big", { max: "5 GiB" }));
+    if (chosen.length > MAX_ITEMS) return sendScreen(T("too_many", { max: MAX_ITEMS_TEXT }));
+    if (total > MAX_BYTES) return sendScreen(T("too_big", { max: MAX_SIZE_TEXT }));
     begin(
       chosen.map((c) => ({ kind: "file", path: c.path, size: c.file.size, mtime: c.file.lastModified })),
       chosen.map((c) => c.file),
     );
   };
 
-  show(
-    el("div", { class: "stack", "data-idle": true }, panel,
-      chosen.length ? el("div", { class: "lines" }, row(T("files"), chosen.length), row(T("size"), size(total))) : el("p", { class: "muted" }, T("nothing_chosen")),
-      chosen.length ? list : null,
-      problem ? el("p", { class: "problem", role: "alert" }, problem) : null,
-      go,
-      el("label", { for: "text", class: "strong" }, T("or_text")),
-      text,
-      sendText,
-    ),
+  const whole = el("div", { class: "stack", "data-idle": true }, panel,
+    chosen.length ? el("div", { class: "lines" }, row(T("files"), chosen.length), row(T("size"), size(total))) : el("p", { class: "muted" }, T("nothing_chosen")),
+    chosen.length ? list : null,
+    problem ? el("p", { class: "problem", role: "alert" }, problem) : null,
+    go,
+    el("label", { for: "text", class: "strong" }, T("or_text")),
+    text,
+    sendText,
   );
+  // A file dropped anywhere on the screen is taken, also where the drop area
+  // is not shown. Anything else is left to the browser: text dragged into the
+  // message box must land there.
+  const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+  for (const type of ["dragenter", "dragover"]) {
+    whole.addEventListener(type, (event) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      drop.classList.add("over");
+    });
+  }
+  whole.addEventListener("dragleave", () => drop.classList.remove("over"));
+  whole.addEventListener("drop", (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    add([...(event.dataTransfer?.files ?? [])]);
+  });
+  show(whole);
   focusFirst();
 }
 

@@ -35,6 +35,12 @@ private class FakeEngine : Engine {
     override fun stop(handle: Long) {
         stopped += handle
     }
+
+    val released = ArrayList<Long>()
+
+    override fun release(handle: Long) {
+        released += handle
+    }
 }
 
 class TransfersFlowTest {
