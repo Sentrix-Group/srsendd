@@ -33,6 +33,16 @@ class DeviceNameTest {
         assertNull(DeviceName.clean(""))
     }
 
+    /** Characters without a width are dropped: a name of only those would show as an empty name. */
+    @Test
+    fun zeroWidthCharactersAreDropped() {
+        assertEquals("abcdefg", DeviceName.clean("a\u200bb\u200cc\u200dd\u2060e\ufefff\u00adg"))
+        assertNull(DeviceName.clean("\u200b"))
+        assertNull(DeviceName.clean("\u200b\u200c\u200d\u2060\ufeff\u00ad"))
+        assertNull(DeviceName.clean(" \ufeff \u200d "))
+        assertEquals("Android", DeviceName.default("\u200b", "\ufeff"))
+    }
+
     @Test
     fun aNameIsCutAtThirtyTwoCharacters() {
         assertEquals("x".repeat(32), DeviceName.clean("x".repeat(40)))

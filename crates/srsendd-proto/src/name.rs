@@ -56,6 +56,15 @@ fn is_direction(c: char) -> bool {
     matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// Characters that take no room on the screen: a name made of them would
+/// look like no name at all.
+fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+    )
+}
+
 fn is_reserved(component: &str) -> bool {
     let stem = component
         .split('.')
@@ -141,7 +150,7 @@ pub fn device(text: &str) -> Option<String> {
     for c in text.chars() {
         if c.is_whitespace() {
             space = count > 0;
-        } else if !c.is_control() && !is_direction(c) {
+        } else if !c.is_control() && !is_direction(c) && !is_unseen(c) {
             if space {
                 if count + 1 >= crate::limits::MAX_DEVICE_NAME {
                     break;
@@ -214,7 +223,20 @@ mod tests {
             device(&format!("{}  b", "a".repeat(31))).as_deref(),
             Some("a".repeat(31).as_str())
         );
-        for nothing in ["", "   ", "\u{202e}\u{200f}", "\n"] {
+        // Characters without a width go too: a name of only those is no name.
+        assert_eq!(
+            device("a\u{200b}b\u{200c}c\u{200d}d\u{2060}e\u{feff}f\u{ad}g").as_deref(),
+            Some("abcdefg")
+        );
+        for nothing in [
+            "",
+            "   ",
+            "\u{202e}\u{200f}",
+            "\n",
+            "\u{200b}",
+            "\u{200b}\u{200c}\u{200d}\u{2060}\u{feff}\u{ad}",
+            " \u{feff} \u{200d} ",
+        ] {
             assert_eq!(device(nothing), None);
         }
         assert_eq!(device_from(b"Mac").as_deref(), Some("Mac"));

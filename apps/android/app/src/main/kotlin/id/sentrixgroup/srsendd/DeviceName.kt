@@ -25,7 +25,7 @@ object DeviceName {
     }
 
     /**
-     * [text] as a name: one line, no control or direction characters, single
+     * [text] as a name: one line, no control, direction or zero width characters, single
      * spaces, at most [MAX] characters. Null when nothing is left. The engine
      * does the same to what it sends and to what it gets.
      */
@@ -37,7 +37,7 @@ object DeviceName {
             i += Character.charCount(c)
             when {
                 Character.isWhitespace(c) || Character.isSpaceChar(c) -> kept.append(' ')
-                Character.isISOControl(c) || direction(c) -> {}
+                Character.isISOControl(c) || direction(c) || unseen(c) -> {}
                 else -> kept.appendCodePoint(c)
             }
         }
@@ -46,6 +46,9 @@ object DeviceName {
         val cut = if (count > MAX) words.substring(0, words.offsetByCodePoints(0, MAX)) else words
         return cut.trimEnd().ifEmpty { null }
     }
+
+    /** Characters that take no room on the screen: a name made of them would look like no name. */
+    private fun unseen(c: Int) = c == 0x00AD || c in 0x200B..0x200D || c == 0x2060 || c == 0xFEFF
 
     private fun direction(c: Int) = c == 0x061C || c == 0x200E || c == 0x200F || c in 0x202A..0x202E || c in 0x2066..0x2069
 }

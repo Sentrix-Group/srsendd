@@ -139,6 +139,12 @@ async fn a_name_that_is_not_text_or_far_too_long_is_no_name() {
         ("names-not-text", vec![0xff, 0xfe, 0x80]),
         ("names-too-long", vec![b'a'; 2000]),
         ("names-nothing", Vec::new()),
+        (
+            "names-no-width",
+            "\u{200b}\u{200c}\u{200d}\u{2060}\u{feff}\u{ad}"
+                .as_bytes()
+                .to_vec(),
+        ),
     ] {
         let s = Sandbox::new(tag);
         let peer = Peer::new().await;

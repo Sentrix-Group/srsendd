@@ -104,8 +104,8 @@ Pixel 8" before they accept.
 - It is a claim and nothing more: anybody can send any name. It is never used
   to decide anything.
 - At most 32 characters. Both the side that sends it and the side that reads
-  it turn white space into single spaces, drop control and direction
-  characters and cut what is longer. A value that is not UTF-8, or longer than
+  it turn white space into single spaces, drop control, direction and zero
+  width characters and cut what is longer. A value that is not UTF-8, or longer than
   512 bytes, is no name.
 - The default is the kind of device and never something of the owner: the
   maker and model on Android, the browser and system in the web app, and
