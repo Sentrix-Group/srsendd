@@ -18,6 +18,8 @@ tables! {
         skip: String, title: String, title_receive: String, back: String, about: String, language: String, tabs_label: String,
         note: String, send: String, store: String, receive: String, ssh: String, soon: String,
         noscript: String,
+        fast_title: String, fast_text: String, fast_android: String, fast_other: String,
+        help_title: String, help_slow: String, help_safe: String, help_relay: String,
     }
     Privacy {
         title: String, description: String, updated: String, back: String, intro: String,

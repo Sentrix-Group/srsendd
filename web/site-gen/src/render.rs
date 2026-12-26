@@ -205,6 +205,50 @@ pub fn lang_switch(lang: Lang, href: &str) -> String {
     )
 }
 
+/// A picture of the site that takes its colour from the page or is moved by
+/// the stylesheet: read from `assets/web/<name>.svg` and put into the page as it
+/// is. Pictures live in files, never in this code. A missing file stops the
+/// build and names itself.
+pub fn svg(name: &str) -> String {
+    let path = crate::web_dir()
+        .join("../assets/web")
+        .join(format!("{name}.svg"));
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("assets/web/{name}.svg: {e}"))
+        .trim()
+        .to_string()
+}
+
+/// The language menu: a pill with the code of the current language that opens
+/// a list of both, by their own names, English first. It opens without a
+/// script. The other language is the only `a[data-lang]` of the page (the
+/// scripts find it that way); the current one is text.
+pub fn lang_menu(lang: Lang, href: &str) -> String {
+    let entry = |l: Lang| {
+        if l == lang {
+            format!(
+                "<li><span class=\"lang-now\" lang=\"{c}\" aria-current=\"true\">{name}</span></li>",
+                c = l.code(),
+                name = l.native()
+            )
+        } else {
+            format!(
+                "<li><a class=\"lang-go\" href=\"{href}\" hreflang=\"{c}\" lang=\"{c}\" data-lang=\"{c}\">{name}</a></li>",
+                c = l.code(),
+                name = l.native()
+            )
+        }
+    };
+    format!(
+        "<details class=\"lang-menu\"><summary aria-label=\"{name}\"><span class=\"lang-pill\">{code}{arrow}</span></summary><ul>{en}{id}</ul></details>",
+        name = lang.native(),
+        code = lang.code().to_uppercase(),
+        arrow = svg("icons/chevron-down"),
+        en = entry(Lang::En),
+        id = entry(Lang::Id),
+    )
+}
+
 fn header(lang: Lang, c: &Content) -> String {
     let n = &c.nav;
     let other = lang.other();
@@ -658,17 +702,26 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
     format!(
         r#"<div class="outro">
 <div class="wide">{wordmark}</div>
-<div class="strip" aria-hidden="true"><span class="ground shifted"></span></div>
 {bar}</div>
 "#,
         wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
     )
 }
 
-/// The footer of an app page: the same groups and bottom row. The app has one
-/// theme, so the switch is left out.
+/// The footer of an app page: one row, so that the tool stays the page.
 pub fn app_footer(root: &str, lang: Lang, f: &Footer) -> String {
-    footer_bar(root, lang, f, "")
+    let dir = lang.dir();
+    format!(
+        r#"<footer class="app-footer">
+<p><a class="group" href="https://sentrixgroup.id/" aria-label="{group}"><img src="{root}assets/sentrix-group-dark.svg" width="19" height="18" alt=""></a>{line}</p>
+<ul><li><a href="https://github.com/Sentrix-Group/srsendd">GitHub</a></li><li><a href="{root}{dir}privacy/">{privacy}</a></li><li><a href="{root}{dir}licenses/">{licenses}</a></li><li><a href="mailto:hello@sentrixgroup.id">hello@sentrixgroup.id</a></li></ul>
+</footer>
+"#,
+        group = esc(&f.group),
+        line = esc(&f.line),
+        privacy = esc(&f.privacy),
+        licenses = esc(&f.licenses),
+    )
 }
 
 /// Four groups of links, each link on its own line, and one bottom row.

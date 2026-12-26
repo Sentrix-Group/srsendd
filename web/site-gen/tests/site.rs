@@ -741,6 +741,66 @@ fn the_language_switch_is_id_then_en_on_every_page_with_one_link() {
             1,
             "{url}: one a[data-lang]"
         );
+        let here = if url.starts_with("/id/") { "id" } else { "en" };
+        // The app pages have the menu: a pill with the code of the language,
+        // and both languages by name, English first. The other pages get it
+        // with the new home page.
+        if url.contains("/app/") || url.contains("/r/") {
+            assert!(!html.contains("lang-switch"), "{url}");
+            let menu = html
+                .split("<details class=\"lang-menu\">")
+                .nth(1)
+                .and_then(|rest| rest.split("</details>").next())
+                .unwrap_or_else(|| panic!("{url}: no menu"));
+            let (now, other) = if here == "id" {
+                ("Bahasa Indonesia", "en")
+            } else {
+                ("English", "id")
+            };
+            assert!(
+                menu.starts_with(&format!(
+                    "<summary aria-label=\"{now}\"><span class=\"lang-pill\">{}<svg ",
+                    here.to_uppercase()
+                )),
+                "{url}: the pill shows the code of this language"
+            );
+            let list = menu.split("</summary>").nth(1).unwrap();
+            let entries: Vec<&str> = list
+                .split("<li>")
+                .skip(1)
+                .map(|e| e.split("</li>").next().unwrap())
+                .collect();
+            assert_eq!(entries.len(), 2, "{url}");
+            assert!(
+                entries[0].ends_with(">English</a>") || entries[0].ends_with(">English</span>"),
+                "{url}: English comes first in both languages"
+            );
+            let (current, link) = if here == "en" {
+                (entries[0], entries[1])
+            } else {
+                (entries[1], entries[0])
+            };
+            assert_eq!(
+                current,
+                format!(
+                    "<span class=\"lang-now\" lang=\"{here}\" aria-current=\"true\">{now}</span>"
+                ),
+                "{url}: the current language is text with aria-current"
+            );
+            let name = if other == "en" {
+                "English"
+            } else {
+                "Bahasa Indonesia"
+            };
+            assert!(
+                link.starts_with("<a class=\"lang-go\" href=\"")
+                    && link.ends_with(&format!(
+                        "\" hreflang=\"{other}\" lang=\"{other}\" data-lang=\"{other}\">{name}</a>"
+                    )),
+                "{url}: the link names the other language: {link}"
+            );
+            continue;
+        }
         let switch = html
             .split("<span class=\"lang-switch\">")
             .nth(1)
@@ -753,7 +813,6 @@ fn the_language_switch_is_id_then_en_on_every_page_with_one_link() {
             .find(">EN<")
             .unwrap_or_else(|| panic!("{url}: no EN"));
         assert!(id < en, "{url}: ID comes first in both languages");
-        let here = if url.starts_with("/id/") { "id" } else { "en" };
         let (now, go, name) = if here == "id" {
             ("ID", "EN", "English")
         } else {
@@ -1116,6 +1175,52 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
         let footer = html.split("<footer").nth(1).unwrap();
         let footer = footer.split("</footer>").next().unwrap();
         let id = url.starts_with("/id/");
+        // The app pages: one row, so that the tool stays the page. The mark of
+        // the group and its line, then four links, one in each item.
+        if url.contains("/app/") || url.contains("/r/") {
+            assert!(footer.starts_with(" class=\"app-footer\">"), "{url}");
+            assert!(!footer.contains("footer-group"), "{url}");
+            let mark = footer.find("sentrix-group-dark.svg").unwrap();
+            let list = footer.find("<ul>").unwrap();
+            let line = footer[..list].split("</a>").nth(1).unwrap();
+            assert!(
+                mark < list && line.contains("Sentrix Group"),
+                "{url}: {line}"
+            );
+            let links: Vec<&str> = footer[list..]
+                .split("<li>")
+                .skip(1)
+                .map(|i| i.split("</li>").next().unwrap())
+                .collect();
+            let (privacy, licences) = if id {
+                ("Privasi", "Lisensi open source")
+            } else {
+                ("Privacy", "Open source licences")
+            };
+            assert_eq!(links.len(), 4, "{url}");
+            assert_eq!(links[0], format!("<a href=\"{repo}\">GitHub</a>"), "{url}");
+            assert!(
+                links[1].starts_with("<a href=\"")
+                    && links[1].ends_with(&format!("privacy/\">{privacy}</a>")),
+                "{url}: {}",
+                links[1]
+            );
+            assert!(
+                links[2].starts_with("<a href=\"")
+                    && links[2].ends_with(&format!("licenses/\">{licences}</a>")),
+                "{url}: {}",
+                links[2]
+            );
+            assert_eq!(
+                links[3],
+                format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"),
+                "{url}"
+            );
+            for link in &links {
+                assert_eq!(link.matches("<a ").count(), 1, "{url}: {link}");
+            }
+            continue;
+        }
         let heads = if id {
             ["Produk", "Proyek", "Legal", "Kontak"]
         } else {
@@ -1375,6 +1480,31 @@ fn the_app_page_is_tidy() {
                 "{route}"
             );
             assert!(html.contains(&format!("<p class=\"foot\">{}</p>", p.note)));
+            // Under the tool: the app, and what people ask, each a card with its heading.
+            let cards = html.split("<div class=\"cards\">").nth(1).unwrap();
+            let cards = cards.split("<footer").next().unwrap();
+            assert_eq!(
+                cards.matches("<section class=\"card\">").count(),
+                2,
+                "{route}"
+            );
+            let fast = at(&format!("<h2>{}</h2>", p.fast_title));
+            let help = at(&format!("<h2>{}</h2>", p.help_title));
+            assert!(at("<p class=\"foot\">") < fast && fast < help, "{route}");
+            for text in [
+                &p.fast_android,
+                &p.fast_other,
+                &p.help_slow,
+                &p.help_safe,
+                &p.help_relay,
+            ] {
+                assert!(cards.contains(&format!(">{text}</a>")), "{route}: {text}");
+            }
+            assert_eq!(
+                html.matches("<footer class=\"app-footer\">").count(),
+                1,
+                "{route}"
+            );
             assert!(!html.contains("foot made"), "{route}");
             assert_eq!(html.matches("sentrix-group-dark.svg").count(), 1, "{route}");
         }
@@ -1394,15 +1524,35 @@ fn the_app_page_is_tidy() {
     assert!(send.contains("T(\"too_many\", { max: MAX_ITEMS_TEXT })"));
     assert!(!send.contains("\"5 GiB\""));
     let css = fs::read_to_string(web_dir().join("static/app.css")).unwrap();
-    assert!(css.contains("\n.drop { display: none;"));
+    // Choosing files is one large button that is there on a phone too. Only
+    // its words about dropping wait for a mouse.
+    assert!(css.contains("\n.drop { display: flex;"));
+    assert!(css.contains("min-height: 128px;"));
+    assert!(css.contains("\n.drop-or { display: none;"));
     assert!(
-        css.contains("@media (hover: hover) and (pointer: fine) { .drop { display: block; } }")
+        css.contains("@media (hover: hover) and (pointer: fine) { .drop-or { display: block; } }")
     );
-    assert!(css.contains(".footer .footer-inner { max-width: 720px; padding-inline: 16px; }"));
-    assert!(css.contains(".footer .mail { overflow-wrap: normal; word-break: normal; }"));
-    assert!(css.contains(
-        "@media (max-width: 44.99em) { .footer .footer-group:last-child { grid-column: 1 / -1; } }"
-    ));
+    assert!(!css.contains("{ .drop { display: block; } }"));
+    // The one row footer lines up with the app: the same width and the same edges.
+    let width = |rule: &str| -> String {
+        let line = css
+            .lines()
+            .find(|l| l.starts_with(rule))
+            .unwrap_or_else(|| panic!("{rule}"));
+        let at = line.find("max-width: ").unwrap() + "max-width: ".len();
+        line[at..].split(';').next().unwrap().to_string()
+    };
+    assert_eq!(width(".app {"), "860px");
+    assert_eq!(width(".app-footer {"), width(".app {"));
+    assert!(
+        css.contains(".app-footer li a { display: flex; align-items: center; min-height: 44px;")
+    );
+    assert!(
+        !css.contains(".footer "),
+        "a rule for the old footer is left"
+    );
+    // The headings: the words closer together, as in the design.
+    assert!(css.contains("word-spacing: -0.22em; }\n.card h2 { word-spacing: -0.15em; }"));
     // The other pages keep their footer: its own width, and no rule for the address.
     let footer = fs::read_to_string(web_dir().join("static/footer.css")).unwrap();
     assert!(footer.contains(".footer-inner { width: 100%; max-width: 1200px;"));
