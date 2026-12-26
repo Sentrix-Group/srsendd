@@ -254,12 +254,20 @@ class InteropTest {
         compose.onNodeWithTag("accept").performClick()
     }
 
-    /** Waits until the node has been in the same place for three looks, 100 ms apart. */
+    /**
+     * Waits until the node has been in the same place on the screen for three
+     * looks, 100 ms apart. The place in the window is not enough: the keyboard
+     * moves the whole window, and the node stays where it was inside it.
+     */
     private fun stopsMoving(tag: String) {
         var last: androidx.compose.ui.geometry.Rect? = null
         var same = 0
         compose.waitUntil(10_000) {
-            val now = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+            val now = androidx.compose.ui.geometry.Rect(
+                node.positionOnScreen,
+                androidx.compose.ui.geometry.Size(node.size.width.toFloat(), node.size.height.toFloat()),
+            )
             same = if (now == last) same + 1 else 0
             last = now
             Thread.sleep(100)
