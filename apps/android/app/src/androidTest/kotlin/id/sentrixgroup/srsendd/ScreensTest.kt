@@ -159,6 +159,12 @@ class ScreensTest {
         }) {
             MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}, hint = localized.getString(R.string.nearby_hint))
         }
+        // The same with a VPN on: the line names it.
+        shot("moving-far-vpn", then = {
+            compose.onNodeWithTag("nearby-hint", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.vpn_hint))
+        }) {
+            MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}, hint = localized.getString(R.string.vpn_hint))
+        }
         // A sender before the other device accepted: the line, and no "0%".
         shot("moving-waiting", then = {
             compose.onNodeWithTag("waiting-accept", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.waiting_accept))

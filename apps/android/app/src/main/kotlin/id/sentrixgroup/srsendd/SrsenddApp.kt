@@ -19,7 +19,9 @@ class SrsenddApp : Application() {
         // a new path without waiting for a timeout.
         val manager = getSystemService(ConnectivityManager::class.java)
         Link.online = manager.activeNetwork != null
-        Link.cellular = manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val now = manager.getNetworkCapabilities(manager.activeNetwork)
+        Link.cellular = now?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        Link.vpn = now?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         manager.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
@@ -30,7 +32,7 @@ class SrsenddApp : Application() {
                 // The default network callback reports a loss only when no other network took over.
                 override fun onLost(network: Network) {
                     Link.online = false
-                    kind(false)
+                    kind(cellular = false, vpn = false)
                     Native.networkChanged()
                 }
 
@@ -38,15 +40,22 @@ class SrsenddApp : Application() {
                     Native.networkChanged()
 
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                    kind(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+                    kind(
+                        cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                        vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                    )
                     Native.networkChanged()
                 }
             },
         )
     }
 
-    /** The default network is mobile data, or not: a running transfer may have to stop and ask. */
-    private fun kind(cellular: Boolean) = Transfers.onMain {
+    /**
+     * What the default network is now. On mobile data a running transfer may
+     * have to stop and ask; through a VPN it shows another hint.
+     */
+    private fun kind(cellular: Boolean, vpn: Boolean) = Transfers.onMain {
+        Link.vpn = vpn
         Link.cellular = cellular
         Transfers.mobileDataCheck()
     }

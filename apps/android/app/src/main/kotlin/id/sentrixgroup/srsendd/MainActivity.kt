@@ -422,7 +422,11 @@ private fun AppRoot(incoming: String) {
                     session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
                     else -> stringResource(R.string.waiting_accept)
                 },
-                hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
+                hint = when (Link.hint(session.farApart)) {
+                    Hint.Vpn -> stringResource(R.string.vpn_hint)
+                    Hint.Nearby -> stringResource(R.string.nearby_hint)
+                    Hint.None -> null
+                },
                 onFree = if (session.sending) ({ freeing = true }) else null,
             )
             View.Contacting -> ContactingScreen(
