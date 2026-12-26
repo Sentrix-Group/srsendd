@@ -221,7 +221,13 @@ pub(crate) async fn send_on(
     let _ = events.send(Event::Ticket { ticket, summary });
 
     let result = serve_until_done(&ep, &entries, &events, &mut stop, &config.release).await;
-    ep.close().await;
+    if result.is_ok() {
+        // The receiver has said that all arrived: nothing more to tell it.
+        let _ = tokio::time::timeout(endpoint::END_CLOSE, ep.close()).await;
+    } else {
+        // A stop or an error may still be on its way to the receiver.
+        ep.close().await;
+    }
     result
 }
 
