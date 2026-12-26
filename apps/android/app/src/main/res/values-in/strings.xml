@@ -63,6 +63,7 @@
     <string name="receiving">Menerima</string>
     <string name="sending">Mengirim</string>
     <string name="waiting_accept">Menunggu perangkat lain menerima</string>
+    <string name="waiting_back">Perangkat lain hilang. Menunggu sampai tersambung lagi.</string>
     <string name="waiting_accept_named">Menunggu %1$s menerima</string>
     <string name="mobile_question_title">Lanjut pakai data seluler?</string>
     <string name="mobile_question_text">Sisa %1$s. Ponsel ini tidak lagi di Wi-Fi, jadi transfer dihentikan. Yang sudah sampai tetap tersimpan. Transfer lanjut sendiri kalau Wi-Fi kembali dalam 5 menit.</string>

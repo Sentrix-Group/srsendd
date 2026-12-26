@@ -49,6 +49,8 @@ pub mod kind {
     pub const RELEASED: i32 = 15;
     /// What the other device calls itself, in `text`. Anybody can claim any name.
     pub const PEER: i32 = 16;
+    /// Sender: the device that was connected is gone.
+    pub const LEFT: i32 = 17;
     /// The transfer ended well. `a` files, `b` bytes, `extra` the bytes moved.
     pub const DONE: i32 = 20;
     /// The transfer ended otherwise. `a` is a [`failure`], `text` the message.
@@ -387,8 +389,8 @@ fn flatten(event: Event) -> Option<Flat> {
         }),
         Event::OtherDeviceTried => num(kind::OTHER_DEVICE_TRIED, 0, 0),
         Event::Released => num(kind::RELEASED, 0, 0),
-        // The app shows the warning that came before it, and nothing else.
-        Event::Offer { .. } | Event::Left => None,
+        Event::Left => num(kind::LEFT, 0, 0),
+        Event::Offer { .. } => None,
         Event::Accepted { resumed } => num(kind::ACCEPTED, to_i64(resumed), 0),
         Event::Path(path) => num(
             kind::PATH,

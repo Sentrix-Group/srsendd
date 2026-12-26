@@ -89,6 +89,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     /** A sender whose receiver is there and has not said yes yet: nothing moves until it does. */
     val awaitingAccept: Boolean get() = sending && phase == Phase.Connected
+
+    /** A sender whose receiver went away after it accepted: nothing moves until it is back. */
+    var away by mutableStateOf(false)
     var ticket by mutableStateOf<String?>(null)
     var offer by mutableStateOf<Summary?>(summary)
     var done by mutableLongStateOf(0)
@@ -196,6 +199,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 phase = Phase.Waiting
             }
             Native.CONNECTED -> {
+                away = false
                 connected = true
                 reconnecting = 0
                 if (phase == Phase.Starting || phase == Phase.Waiting) phase = Phase.Connected
@@ -253,9 +257,15 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             }
             Native.TEXT -> receivedText = text
             Native.WARNING -> if (text != null) log += Entry.Warning(text)
+            Native.LEFT -> if (accepted) {
+                away = true
+                speed = 0.0
+                sampleAt = 0L
+            }
             Native.OTHER_DEVICE_TRIED -> otherTried++
             // The transfer was freed: it waits for any device again.
             Native.RELEASED -> {
+                away = false
                 otherTried = 0
                 accepted = false
                 connected = false

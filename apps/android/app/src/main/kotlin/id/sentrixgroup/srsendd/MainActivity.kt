@@ -432,6 +432,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
                 waiting = when {
+                    session.away -> stringResource(R.string.waiting_back)
                     !session.awaitingAccept -> null
                     session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
                     else -> stringResource(R.string.waiting_accept)

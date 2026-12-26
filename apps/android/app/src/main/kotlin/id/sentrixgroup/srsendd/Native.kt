@@ -36,6 +36,7 @@ object Native {
 
     /** What the other device calls itself, in the text. Anybody can claim any name. */
     const val PEER = 16
+    const val LEFT = 17
     const val DONE = 20
     const val FAILED = 21
 
