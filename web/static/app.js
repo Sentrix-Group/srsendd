@@ -40,6 +40,34 @@ function form(problem) {
   focusFirst();
 }
 
+// ---------------------------------------------------- the app or the browser
+
+// The address that opens a link in an Android app: Android cuts it at the last
+// "#", so the ticket stays whole in front of it. If that app is not on the
+// phone, the browser goes to the page with the downloads, which never holds
+// the ticket.
+const appAddress = (ticket, name) =>
+  `intent://srsendd.com/r/#${ticket}#Intent;scheme=https;package=${name};S.browser_fallback_url=${encodeURIComponent(
+    `https://srsendd.com/${document.documentElement.lang === "id" ? "id/" : ""}#devices`,
+  )};end`;
+
+// On an Android phone the app may be there, and it can connect directly: ask
+// before this page connects. The two links are opened by the person's tap.
+function choose(ticket) {
+  show(
+    el(
+      "div",
+      { class: "stack", "data-choice": true },
+      el("p", { class: "strong" }, T("open_title")),
+      el("p", { class: "muted" }, T("open_note")),
+      el("a", { class: "button solid", href: appAddress(ticket, "id.sentrixgroup.srsendd"), "data-focus": true }, T("open_app")),
+      el("button", { type: "button", class: "button", onclick: () => connect(ticket) }, T("open_browser")),
+      el("a", { class: "other", href: appAddress(ticket, "id.sentrixgroup.srsendd.nightly") }, T("open_nightly")),
+    ),
+  );
+  focusFirst();
+}
+
 // -------------------------------------------------------------- connecting
 
 async function connect(ticket) {
@@ -544,6 +572,8 @@ try {
 const fromLink = fragment ? findTicket(decoded) : null;
 // A link is for receiving, whichever of the two pages it opened.
 if (fromLink || fragment || document.body.dataset.route === "r") mark("receive");
-if (fromLink) connect(fromLink);
+// Only a link asks, and only on Android: every other device connects at once.
+if (fromLink && /\bAndroid\b/.test(navigator.userAgent)) choose(fromLink);
+else if (fromLink) connect(fromLink);
 else if (fragment || document.body.dataset.route === "r") form(fragment ? T("bad_ticket") : null);
 else select("send", true);

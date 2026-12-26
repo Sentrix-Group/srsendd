@@ -165,7 +165,46 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
     fs::copy(out.join("assets/favicon.ico"), out.join("favicon.ico"))?;
     fs::write(out.join("robots.txt"), robots())?;
     fs::write(out.join("sitemap.xml"), sitemap())?;
+    // Android asks for this file before it lets the app open a link by itself.
+    fs::create_dir_all(out.join(".well-known"))?;
+    fs::write(out.join(".well-known/assetlinks.json"), asset_links())?;
     Ok(())
+}
+
+/// The Android apps that may open `https://srsendd.com/r/` links, each with
+/// the SHA-256 of the certificate its published APK is signed with. The
+/// numbers are public: they are read from the APKs of the release and of the
+/// nightly build, and they are what Android compares an installed app with.
+pub const ANDROID_APPS: [(&str, &str); 2] = [
+    (
+        "id.sentrixgroup.srsendd",
+        "23:0F:7D:3C:FE:82:56:CF:01:2B:EC:85:18:15:E9:11:A9:0B:32:84:98:84:61:FF:C7:02:63:B5:08:1B:64:C4",
+    ),
+    (
+        "id.sentrixgroup.srsendd.nightly",
+        "09:A8:04:2F:25:3D:75:A0:4F:78:A9:81:FC:78:99:E5:2B:A0:D2:74:6B:94:96:E9:67:D8:7D:51:96:DC:AB:FE",
+    ),
+];
+
+/// `/.well-known/assetlinks.json`: the statement that the apps of
+/// [`ANDROID_APPS`] belong to this site.
+pub fn asset_links() -> String {
+    let list: Vec<serde_json::Value> = ANDROID_APPS
+        .iter()
+        .map(|(package, fingerprint)| {
+            serde_json::json!({
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": package,
+                    "sha256_cert_fingerprints": [fingerprint],
+                },
+            })
+        })
+        .collect();
+    let mut text = serde_json::to_string_pretty(&list).unwrap_or_else(|_| "[]".to_string());
+    text.push('\n');
+    text
 }
 
 /// Every file below `assets/web`, as a path from there, in a fixed order.

@@ -105,6 +105,10 @@ h1 { margin: 0; font-weight: 800; font-size: 26px; line-height: 1.15; letter-spa
 .gap { height: 1.6em; }
 .strong { font-weight: 700; }
 .muted { color: var(--muted); margin: 0; font-size: 12px; }
+/* The link to the nightly app: small, and still a target of 44 px. */
+.other { align-self: center; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; color: var(--muted); font-size: 12px; text-decoration: underline; }
+.other:hover { color: var(--gold-light); }
+a.button { text-decoration: none; text-align: center; }
 .ok { color: var(--green); }
 .bad, .problem { color: var(--red); }
 .problem { margin: 0; }
