@@ -306,7 +306,7 @@ async function run(type, label) {
         return {
           panels: [...document.querySelectorAll("#devices .panel")].filter(shown).length,
           boxes: [...document.querySelectorAll("#devices [role=tab]")].filter(shown).length,
-          form: shown(document.querySelector("form.mail")),
+          form: !!document.querySelector("form.mail") && shown(document.querySelector("form.mail")),
           mail: document.querySelector(".mail-plain a")?.getAttribute("href"),
           share: [...document.querySelectorAll(".share a, .share button")].filter(shown).length,
           themes: shown(document.querySelector("footer .switch")),
@@ -370,6 +370,10 @@ async function run(type, label) {
     await page.locator('footer [data-theme-value="system"]').click();
     const system = await page.evaluate(() => `${document.documentElement.dataset.theme},${localStorage.getItem("theme")}`);
     check(system === "undefined,null" && (await banners()) === "light", `${label}: System follows the device again (${system})`);
+    // The form is switched off in the content: the address stands there.
+    const formOn = (await page.locator("form.mail").count()) > 0;
+    if (!formOn) check((await page.locator(".mail-plain a").getAttribute("href")) === "mailto:hello@sentrixgroup.id", `${label}: ${url} shows the mail address in place of the form`);
+    if (formOn) {
     // The form: nothing is sent without a message, a bad address is named.
     const said = page.locator("form.mail .st");
     await page.locator("form.mail button").click();
@@ -401,6 +405,7 @@ async function run(type, label) {
     check(JSON.stringify(sent) === JSON.stringify({ topic: "idea", message: "Hello there", email: "a@example.com", website: "", lang: id ? "id" : "en" }) && posted.length === 3,
       `${label}: the form of ${url} posts its five fields (${JSON.stringify(sent)}, ${posted.length} posts)`);
     check(done === (id ? "Pesan terkirim. Terima kasih.||" : "Message sent. Thank you.||"), `${label}: after a success the form is empty and says thanks (${done})`);
+    }
     // The share buttons: seven targets of 48 px, and the copy button copies the address.
     const targets = await page.evaluate(() => [...document.querySelectorAll(".share a, .share button")].map((e) => e.getBoundingClientRect()).filter((b) => b.width >= 48 && b.height >= 48).length);
     check(targets === 7, `${label}: ${targets} share buttons of 48 px on ${url}`);

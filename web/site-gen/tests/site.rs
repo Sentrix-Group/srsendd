@@ -1602,35 +1602,39 @@ fn the_app_page_is_tidy() {
     assert!(!web_dir().join("static/footer.css").exists());
 }
 
-/// The message form: it posts to the contact address, which the home page
-/// alone may reach, and with no script the mail address stands in its place.
+/// The message form is switched off in the content: no page has a form or
+/// names the contact address, and the mail address stands on the home page.
+/// Switched on, it posts to the contact address, which the home page alone
+/// may reach.
 #[test]
-fn the_message_form_posts_to_the_contact_address_from_the_home_page_alone() {
+fn the_message_form_follows_its_switch() {
     let to = "https://contact.srsendd.com";
     for (url, html) in every_page() {
-        let policy = html
-            .split("Content-Security-Policy\" content=\"")
-            .nth(1)
-            .and_then(|rest| rest.split('"').next())
-            .unwrap_or_else(|| panic!("{url}: no policy"));
-        let home = url == "/" || url == "/id/";
-        if home {
-            // As strict as before, with the one address added.
-            assert_eq!(
-                policy,
-                format!(
-                    "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' {to}; base-uri 'none'; form-action 'none'"
-                ),
-                "{url}"
-            );
-        } else {
-            assert!(!html.contains("contact.srsendd.com"), "{url}");
-            assert!(!html.contains("<form"), "{url}");
-        }
+        assert!(!html.contains("contact.srsendd.com"), "{url}");
+        assert!(!html.contains("<form"), "{url}");
     }
     for l in Lang::ALL {
-        let c = load(l).unwrap();
+        let mut c = load(l).unwrap();
+        assert!(!c.form.on);
+        let off = page(l, &c);
+        assert!(
+            section(&off, "contact").contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"))
+        );
+        let p = load_privacy(l).unwrap();
+        let about_form = &p
+            .sections
+            .iter()
+            .find(|s| s.form == Some(true))
+            .unwrap()
+            .title;
+        assert!(!privacy(l, &c, &p).contains(&format!("<h2>{about_form}</h2>")));
+        c.form.on = true;
+        assert!(privacy(l, &c, &p).contains(&format!("<h2>{about_form}</h2>")));
         let html = page(l, &c);
+        // As strict as before, with the one address added.
+        assert!(html.contains(&format!(
+            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' {to}; base-uri 'none'; form-action 'none'"
+        )));
         let part = section(&html, "contact");
         let form = part.split("<form ").nth(1).unwrap();
         let open = form.split('>').next().unwrap();

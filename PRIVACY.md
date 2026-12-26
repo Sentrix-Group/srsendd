@@ -84,6 +84,8 @@ What we keep:
 - Server firewall logs can hold IP addresses of blocked connections and of
   addresses that exceed our limits.
 - Byte totals for the whole server, not per person.
+- To prevent abuse, the relay keeps addresses and their amount of data in
+  memory for up to one day.
 - The system journal is kept for 30 days, and text log files for about five
   weeks.
 
@@ -123,16 +125,6 @@ read piece by piece as the other side takes them; nothing is uploaded to us. The
 link the page shows is made on your device and is the only way to reach that
 transfer, so share it only with the person you mean to.
 
-## Contact form
-
-The website has a form to write to us. We get the topic you pick, your message
-and, if you fill it in, your email address. The address is only used to answer
-you. Nothing is sent until you press the button.
-
-The form is sent through Cloudflare to our Gmail account. Cloudflare sees your
-IP address. We use it only to limit how many messages one address can send, and
-we do not put it in the mail. We keep the message as we keep email (see Email).
-
 ## Email
 
 If you write to hello@sentrixgroup.id, we get your address and what you wrote.
@@ -147,7 +139,7 @@ needed or when you ask.
 ## Legal basis
 
 We run the relays and keep security logs on the basis of our legitimate
-interest. We use what you send in the contact form on the basis of your consent.
+interest.
 
 ## Outside Indonesia
 

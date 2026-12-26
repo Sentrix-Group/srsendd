@@ -86,6 +86,9 @@ jobs:
       - name: The certificate comparison of the release workflow
         if: runner.os == 'Linux'
         run: bash tests/release/cert.sh
+      - name: The monthly stop of the relay
+        if: runner.os == 'Linux'
+        run: sh tests/relay/budget.sh
       - name: A real transfer through the full screen (Linux)
         if: runner.os == 'Linux'
         run: |

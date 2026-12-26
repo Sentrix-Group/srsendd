@@ -1,0 +1,28 @@
+#!/usr/sbin/nft -f
+# Per source address on 443/tcp: at most 50 open connections, and a daily
+# allowance after which the address is slowed down, not cut off.
+# 95367 mbytes is 100 GB. IPv6 counts per /64. Loading it again starts every
+# count from zero.
+table inet relay_limit
+delete table inet relay_limit
+
+table inet relay_limit {
+    set open4 { type ipv4_addr; size 65535; flags dynamic; }
+    set open6 { type ipv6_addr; size 65535; flags dynamic; }
+    set used4 { type ipv4_addr; size 65535; flags dynamic,timeout; timeout 1d; }
+    set used6 { type ipv6_addr; size 65535; flags dynamic,timeout; timeout 1d; }
+    set slow4 { type ipv4_addr; size 65535; flags dynamic,timeout; timeout 1d; }
+    set slow6 { type ipv6_addr; size 65535; flags dynamic,timeout; timeout 1d; }
+
+    chain input {
+        type filter hook input priority filter - 5; policy accept;
+        tcp dport 443 jump relay
+    }
+
+    chain relay {
+        ct state new add @open4 { ip saddr ct count over 50 } reject with tcp reset
+        ct state new add @open6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 50 } reject with tcp reset
+        add @used4 { ip saddr quota over 95367 mbytes } add @slow4 { ip saddr limit rate over 200 kbytes/second } drop
+        add @used6 { ip6 saddr and ffff:ffff:ffff:ffff:: quota over 95367 mbytes } add @slow6 { ip6 saddr and ffff:ffff:ffff:ffff:: limit rate over 200 kbytes/second } drop
+    }
+}

@@ -99,10 +99,10 @@ fn esc(text: &str) -> String {
 }
 
 /// Which page a head belongs to. Only the home page has the contact form and
-/// may reach its address.
+/// may reach its address, and only while the form is switched on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    Home,
+    Home { form: bool },
     Text,
 }
 
@@ -122,12 +122,13 @@ fn head(lang: Lang, kind: Kind, root: &str, sub: &str, title: &str, description:
     let image = format!("{SITE}{SOCIAL_IMAGE}");
     let locale = lang.locale();
     let other_locale = lang.other().locale();
-    let (connect, script) = match kind {
-        Kind::Home => (
-            format!("'self' {CONTACT}"),
-            format!("<script src=\"{root}assets/site.js\" defer></script>\n"),
-        ),
-        Kind::Text => ("'self'".to_string(), String::new()),
+    let script = match kind {
+        Kind::Home { .. } => format!("<script src=\"{root}assets/site.js\" defer></script>\n"),
+        Kind::Text => String::new(),
+    };
+    let connect = match kind {
+        Kind::Home { form: true } => format!("'self' {CONTACT}"),
+        _ => "'self'".to_string(),
     };
     format!(
         r#"<head>
@@ -551,10 +552,18 @@ fn about(c: &Content) -> String {
 }
 
 /// The message form. It needs the script, so it is hidden until the script
-/// runs; without one the mail address stands in its place.
+/// runs; without one, or while it is switched off, the mail address stands
+/// in its place.
 fn form(lang: Lang, c: &Content) -> String {
     let f = &c.form;
     let mail = format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>");
+    if !f.on {
+        return format!(
+            "<section id=\"contact\">\n<div class=\"w\">\n<div><h2>{}</h2></div>\n<div>\n<p class=\"mail-plain\">{}</p>\n</div>\n</div>\n</section>\n",
+            esc(&f.title),
+            esc(&f.mail).replace(EMAIL, &mail)
+        );
+    }
     let picks: String = [
         ("question", &f.question),
         ("idea", &f.idea),
@@ -771,7 +780,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
         code = lang.code(),
         head = head(
             lang,
-            Kind::Home,
+            Kind::Home { form: c.form.on },
             lang.root(),
             "",
             &c.meta.title,
@@ -816,6 +825,7 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
     let sections: String = p
         .sections
         .iter()
+        .filter(|s| c.form.on || s.form != Some(true))
         .map(|s| {
             let text: String = s
                 .text

@@ -88,7 +88,7 @@ Our relays are in Jakarta and Singapore, and you can [run your own](https://gith
 
 ## Good to know
 
-- The web app always uses a relay, up to 2 MB per second. The Android app and the terminal can connect directly, which is faster.
+- The web app always uses a relay. The Android app and the terminal can connect directly, which is faster.
 - There is no iPhone app and no desktop app with a window yet.
 - srsendd is young. [Known issues](https://github.com/Sentrix-Group/srsendd/blob/main/docs/usage.md#known-issues) and [what is planned](https://github.com/Sentrix-Group/srsendd/blob/main/docs/architecture.md#phases).
 

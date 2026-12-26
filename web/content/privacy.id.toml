@@ -50,6 +50,7 @@ items = [
   "Perangkat lunak relay mencatat peringatan dan kesalahan, tanpa alamat IP atau ID.",
   "Log firewall server dapat memuat alamat IP dari koneksi yang diblokir dan dari alamat yang melampaui batas kami.",
   "Total byte untuk seluruh server, bukan per orang.",
+  "Untuk mencegah penyalahgunaan, relay menyimpan alamat dan jumlah datanya di memori paling lama satu hari.",
   "Jurnal sistem disimpan 30 hari, dan berkas log teks sekitar lima minggu.",
 ]
 
@@ -80,9 +81,11 @@ items = [
 
 [[sections]]
 title = "Formulir pesan"
+form = true
 text = [
   "Situs ini punya formulir untuk menulis ke kami. Kami menerima topik yang Anda pilih, isi pesan, dan alamat email jika Anda mengisinya. Alamat itu hanya dipakai untuk membalas Anda. Tidak ada yang terkirim sebelum Anda menekan tombolnya.",
   "Formulir dikirim lewat Cloudflare ke akun Gmail kami. Cloudflare melihat alamat IP Anda. Kami memakainya hanya untuk membatasi jumlah pesan dari satu alamat, dan tidak memasukkannya ke email. Pesan disimpan seperti email lain (lihat Email).",
+  "Isi formulir pesan kami proses berdasarkan persetujuan Anda.",
 ]
 items = [
 ]
@@ -98,7 +101,7 @@ items = [
 [[sections]]
 title = "Dasar pemrosesan"
 text = [
-  "Kami menjalankan relay dan menyimpan log keamanan berdasarkan kepentingan kami yang sah. Isi formulir pesan kami proses berdasarkan persetujuan Anda.",
+  "Kami menjalankan relay dan menyimpan log keamanan berdasarkan kepentingan kami yang sah.",
 ]
 items = [
 ]
