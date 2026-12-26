@@ -396,6 +396,8 @@ impl App {
             Event::Text(body) => self.received_text = Some(body),
             Event::Warning(message) => self.warn = Some(clean(&message)),
             Event::OtherDeviceTried => self.other_tried += 1,
+            // Nobody is there any more: leaving needs no question again.
+            Event::Left => self.connected = false,
             Event::Released => {
                 // The sender took the transfer back: it waits for a device again.
                 self.other_tried = 0;
@@ -646,8 +648,8 @@ impl App {
     }
 
     /// Esc on the link screen. With no device connected the link is cancelled at
-    /// once; with one, leaving is asked first. `connected` stays true after a
-    /// device connected and left without accepting, so that case still asks.
+    /// once; with one, leaving is asked first. The core says when the last
+    /// device left again without accepting, and then nothing is asked either.
     fn leave_link(&mut self) {
         if !self.running() {
             self.go(Screen::Home);

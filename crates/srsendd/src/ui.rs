@@ -252,6 +252,8 @@ impl Ui {
                     self.out("Connected.");
                 }
             }
+            // The warning line before it already says so.
+            Event::Left => {}
             Event::Accepted { resumed } => {
                 self.started = Some(Instant::now());
                 self.resumed = resumed;

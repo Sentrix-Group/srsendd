@@ -342,7 +342,8 @@ fn flatten(event: Event) -> Option<Flat> {
         Event::Connected => num(kind::CONNECTED, 0, 0),
         Event::OtherDeviceTried => num(kind::OTHER_DEVICE_TRIED, 0, 0),
         Event::Released => num(kind::RELEASED, 0, 0),
-        Event::Offer { .. } => None,
+        // The app shows the warning that came before it, and nothing else.
+        Event::Offer { .. } | Event::Left => None,
         Event::Accepted { resumed } => num(kind::ACCEPTED, to_i64(resumed), 0),
         Event::Path(path) => num(
             kind::PATH,
