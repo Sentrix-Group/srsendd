@@ -25,9 +25,11 @@ addresses, including your public and local network addresses. Anyone who has the
 ticket can receive what it offers. Share it like a password.
 
 srsendd does not announce itself on the local network (mDNS), and does not look
-for senders there, unless you start the command line with `--mdns`. It may ask
-your router to open a port (UPnP, NAT-PMP, PCP); `--no-port-mapping` turns that
-off. `--relay off` changes neither.
+for senders there, unless you start the command line with `--mdns`. This is so
+from version 0.1.1. Version 0.1.0 announces itself on the local network while
+sending, and looks for the sender there while receiving; `--no-mdns` turns that
+off on the command line. It may ask your router to open a port (UPnP, NAT-PMP,
+PCP); `--no-port-mapping` turns that off. `--relay off` changes neither.
 
 srsendd uses your system's DNS servers. If they all fail, it can ask the public
 DNS services of Cloudflare, Google or Quad9.
@@ -53,6 +55,9 @@ the installed one, and has a higher version number. It installs only when no
 transfer is running. On Android 12 and later it installs without a tap when this
 app installed the previous version, and Android asks you once to allow the app to
 install updates. On Android 10 and 11 Android asks for a tap each time.
+
+From version 0.1.1, a tap on the version in Settings asks GitHub in the same
+way, at once, also on mobile data and also when updates are off.
 
 Builds made for an app store have no update code and no permission to install
 apps.
@@ -117,10 +122,10 @@ transfer, so share it only with the person you mean to.
 ## Email
 
 If you write to hello@sentrixgroup.id, we get your address and what you wrote.
-"Send feedback" in the Android app opens your own mail app with a mail to that
-address. The text starts with the app version, the Android version and the phone
-model, which you see and can delete before you send it. srsendd does not send
-the mail, you do.
+From 0.1.1, "Send feedback" in the Android app opens your own mail app with a
+mail to that address. The text starts with the app version, the Android version
+and the phone model, which you see and can delete before you send it. srsendd
+does not send the mail, you do.
 Cloudflare Email Routing forwards the mail to a Gmail account. We keep it as
 long as needed to answer and follow up, and delete it when it is no longer
 needed or when you ask.

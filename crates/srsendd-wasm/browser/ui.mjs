@@ -631,13 +631,32 @@ async function tidy(type, label) {
     want(start.edges === "0,0", `the footer is off the app by ${start.edges} px`);
     want(start.bottom === 0, `the footer ends ${start.bottom} px from the bottom`);
     want(start.mail === 1, `on a wide screen the mail address is in ${start.mail} lines`);
-    // A drop on the screen, not on the drop area.
-    await page.evaluate(() => {
+    // Text dragged into the message box is the browser's to place: the page
+    // takes neither the drag nor the drop. (dispatchEvent answers false when
+    // a listener called preventDefault.)
+    const dragged = await page.evaluate(() => {
+      const box = document.getElementById("text");
+      const kept = [];
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        const data = new DataTransfer();
+        data.setData("text/plain", "hello");
+        if (!box.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))) kept.push(type);
+      }
+      return kept.join(",");
+    });
+    want(dragged === "", `text dragged into the message box was taken by the page (${dragged})`);
+    // A file is taken, wherever on the screen it lands: here on the message box.
+    const taken = await page.evaluate(() => {
       const data = new DataTransfer();
       data.items.add(new File(["x"], "dropped.txt"));
-      document.getElementById("limits").dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+      const box = document.getElementById("text");
+      const over = box.dispatchEvent(new DragEvent("dragover", { dataTransfer: data, bubbles: true, cancelable: true }));
+      const drop = box.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+      return `${over},${drop}`;
     });
+    want(taken === "false,false", `a file over the message box was left to the browser (${taken})`);
     await page.getByText("dropped.txt").waitFor({ timeout: 5000 });
+    want((await page.locator("#text").inputValue()) === "", "the file went into the message box as text");
     // After the first screen a change of screen moves the focus.
     await page.getByRole("button", { name: "Receive files" }).click();
     await page.locator("#ticket").waitFor();
