@@ -322,7 +322,7 @@ fun CheckScreen(
     }
 }
 
-/** A file row opens the file on a tap; a folder row does nothing. The remove button is a target of its own. */
+/** A file row opens the file or its preview on a tap; a folder row does nothing. The remove button is a target of its own. */
 @Composable
 private fun CheckRow(pick: Pick, onOpen: () -> Unit, onRemove: () -> Unit) {
     val item = if (pick.folder) null else pick.items.singleOrNull()
@@ -330,7 +330,9 @@ private fun CheckRow(pick: Pick, onOpen: () -> Unit, onRemove: () -> Unit) {
     val open = if (item == null) {
         Modifier
     } else {
-        Modifier.focusRing().clickable(onClickLabel = stringResource(R.string.open_file), role = Role.Button, onClick = onOpen)
+        // A photo or a video opens as a preview in the app, every other file in the phone's app for it.
+        val label = stringResource(if (previewable(pick)) R.string.open_preview else R.string.open_file)
+        Modifier.focusRing().clickable(onClickLabel = label, role = Role.Button, onClick = onOpen)
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 58.dp).drawBottomLine().testTag("check-row").then(open),
@@ -354,7 +356,7 @@ private fun CheckRow(pick: Pick, onOpen: () -> Unit, onRemove: () -> Unit) {
     }
 }
 
-private fun iconOf(kind: Kind?): List<String> = when (kind) {
+internal fun iconOf(kind: Kind?): List<String> = when (kind) {
     null -> Icons.folder
     Kind.Photo -> Icons.photo
     Kind.Video -> Icons.video

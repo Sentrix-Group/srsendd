@@ -20,11 +20,25 @@ object Prefs {
     var language by mutableStateOf("")
         private set
 
+    /** What the person called this device; "" is the maker and the model. */
+    var deviceName by mutableStateOf("")
+        private set
+
+    /** The name the other side sees. */
+    fun shownDeviceName(): String = deviceName.ifEmpty { DeviceName.default() }
+
+    /** Keeps [text] as the name, cleaned; nothing left means the maker and the model again. */
+    fun chooseDeviceName(text: String) {
+        deviceName = DeviceName.clean(text).orEmpty()
+        store?.edit()?.putString(DEVICE_NAME, deviceName)?.apply()
+    }
+
     fun init(context: Context) {
         val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         store = sp
         keepHistory = sp.getBoolean(HISTORY, true)
         language = sp.getString(LANGUAGE, "").orEmpty()
+        deviceName = DeviceName.clean(sp.getString(DEVICE_NAME, "").orEmpty()).orEmpty()
     }
 
     fun chooseHistory(value: Boolean) {
@@ -47,6 +61,7 @@ object Prefs {
     private const val FILE = "settings"
     private const val HISTORY = "history"
     private const val LANGUAGE = "language"
+    private const val DEVICE_NAME = "device_name"
 }
 
 /** [context] in the language the person chose in Settings, or unchanged when it follows the system. */

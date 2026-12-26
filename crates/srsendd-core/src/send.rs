@@ -161,6 +161,9 @@ pub struct SendConfig {
     /// Where a front end reports that the network changed, if it cannot be seen
     /// from here (Android).
     pub changes: Option<NetworkChanges>,
+    /// What this device calls itself to the receiver, see
+    /// [`crate::device_name`]. `None` sends no name.
+    pub name: Option<String>,
 }
 
 /// How long a sender waits for a receiver that went away mid transfer.
@@ -197,6 +200,8 @@ struct Reached {
     held: bool,
     /// Counted up when `connected` is set, by the loop that waits for sessions.
     present: Option<Arc<AtomicUsize>>,
+    /// Handed in like `present`: what this device calls itself.
+    name: Option<Arc<str>>,
 }
 
 /// "5 minutes", "1 minute" or "90 seconds".
@@ -259,6 +264,11 @@ pub(crate) async fn send_on(
     let ticket = crate::ticket::encode(endpoint::address(&ep, &relays));
     let _ = events.send(Event::Ticket { ticket, summary });
 
+    let name = config
+        .name
+        .as_deref()
+        .and_then(srsendd_proto::name::device)
+        .map(Arc::from);
     let result = serve_until_done(
         &ep,
         &entries,
@@ -266,9 +276,16 @@ pub(crate) async fn send_on(
         &mut stop,
         &config.release,
         &config.hold,
+        name,
     )
     .await;
-    ep.close().await;
+    if result.is_ok() {
+        // The receiver has said that all arrived: nothing more to tell it.
+        let _ = tokio::time::timeout(endpoint::END_CLOSE, ep.close()).await;
+    } else {
+        // A stop or an error may still be on its way to the receiver.
+        ep.close().await;
+    }
     result
 }
 
@@ -279,6 +296,7 @@ async fn serve_until_done(
     stop: &mut watch::Receiver<bool>,
     release: &Release,
     hold: &Hold,
+    name: Option<Arc<str>>,
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
     let wait = resume_wait();
@@ -315,9 +333,11 @@ async fn serve_until_done(
                 let held = held.clone();
                 let claims = claims.clone();
                 let present = present.clone();
+                let name = name.clone();
                 tokio::spawn(async move {
                     let mut reached = Reached {
                         present: Some(present),
+                        name,
                         ..Reached::default()
                     };
                     let result = session(incoming, entries, events, stop, held, &claims, &mut reached).await;
@@ -504,20 +524,32 @@ async fn serve_inner(
     }
     let accepted = &mut reached.accepted;
     let (reports, token) = match greeting {
-        Control::Hello { version, ext } if version == VERSION => (
-            ext.contains_key(&msg::hello::PROGRESS),
-            ext.get(&msg::hello::CLAIM)
-                .and_then(|t| Token::try_from(t.as_slice()).ok()),
-        ),
+        Control::Hello { version, ext } if version == VERSION => {
+            if let Some(name) = ext
+                .get(&msg::hello::NAME)
+                .and_then(|n| srsendd_proto::name::device_from(n))
+            {
+                let _ = events.send(Event::Peer { name });
+            }
+            (
+                ext.contains_key(&msg::hello::PROGRESS),
+                ext.get(&msg::hello::CLAIM)
+                    .and_then(|t| Token::try_from(t.as_slice()).ok()),
+            )
+        }
         Control::Hello { version, .. } => return Err(wire::other_version(version, "receiver")),
         _ => return Err(Error::Failed("the receiver did not greet us".to_string())),
     };
-    // Announced to everyone: a receiver that does not know the key ignores it.
+    // Announced to everyone: a receiver that does not know a key ignores it.
+    let mut ext = Ext::from([(msg::hello::PROGRESS, vec![1])]);
+    if let Some(name) = &reached.name {
+        ext.insert(msg::hello::NAME, name.as_bytes().to_vec());
+    }
     wire::write(
         &mut tx,
         &Control::Hello {
             version: VERSION,
-            ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
+            ext,
         },
     )
     .await?;
@@ -965,6 +997,7 @@ mod waiting_tests {
             peer_stopped: true,
             present: None,
             held: false,
+            name: None,
         };
         assert_eq!(
             waiting_line(&lost, &stopped, wait),
@@ -976,6 +1009,7 @@ mod waiting_tests {
             peer_stopped: false,
             present: None,
             held: false,
+            name: None,
         };
         assert_eq!(
             waiting_line(&lost, &broken, wait),
@@ -987,6 +1021,7 @@ mod waiting_tests {
             peer_stopped: true,
             present: None,
             held: false,
+            name: None,
         };
         assert_eq!(
             waiting_line(&lost, &early, wait),

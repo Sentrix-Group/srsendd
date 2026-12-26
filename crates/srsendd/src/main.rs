@@ -41,6 +41,9 @@ struct Cli {
     /// Do not ask the router to open a port (UPnP, NAT-PMP, PCP)
     #[arg(long, global = true)]
     no_port_mapping: bool,
+    /// What this device calls itself to the other side [default: the kind of computer]
+    #[arg(long, global = true, value_name = "NAME")]
+    name: Option<String>,
     /// Print one JSON event per line
     #[arg(long, global = true)]
     json: bool,
@@ -147,6 +150,12 @@ async fn run(cli: Cli, command: Command) -> u8 {
         mdns: cli.mdns,
         port_mapping: !cli.no_port_mapping,
     };
+    // A name that is empty once it is cleaned is no name: the default stands.
+    let name = cli
+        .name
+        .as_deref()
+        .and_then(srsendd_proto::name::device)
+        .unwrap_or_else(|| srsendd_core::device_name().to_string());
     let (events, mut inbox) = mpsc::unbounded_channel();
     let (stop, stopped) = watch::channel(false);
     tokio::spawn(async move {
@@ -182,6 +191,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 port,
                 network,
                 changes: None,
+                name: Some(name),
             };
             tokio::spawn(srsendd_core::send(config, events, stopped.clone()))
         }
@@ -202,6 +212,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 relay,
                 network,
                 changes: None,
+                name: Some(name),
             };
             tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
         }

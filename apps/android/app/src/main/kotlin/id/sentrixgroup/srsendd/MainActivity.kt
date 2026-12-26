@@ -155,6 +155,7 @@ private fun AppRoot(incoming: String) {
     // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
     var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
+    var nameDialog by rememberSaveable { mutableStateOf(false) }
     // "Send feedback": the two choices, and the address when the phone has no mail app.
     var feedbackDialog by rememberSaveable { mutableStateOf(false) }
     var noMailDialog by rememberSaveable { mutableStateOf(false) }
@@ -245,6 +246,8 @@ private fun AppRoot(incoming: String) {
     }
     // ---- A photo or a video from the phone's camera app ------------------
     var shotDialog by rememberSaveable { mutableStateOf(false) }
+    // The address of the pick whose preview is open on the check screen.
+    var previewOf by rememberSaveable { mutableStateOf<String?>(null) }
     // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
     var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
     var shotVideo by rememberSaveable { mutableStateOf(false) }
@@ -404,6 +407,7 @@ private fun AppRoot(incoming: String) {
                 folder = Storage.SHOWN_FOLDER,
                 onDecline = { Transfers.answer(context, false) },
                 onAccept = { Transfers.answer(context, true) },
+                from = session.peer,
             )
             View.Moving -> MovingScreen(
                 title = stringResource(if (session.sending) R.string.sending else R.string.receiving),
@@ -413,7 +417,11 @@ private fun AppRoot(incoming: String) {
                 lines = logLines(session),
                 onBack = { asking = true },
                 onCancel = { asking = true },
-                waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
+                waiting = when {
+                    !session.awaitingAccept -> null
+                    session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
+                    else -> stringResource(R.string.waiting_accept)
+                },
                 hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
                 onFree = if (session.sending) ({ freeing = true }) else null,
             )
@@ -542,6 +550,11 @@ private fun AppRoot(incoming: String) {
     }
 
     BackHandler(enabled = page != Page.Home) {
+        // Back closes a preview and stays on the check screen.
+        if (page == Page.Check && previewOf != null) {
+            previewOf = null
+            return@BackHandler
+        }
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
@@ -553,6 +566,19 @@ private fun AppRoot(incoming: String) {
         // Back from a licence text goes to the list, back from the list to About, and from About to Settings.
         if (licenceOpen != null) licenceOpen = null else licenceQuery = ""
         if (page == Page.Home && Transfers.picks.isNotEmpty()) Transfers.clearPicks()
+    }
+    if (nameDialog) {
+        DeviceNameDialog(
+            current = Prefs.deviceName,
+            default = DeviceName.default(),
+            onSave = { typed ->
+                nameDialog = false
+                Prefs.chooseDeviceName(typed)
+                // For the transfers that start from now on.
+                Native.deviceName(Prefs.shownDeviceName())
+            },
+            onDismiss = { nameDialog = false },
+        )
     }
     if (languageDialog) {
         LanguageDialog(
@@ -608,9 +634,11 @@ private fun AppRoot(incoming: String) {
             if (Transfers.picks.isEmpty() && !Transfers.reading) {
                 LaunchedEffect(Unit) { page = Page.Home }
             }
-            CheckScreen(
+            CheckOrPreview(
                 picks = Transfers.picks,
                 reading = Transfers.reading,
+                previewOf = previewOf,
+                onPreview = { previewOf = it },
                 onBack = {
                     Transfers.clearPicks()
                     page = Page.Home
@@ -643,6 +671,8 @@ private fun AppRoot(incoming: String) {
                 ),
                 location = Storage.SHOWN_FOLDER,
                 keepHistory = keep,
+                deviceName = Format.safe(Prefs.shownDeviceName()),
+                onDeviceName = { nameDialog = true },
                 onLanguage = { languageDialog = true },
                 onNotifications = { openNotificationSettings(context) },
                 onLocation = { openFolder(context, "") },

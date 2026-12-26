@@ -8,23 +8,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -186,6 +191,8 @@ fun SettingsScreen(
     languageName: String,
     location: String,
     keepHistory: Boolean,
+    deviceName: String,
+    onDeviceName: () -> Unit,
     onLanguage: () -> Unit,
     onNotifications: () -> Unit,
     onLocation: () -> Unit,
@@ -201,6 +208,13 @@ fun SettingsScreen(
     ) {
         GroupTitle(stringResource(R.string.set_group_general), "group-general")
         SettingRow(stringResource(R.string.set_language), Modifier.testTag("set-language"), value = languageName, onClick = onLanguage)
+        SettingRow(
+            stringResource(R.string.set_device_name),
+            Modifier.testTag("set-device-name"),
+            value = deviceName,
+            valueTag = "device-name-value",
+            onClick = onDeviceName,
+        )
         SettingRow(stringResource(R.string.set_notifications), Modifier.testTag("set-notifications"), onClick = onNotifications)
         GroupEnd()
 
@@ -288,6 +302,46 @@ fun LanguageDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> U
                 val mod = Modifier.padding(bottom = 10.dp).testTag("lang-" + tag.ifEmpty { "system" })
                 if (picked) PrimaryButton(label, { onPick(tag) }, mod) else OutlineButton(label, { onPick(tag) }, mod.fillMaxWidth())
             }
+        }
+    }
+}
+
+/**
+ * The name the other device sees. An empty field is the maker and the model
+ * again, shown as the hint.
+ */
+@Composable
+fun DeviceNameDialog(current: String, default: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(current) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(18.dp),
+        ) {
+            T(stringResource(R.string.set_device_name), Modifier.padding(bottom = 8.dp), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.device_name_text), Modifier.padding(bottom = 14.dp).testTag("device-name-text"), color = Colors.Body)
+            val label = stringResource(R.string.set_device_name)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Colors.Bg).border(1.dp, Colors.Gray).padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    name,
+                    { typed -> name = typed.filter { it != '\n' }.let { if (it.codePointCount(0, it.length) > DeviceName.MAX) it.substring(0, it.offsetByCodePoints(0, DeviceName.MAX)) else it } },
+                    Modifier.fillMaxWidth().testTag("device-name-input").semantics { contentDescription = label },
+                    textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
+                    cursorBrush = SolidColor(Colors.Gold),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSave(name) }),
+                    decorationBox = { inner ->
+                        if (name.isEmpty()) T(default, color = Colors.Gray)
+                        inner()
+                    },
+                )
+            }
+            Box(Modifier.height(18.dp))
+            PrimaryButton(stringResource(R.string.save), { onSave(name) }, Modifier.padding(bottom = 10.dp).testTag("device-name-save"))
+            OutlineButton(stringResource(R.string.cancel), onDismiss, Modifier.fillMaxWidth().testTag("device-name-cancel"))
         }
     }
 }
@@ -509,6 +563,14 @@ private fun HistoryRow(entry: HistoryEntry, onOpen: (HistoryEntry) -> Unit, onDe
             Column(Modifier.weight(1f)) {
                 T(what, size = 15.sp, weight = FontWeight.Bold, maxLines = 2)
                 T(meta, size = 12.sp, color = Colors.Body)
+                entry.peer?.let {
+                    T(
+                        stringResource(if (entry.sent) R.string.history_to else R.string.history_from, Format.safe(it)),
+                        Modifier.testTag("history-peer"),
+                        size = 12.sp,
+                        color = Colors.Body,
+                    )
+                }
                 T(
                     outcomeText(entry.outcome),
                     size = 12.sp,

@@ -62,6 +62,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     var handle = 0L
 
+    /** What the other device calls itself, once it said so. Anybody can claim any name. */
+    var peer by mutableStateOf<String?>(null)
+
     /** Whether the other side accepted: only then is there something to continue. */
     var accepted by mutableStateOf(false)
 
@@ -192,6 +195,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 if (phase == Phase.Starting || phase == Phase.Waiting) phase = Phase.Connected
                 log += Entry.Connecting
             }
+            Native.PEER -> peer = text?.let(DeviceName::clean)
             Native.OFFER -> {
                 offer = Summary.parse(extra)
                 phase = Phase.Offered

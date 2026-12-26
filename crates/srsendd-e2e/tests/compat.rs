@@ -106,6 +106,56 @@ fn a_transfer_works_between_an_old_and_a_new_build() {
     });
 }
 
+/// The new build sends the name of its device in its greeting. The old build
+/// does not know the key: it must go on as before, and it sends no name back.
+#[test]
+fn a_device_name_does_not_disturb_an_old_build() {
+    let Some(old) = old() else { return };
+    let new = common::bin().to_path_buf();
+    for (name, sender_bin, receiver_bin) in [("old-to-new", &old, &new), ("new-to-old", &new, &old)]
+    {
+        let s = Sandbox::new(&format!("compat-name-{name}"));
+        let src = s.file("src/a.bin", 1024 * 1024);
+        let mut c = Command::new(sender_bin);
+        c.current_dir(&s.0)
+            .env("HOME", s.path("home-send"))
+            .env("XDG_DATA_HOME", s.path("data-send"))
+            .env("XDG_STATE_HOME", s.path("state-send"));
+        if name == "new-to-old" {
+            c.args(["--name", "The new one"]);
+        }
+        c.args(["--json", "send"]).arg(&src);
+        let send = Running::start(c);
+        let ticket = ticket_of(&send);
+        let ticket = if ticket.starts_with("srs2") {
+            as_version_1(&ticket)
+        } else {
+            ticket
+        };
+        let mut c = Command::new(receiver_bin);
+        c.current_dir(&s.0)
+            .env("HOME", s.path("home-recv"))
+            .env("XDG_DATA_HOME", s.path("data-recv"))
+            .env("XDG_STATE_HOME", s.path("state-recv"));
+        if name == "old-to-new" {
+            c.args(["--name", "The new one"]);
+        }
+        c.args(["--json", "recv", &ticket, "--yes", "--out"])
+            .arg(s.path("out"));
+        let (code, received) = Running::start(c).finish();
+        assert_eq!(code, 0, "{name}: {received}");
+        let (code, sent) = send.finish();
+        assert_eq!(code, 0, "{name}: {sent}");
+        assert!(same(&src, &s.path("out/a.bin")), "{name}");
+        // The old side told no name, so the new side shows none.
+        assert!(
+            !received.contains("\"event\":\"peer\""),
+            "{name}: {received}"
+        );
+        assert!(!sent.contains("\"event\":\"peer\""), "{name}: {sent}");
+    }
+}
+
 #[test]
 fn a_receiver_that_stops_resumes_between_an_old_and_a_new_build() {
     each_way(|name, sender_bin, receiver_bin, s| {

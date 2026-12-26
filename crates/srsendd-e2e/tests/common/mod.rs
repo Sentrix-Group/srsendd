@@ -321,6 +321,24 @@ impl Peer {
         (session, ext.contains_key(&msg::hello::PROGRESS))
     }
 
+    /// Like [`Peer::accept`], and the `Hello` carries these bytes as the name
+    /// of the device. Returns the bytes the receiver sent as its name.
+    pub async fn accept_named(&self, name: &[u8]) -> (Session, Option<Vec<u8>>) {
+        let conn = self.endpoint.accept().await.unwrap().await.unwrap();
+        let (tx, rx) = conn.accept_bi().await.unwrap();
+        let mut session = Session { conn, tx, rx };
+        let Some(Control::Hello { ext, .. }) = session.read().await else {
+            panic!("no Hello");
+        };
+        session
+            .send(&Control::Hello {
+                version: VERSION,
+                ext: Ext::from([(msg::hello::NAME, name.to_vec())]),
+            })
+            .await;
+        (session, ext.get(&msg::hello::NAME).cloned())
+    }
+
     /// Accepts a receiver and greets it with this protocol version.
     pub async fn accept_as(&self, version: u32) -> Session {
         let conn = self.endpoint.accept().await.unwrap().await.unwrap();

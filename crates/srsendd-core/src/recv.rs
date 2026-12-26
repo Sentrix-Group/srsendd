@@ -43,6 +43,9 @@ pub struct ReceiveConfig {
     /// Where a front end reports that the network changed, if it cannot be seen
     /// from here (Android).
     pub changes: Option<NetworkChanges>,
+    /// What this device calls itself to the sender, see
+    /// [`crate::device_name`]. `None` sends no name.
+    pub name: Option<String>,
     /// Tests only: runs when a direct connection is ready, before the receiver
     /// does anything with it. A test that waits for the event instead acts
     /// some time later, and the receiver may have greeted by then.
@@ -277,10 +280,18 @@ pub(crate) async fn receive_on(
         old.close(close::DONE.into(), b"");
     }
     fallback.abort();
-    // A slow relay still holds what was on its way when the transfer left it:
-    // the result does not wait for that to drain.
-    let _ = tokio::time::timeout(RELAY_CLOSE, dialer.close()).await;
-    ep.close().await;
+    if result.is_ok() {
+        // All of it arrived and the sender was told: both endpoints get one
+        // short time to close, together.
+        let both = async { tokio::join!(dialer.close(), ep.close()) };
+        let _ = tokio::time::timeout(endpoint::END_CLOSE, both).await;
+    } else {
+        // A slow relay still holds what was on its way when the transfer left
+        // it: the result does not wait for that to drain. The main endpoint
+        // may still carry a stop or a refusal, and gets the time it needs.
+        let _ = tokio::time::timeout(RELAY_CLOSE, dialer.close()).await;
+        ep.close().await;
+    }
     result
 }
 
@@ -608,7 +619,7 @@ async fn session(
         biased;
         () = wait_stop(stop) => return Err(Error::Stopped),
         r = async {
-            let agree = agree(conn, events, accepted, token);
+            let agree = agree(conn, events, accepted, token, config.name.as_deref());
             if moving.continued {
                 // Already accepted, so nobody is asked: only the sender can be slow.
                 tokio::time::timeout(GREET, agree).await.unwrap_or_else(|_| {
@@ -646,6 +657,7 @@ async fn agree(
     events: &Sink,
     accepted: &mut Option<Hash>,
     token: claim::Token,
+    name: Option<&str>,
 ) -> Result<
     (
         iroh::endpoint::SendStream,
@@ -656,19 +668,30 @@ async fn agree(
     Error,
 > {
     let (mut tx, mut rx) = conn.open_bi().await.map_err(lost)?;
+    let mut ext = Ext::from([
+        (msg::hello::PROGRESS, vec![1]),
+        (msg::hello::CLAIM, token.to_vec()),
+    ]);
+    // A sender that does not know the key ignores it.
+    if let Some(name) = name.and_then(srsendd_proto::name::device) {
+        ext.insert(msg::hello::NAME, name.into_bytes());
+    }
     wire::write(
         &mut tx,
         &Control::Hello {
             version: VERSION,
-            ext: Ext::from([
-                (msg::hello::PROGRESS, vec![1]),
-                (msg::hello::CLAIM, token.to_vec()),
-            ]),
+            ext,
         },
     )
     .await?;
     let reports = match wire::read(&mut rx).await?.0 {
         Control::Hello { version, ext } if version == VERSION => {
+            if let Some(name) = ext
+                .get(&msg::hello::NAME)
+                .and_then(|n| srsendd_proto::name::device_from(n))
+            {
+                let _ = events.send(Event::Peer { name });
+            }
             ext.contains_key(&msg::hello::PROGRESS)
         }
         Control::Hello { version, .. } => return Err(wire::other_version(version, "sender")),

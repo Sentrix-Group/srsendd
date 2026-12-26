@@ -18,7 +18,7 @@ items = [
 [[sections]]
 title = "Alat baris perintah"
 text = [
-  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing.",
+  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing. Mulai 0.1.1, tiap pihak juga melihat nama yang diberikan perangkat lain untuk dirinya. Bawaannya adalah jenis perangkat, misalnya merek dan tipe ponsel, \"Chrome on Windows\", atau \"Linux computer\", bukan nama Anda dan bukan nama yang Anda berikan ke perangkat itu. Anda bisa mengatur nama lain; 0.1.0 tidak mengirim nama.",
   "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
   "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. Ini berlaku mulai versi 0.1.1. Versi 0.1.0 mengumumkan diri di jaringan lokal saat mengirim, dan mencari pengirim di sana saat menerima; di command line, --no-mdns mematikannya. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
