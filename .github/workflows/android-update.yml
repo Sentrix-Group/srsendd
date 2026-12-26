@@ -90,5 +90,5 @@ jobs:
           profile: pixel_5
           disable-animations: true
           script: |
-            apps/android/scripts/update-test.sh ${{ runner.temp }}/a/srsendd-0.1.0-android.apk ${{ runner.temp }}/b/srsendd-0.1.0-android.apk ${{ runner.temp }}/c/srsendd-0.1.0-android.apk apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk ${{ runner.temp }}/na/srsendd-nightly-android.apk ${{ runner.temp }}/nb/srsendd-nightly-android.apk
+            apps/android/scripts/update-test.sh ${{ runner.temp }}/a/srsendd-*-android.apk ${{ runner.temp }}/b/srsendd-*-android.apk ${{ runner.temp }}/c/srsendd-*-android.apk apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk ${{ runner.temp }}/na/srsendd-nightly-android.apk ${{ runner.temp }}/nb/srsendd-nightly-android.apk
             apps/android/scripts/install-answer-test.sh apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk apps/android/app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
