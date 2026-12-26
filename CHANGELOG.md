@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Web app page: the heading and the title of the browser tab say what the page does ("Send files straight to another device.", "Receive files on this device."). The two tabs that work come first. The limits (5 GiB, 1,000 files) stand under the choose buttons. The drop area shows only with a mouse. No focus is set when the page opens. The licences and "Made by" links stand in the footer only, the footer lines up with the app and sits at the bottom of a short page, and the mail address is no longer cut before ".id" on a phone (#168).
 - Android, updates: when an update does not work, Settings says why: no connection, GitHub did not answer, too many requests, the file did not match, or the install was refused or cancelled. After a connection error or an error of GitHub's server (HTTP 5xx) the app tries again up to three times, a few seconds apart, before it says so.
 - Website: the text about srsendd starts with what it is: from device to device, encrypted, checked, continues where it stopped, free and without ads.
 - Android, the check screen before sending: a photo and a video show a small picture of themselves, other files an icon of their kind, and a tap on a file opens it in the phone's own app. The list stays light with hundreds of files.

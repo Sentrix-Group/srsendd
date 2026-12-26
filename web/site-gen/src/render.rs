@@ -705,7 +705,16 @@ fn footer_bar(root: &str, lang: Lang, f: &Footer, themes: &str) -> String {
         format!("<li>{}</li>\n", esc(&f.license)),
     ]
     .concat();
-    let contact = link(format!("mailto:{EMAIL}"), EMAIL);
+    // On the app pages the address may break after the "@" only, so a phone
+    // never cuts it before ".id". The other pages keep their footer as it is.
+    let contact = if themes.is_empty() {
+        format!(
+            "<li><a href=\"mailto:{EMAIL}\"><span class=\"mail\">{}</span></a></li>\n",
+            esc(EMAIL).replacen('@', "@<wbr>", 1)
+        )
+    } else {
+        link(format!("mailto:{EMAIL}"), EMAIL)
+    };
     let groups = [
         group(&f.product, product),
         group(&f.project, project),

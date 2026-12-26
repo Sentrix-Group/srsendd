@@ -79,7 +79,14 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
     } else {
         ""
     };
-    // `/app/` opens on sending, a link (`/r/`) on receiving.
+    // `/app/` opens on sending, a link (`/r/`) on receiving. The heading says
+    // which, and the title of the browser tab is the heading without its full stop.
+    let heading = if route == "r" {
+        &p.title_receive
+    } else {
+        &p.title
+    };
+    let tab_title = |text: &str| format!("{} · srsendd", text.trim_end_matches('.'));
     let tab = |label: &str, name: &str, current: bool, soon: bool| {
         let chip = if soon {
             format!(r#"<span class="tag">{}</span>"#, esc(&p.soon))
@@ -112,7 +119,7 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 {lang_script}
 <meta name="referrer" content="no-referrer">
-{robots}<title>{title}</title>
+{robots}<title>{tab_title}</title>
 <link rel="canonical" href="{canonical}">
 {alternates}<link rel="alternate" hreflang="x-default" href="{SITE}app/">
 <meta name="description" content="{description}">
@@ -148,19 +155,18 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
 {switch}
 </nav>
 </header>
-<h1>{h1}</h1>
+<h1 id="heading" data-send="{h1_send}" data-receive="{h1_receive}">{h1}</h1>
 <nav class="tabs" aria-label="{tabs_label}">
 {send}
-{store}
 {receive}
+{store}
 {ssh}
 </nav>
 <section class="panel">
 <div class="dither" aria-hidden="true"></div>
 <div id="screen" tabindex="-1"><noscript>{noscript}</noscript></div>
 </section>
-<p class="foot">{note} <a href="{root}{dir}licenses/">{licenses}</a></p>
-<p class="foot made"><a href="https://sentrixgroup.id/"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt="">{made_by}</a></p>
+<p class="foot">{note}</p>
 </div>
 {footer}<script type="application/json" id="strings">{json}</script>
 <script type="application/json" id="relays">{relays}</script>
@@ -180,7 +186,10 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
         back = esc(&p.back),
         about = esc(&p.about),
         switch = crate::render::lang_switch(lang, &other_link),
-        h1 = esc(&p.title),
+        h1 = esc(heading),
+        h1_send = esc(&p.title),
+        h1_receive = esc(&p.title_receive),
+        tab_title = esc(&tab_title(heading)),
         tabs_label = esc(&p.tabs_label),
         send = tab(&p.send, "send", route == "app", false),
         store = tab(&p.store, "store", false, true),
@@ -190,8 +199,6 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
         relays = relays_json(),
         noscript = esc(&p.noscript),
         note = esc(&p.note),
-        licenses = esc(&p.licenses),
-        made_by = esc(&p.made_by),
         json = strings(app),
         footer = crate::render::app_footer(root, lang, footer),
     )

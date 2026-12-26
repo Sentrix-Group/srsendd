@@ -15,8 +15,8 @@ macro_rules! tables {
 tables! {
     App { meta: Meta, page: AppPage, msg: std::collections::BTreeMap<String, String> }
     AppPage {
-        skip: String, title: String, back: String, about: String, language: String, tabs_label: String,
-        note: String, licenses: String, made_by: String, send: String, store: String, receive: String, ssh: String, soon: String,
+        skip: String, title: String, title_receive: String, back: String, about: String, language: String, tabs_label: String,
+        note: String, send: String, store: String, receive: String, ssh: String, soon: String,
         noscript: String,
     }
     Privacy {
