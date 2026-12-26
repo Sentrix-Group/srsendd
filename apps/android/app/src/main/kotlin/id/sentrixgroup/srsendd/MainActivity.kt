@@ -246,6 +246,8 @@ private fun AppRoot(incoming: String) {
     }
     // ---- A photo or a video from the phone's camera app ------------------
     var shotDialog by rememberSaveable { mutableStateOf(false) }
+    // The address of the pick whose preview is open on the check screen.
+    var previewOf by rememberSaveable { mutableStateOf<String?>(null) }
     // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
     var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
     var shotVideo by rememberSaveable { mutableStateOf(false) }
@@ -548,6 +550,11 @@ private fun AppRoot(incoming: String) {
     }
 
     BackHandler(enabled = page != Page.Home) {
+        // Back closes a preview and stays on the check screen.
+        if (page == Page.Check && previewOf != null) {
+            previewOf = null
+            return@BackHandler
+        }
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
@@ -619,9 +626,11 @@ private fun AppRoot(incoming: String) {
             if (Transfers.picks.isEmpty() && !Transfers.reading) {
                 LaunchedEffect(Unit) { page = Page.Home }
             }
-            CheckScreen(
+            CheckOrPreview(
                 picks = Transfers.picks,
                 reading = Transfers.reading,
+                previewOf = previewOf,
+                onPreview = { previewOf = it },
                 onBack = {
                     Transfers.clearPicks()
                     page = Page.Home
