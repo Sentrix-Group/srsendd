@@ -663,6 +663,20 @@ async function tidy(type, label) {
     await page.locator("#text").waitFor();
     const inText = await page.evaluate(() => `${document.querySelectorAll(".drop").length},${[...document.querySelectorAll(".modes .mode")].map((e) => e.getAttribute("aria-pressed")).join(",")},${document.getElementById("limits") !== null}`);
     want(inText === "0,false,true,true", `in Text mode: ${inText}`);
+    // The focus is in the box, and what is typed there stays until it was sent.
+    want((await page.evaluate(() => document.activeElement?.id)) === "text", "Text mode opened and the focus is not in the text box");
+    await page.locator("#text").fill("   ");
+    await page.getByRole("button", { name: "Send the text" }).click();
+    await page.getByRole("alert").waitFor();
+    const afterError = await page.evaluate(() => `${JSON.stringify(document.getElementById("text").value)},${document.activeElement?.id}`);
+    want(afterError === '"   ",text', `after an error the text box holds ${afterError}`);
+    await page.locator("#text").fill("keep me");
+    await page.getByRole("button", { name: "Files", exact: true }).click();
+    await page.locator(".drop").waitFor();
+    want((await page.locator(".under span").textContent()) === "0 files · 0 B", "no file chosen does not read 0 files");
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    const back = await page.evaluate(() => `${document.getElementById("text").value},${document.activeElement?.id}`);
+    want(back === "keep me,text", `after Files and back the text box holds "${back}"`);
     // Text dragged into the message box is the browser's to place: the page
     // takes neither the drag nor the drop. (dispatchEvent answers false when
     // a listener called preventDefault.)
@@ -690,7 +704,17 @@ async function tidy(type, label) {
     // The page goes back to the files, so that what was dropped is seen.
     await page.getByText("dropped.txt").waitFor({ timeout: 5000 });
     const afterDrop = await page.evaluate(() => `${document.querySelectorAll("#text").length},${document.querySelectorAll(".drop").length},${document.querySelector(".under span").textContent}`);
-    want(afterDrop === "0,1,1 files · 1 B", `after a file was dropped on the text box: ${afterDrop}`);
+    want(afterDrop === "0,1,1 file · 1 B", `after a file was dropped on the text box: ${afterDrop}`);
+    // The text is still there after the drop, and a second file makes it "2 files".
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    want((await page.locator("#text").inputValue()) === "keep me", "a file dropped on the text box lost the text");
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["y"], "second.txt"));
+      document.getElementById("text").dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+    });
+    await page.getByText("second.txt").waitFor({ timeout: 5000 });
+    want((await page.locator(".under span").textContent()) === "2 files · 2 B", `two files read "${await page.locator(".under span").textContent()}"`);
     // After the first screen a change of screen moves the focus.
     await page.getByRole("button", { name: "Receive files" }).click();
     await page.locator("#ticket").waitFor();

@@ -18,6 +18,9 @@ const relays = () => JSON.parse(document.getElementById("relays").textContent);
 let chosen = [];
 // Which of the two is open: files or a text.
 let mode = "files";
+// The text that was typed. Like the chosen files it stays until it was sent:
+// through a change of mode, a dropped file and an error.
+let typed = "";
 
 export function sendScreen(problem) {
   const total = chosen.reduce((sum, c) => sum + c.file.size, 0);
@@ -48,7 +51,12 @@ export function sendScreen(problem) {
   const choice = (which, label) =>
     el("button", { type: "button", class: "mode", "aria-pressed": String(mode === which), onclick: () => pick(which) }, label);
 
-  const text = el("textarea", { id: "text", rows: "6", placeholder: T("text_placeholder"), "aria-label": T("text_label") });
+  // The focus goes into the box when Text mode opens, not on the first screen.
+  const text = el("textarea", { id: "text", rows: "6", placeholder: T("text_placeholder"), "aria-label": T("text_label"), "data-focus": true });
+  text.value = typed;
+  text.addEventListener("input", () => {
+    typed = text.value;
+  });
   const list = el("ul", { class: "items", "aria-label": T("files") });
   for (const [index, c] of chosen.slice(0, 200).entries()) {
     list.append(
@@ -76,7 +84,7 @@ export function sendScreen(problem) {
   const go = el("button", { type: "button", class: "button solid", disabled: chosen.length === 0, onclick: () => start() }, T("make_link"));
   const sendText = el("button", { type: "button", class: "button solid", onclick: () => startText() }, T("send_text"));
   const startText = () => {
-    const body = text.value;
+    const body = (typed = text.value);
     if (!body.trim()) return sendScreen(T("empty_text"));
     begin([{ kind: "text", body }], []);
   };
@@ -98,7 +106,7 @@ export function sendScreen(problem) {
           files,
           folder,
           el("div", { class: "under" },
-            el("span", {}, T("count", { n: chosen.length }), " · ", size(total)),
+            el("span", {}, chosen.length === 1 ? T("count_one", { n: 1 }) : T("count", { n: chosen.length }), " · ", size(total)),
             el("button", { type: "button", class: "link", onclick: () => folder.click() }, T("choose_folder")),
           ),
           chosen.length ? list : null,
@@ -221,7 +229,9 @@ async function begin(items, files) {
   }
   window.removeEventListener("beforeunload", warn);
   wake?.release().catch(() => {});
-  chosen = [];
+  // What was sent is done with. What was not, the files or the text, stays.
+  if (files.length) chosen = [];
+  else typed = "";
   show(
     el("div", { class: "lines", role: "status", "data-idle": true }, el("div", { class: "ok strong" }, T("sent")), el("div", { class: "ok strong" }, T("verified")), el("div", {}, T("receiver_checked"))),
     el("button", { type: "button", class: "button solid", "data-focus": true, onclick: () => sendScreen() }, T("again")),
