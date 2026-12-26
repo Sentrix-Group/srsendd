@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tests, Android: the test that receives from the command line waits until the keyboard has gone and the buttons stand still before it taps, as the other tests on that screen did already. A tap now and then landed beside the button on Android 11 (#141).
 - Android, updates: a download you started with a tap on the Version row goes on when you leave the app, with a notification while it runs. A download that was cut short continues where it was the next time, and the whole file is still checked against its hash before anything is installed. On a phone that never ran the daily check, the app checks when it is opened and the last check is older than a day and a half, on Wi-Fi as before (#143).
 - Android, updates: a full storage is no longer shown as "No connection". Settings says that there is not enough free storage, and the download is not tried again by itself.
 - Android, sending: until the other device accepts, the screen says "Waiting for the other device to accept" and shows no percent. It said "Sending 0%" before (#116).
