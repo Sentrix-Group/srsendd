@@ -173,6 +173,11 @@ pub(crate) struct Relays {
     /// are dialled.
     #[cfg(test)]
     pub(crate) no_lookup: bool,
+    /// Tests bind to this address alone. With the sender on IPv4 and the
+    /// receiver on IPv6 the two cannot reach each other but through what the
+    /// test puts between them.
+    #[cfg(test)]
+    pub(crate) only: Option<std::net::IpAddr>,
 }
 
 impl Relays {
@@ -202,6 +207,8 @@ impl Relays {
             relay_only: false,
             #[cfg(test)]
             no_lookup: false,
+            #[cfg(test)]
+            only: None,
         })
     }
 
@@ -270,6 +277,18 @@ pub(crate) async fn bind(
     if relays.relay_only {
         builder = builder.clear_ip_transports();
     }
+    #[cfg(test)]
+    let port = match relays.only {
+        Some(ip) => {
+            let addr = std::net::SocketAddr::new(ip, port.unwrap_or(0));
+            builder = builder
+                .clear_ip_transports()
+                .bind_addr(addr.to_string())
+                .map_err(|e| failed("bad address", e))?;
+            None
+        }
+        None => port,
+    };
     if let Some(port) = port {
         let bad = |e| failed("bad port", e);
         // Without IPv6 on this machine only the IPv4 socket has to work.
@@ -364,6 +383,8 @@ pub(crate) async fn listen(
                 relay_only: relays.relay_only,
                 #[cfg(test)]
                 no_lookup: relays.no_lookup,
+                #[cfg(test)]
+                only: relays.only,
             };
             ep = bind(&others, true, port).await?;
             online_within(&ep, RELAY_WAIT).await;
@@ -1186,11 +1207,18 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        let relays = || {
+        // The sender has IPv4 alone and the receiver IPv6 alone, so the
+        // forwarder below is the only direct way between them. On one machine
+        // the receiver otherwise reaches the sender's own address as soon as
+        // it hears of it, and a path that the test cut went on working.
+        let relays = |only: std::net::IpAddr| {
             let mut relays = Relays::choose(&Relay::Default, &[&url], RelayMap::empty()).unwrap();
             relays.no_lookup = true;
+            relays.only = Some(only);
             relays
         };
+        let v4 = std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST);
+        let v6 = std::net::IpAddr::from(std::net::Ipv6Addr::LOCALHOST);
         let config = SendConfig {
             release: Default::default(),
             content: Content::Paths(vec![file.clone()]),
@@ -1202,7 +1230,7 @@ mod tests {
         };
         let (sink, mut sent) = mpsc::unbounded_channel();
         let (_stop, stopped) = watch::channel(false);
-        let sender = tokio::spawn(send_on(relays(), config, sink, stopped));
+        let sender = tokio::spawn(send_on(relays(v4), config, sink, stopped));
         let ticket = loop {
             if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
                 break ticket;
@@ -1213,24 +1241,32 @@ mod tests {
         // to the sender and drops the answers, as in the test above. Cut, it
         // carries nothing.
         let state = Arc::new(AtomicU8::new(SHUT));
-        let inward = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        // One socket towards the receiver and one towards the sender.
+        let inward = tokio::net::UdpSocket::bind((v6, 0)).await.unwrap();
+        let outward = tokio::net::UdpSocket::bind((v4, 0)).await.unwrap();
         let forwarder = inward.local_addr().unwrap();
         let gate = state.clone();
         let forward = tokio::spawn(async move {
-            let mut packet = vec![0u8; 65536];
+            let (mut coming, mut going) = (vec![0u8; 65536], vec![0u8; 65536]);
             let mut receiver = None;
             loop {
-                let Ok((n, from)) = inward.recv_from(&mut packet).await else {
-                    continue;
-                };
-                let now = gate.load(SeqCst);
-                if from.port() != port {
-                    receiver = Some(from);
-                    if now != CUT {
-                        let _ = inward.send_to(&packet[..n], ("127.0.0.1", port)).await;
+                tokio::select! {
+                    got = inward.recv_from(&mut coming) => {
+                        let Ok((n, from)) = got else { continue };
+                        receiver = Some(from);
+                        if gate.load(SeqCst) != CUT {
+                            let _ = outward.send_to(&coming[..n], (v4, port)).await;
+                        }
                     }
-                } else if let (OPEN, Some(to)) = (now, receiver) {
-                    let _ = inward.send_to(&packet[..n], to).await;
+                    got = outward.recv_from(&mut going) => {
+                        let Ok((n, from)) = got else { continue };
+                        if from.port() != port {
+                            continue;
+                        }
+                        if let (OPEN, Some(to)) = (gate.load(SeqCst), receiver) {
+                            let _ = inward.send_to(&going[..n], to).await;
+                        }
+                    }
                 }
             }
         });
@@ -1257,7 +1293,7 @@ mod tests {
                 }
             }))
         };
-        let mut receiver = receiving_with(relays(), crate::ticket::encode(addr), Some(at_ready));
+        let mut receiver = receiving_with(relays(v6), crate::ticket::encode(addr), Some(at_ready));
         let out = receiver.out.clone();
 
         let mut moved = Moved {
