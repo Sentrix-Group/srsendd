@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android and the full screen: while a transfer goes through a relay or straight over the internet, one line says "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster." It never shows on the same network. A narrow terminal says it in fewer words (#112).
 - A short README in Chinese, Japanese, Spanish, Portuguese and Indonesian in `docs/readme`, and a line with the languages at the top of `README.md` (#166).
 - macOS: `install.sh` installs the command line tool on a Mac, Apple silicon and Intel, from 0.1.1 on. 0.1.0 has no macOS build, and the script says so. An Intel shell under Rosetta gets the Apple silicon build. A new Mac has no `~/.zshrc`, and zsh does not read `~/.profile`: the script makes `~/.zshrc`, so a new terminal finds `srsendd`. The line about uninstalling names the files that carry the PATH lines. Built and tested on GitHub's Macs, not on a Mac of ours.
 - Android: "Camera" on the Send screen takes a photo or a video with the phone's own camera app and puts it on the check screen. The shot is kept only for the transfer, in the app's cache, and is deleted with it; nothing goes to the gallery.

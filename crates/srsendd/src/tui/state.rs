@@ -102,6 +102,8 @@ pub struct App {
     pub via_relay: bool,
     pub direct: bool,
     pub peer_local: bool,
+    /// The direct path is known to leave the local network.
+    pub peer_far: bool,
     pub done: u64,
     pub total: u64,
     pub speed: f64,
@@ -162,6 +164,7 @@ impl App {
             via_relay: false,
             direct: false,
             peer_local: false,
+            peer_far: false,
             done: 0,
             total: 0,
             speed: 0.0,
@@ -236,6 +239,7 @@ impl App {
         self.via_relay = false;
         self.direct = false;
         self.peer_local = false;
+        self.peer_far = false;
         self.done = 0;
         self.total = 0;
         self.speed = 0.0;
@@ -367,8 +371,13 @@ impl App {
             Event::Path(p) => {
                 self.direct = p == Path::Direct;
                 self.via_relay = p == Path::Relay;
+                // Where a new path goes is not known until the core says so.
+                self.peer_far = false;
             }
-            Event::PeerNetwork { local } => self.peer_local = local,
+            Event::PeerNetwork { local } => {
+                self.peer_local = local;
+                self.peer_far = !local;
+            }
             Event::Progress { done, total } => {
                 self.done = done;
                 self.total = total.max(self.total);
