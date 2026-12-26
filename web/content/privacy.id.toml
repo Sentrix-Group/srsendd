@@ -80,7 +80,7 @@ items = [
 [[sections]]
 title = "Email"
 text = [
-  "Jika Anda menulis ke hello@sentrixgroup.id, kami menerima alamat dan isi pesan Anda. \"Kirim masukan\" di aplikasi Android membuka aplikasi email Anda sendiri dengan email ke alamat itu. Teksnya diawali versi aplikasi, versi Android, dan model HP, yang Anda lihat dan bisa Anda hapus sebelum mengirim. Aplikasi tidak mengirim apa pun sendiri. Cloudflare Email Routing meneruskan email itu ke akun Gmail. Kami menyimpannya selama diperlukan untuk membalas dan menindaklanjuti, lalu menghapusnya saat sudah tidak diperlukan atau saat Anda minta.",
+  "Jika Anda menulis ke hello@sentrixgroup.id, kami menerima alamat dan isi pesan Anda. \"Kirim masukan\" di aplikasi Android membuka aplikasi email Anda sendiri dengan email ke alamat itu. Teksnya diawali versi aplikasi, versi Android, dan model HP, yang Anda lihat dan bisa Anda hapus sebelum mengirim. Email itu Anda yang mengirim, bukan srsendd. Cloudflare Email Routing meneruskan email itu ke akun Gmail. Kami menyimpannya selama diperlukan untuk membalas dan menindaklanjuti, lalu menghapusnya saat sudah tidak diperlukan atau saat Anda minta.",
 ]
 items = [
 ]

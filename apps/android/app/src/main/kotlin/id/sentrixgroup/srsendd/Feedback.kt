@@ -8,8 +8,9 @@ import android.os.Build
 
 /**
  * "Send feedback" in Settings: a mail the person writes and sends with their
- * own mail app, or the page on GitHub where they pick a form. The app sends
- * nothing by itself, and adds only what is shown in the mail before it is sent.
+ * own mail app, or the page on GitHub where they pick a form. The app does
+ * not send the mail, the person does, and it adds only what is shown in the
+ * mail before it is sent.
  */
 object Feedback {
     const val ADDRESS = "hello@sentrixgroup.id"
