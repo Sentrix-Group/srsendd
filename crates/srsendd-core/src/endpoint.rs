@@ -1454,6 +1454,56 @@ mod tests {
         let _ = sender.done.await;
     }
 
+    /// A device connects, sees the offer and goes away without an answer: the
+    /// sender is told that nobody is there, once, and again that somebody is
+    /// when the next device comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sender_learns_that_the_connected_device_left() {
+        let off = || Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
+        let mut sender = sending(off()).await;
+        let mut first = receiving(off(), sender.ticket.clone());
+        let _unanswered = loop {
+            if let Event::Offer { reply, .. } = first.events.recv().await.unwrap() {
+                break reply;
+            }
+        };
+        first.stop.send(true).unwrap();
+        let _ = first.done.await;
+        let mut seen = Vec::new();
+        let left = tokio::time::timeout(Duration::from_secs(20), async {
+            while let Some(event) = sender._events.recv().await {
+                match event {
+                    Event::Connected => seen.push("connected"),
+                    Event::Left => {
+                        seen.push("left");
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        assert!(left.is_ok(), "the sender was not told: {seen:?}");
+        assert_eq!(seen, ["connected", "left"]);
+
+        let mut second = receiving(off(), sender.ticket.clone());
+        while let Some(event) = second.events.recv().await {
+            if let Event::Offer { reply, .. } = event {
+                reply.send(true).unwrap();
+            }
+        }
+        second.done.await.unwrap().unwrap();
+        sender.done.await.unwrap().unwrap();
+        while let Ok(event) = sender._events.try_recv() {
+            match event {
+                Event::Connected => seen.push("connected"),
+                Event::Left => seen.push("left"),
+                _ => {}
+            }
+        }
+        assert_eq!(seen, ["connected", "left", "connected"]);
+    }
+
     /// The ticket names one identity and another answers at its address.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_wrong_identity_is_not_dialled_again() {

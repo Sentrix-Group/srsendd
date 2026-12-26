@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Full screen, the screen with the link: when the device that connected goes away without accepting, Esc and Ctrl+C stop at once again instead of asking. The engine tells its front ends that nobody is connected any more (#134).
 - A transfer that started through the relay because no direct path was there moves to a direct path when one opens, without showing a lost connection on either side. Until now it stayed on the relay to the end (#108).
 - Tests, Android: the test that receives from the command line waits until the keyboard has gone and the buttons stand still before it taps, as the other tests on that screen did already. A tap now and then landed beside the button on Android 11 (#141).
 - Android, updates: a download you started with a tap on the Version row goes on when you leave the app, with a notification while it runs. A download that was cut short continues where it was the next time, and the whole file is still checked against its hash before anything is installed. On a phone that never ran the daily check, the app checks when it is opened and the last check is older than a day and a half, on Wi-Fi as before (#143).

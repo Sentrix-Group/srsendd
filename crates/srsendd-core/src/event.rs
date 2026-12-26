@@ -108,6 +108,9 @@ pub enum Event {
     },
     /// A connection to the peer is up.
     Connected,
+    /// Sender: the last device that was connected went away and the transfer
+    /// goes on waiting. An [`Event::Connected`] follows when one comes.
+    Left,
     /// Sender: another device found this transfer and was turned away before
     /// it saw what is offered, because a device already holds it.
     OtherDeviceTried,

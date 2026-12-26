@@ -670,6 +670,26 @@ fn esc_on_the_link_screen_with_a_receiver_asks_and_shows_the_question() {
 }
 
 #[test]
+fn esc_on_the_link_screen_after_the_receiver_left_stops_at_once() {
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_event(srsendd_core::Event::Left);
+    a.on_key(key(KeyCode::Esc));
+    assert!(!a.ask_stop, "nobody is connected any more: no question");
+    assert!(*stopped.borrow(), "the transfer was asked to stop");
+    assert!(!text(&a, 80, 24).contains("Stop this transfer?"));
+    // A device that comes back is asked about again.
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_event(srsendd_core::Event::Left);
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.ask_stop && !*stopped.borrow());
+}
+
+#[test]
 fn c_copies_the_link_every_time_on_the_link_screen() {
     let mut a = at(Screen::Link);
     let _stopped = a.hold_a_transfer();
