@@ -135,13 +135,14 @@ fun T(
 
 /** A heading: 27 sp, extra bold, as in the design. */
 @Composable
-fun H1(text: String, modifier: Modifier = Modifier, size: TextUnit = 27.sp) {
+fun H1(text: String, modifier: Modifier = Modifier, size: TextUnit = 27.sp, align: TextAlign? = null) {
     T(
         text,
         modifier.semantics { heading() },
         size = size,
         weight = FontWeight.ExtraBold,
         lineHeight = 1.2f,
+        align = align,
         letterSpacing = (-0.02).em,
     )
 }
@@ -383,6 +384,18 @@ fun tripPosition(): Float {
         infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
         label = "parcel",
     ).value
+}
+
+/** One round of the parcel that waits for an answer, 0 to 1, as a state: read it where the layout is placed. */
+@Composable
+fun hopPosition(): State<Float> {
+    val transition = rememberInfiniteTransition(label = "hop")
+    return transition.animateFloat(
+        0f,
+        1f,
+        infiniteRepeatable(tween(Motion.HOP_MILLIS, easing = LinearEasing), RepeatMode.Restart),
+        label = "parcel",
+    )
 }
 
 /** The slow trip of the parcel on the home screen, 0 to 1, as a state: read it where the layout is placed. */

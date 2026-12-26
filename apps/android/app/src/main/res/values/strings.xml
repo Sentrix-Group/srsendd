@@ -182,6 +182,8 @@
     <string name="notification_open">Open</string>
     <string name="notification_cancel">Cancel</string>
     <string name="notification_timeout">Stopped by Android after a long transfer. What arrived is kept.</string>
+    <string name="alerts_channel_name">Incoming and finished</string>
+    <string name="alert_failed">The transfer did not finish. Open srsendd to see why.</string>
     <string name="busy_toast">A transfer is still running. Finish or cancel it first.</string>
     <string name="unreadable_title">Some files cannot be read</string>
     <string name="unreadable_text">These files will not be sent:</string>
@@ -201,6 +203,8 @@
     <string name="lang_id">Indonesia</string>
     <string name="lang_en">English</string>
     <string name="set_notifications">Notifications</string>
+    <string name="set_sounds">Sounds</string>
+    <string name="set_sounds_hint">Silent when your phone is silent</string>
     <string name="set_location">File location</string>
     <string name="set_history">Keep history</string>
     <string name="set_privacy">Privacy</string>

@@ -11,12 +11,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -129,11 +138,29 @@ fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept:
             }
         },
     ) {
-        Sprite(R.drawable.sprite_parcel, 84.dp, 60.dp, Modifier.padding(top = 20.dp))
-        H1(stringResource(R.string.offer_question, what), Modifier.padding(top = 18.dp, bottom = 18.dp).testTag("offer"))
+        // The parcel hops while the screen waits for an answer. With animations off it stands still.
+        val hop = if (reducedMotion()) null else hopPosition()
+        Sprite(
+            R.drawable.sprite_parcel,
+            84.dp,
+            60.dp,
+            Modifier.padding(top = 20.dp).align(Alignment.CenterHorizontally).testTag("offer-parcel")
+                // Read where the layout is placed, not where it is composed: the screen is not built again for every frame.
+                .offset { IntOffset(0, if (hop == null) 0 else -Motion.hopLift(hop.value).dp.roundToPx()) },
+        )
+        H1(
+            stringResource(R.string.offer_question, what),
+            Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp).testTag("offer"),
+            align = TextAlign.Center,
+        )
         // What the sender calls itself. Anybody can claim any name, so the note below stays.
         if (from != null) {
-            T(stringResource(R.string.offer_from, Format.safe(from)), Modifier.padding(bottom = 12.dp).testTag("offer-from"), weight = FontWeight.Bold)
+            T(
+                stringResource(R.string.offer_from, Format.safe(from)),
+                Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("offer-from"),
+                weight = FontWeight.Bold,
+                align = TextAlign.Center,
+            )
         }
         Panel {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -156,7 +183,12 @@ fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept:
                 }
             }
         }
-        T(stringResource(R.string.offer_note, folder), Modifier.padding(top = 16.dp), color = Colors.Body)
+        T(
+            stringResource(R.string.offer_note, folder),
+            Modifier.fillMaxWidth().padding(top = 16.dp).testTag("offer-note"),
+            color = Colors.Body,
+            align = TextAlign.Center,
+        )
     }
 }
 
@@ -388,6 +420,7 @@ fun DoneScreen(
     onOpen: () -> Unit,
     onCopyText: () -> Unit,
     onFinish: () -> Unit,
+    onOpened: () -> Unit = {},
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
@@ -401,21 +434,24 @@ fun DoneScreen(
         },
         center = true,
     ) {
-        Box(Modifier.size(140.dp, 126.dp)) {
-            Sprite(R.drawable.sprite_box_open, 140.dp, 84.dp, Modifier.align(Alignment.BottomStart))
-            Sprite(R.drawable.sprite_check, 63.dp, 49.dp, Modifier.align(Alignment.TopStart).padding(start = 42.dp))
-        }
+        DonePicture(Modifier.align(Alignment.CenterHorizontally), onOpened)
         H1(
             when {
                 received && text != null -> stringResource(R.string.done_text_received)
                 received -> pluralStringResource(R.plurals.done_received, count.coerceAtLeast(1), count)
                 else -> stringResource(R.string.done_sent)
             },
-            Modifier.padding(top = 28.dp, bottom = if (received && text != null) 22.dp else 8.dp).testTag("done"),
+            Modifier.fillMaxWidth().padding(top = 28.dp, bottom = if (received && text != null) 22.dp else 8.dp).testTag("done"),
+            align = TextAlign.Center,
         )
         // A received text has no second line: there is no file to be complete or damaged.
         if (!(received && text != null)) {
-            T(stringResource(if (received) R.string.done_received_text else R.string.done_sent_text), Modifier.padding(bottom = 22.dp), color = Colors.Body)
+            T(
+                stringResource(if (received) R.string.done_received_text else R.string.done_sent_text),
+                Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("done-line"),
+                color = Colors.Body,
+                align = TextAlign.Center,
+            )
         }
         if (text != null) {
             Panel(Modifier.padding(bottom = 16.dp)) {
@@ -431,6 +467,50 @@ fun DoneScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The picture of the Done screen. Once, in about a second: the closed parcel
+ * shakes, the box opens and the check comes out from behind it, a little too
+ * high, and settles. Not again after a rotation or when the app comes back.
+ * With animations off it is the last frame at once. [onOpened] is called when
+ * the open box is shown.
+ */
+@Composable
+private fun DonePicture(modifier: Modifier, onOpened: () -> Unit) {
+    val still = reducedMotion()
+    var played by rememberSaveable { mutableStateOf(false) }
+    val clock = remember { Animatable(if (played || still) Motion.DONE_MILLIS else 0f) }
+    val opened by remember { derivedStateOf { clock.value >= Motion.OPEN_MILLIS } }
+    val tell by rememberUpdatedState(onOpened)
+    LaunchedEffect(Unit) {
+        if (!played && !still) {
+            // Set before it runs: a rotation in the middle shows the last frame, not a second round.
+            played = true
+            clock.animateTo(Motion.DONE_MILLIS, tween(Motion.DONE_MILLIS.toInt(), easing = LinearEasing))
+        }
+        played = true
+    }
+    LaunchedEffect(opened) { if (opened) tell() }
+    Box(modifier.size(140.dp, 126.dp).testTag(if (opened) "done-open" else "done-closed")) {
+        if (opened) {
+            // Read where the layout is placed, not where it is composed. The check is drawn first: it is behind the box.
+            Sprite(
+                R.drawable.sprite_check,
+                63.dp,
+                49.dp,
+                Modifier.align(Alignment.TopStart).padding(start = 42.dp).offset { IntOffset(0, Motion.checkDrop(clock.value).dp.roundToPx()) },
+            )
+            Sprite(R.drawable.sprite_box_open, 140.dp, 84.dp, Modifier.align(Alignment.BottomStart))
+        } else {
+            Sprite(
+                R.drawable.sprite_parcel,
+                98.dp,
+                70.dp,
+                Modifier.align(Alignment.BottomCenter).offset { IntOffset(Motion.shake(clock.value).dp.roundToPx(), 0) },
+            )
         }
     }
 }

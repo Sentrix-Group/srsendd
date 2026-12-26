@@ -123,6 +123,23 @@ class ScreensTest {
             device.takeScreenshot(File(dir, "%02d-%s.png".format(n, name)))
         }
         fun files(n: Int) = localized.resources.getQuantityString(R.plurals.files, n, n)
+        // The picture of a screen stands in the middle of the line under it, which has the full width.
+        fun centred(picture: String, line: String) {
+            // Where they are laid out, also below the fold: the bounds would be cut to what shows.
+            val box = compose.onNodeWithTag(picture, useUnmergedTree = true).fetchSemanticsNode()
+            val wide = compose.onNodeWithTag(line, useUnmergedTree = true).fetchSemanticsNode()
+            val boxMiddle = box.positionInRoot.x + box.size.width / 2f
+            val wideMiddle = wide.positionInRoot.x + wide.size.width / 2f
+            assertTrue("$picture is at $boxMiddle, the middle of $line is $wideMiddle", kotlin.math.abs(boxMiddle - wideMiddle) <= 2f)
+            assertTrue("$line is ${wide.size.width} px wide, $picture ${box.size.width}", wide.size.width > box.size.width)
+        }
+        // The Done picture has played, or shows its last frame at once when animations are off.
+        fun doneShown(line: Boolean = true) {
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("done-open", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(compose.onAllNodesWithTag("done-closed", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            centred("done-open", "done")
+            if (line) centred("done-open", "done-line")
+        }
         val size = Format.bytes(14_200_000)
         val speed = localized.getString(R.string.speed, Format.bytes(2_000_000))
         val left = localized.getString(R.string.time_left_seconds, 3)
@@ -155,7 +172,10 @@ class ScreensTest {
             compose.onNodeWithTag("keep-open", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.come_back))
         }) { WaitingScreen(files(3), size, link, true, {}, {}, {}, linkOut = true) }
         shot("scan") { ScanScreen("", false, false, {}, {}) {} }
-        shot("offer") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
+        shot("offer", then = {
+            centred("offer-parcel", "offer")
+            centred("offer-parcel", "offer-note")
+        }) { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
         shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}) }
         // Not on one network: the line about the same Wi-Fi, whole, under the progress.
         shot("moving-far", then = {
@@ -183,6 +203,7 @@ class ScreensTest {
         // Several files: the button opens their folder and says so.
         shot("done-received", then = {
             compose.onNodeWithTag("open-file").assertTextEquals(localized.getString(R.string.open_folder))
+            doneShown()
         }) {
             DoneScreen(
                 true,
@@ -195,8 +216,8 @@ class ScreensTest {
                 {},
             )
         }
-        shot("done-text") { DoneScreen(true, 0, listOf(localized.getString(R.string.fact_contents) to localized.getString(R.string.one_text), localized.getString(R.string.fact_size) to Format.bytes(21), localized.getString(R.string.fact_location) to Storage.SHOWN_FOLDER), "a text from the phone", false, {}, {}, {}) }
-        shot("done-sent") { DoneScreen(false, 3, listOf(localized.getString(R.string.fact_contents) to files(3), localized.getString(R.string.fact_size) to size, localized.getString(R.string.fact_via) to localized.getString(R.string.route_wifi)), null, false, {}, {}, {}) }
+        shot("done-text", then = { doneShown(line = false) }) { DoneScreen(true, 0, listOf(localized.getString(R.string.fact_contents) to localized.getString(R.string.one_text), localized.getString(R.string.fact_size) to Format.bytes(21), localized.getString(R.string.fact_location) to Storage.SHOWN_FOLDER), "a text from the phone", false, {}, {}, {}) }
+        shot("done-sent", then = { doneShown() }) { DoneScreen(false, 3, listOf(localized.getString(R.string.fact_contents) to files(3), localized.getString(R.string.fact_size) to size, localized.getString(R.string.fact_via) to localized.getString(R.string.route_wifi)), null, false, {}, {}, {}) }
         problem(Problem.Expired, "expired")
         problem(Problem.Stopped, "stopped")
         problem(Problem.Full, "full")
@@ -422,6 +443,23 @@ class ScreensTest {
         }) {
             MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {})
             MobileDataDialog(Format.bytes(600_000_000), {}, {})
+        }
+        // Sounds turned off: the row and its hint, after the others so that they keep their numbers.
+        var opened = 0
+        shot("settings-sounds-off", then = {
+            compose.onNodeWithTag("set-sounds").performScrollTo()
+            compose.onNodeWithTag("sounds-hint", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.set_sounds_hint))
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, sounds = false)
+        }
+        // The open box tells the app once, which is when the sound is played.
+        shot("done-opened", then = {
+            doneShown()
+            compose.waitUntil(5_000) { opened > 0 }
+            compose.waitForIdle()
+            assertEquals("the box opened once", 1, opened)
+        }) {
+            DoneScreen(false, 1, listOf(localized.getString(R.string.fact_contents) to files(1)), null, false, {}, {}, {}, onOpened = { opened++ })
         }
     }
 

@@ -524,6 +524,11 @@ object Transfers {
         if (text != null) sendText(text) else offer(list)
     }
 
+    /** The sound or the notification of [session], unless the person already closed it. */
+    private fun cue(session: Session) {
+        if (current === session) Alerts.changed(session)
+    }
+
     /** Starts [session]; refuses, and says so, while another transfer is running. */
     private fun start(session: Session, list: List<Pick>, text: String?): Boolean {
         val old = current
@@ -539,6 +544,7 @@ object Transfers {
         }
         currentItems = items
         session.onEnded = { remember(it) }
+        session.onCue = { cue(it) }
         // Started on mobile data: the person chose that, and is not asked.
         session.mobileAllowed = Link.cellular
         current = session
@@ -587,6 +593,7 @@ object Transfers {
         session.onAccepted = { mobileDataCheck() }
         // A receive that went well is written after its files are in place, with where they are.
         session.onEnded = { if (it.phase != Phase.Done) remember(it) }
+        session.onCue = { cue(it) }
         current = session
         session.handle = engine.startReceive(session, ticket, out, data)
         if (session.handle == 0L) {

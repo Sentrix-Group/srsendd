@@ -16,6 +16,10 @@ object Prefs {
     var keepHistory by mutableStateOf(true)
         private set
 
+    /** Whether the app plays its two sounds. On by default; a silent phone stays silent. */
+    var sounds by mutableStateOf(true)
+        private set
+
     /** "" follows the system; otherwise a language tag: "id" or "en". */
     var language by mutableStateOf("")
         private set
@@ -37,6 +41,7 @@ object Prefs {
         val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         store = sp
         keepHistory = sp.getBoolean(HISTORY, true)
+        sounds = sp.getBoolean(SOUNDS, true)
         language = sp.getString(LANGUAGE, "").orEmpty()
         deviceName = DeviceName.clean(sp.getString(DEVICE_NAME, "").orEmpty()).orEmpty()
     }
@@ -44,6 +49,11 @@ object Prefs {
     fun chooseHistory(value: Boolean) {
         keepHistory = value
         store?.edit()?.putBoolean(HISTORY, value)?.apply()
+    }
+
+    fun chooseSounds(value: Boolean) {
+        sounds = value
+        store?.edit()?.putBoolean(SOUNDS, value)?.apply()
     }
 
     fun chooseLanguage(tag: String) {
@@ -60,6 +70,7 @@ object Prefs {
 
     private const val FILE = "settings"
     private const val HISTORY = "history"
+    private const val SOUNDS = "sounds"
     private const val LANGUAGE = "language"
     private const val DEVICE_NAME = "device_name"
 }
