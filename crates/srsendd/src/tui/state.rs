@@ -12,6 +12,7 @@ use srsendd_proto::name::escape;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use super::look::Look;
 use super::paths;
 use super::settings::Settings;
 use crate::format::Meter;
@@ -84,6 +85,8 @@ pub struct App {
     pub text_mode: bool,
     /// A line under the field about what was typed.
     pub notice: Option<String>,
+    /// What the paths in the field are, on the Send screen.
+    pub look: Option<Look>,
     // The sender's side.
     pub names: Vec<String>,
     pub ticket: Option<String>,
@@ -99,6 +102,8 @@ pub struct App {
     pub via_relay: bool,
     pub direct: bool,
     pub peer_local: bool,
+    /// The direct path is known to leave the local network.
+    pub peer_far: bool,
     pub done: u64,
     pub total: u64,
     pub speed: f64,
@@ -146,6 +151,7 @@ impl App {
             editing_dir: false,
             text_mode: false,
             notice: None,
+            look: None,
             names: Vec::new(),
             ticket: None,
             copied_at: None,
@@ -158,6 +164,7 @@ impl App {
             via_relay: false,
             direct: false,
             peer_local: false,
+            peer_far: false,
             done: 0,
             total: 0,
             speed: 0.0,
@@ -185,6 +192,17 @@ impl App {
         self.entered = self.now;
         self.ask_stop = false;
         self.notice = None;
+    }
+
+    /// Reads the paths in the field again if the line changed. Called before a
+    /// draw, so that drawing never reads the disk.
+    pub fn look(&mut self) {
+        let line = self.input.trim();
+        if self.screen != Screen::Send || self.text_mode || line.is_empty() {
+            self.look = None;
+        } else if !self.look.as_ref().is_some_and(|l| l.is_at(line)) {
+            self.look = Some(Look::at(line));
+        }
     }
 
     /// Seconds on this screen, for the animations.
@@ -221,6 +239,7 @@ impl App {
         self.via_relay = false;
         self.direct = false;
         self.peer_local = false;
+        self.peer_far = false;
         self.done = 0;
         self.total = 0;
         self.speed = 0.0;
@@ -311,6 +330,15 @@ impl App {
         self.running()
     }
 
+    /// Makes the app hold a transfer that runs, and gives the flag that transfer
+    /// would watch: true once it was asked to stop.
+    #[cfg(test)]
+    pub fn hold_a_transfer(&mut self) -> watch::Receiver<bool> {
+        let (stop, stopped) = watch::channel(false);
+        self.stop = Some(stop);
+        stopped
+    }
+
     // ---- what transfers report
 
     pub fn on_event(&mut self, event: Event) {
@@ -343,8 +371,13 @@ impl App {
             Event::Path(p) => {
                 self.direct = p == Path::Direct;
                 self.via_relay = p == Path::Relay;
+                // Where a new path goes is not known until the core says so.
+                self.peer_far = false;
             }
-            Event::PeerNetwork { local } => self.peer_local = local,
+            Event::PeerNetwork { local } => {
+                self.peer_local = local;
+                self.peer_far = !local;
+            }
             Event::Progress { done, total } => {
                 self.done = done;
                 self.total = total.max(self.total);
@@ -513,6 +546,8 @@ impl App {
                     }
                 }
                 KeyCode::Char('n' | 'N') | KeyCode::Esc => self.ask_stop = false,
+                // The link can be copied while the question is open.
+                KeyCode::Char('c' | 'C') if self.screen == Screen::Link => self.copy_link(),
                 _ => {}
             };
         }
@@ -578,7 +613,12 @@ impl App {
 
     /// Ctrl+C: stop what runs, after asking when something is moving; at rest, leave.
     fn interrupt(&mut self) {
-        if self.busy()
+        if self.screen == Screen::Link && !self.connected {
+            // Nobody is connected: there is nothing to ask about.
+            self.ask_stop = false;
+            self.stop_transfer();
+            self.quit = true;
+        } else if self.busy()
             && matches!(
                 self.screen,
                 Screen::Move | Screen::Link | Screen::Contact | Screen::Offer
@@ -602,6 +642,27 @@ impl App {
             self.ask_stop = true;
         } else {
             self.go(Screen::Home);
+        }
+    }
+
+    /// Esc on the link screen. With no device connected the link is cancelled at
+    /// once; with one, leaving is asked first. `connected` stays true after a
+    /// device connected and left without accepting, so that case still asks.
+    fn leave_link(&mut self) {
+        if !self.running() {
+            self.go(Screen::Home);
+        } else if self.connected {
+            self.ask_stop = true;
+        } else {
+            // The end of the transfer arrives as a result and goes home.
+            self.stop_transfer();
+        }
+    }
+
+    fn copy_link(&mut self) {
+        if let Some(link) = self.link() {
+            super::clip::copy(&link);
+            self.copied_at = Some(self.now);
         }
     }
 
@@ -714,14 +775,9 @@ impl App {
 
     fn key_link(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Esc => self.leave_or_ask(),
+            KeyCode::Esc => self.leave_link(),
             KeyCode::Char('f' | 'F') => self.free(),
-            KeyCode::Char('c' | 'C') => {
-                if let Some(link) = self.link() {
-                    super::clip::copy(&link);
-                    self.copied_at = Some(self.now);
-                }
-            }
+            KeyCode::Char('c' | 'C') => self.copy_link(),
             _ => {}
         }
     }

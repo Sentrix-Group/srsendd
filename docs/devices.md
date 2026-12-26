@@ -9,7 +9,7 @@ says what checks it, so a row never claims more than that.
 | --- | --- | --- | --- |
 | Linux x86_64 | yes | CI on every pull request, end to end, and a real transfer through the full screen in a pseudo terminal | The main development system. |
 | Linux aarch64 | yes (release workflow) | built only | Static musl binary. |
-| macOS (Apple silicon, Intel) | not in 0.1.0 (the release workflow can build it; it comes in 0.1.1) | CI tests on each push to `main` when GitHub has a runner | No pull request runs them. On a Mac, use the web app. |
+| macOS (Apple silicon, Intel) | not in 0.1.0; in 0.1.1, from the release workflow | Only on GitHub's Macs (macos-15, Apple silicon), never on a Mac of ours. The tests run on each push to `main` when GitHub has a runner. A pull request that changes the installer builds both, checks their signatures after stripping, starts the Apple silicon build, starts the Intel build under Rosetta, and runs `install.sh` with an empty home folder and a new zsh | No real Intel Mac was tried, and no transfer was made by hand on a Mac. Until 0.1.1 is out, use the web app. |
 | Windows x86_64 | yes | CI on every pull request, end to end, and a transfer into the full screen in a ConPTY | Reserved names (`CON`, `NUL`), trailing dots and long paths are covered by `names.rs`. |
 | Android app (`apps/android`) | yes, a debug APK in CI (a GitHub build that updates itself and a store build) | CI on emulators with Android 10 (API 29), 11 (API 30) and 16 (API 36), against the command line; the update on API 36; by hand on a phone, not in CI | Minimum Android 10. Sends and receives files, folders and text. |
 | Android with Termux | yes (aarch64 build in the release workflow) | by hand on a phone, not in CI | Narrow terminals get a shorter progress bar. |
@@ -44,8 +44,8 @@ to Chromium, Firefox and WebKit.
 
 | Situation | Path | What to expect |
 | --- | --- | --- |
-| Same network, mDNS allowed | direct, found on the LAN | Fastest. Works with no internet access. |
-| Same network, mDNS blocked | direct through the ticket's addresses, or relay | Works when the ticket carries a reachable address. `--no-mdns` turns mDNS off on purpose. |
+| Same network | direct through the ticket's addresses, or relay | Fastest. Works with no internet access when the ticket carries a reachable address. |
+| Same network, with `--mdns` on both sides, mDNS allowed | direct, found on the LAN | The ticket's addresses are not needed. mDNS is off by default. |
 | Different networks, one side with an open NAT | direct after hole punching | The relay is only used to start. |
 | Both sides behind strict or double NAT | relay | Tested with two NATs in `crates/srsendd-e2e/net/cgnat.sh`. Slower than direct. |
 | UDP blocked in one direction | relay, after about 8 seconds | Measured on a half-blocked link: 33 s before, 8 s now. |

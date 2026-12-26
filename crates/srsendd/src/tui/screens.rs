@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use super::look::Look;
 use super::pixels::*;
 use super::sprites;
 use super::state::{App, Role, Screen, Trouble};
@@ -68,7 +69,7 @@ fn frame(s: &mut Surface, crumb: &str, keys: &[(&str, &str)], bare: bool, tag: b
         }
         let x = if s.color { 8 } else { 1 };
         s.put(x, 1, "srsendd", GO, true, None);
-        s.put(x + 8, 1, env!("CARGO_PKG_VERSION"), MU, false, None);
+        s.put(x + 8, 1, srsendd_core::VERSION_TEXT, MU, false, None);
         s.put(x, 2, crumb, if tag { MU } else { TX }, false, None);
     }
     s.rule(1, s.h - 2, s.w - 2);
@@ -303,9 +304,11 @@ fn send(app: &App, s: &mut Surface, n: bool) {
         None,
     );
     field(s, app, 7);
+    // Nothing is said about a path that does not exist.
+    let look = app.look.as_ref().filter(|l| !l.found.is_empty());
     if let Some(note) = &app.notice {
         s.put(3, 10, note, RD, false, None);
-    } else if !app.input.trim().is_empty() {
+    } else if !app.input.trim().is_empty() && (app.text_mode || look.is_some()) {
         s.put(
             3,
             if n { 16 } else { 17 },
@@ -315,50 +318,46 @@ fn send(app: &App, s: &mut Surface, n: bool) {
             None,
         );
     }
-    if !app.text_mode && !app.input.trim().is_empty() && app.notice.is_none() {
-        let found = super::paths::parse(app.input.trim(), |p| p.exists());
-        if let Some(first) = found.first() {
-            s.spr(sprites::PARCEL, 3, if n { 20 } else { 21 });
-            let x = if s.color { 19 } else { 3 };
-            let name = first.file_name().map_or_else(
-                || first.display().to_string(),
-                |f| f.to_string_lossy().into_owned(),
-            );
-            let name = srsendd_proto::name::escape(&name, false);
-            let room = (s.w - x - 2).max(4) as usize;
-            let extra = if found.len() > 1 {
-                format!(" and {} more", found.len() - 1)
-            } else {
-                String::new()
-            };
-            s.put(
-                x,
-                if n { 11 } else { 12 },
-                &shorten(&format!("{name}{extra}"), room),
-                TX,
-                true,
-                None,
-            );
-            s.put(x, if n { 12 } else { 13 }, &sizes(&found), MU, false, None);
-        }
+    if !app.text_mode
+        && app.notice.is_none()
+        && let Some(look) = look
+        && let Some(first) = look.found.first()
+    {
+        let found = &look.found;
+        s.spr(sprites::PARCEL, 3, if n { 20 } else { 21 });
+        let x = if s.color { 19 } else { 3 };
+        let name = first.file_name().map_or_else(
+            || first.display().to_string(),
+            |f| f.to_string_lossy().into_owned(),
+        );
+        let name = srsendd_proto::name::escape(&name, false);
+        let room = (s.w - x - 2).max(4) as usize;
+        let extra = if found.len() > 1 {
+            format!(" and {} more", found.len() - 1)
+        } else {
+            String::new()
+        };
+        s.put(
+            x,
+            if n { 11 } else { 12 },
+            &shorten(&format!("{name}{extra}"), room),
+            TX,
+            true,
+            None,
+        );
+        s.put(x, if n { 12 } else { 13 }, &sizes(look), MU, false, None);
     }
 }
 
-/// "1 file · 60.0 MB" for what is about to be sent, without walking a big folder.
-fn sizes(paths: &[std::path::PathBuf]) -> String {
-    let mut files = 0u64;
-    let mut bytes = 0u64;
-    let mut folders = 0u64;
-    for p in paths {
-        match p.metadata() {
-            Ok(m) if m.is_file() => {
-                files += 1;
-                bytes += m.len();
-            }
-            Ok(_) => folders += 1,
-            Err(_) => {}
-        }
+/// "1 file · 60.0 MB" for what is about to be sent. With a folder it is
+/// "1 folder" until what is in it is counted, then "4 files · 994 MB".
+fn sizes(look: &Look) -> String {
+    if let Some(all) = look.counted()
+        && all.files > 0
+    {
+        return format!("{} · {}", count(all.files, "file"), size(all.bytes));
     }
+    let (files, bytes, folders) = (look.top.files, look.top.bytes, look.folders);
     let mut parts = Vec::new();
     if files > 0 {
         parts.push(count(files, "file"));
@@ -382,8 +381,12 @@ fn qr_modules(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
     (side + 3 + 40 <= s.w && rows + 4 <= s.h).then_some(grid)
 }
 
+const ASK_STOP: &str = "Stop this transfer?";
+
 fn link(app: &App, s: &mut Surface, n: bool) {
-    let keys: &[(&str, &str)] = if app.other_tried > 0 {
+    let keys: &[(&str, &str)] = if app.ask_stop {
+        &[("c", "copy link"), ("Y", "yes, stop"), ("N", "no, go on")]
+    } else if app.other_tried > 0 {
         &[("c", "copy link"), ("f", "free it"), ("Esc", "cancel")]
     } else {
         &[("c", "copy link"), ("Esc", "cancel")]
@@ -405,7 +408,19 @@ fn link(app: &App, s: &mut Surface, n: bool) {
         .copied_at
         .is_some_and(|t| app.now.saturating_duration_since(t).as_secs() < 4);
     let status = |s: &mut Surface, y: i32, x: i32| {
-        if copied {
+        if app.ask_stop {
+            s.put(x, y, ASK_STOP, OR, true, None);
+            if copied {
+                s.put(
+                    x + ASK_STOP.len() as i32 + 1,
+                    y,
+                    "✓ Copied",
+                    GR,
+                    false,
+                    None,
+                );
+            }
+        } else if copied {
             s.put(x, y, "✓ Copied", GR, false, None);
         } else if app.other_tried > 0 {
             let text = if n {
@@ -486,6 +501,11 @@ fn link(app: &App, s: &mut Surface, n: bool) {
         y += 1;
     }
     y += 1;
+    if app.ask_stop {
+        // The question takes the place of the lines below the link.
+        status(s, y, 3);
+        return;
+    }
     if copied {
         s.put(3, y, "✓ Copied", GR, false, None);
         y += 1;
@@ -653,6 +673,18 @@ fn route(app: &App) -> &'static str {
     }
 }
 
+/// The two devices are not on one network: through a relay, or direct over
+/// the internet. Never on the same network, and not while the path is unknown.
+fn far_apart(app: &App) -> bool {
+    app.via_relay || (app.direct && app.peer_far)
+}
+
+/// What to tell two people who may sit next to each other (issue #112).
+const NEARBY: &str = "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster.";
+/// A narrow screen has one row for the route and this, 36 cells wide.
+const NEARBY_RELAY: &str = "Relay. Close by? Use the same Wi-Fi.";
+const NEARBY_DIRECT: &str = "Close by? Use the same Wi-Fi.";
+
 fn moving(app: &App, s: &mut Surface, n: bool) {
     let keys: &[(&str, &str)] = if app.ask_stop {
         &[("Y", "yes, stop"), ("N", "no, go on")]
@@ -810,8 +842,14 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
             line.push_str(&format!("  ·  {}", route(app)));
         }
         s.put(8, y + 3, &line, MU, false, None);
+        let far = far_apart(app);
         if n {
-            s.put(3, y + 4, route(app), MU, false, None);
+            let words = match (far, via) {
+                (false, _) => route(app),
+                (true, true) => NEARBY_RELAY,
+                (true, false) => NEARBY_DIRECT,
+            };
+            s.put(3, y + 4, words, MU, false, None);
         } else if via {
             s.put(
                 8,
@@ -824,6 +862,19 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
         }
         if let Some(w) = &app.warn {
             s.put(3, y + 5, &shorten(w, (s.w - 4) as usize), OR, false, None);
+        }
+        // Wide: the row below the numbers, or below the relay's line. A warning
+        // in that row comes first.
+        let row = if via { y + 5 } else { y + 4 };
+        if far && !n && !(app.warn.is_some() && row == y + 5) {
+            s.put(
+                8,
+                row,
+                &shorten(NEARBY, (s.w - 9) as usize),
+                MU,
+                false,
+                None,
+            );
         }
     }
 }

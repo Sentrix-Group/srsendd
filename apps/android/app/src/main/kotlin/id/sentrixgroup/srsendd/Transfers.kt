@@ -15,8 +15,21 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 
-/** One file the app will offer. [size] below zero marks an empty folder. */
-class Item(val path: String, val size: Long, val mtime: Long, val temp: File? = null, val opener: () -> Int)
+/**
+ * One file the app will offer. [size] below zero marks an empty folder.
+ * [uri] and [mime] are what the picker gave: the check screen shows a small
+ * picture from them and opens the file with them. A file that was copied to
+ * [temp] keeps the address it was picked at; the copy itself is shown to no other app.
+ */
+class Item(
+    val path: String,
+    val size: Long,
+    val mtime: Long,
+    val temp: File? = null,
+    val uri: Uri? = null,
+    val mime: String? = null,
+    val opener: () -> Int,
+)
 
 /** What the person picked: a file, or a whole folder. */
 class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
@@ -33,6 +46,8 @@ interface Engine {
     fun answer(handle: Long, accept: Boolean)
 
     fun stop(handle: Long)
+
+    fun release(handle: Long)
 }
 
 object NativeEngine : Engine {
@@ -45,6 +60,8 @@ object NativeEngine : Engine {
     override fun answer(handle: Long, accept: Boolean) = Native.answer(handle, accept)
 
     override fun stop(handle: Long) = Native.stop(handle)
+
+    override fun release(handle: Long) = Native.release(handle)
 }
 
 /** Files that could not be read when something was collected, and what was readable. */
@@ -61,6 +78,12 @@ object Transfers {
 
     /** Where copies of files of unknown size are kept; set at start. */
     internal var sendRoot: File? = null
+
+    /** Where shots from the camera are kept, a folder each. */
+    internal var shotRoot: File? = null
+
+    /** The folder the camera app is writing into right now. */
+    internal var pendingShot: File? = null
 
     /** Something was shared or started while a transfer was running: the screen says so once. */
     var busy by mutableStateOf(false)
@@ -91,6 +114,7 @@ object Transfers {
         app = context.applicationContext
         val root = File(context.cacheDir, "send")
         sendRoot = root
+        shotRoot = Shots.root(context)
         // Nothing holds a copy when the app has just started: clear what a killed run left.
         onWorker { root.deleteRecursively() }
     }
@@ -98,9 +122,11 @@ object Transfers {
     /** The files of the offer on its way, so their copies are kept. */
     private var currentItems: List<Item> = emptyList()
 
-    /** Deletes copies in [sendRoot] that nothing holds any more. Never while files are being read. */
+    /**
+     * Deletes copies in [sendRoot] and shots in [shotRoot] that nothing holds any
+     * more. Never while files are being read, and never the shot being taken.
+     */
     internal fun sweep() {
-        val root = sendRoot ?: return
         if (reading) return
         val held = HashSet<File>()
         fun add(items: List<Item>) = items.forEach { item -> item.temp?.let { held += it } }
@@ -108,7 +134,66 @@ object Transfers {
         unreadable?.readable?.forEach { add(it.items) }
         last?.first?.forEach { add(it.items) }
         add(currentItems)
-        root.listFiles()?.forEach { if (it !in held) it.deleteRecursively() }
+        pendingShot?.let { held += it }
+        for (root in listOfNotNull(sendRoot, shotRoot)) {
+            root.listFiles()?.forEach { if (it !in held) it.deleteRecursively() }
+        }
+    }
+
+    /**
+     * The screen starts. [pending] is the folder of a shot the camera app may
+     * still be writing, when the screen comes back after the app was closed
+     * under it; every other shot that nothing holds was left by a run that was
+     * killed, and goes.
+     */
+    fun shotsAtStart(pending: File?) {
+        pendingShot = pending
+        sweep()
+    }
+
+    /** The camera app is about to write [file]: its folder is kept until [shotDone]. */
+    fun shotStarted(file: File) {
+        pendingShot = file.parentFile
+    }
+
+    /**
+     * The camera app came back. A shot that is there joins the picks, with its
+     * folder as the copy to delete later; without one nothing is added and the
+     * folder goes now. [uri] is the address of [file] for its picture and for
+     * opening it. Returns whether a pick was added.
+     */
+    fun shotDone(file: File?, taken: Boolean, video: Boolean, uri: Uri?): Boolean {
+        pendingShot = null
+        val dir = file?.parentFile
+        if (file == null || dir == null || dir.parentFile != shotRoot) return false
+        if (!taken || file.length() <= 0) {
+            dir.deleteRecursively()
+            return false
+        }
+        val name = freeName(file.name)
+        val item = Item(name, file.length(), file.lastModified() / 1000, dir, uri, if (video) "video/mp4" else "image/jpeg") {
+            try {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
+            } catch (_: Exception) {
+                -1
+            }
+        }
+        picks = picks + Pick(name, false, listOf(item))
+        return true
+    }
+
+    /** Two shots in one second have one name: the later one gets a number. */
+    private fun freeName(name: String): String {
+        val taken = picks.map { it.label }.toSet()
+        if (name !in taken) return name
+        val base = name.substringBeforeLast('.')
+        val end = name.substringAfterLast('.', "")
+        var n = 2
+        while (true) {
+            val next = if (end.isEmpty()) "$base-$n" else "$base-$n.$end"
+            if (next !in taken) return next
+            n++
+        }
     }
 
     private fun active(s: Session) = s.phase != Phase.Done && s.phase != Phase.Failed
@@ -299,6 +384,11 @@ object Transfers {
             // Keep what the column said; the open for sending reports a real problem.
         }
         val shown = path ?: name ?: uri.lastPathSegment ?: "file"
+        val mime = try {
+            context.contentResolver.getType(uri)
+        } catch (_: Exception) {
+            null
+        }
         if (size < 0) {
             // A pipe or a provider that does not say: the sender must know the
             // size before it offers, so copy it here.
@@ -319,7 +409,7 @@ object Transfers {
                 dir.deleteRecursively()
                 return Read.Bad(shown)
             }
-            return Read.Ok(Item(shown, copy.length(), mtime, dir) {
+            return Read.Ok(Item(shown, copy.length(), mtime, dir, uri, mime) {
                 try {
                     ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
                 } catch (_: Exception) {
@@ -327,7 +417,7 @@ object Transfers {
                 }
             })
         }
-        return Read.Ok(Item(shown, size, mtime) {
+        return Read.Ok(Item(shown, size, mtime, null, uri, mime) {
             try {
                 context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: -1
             } catch (_: Exception) {
@@ -464,6 +554,11 @@ object Transfers {
 
     fun stop() {
         current?.let { engine.stop(it.handle) }
+    }
+
+    /** Frees the transfer for another device: the one that holds it is let go at once. */
+    fun release() {
+        current?.takeIf { it.sending }?.let { engine.release(it.handle) }
     }
 
     /** Ends the screen of a transfer and forgets what "Kirim lagi" would send. */

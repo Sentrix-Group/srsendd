@@ -17,19 +17,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +82,11 @@ fun PixelSwitch(on: Boolean) {
     }
 }
 
-/** The self update row of Settings; only the GitHub build passes one. */
+/**
+ * The self update of Settings; only the GitHub build passes one. The switch
+ * is the daily check. The Version row checks when it is tapped, also with the
+ * switch off, and shows [status] under its name.
+ */
 class UpdatesRow(
     val enabled: Boolean,
     val status: String,
@@ -114,7 +125,7 @@ fun SettingsScreen(
     onTab: (Tab) -> Unit,
     onWebsite: () -> Unit = {},
     onSource: () -> Unit = {},
-    onProblem: () -> Unit = {},
+    onFeedback: () -> Unit = {},
     onMadeBy: () -> Unit = {},
     updates: UpdatesRow? = null,
 ) {
@@ -158,30 +169,34 @@ fun SettingsScreen(
                 T(on, color = Colors.Body, size = 14.sp)
                 PixelSwitch(updates.enabled)
             }
-            if (updates.enabled) {
-                T(updates.status, Modifier.padding(horizontal = 4.dp).testTag("updates-status"), color = Colors.Body, size = 14.sp)
-                OutlineButton(stringResource(R.string.updates_check_now), updates.onCheck, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-check"))
-                if (updates.needsPermission) {
-                    OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
-                }
-            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)
+        T(stringResource(R.string.about_text), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 10.dp).testTag("about-text"), size = 14.sp, color = Colors.Body)
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         SettingRow(stringResource(R.string.set_website), Modifier.testTag("set-website"), onClick = onWebsite)
         SettingRow(stringResource(R.string.set_source), Modifier.testTag("set-source"), onClick = onSource)
-        SettingRow(stringResource(R.string.set_problem), Modifier.testTag("set-problem"), onClick = onProblem)
+        SettingRow(stringResource(R.string.set_feedback), Modifier.testTag("set-feedback"), hint = stringResource(R.string.set_feedback_hint), onClick = onFeedback)
         SettingRow(stringResource(R.string.set_privacy), Modifier.testTag("set-privacy"), onClick = onPrivacy)
         SettingRow(stringResource(R.string.set_licenses), Modifier.testTag("set-licenses"), onClick = onLicenses)
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
-            T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
+        // With an updater a tap on the row checks for a new version; the store build shows plain text.
+        val check = if (updates == null) Modifier else Modifier.focusRing().clickable(role = Role.Button, onClick = updates.onCheck)
+        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-version").then(check).padding(horizontal = 4.dp, vertical = 10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
+                T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
+            }
+            if (updates != null) {
+                T(updates.status, Modifier.padding(top = 2.dp).testTag("updates-status"), color = Colors.Body, size = 13.sp)
+            }
+        }
+        if (updates != null && updates.needsPermission) {
+            OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 18.dp).focusRing().clickable(role = Role.Button, onClick = onMadeBy).testTag("made-by").padding(horizontal = 4.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.Image(
@@ -211,6 +226,50 @@ fun LanguageDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> U
     }
 }
 
+/** Asked after "Camera": a photo or a video? The phone's own camera app takes it. */
+@Composable
+fun CameraDialog(onPhoto: () -> Unit, onVideo: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp),
+        ) {
+            T(stringResource(R.string.camera), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            PrimaryButton(stringResource(R.string.camera_photo), onPhoto, Modifier.padding(bottom = 10.dp).testTag("shot-photo"))
+            OutlineButton(stringResource(R.string.camera_video), onVideo, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("shot-video"))
+        }
+    }
+}
+
+/** Asked after "Send feedback": by email, or on GitHub? */
+@Composable
+fun FeedbackDialog(onEmail: () -> Unit, onGithub: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp).testTag("feedback-dialog"),
+        ) {
+            T(stringResource(R.string.set_feedback), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            PrimaryButton(stringResource(R.string.feedback_email), onEmail, Modifier.padding(bottom = 10.dp).testTag("feedback-email"))
+            OutlineButton(stringResource(R.string.feedback_github), onGithub, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("feedback-github"))
+        }
+    }
+}
+
+/** The phone has no mail app: the address, to copy and use elsewhere. */
+@Composable
+fun NoMailDialog(address: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp).testTag("no-mail-dialog"),
+        ) {
+            T(stringResource(R.string.feedback_no_mail), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.feedback_write_to), Modifier.padding(top = 8.dp), color = Colors.Body)
+            T(address, Modifier.padding(top = 4.dp, bottom = 22.dp).testTag("feedback-address"), size = 16.sp, weight = FontWeight.Medium)
+            PrimaryButton(stringResource(R.string.feedback_copy), onCopy, Modifier.padding(bottom = 10.dp).testTag("feedback-copy"))
+            OutlineButton(stringResource(R.string.close), onDismiss, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("feedback-close"))
+        }
+    }
+}
+
 /** Asked when the history is turned off: clear what is there? */
 @Composable
 fun HistoryOffDialog(onClear: () -> Unit, onKeep: () -> Unit) {
@@ -228,13 +287,89 @@ fun HistoryOffDialog(onClear: () -> Unit, onKeep: () -> Unit) {
 
 // ---- Lisensi -----------------------------------------------------------
 
+/** The packages, with a search. [packages] is null until the index is read. */
 @Composable
-fun LicensesScreen(lines: List<String>, onBack: () -> Unit) {
+fun LicensesScreen(
+    packages: List<LicencePackage>?,
+    query: String,
+    onQuery: (String) -> Unit,
+    onOpen: (LicencePackage) -> Unit,
+    onBack: () -> Unit,
+    state: LazyListState = rememberLazyListState(),
+) {
+    val shown = remember(packages, query) { matchingPackages(packages.orEmpty(), query) }
+    val hint = stringResource(R.string.licenses_search)
     FullWidth(Modifier.background(Colors.Bg)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             SubHeader(stringResource(R.string.licenses_title), onBack)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("licenses")) {
-                items(lines) { line -> T(line.ifEmpty { " " }, size = 11.sp, color = Colors.Body, lineHeight = 1.4f) }
+            Box(
+                Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(min = 54.dp).background(Colors.Panel).border(1.dp, Colors.Gray)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    query,
+                    onQuery,
+                    Modifier.fillMaxWidth().testTag("licence-search").semantics { contentDescription = hint },
+                    textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
+                    cursorBrush = SolidColor(Colors.Gold),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) T(hint, color = Colors.Gray)
+                        inner()
+                    },
+                )
+            }
+            // A gap, so that a row is not cut right at the border of the box.
+            Box(Modifier.height(12.dp))
+            if (packages != null && shown.isEmpty()) {
+                T(stringResource(R.string.licenses_none), Modifier.padding(20.dp).testTag("licence-none"), color = Colors.Body)
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("licenses"), state = state) {
+                items(shown) { p -> LicenceRow(p, onOpen) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicenceRow(p: LicencePackage, onOpen: (LicencePackage) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("licence-row").focusRing().clickable(role = Role.Button) { onOpen(p) }
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            T(p.name, size = 16.sp, weight = FontWeight.Medium)
+            T(listOf(p.version, p.license).filter { it.isNotEmpty() }.joinToString("  "), size = 12.sp, color = Colors.Body)
+        }
+        T(">", color = Colors.Gray, size = 16.sp)
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+}
+
+/** The licence text of one package. [lines] are the lines of its file, null until it is read; only this one text is in memory. */
+@Composable
+fun LicenceTextScreen(p: LicencePackage, lines: List<String>?, onBack: () -> Unit) {
+    // The lines of a paragraph as one, so that the screen wraps them once, not twice.
+    val shown = remember(lines) { joinParagraphs(lines.orEmpty()) }
+    FullWidth(Modifier.background(Colors.Bg)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            SubHeader(stringResource(R.string.licenses_title), onBack)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("licence-text")) {
+                item {
+                    Column(Modifier.padding(bottom = 12.dp)) {
+                        T(listOf(p.name, p.version).filter { it.isNotEmpty() }.joinToString(" "), Modifier.testTag("licence-name"), size = 18.sp, weight = FontWeight.Bold)
+                        T(p.license, size = 14.sp, color = Colors.Gold)
+                        if (p.repository.isNotEmpty()) T(p.repository, size = 12.sp, color = Colors.Body)
+                        if (p.text.isEmpty()) T(stringResource(R.string.licenses_no_file), Modifier.padding(top = 12.dp).testTag("licence-no-file"), color = Colors.Body)
+                    }
+                }
+                items(shown) { line ->
+                    T(line.ifEmpty { " " }, Modifier.testTag("licence-line"), size = 11.sp, color = Colors.Body, lineHeight = 1.4f)
+                }
             }
         }
     }

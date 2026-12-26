@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -210,6 +211,13 @@ object Icons {
     val wifi = listOf("............", "..XXXXXXXX..", ".XX......XX.", "XX........XX", "...XXXXXX...", "..XX....XX..", "............", "....XXXX....", "...XX..XX...", "............", ".....XX.....", ".....XX.....")
     val gear = listOf("....XXXX....", "..X.XXXX.X..", ".XXXXXXXXXX.", "..XXX..XXX..", "XXXX....XXXX", "XXX......XXX", "XXX......XXX", "XXXX....XXXX", "..XXX..XXX..", ".XXXXXXXXXX.", "..X.XXXX.X..", "....XXXX....")
     val camera = listOf("............", "...XXXXXX...", "..XX....XX..", "XXXXXXXXXXXX", "X..........X", "X...XXXX...X", "X..X....X..X", "X..X....X..X", "X...XXXX...X", "X..........X", "XXXXXXXXXXXX")
+    val play = listOf("............", "...X........", "...XXX......", "...XXXXX....", "...XXXXXXX..", "...XXXXXXX..", "...XXXXX....", "...XXX......", "...X........")
+    val video = listOf("XXXXXXXXXXXX", "X..........X", "X...X......X", "X...XXX....X", "X...XXXXX..X", "X...XXX....X", "X...X......X", "X..........X", "XXXXXXXXXXXX")
+    val audio = listOf(".....XXXXXX.", ".....XXXXXX.", ".....X....X.", ".....X....X.", ".....X....X.", ".....X....X.", "..XXXX..XXX.", ".XXXXX.XXXX.", ".XXXXX.XXXX.", "..XXX...XX..")
+    val file = listOf("..XXXXXX....", "..X....XX...", "..X....X.X..", "..X....XXXX.", "..X.......X.", "..X.......X.", "..X.......X.", "..X.......X.", "..X.......X.", "..X.......X.", "..XXXXXXXXX.")
+    val document = listOf("..XXXXXX....", "..X....XX...", "..X....X.X..", "..X....XXXX.", "..X.......X.", "..X.XXXXX.X.", "..X.......X.", "..X.XXXXX.X.", "..X.......X.", "..X.XXXXX.X.", "..XXXXXXXXX.")
+    val pdf = listOf("..XXXXXX....", "..X....XX...", "..X....X.X..", "..X....XXXX.", "..X.......X.", "..XXXXXXXXX.", "..XXXXXXXXX.", "..XXXXXXXXX.", "..X.......X.", "..X.......X.", "..XXXXXXXXX.")
+    val archive = listOf("XXXXXXXXXXXX", "X....XX....X", "XXXXXXXXXXXX", ".X...XX...X.", ".X........X.", ".X...XX...X.", ".X........X.", ".X...XX...X.", ".X........X.", ".XXXXXXXXXX.")
 }
 
 /**
@@ -375,6 +383,18 @@ fun tripPosition(): Float {
         infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
         label = "parcel",
     ).value
+}
+
+/** The slow trip of the parcel on the home screen, 0 to 1, as a state: read it where the layout is placed. */
+@Composable
+fun driftPosition(): State<Float> {
+    val transition = rememberInfiniteTransition(label = "drift")
+    return transition.animateFloat(
+        0f,
+        1f,
+        infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
+        label = "parcel",
+    )
 }
 
 @Composable

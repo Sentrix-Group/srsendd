@@ -15,8 +15,8 @@ macro_rules! tables {
 tables! {
     App { meta: Meta, page: AppPage, msg: std::collections::BTreeMap<String, String> }
     AppPage {
-        skip: String, title: String, back: String, about: String, language: String, tabs_label: String,
-        note: String, licenses: String, made_by: String, send: String, store: String, receive: String, ssh: String, soon: String,
+        skip: String, title: String, title_receive: String, back: String, about: String, language: String, tabs_label: String,
+        note: String, send: String, store: String, receive: String, ssh: String, soon: String,
         noscript: String,
     }
     Privacy {
@@ -24,15 +24,30 @@ tables! {
         contact: String, sections: Vec<Section>,
     }
     Section { title: String, text: Vec<String>, items: Vec<String> }
-    Licenses { title: String, description: String, intro: Vec<String>, back: String }
-    Content {
-        meta: Meta, nav: Nav, hero: Hero, card: Card, stats: Vec<Stat>, how: How, why: Why,
-        cli: Cli, status: Status, faq: Faq, footer: Footer,
+    Licenses {
+        title: String, description: String, intro: Vec<String>, back: String,
+        search: String, packages: String, no_file: String, repository: String,
+        text_of: String, to_list: String, none: String,
     }
+    LicenceIndex { packages: Vec<Package> }
+    Package { name: String, version: String, license: String, repository: String, text: String }
+    Content {
+        meta: Meta, nav: Nav, hero: Hero, card: Card, proof: Stat, stats: Vec<Stat>, how: How,
+        android: Android, why: Why, compare: Compare, cli: Cli, status: Status, faq: Faq,
+        about: About, footer: Footer,
+    }
+    Android { title: String, download: String, screens: Vec<Screen> }
+    Screen { caption: String, alt: String }
+    Compare {
+        title: String, lead: String, columns: Vec<String>, rows: Vec<CompareRow>, after: String,
+        small: String,
+    }
+    CompareRow { name: String, cells: Vec<String> }
+    About { title: String, text: Vec<String> }
     Meta { title: String, description: String }
     Nav {
         label: String, skip: String, how: String, security: String, status: String, faq: String,
-        language: String, star: String, github: String, menu: String,
+        language: String, star: String, download: String, menu: String,
     }
     Hero {
         title_before: String, title_after: String, lead: String, soon: String, app: String, note: String, how: String,
@@ -75,5 +90,8 @@ tables! {
         line: String, group: String, github: String, license: String, theme: String, system: String,
         built_with: String, built_and: String, reliakit_url: String,
         light: String, dark: String,
+        nightly: String, nightly_note: String, changelog: String, contact: String,
+        product: String, project: String, legal: String, web_app: String, download: String,
+        relay: String, security: String,
     }
 }

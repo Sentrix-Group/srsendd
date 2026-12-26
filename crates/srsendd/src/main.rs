@@ -22,7 +22,7 @@ use ui::{Role, Ui};
 
 /// Send files straight to another device.
 #[derive(Debug, Parser)]
-#[command(name = "srsendd", version, about)]
+#[command(name = "srsendd", version = srsendd_core::VERSION_TEXT, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -32,8 +32,11 @@ struct Cli {
     /// When to use color
     #[arg(long, global = true, value_enum, default_value_t)]
     color: ColorChoice,
-    /// Do not announce or look up devices on the local network (mDNS)
+    /// Announce and look up devices on the local network (mDNS)
     #[arg(long, global = true)]
+    mdns: bool,
+    /// Accepted for old scripts: mDNS is already off by default
+    #[arg(long, global = true, hide = true, conflicts_with = "mdns")]
     no_mdns: bool,
     /// Do not ask the router to open a port (UPnP, NAT-PMP, PCP)
     #[arg(long, global = true)]
@@ -141,7 +144,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
         Some(url) => Relay::Url(url.to_string()),
     };
     let network = Network {
-        mdns: !cli.no_mdns,
+        mdns: cli.mdns,
         port_mapping: !cli.no_port_mapping,
     };
     let (events, mut inbox) = mpsc::unbounded_channel();

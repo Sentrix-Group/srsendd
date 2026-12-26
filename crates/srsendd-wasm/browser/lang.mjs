@@ -125,7 +125,8 @@ async function run(type, label) {
     await context.close();
   }
 
-  // The two buttons that open the web app, on both home pages, on a phone and on a desktop.
+  // The hero button opens the web app and the nav button leads to the downloads, on both
+  // home pages, on a phone and on a desktop.
   for (const [url, home, saved] of [["/", "/", "en"], ["/id/", "/id/", "id"]]) {
     for (const [width, kind] of [[360, "phone"], [1280, "desktop"]]) {
       for (const which of ["hero", "nav"]) {
@@ -143,11 +144,52 @@ async function run(type, label) {
           await page.locator("#menu a.pill-solid").click();
         }
         await settle(page);
+        if (which === "nav") {
+          // The page scrolls smoothly: wait until the section has arrived.
+          await page.waitForFunction(() => Math.abs(document.getElementById("cli").getBoundingClientRect().top) < 4, null, { timeout: 8000 }).catch(() => {});
+          const top = await page.evaluate(() => document.getElementById("cli").getBoundingClientRect().top);
+          const links = await page.locator("#cli .downloads a").count();
+          check(at(page) === home + "#cli" && Math.abs(top) < 4 && links >= 4, `${label}: the nav button on ${url} at ${kind} width shows the downloads (at ${at(page)}, section ${Math.round(top)} px from the top, ${links} links)`);
+          await context.close();
+          continue;
+        }
         const want = home + "app/";
         check(at(page) === want && !answers.includes(404), `${label}: the ${which} button on ${url} at ${kind} width lands on ${want} (got ${at(page)})`);
         check((await page.locator("#screen, .tabs").count()) > 0 && (await page.locator("h1").first().textContent()).trim().length > 0, `${label}: ${want} is a working app page after the ${which} button`);
         await context.close();
       }
+    }
+  }
+
+  // The home page at 320, 400 and 1280 px: the header is one line, nothing scrolls sideways,
+  // and the note under the hero buttons and the Android download button are inside the screen.
+  for (const url of ["/", "/id/"]) {
+    for (const width of [320, 400, 1280]) {
+      const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(150);
+      const seen = await page.evaluate(() => {
+        const shown = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== "hidden"; };
+        const items = [...document.querySelectorAll(".header .brand, .header .menu-button, .header .nav > a, .header .lang-switch")].filter(shown).map((e) => e.getBoundingClientRect());
+        const mid = items.map((b) => b.y + b.height / 2);
+        const inside = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return b.x >= 0 && b.right <= innerWidth && b.height > 0; };
+        return { items: items.length, spread: Math.max(...mid) - Math.min(...mid), wide: document.documentElement.scrollWidth, note: inside(".hero-note"), get: inside(".android-get a"), getHeight: document.querySelector(".android-get a").getBoundingClientRect().height };
+      });
+      check(seen.items >= 2 && seen.spread < 12 && seen.wide <= width && seen.note && seen.get && seen.getHeight >= 44,
+        `${label}: home ${url} at ${width} px: ${seen.items} header items on one line (spread ${Math.round(seen.spread)} px), scroll ${seen.wide}, note inside ${seen.note}, Android button inside ${seen.get} and ${Math.round(seen.getHeight)} px high`);
+      if (process.env.SITE_SHOTS && label === "chromium") {
+        const name = `${process.env.SITE_SHOTS}/home${url.startsWith("/id") ? "-id" : "-en"}-${width}`;
+        await page.screenshot({ path: `${name}-top.png` });
+        await page.locator("#android").scrollIntoViewIfNeeded();
+        await page.locator(".android-get").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${name}-android.png` });
+        if (width < 600 && (await page.locator(".menu-button").isVisible())) {
+          await page.evaluate(() => scrollTo(0, 0));
+          await page.locator(".menu-button").click();
+          await page.screenshot({ path: `${name}-menu.png` });
+        }
+      }
+      await context.close();
     }
   }
 
@@ -194,6 +236,98 @@ async function run(type, label) {
           `${where}: ${names.join(", ")} gaps ${gaps.map((g) => Math.round(g)).join("/")} px, one line ${oneLine}, scroll ${wide}, taps ok ${taps.every(Boolean)}`);
         await context.close();
       }
+    }
+  }
+
+  // The footer and the comparison: two columns of footer groups and one card per tool on a
+  // phone, four columns and a table on a wide screen, and never a page wider than the screen.
+  for (const url of ["/", "/id/", "/privacy/", "/id/licenses/", "/app/", "/id/r/"]) {
+    for (const width of [320, 360, 1280]) {
+      const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(150);
+      const seen = await page.evaluate(() => {
+        const groups = [...document.querySelectorAll(".footer-group")].map((g) => g.getBoundingClientRect());
+        const head = document.querySelector(".table-box thead");
+        return {
+          groups: groups.length,
+          columns: new Set(groups.map((g) => Math.round(g.x))).size,
+          links: [...document.querySelectorAll(".footer-group li")].every((li, i, all) => i === 0 || li.parentElement !== all[i - 1].parentElement || li.getBoundingClientRect().y > all[i - 1].getBoundingClientRect().y),
+          head: head ? getComputedStyle(head).display : null,
+          labels: [...document.querySelectorAll(".table-box tbody td")].map((td) => getComputedStyle(td, "::before").content),
+          wide: document.documentElement.scrollWidth,
+          small: [...document.querySelectorAll("footer a[href]")].filter((e) => e.getBoundingClientRect().height < 36).length,
+        };
+      });
+      const phone = width < 600;
+      check(seen.groups === 4 && seen.columns === (phone ? 2 : 4) && seen.links && seen.wide <= width && seen.small === 0,
+        `${label}: footer of ${url} at ${width} px: ${seen.groups} groups in ${seen.columns} columns, one link a line ${seen.links}, scroll ${seen.wide}, links under 36 px ${seen.small}`);
+      if (seen.head !== null) {
+        const cards = seen.head === "none" && seen.labels.length === 16 && seen.labels.every((l) => l !== "none" && l.length > 2);
+        const table = seen.head !== "none" && seen.labels.every((l) => l === "none");
+        check(phone ? cards : table, `${label}: comparison of ${url} at ${width} px is ${phone ? "cards with the column names" : "a table"} (head ${seen.head})`);
+      }
+      await context.close();
+    }
+  }
+
+  // The licence page: a list of packages, one text at a time. With no script a name
+  // still opens its text; with the script a search narrows the list.
+  for (const url of ["/licenses/", "/id/licenses/"]) {
+    for (const script of [false, true]) {
+      const context = await browser.newContext({ locale: "en-US", viewport: { width: 360, height: 800 }, javaScriptEnabled: script });
+      const page = await context.newPage();
+      await page.goto(origin + url);
+      await settle(page);
+      const how = `${label}: ${url} ${script ? "with" : "without"} a script`;
+      const rows = page.locator("#licence-list li");
+      const texts = page.locator(".licence-text");
+      const shown = () => texts.evaluateAll((all) => all.filter((e) => getComputedStyle(e).display !== "none").map((e) => e.id));
+      const total = await rows.count();
+      check(total > 100 && (await shown()).length === 0, `${how}: ${total} packages and no text open`);
+      const iroh = page.locator("#licence-list a.licence-name", { hasText: /^iroh$/ });
+      const target = (await iroh.getAttribute("href")).slice(1);
+      const box = await iroh.boundingBox();
+      check(box && box.height >= 36, `${how}: the name is a target of at least 36 px (${box && Math.round(box.height)})`);
+      await iroh.click();
+      await page.waitForTimeout(150);
+      const open = await shown();
+      const body = open.length === 1 ? await page.locator(`#${open[0]} pre`).textContent() : "";
+      check(open.length === 1 && open[0] === target && body.length > 500 && /license/i.test(body), `${how}: iroh opens its text alone (${open.join(",")})`);
+      await page.locator(`#${target} a[href="#packages"]`).click();
+      await page.waitForTimeout(150);
+      check((await shown()).length === 0 && (await rows.first().isVisible()), `${how}: back to the list closes the text`);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      check(wide <= 360, `${how}: no sideways scroll at 360 px (${wide})`);
+      const field = page.locator("#licence-search");
+      if (!script) {
+        check(await field.isHidden(), `${how}: no search field that would do nothing`);
+      } else {
+        const visible = () => rows.evaluateAll((all) => all.filter((e) => !e.hidden).length);
+        await field.fill("IROH");
+        const some = await visible();
+        check(some >= 1 && some < 20 && (await page.locator("#licence-none").isHidden()), `${how}: "IROH" leaves ${some} packages`);
+        await field.fill("no such package");
+        check((await visible()) === 0 && (await page.locator("#licence-none").isVisible()), `${how}: a search with no match says so`);
+        await field.fill("");
+        check((await visible()) === total, `${how}: an empty search shows all again`);
+        const b = await field.boundingBox();
+        check(b && b.height >= 43.9, `${how}: the search field is at least 44 px high`);
+      }
+      if (process.env.LICENCE_SHOTS && label === "chromium") {
+        const name = `${process.env.LICENCE_SHOTS}/web${url.startsWith("/id") ? "-id" : "-en"}`;
+        if (script) {
+          await page.screenshot({ path: `${name}-list.png` });
+          await field.fill("iroh");
+          await page.screenshot({ path: `${name}-search.png` });
+          await iroh.click();
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: `${name}-text.png` });
+        } else {
+          await page.screenshot({ path: `${name}-list-no-script.png` });
+        }
+      }
+      await context.close();
     }
   }
   await browser.close();

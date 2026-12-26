@@ -11,16 +11,16 @@ status = "Status"
 faq = "Tanya jawab"
 language = "English"
 star = "Beri star"
-github = "Buka aplikasi web"
+download = "Unduh"
 menu = "Menu"
 
 [hero]
 title_before = "Kirim file"
 title_after = "langsung ke perangkat lain."
 lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan tiket yang ditempel."
-soon = "v0.1.0"
+soon = "segera"
 app = "Buka aplikasi web"
-note = "Tanpa pasang. Jalan di HP dan laptop."
+note = "Aplikasi web jalan di browser. Butuh internet dan lebih lambat, sampai 2 MB per detik. Aplikasi Android dan command line terhubung langsung kalau bisa."
 how = "Cara kerja"
 strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 
@@ -54,6 +54,10 @@ text = "program, tidak perlu pasang yang lain"
 value = "MIT / Apache"
 text = "lisensinya, semua kode bisa dibaca"
 
+[proof]
+value = "994 MB dalam 48 detik"
+text = "Dari laptop Windows ke HP Android di Wi-Fi yang sama, sambungan langsung, diukur satu kali pada 25 Desember 2026."
+
 [how]
 title = "Tiga cara mengirim"
 lead = "srsendd memilih sendiri antara jalur langsung dan relay."
@@ -72,6 +76,26 @@ tag = "kode pendek segera: 7-apple-river-stone"
 title = "Tanpa pasang apa pun"
 text = "Buka aplikasi web di browser, pilih file atau tempel tiket, lalu kirim atau terima. Di browser, file lewat relay yang hanya meneruskan byte terenkripsi dan tidak menyimpan apa pun."
 tag = "browser"
+
+[android]
+title = "Aplikasi Android"
+download = "Unduh untuk Android"
+
+[[android.screens]]
+caption = "Pilih yang mau dikirim."
+alt = "Layar pertama aplikasi Android srsendd, dengan tombol untuk memilih file dan baris untuk foto dan video, folder, dan teks."
+
+[[android.screens]]
+caption = "Lihat dulu isinya. Tidak ada yang disimpan sebelum Anda setuju."
+alt = "Aplikasi bertanya apakah mau menerima 4 file, satu folder berukuran 994,4 MB, dengan tombol Tolak dan Terima."
+
+[[android.screens]]
+caption = "Kecepatan dan sisa waktu terlihat selama file masuk."
+alt = "Aplikasi di 56 persen, menerima dengan kecepatan 30 MB per detik, sisa 15 detik."
+
+[[android.screens]]
+caption = "Selesai: lengkap, sudah diperiksa, tersimpan di Download/srsendd."
+alt = "Aplikasi menyatakan file sudah diterima: 4 file, 994,4 MB, 48 detik, rata-rata 20,8 MB per detik."
 
 [why]
 title = "Kenapa srsendd"
@@ -103,9 +127,32 @@ title = "Bisa pakai relay sendiri"
 text = "Jalankan relay di server Anda sendiri kalau tidak ingin ada pihak ketiga di jalur pengiriman."
 doc = "deploy/relay/README.md"
 
+[compare]
+title = "Alat mana untuk keperluan apa"
+lead = "Masing-masing punya keunggulan. Ini bedanya."
+columns = ["Tanpa internet", "Perangkat berjauhan", "Tanpa akun", "Perlu diketahui"]
+after = "Pakai LocalSend kalau semua perangkat ada di satu Wi-Fi dan Anda ingin aplikasi di setiap sistem. Pakai Quick Share kalau sudah terpasang di kedua perangkat. Pakai srsendd kalau perangkat tujuan ada di jaringan lain, kalau filenya besar, atau kalau Anda tidak mau membuat akun."
+small = "Dicek ke halaman bantuan resmi tiap produk pada 25 Desember 2026. Kalau ada yang sudah berubah, beri tahu kami dan akan kami perbaiki."
+
+[[compare.rows]]
+name = "WhatsApp"
+cells = ["Tidak", "Bisa", "Tidak", "Dokumen sampai 2 GB"]
+
+[[compare.rows]]
+name = "Quick Share"
+cells = ["Bisa", "Tidak", "Ya", "Perangkat harus berdekatan, sekitar 5 m"]
+
+[[compare.rows]]
+name = "LocalSend"
+cells = ["Bisa", "Tidak", "Ya", "Kedua perangkat di jaringan lokal yang sama. Ada aplikasi untuk Windows, macOS, Linux, Android, dan iPhone"]
+
+[[compare.rows]]
+name = "srsendd"
+cells = ["Bisa", "Bisa", "Ya", "Sampai 1 TB sekali kirim. Belum ada aplikasi iPhone dan belum ada aplikasi berjendela di komputer"]
+
 [cli]
 title = "Bisa juga lewat terminal."
-lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
+lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1, dengan baris instal yang sama; sampai saat itu, di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
 tabs_label = "Cara pasang"
 cargo = "Cargo"
 download = "Unduh"
@@ -149,7 +196,7 @@ a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplik
 
 [[faq.items]]
 q = "Perlu internet?"
-a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain."
+a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain. Kecuali aplikasi web, yang selalu butuh internet."
 
 [[faq.items]]
 q = "Gratis?"
@@ -158,6 +205,56 @@ a = "Ya. Berlisensi MIT atau Apache-2.0, tanpa akun dan tanpa iklan."
 [[faq.items]]
 q = "File saya pergi ke mana?"
 a = "Hanya ke perangkat tujuan. Kalau perlu relay, relay meneruskan data terenkripsi dan tidak menyimpan file."
+
+[[faq.items]]
+q = "Windows bertanya soal firewall. Pilih apa?"
+a = "Windows menanyakan ini untuk setiap program yang menerima sambungan dari jaringan. Izinkan srsendd di jaringan privat, misalnya Wi-Fi rumah. Penerbitnya tertulis tidak dikenal karena programnya belum ditandatangani."
+
+[[faq.items]]
+q = "Kenapa lebih lambat di browser?"
+a = "Sambungan langsung memakai kecepatan penuh jaringan Anda. Browser tidak bisa tersambung langsung, jadi lewat relay, dan relay kami membawa 2 MB per detik untuk tiap sambungan. Untuk file besar, pakai aplikasi atau command line di kedua perangkat."
+
+[[faq.items]]
+q = "Seberapa besar yang bisa dikirim?"
+a = "1 TB dan 100.000 file dan folder dalam satu kali kirim. Di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
+
+[[faq.items]]
+q = "Aman tidak membagikan link atau kode QR-nya?"
+a = "Perlakukan seperti kata sandi, dan berikan hanya kepada orang yang memang harus menerima filenya. Siapa pun yang menerimanya lebih dulu akan mendapat file itu, dan perangkat kedua ditolak. Link itu juga memuat alamat jaringan Anda, jadi jangan dipasang di tempat umum."
+
+[[faq.items]]
+q = "Bagaimana kalau sambungannya putus?"
+a = "Pengiriman dilanjutkan dari potongan terakhir yang sampai dengan utuh begitu penerima kembali. Pengirim menunggu 5 menit."
+
+[[faq.items]]
+q = "Apakah kedua perangkat harus menyala bersamaan?"
+a = "Ya. Tidak ada yang disimpan di tengah jalan, jadi pengirim tetap terbuka sampai penerima mendapat semuanya."
+
+[[faq.items]]
+q = "Bisa di iPhone?"
+a = "Bisa di Safari lewat aplikasi web. Aplikasi iPhone belum ada, dan kami baru mengujinya di WebKit, belum di iPhone asli."
+
+[[faq.items]]
+q = "File yang diterima disimpan di mana?"
+a = "Di Android, di Download/srsendd. Di command line, di folder tempat Anda berada, atau folder yang Anda sebut dengan --out. Di browser, di tempat yang Anda pilih atau di folder unduhan."
+
+[[faq.items]]
+q = "Apa yang kalian ketahui tentang saya?"
+a = "Tidak ada akun, iklan, atau analitik. Relay melihat alamat IP dan banyaknya data yang lewat, bukan isinya. Rinciannya ada di halaman privasi."
+
+[[faq.items]]
+q = "Bagaimana cara memperbarui?"
+a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya. Di komputer, jalankan lagi perintah pasangnya."
+
+[about]
+title = "Siapa pembuatnya"
+text = [
+  "srsendd mengirim file dari perangkat ke perangkat: tidak ada yang disimpan di server di tengah jalan. Setiap transfer dienkripsi, setiap file diperiksa saat tiba, dan transfer yang terhenti dilanjutkan dari tempat berhentinya. Gratis dan tanpa iklan.",
+  "srsendd dibuat oleh Sentrix Group di Indonesia dan dirawat oleh Satya Kwik Pianto.",
+  "Alasannya sederhana: kami tidak menemukan satu alat yang bisa dipakai tanpa internet, bisa mengirim antarkota, tidak butuh akun, dan punya aplikasi Android. Jadi kami membuatnya.",
+  "Kodenya terbuka dengan lisensi MIT atau Apache-2.0. Yang berjalan di perangkat Anda adalah kode yang bisa Anda baca, dan siapa pun boleh menjalankan relay sendiri.",
+  "Pertanyaan: hello@sentrixgroup.id. Laporan keamanan dikirim secara tertutup lewat GitHub, caranya ada di SECURITY.md di repositori.",
+]
 
 [footer]
 privacy = "Privasi"
@@ -168,8 +265,19 @@ github = "GitHub"
 built_with = "Dibangun dengan"
 built_and = "dan"
 reliakit_url = "https://reliakit.satyakwok.dev/id/"
-license = "Lisensi MIT atau Apache-2.0"
+license = "MIT atau Apache-2.0"
 theme = "Tema"
 system = "Ikuti sistem"
 light = "Terang"
 dark = "Gelap"
+nightly = "Build nightly"
+nightly_note = "untuk uji coba, bisa rusak"
+changelog = "Catatan perubahan"
+contact = "Kontak"
+product = "Produk"
+project = "Proyek"
+legal = "Legal"
+web_app = "Aplikasi web"
+download = "Unduh"
+relay = "Relay sendiri"
+security = "Keamanan"

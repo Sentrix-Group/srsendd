@@ -7,6 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.activity.compose.setContent
 import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.res.stringResource
@@ -16,7 +23,9 @@ import java.io.File
 import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.semantics.SemanticsActions
@@ -58,7 +67,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none")
+        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -92,7 +101,7 @@ class ScreensTest {
         val dir = File(context.filesDir, "out/screens/$lang").apply { mkdirs() }
         val real = androidx.compose.ui.unit.Density(context.resources.displayMetrics.density, fontScale)
         var n = 0
-        fun shot(name: String, content: @Composable () -> Unit) {
+        fun shot(name: String, then: () -> Unit = {}, content: @Composable () -> Unit) {
             current.value = {
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides real) {
                     if (narrow) {
@@ -104,6 +113,8 @@ class ScreensTest {
                     }
                 }
             }
+            compose.waitForIdle()
+            then()
             compose.waitForIdle()
             if (narrow) checkClipping(name)
             Thread.sleep(400)
@@ -141,11 +152,27 @@ class ScreensTest {
         shot("scan") { ScanScreen("", false, false, {}, {}) {} }
         shot("offer") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
         shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}) }
+        // Not on one network: the line about the same Wi-Fi, whole, under the progress.
+        shot("moving-far", then = {
+            compose.onNodeWithTag("nearby-hint", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.nearby_hint))
+        }) {
+            MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}, hint = localized.getString(R.string.nearby_hint))
+        }
+        // A sender before the other device accepted: the line, and no "0%".
+        shot("moving-waiting", then = {
+            compose.onNodeWithTag("waiting-accept", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.waiting_accept))
+            assertEquals(0, compose.onAllNodesWithTag("progress", useUnmergedTree = true).fetchSemanticsNodes().size)
+        }) {
+            MovingScreen(localized.getString(R.string.sending), 0, null, null, lines, {}, {}, localized.getString(R.string.waiting_accept))
+        }
         shot("contacting") { ContactingScreen({}, {}) }
         shot("lost") { LostScreen(62, 2, Lost.Reconnecting, 0, {}, {}) }
         shot("lost-no-network") { LostScreen(62, 2, Lost.NoNetwork, 0, {}, {}) }
         shot("lost-no-answer") { LostScreen(62, 4, Lost.NoAnswer, 0, {}, {}) }
-        shot("done-received") {
+        // Several files: the button opens their folder and says so.
+        shot("done-received", then = {
+            compose.onNodeWithTag("open-file").assertTextEquals(localized.getString(R.string.open_folder))
+        }) {
             DoneScreen(
                 true,
                 3,
@@ -186,6 +213,24 @@ class ScreensTest {
             MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {})
             CancelDialog(62, {}, {})
         }
+        // Asked before a running transfer is given to another device: it says
+        // that the transfer stops, and each button does its own thing only.
+        var kept = 0
+        var freed = 0
+        shot("free-ask", then = {
+            compose.onNodeWithTag("free-text", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.free_text))
+            compose.onNodeWithTag("free-keep").assertTextEquals(localized.getString(R.string.free_cancel))
+            compose.onNodeWithTag("free-confirm").assertTextEquals(localized.getString(R.string.free_for_other))
+            compose.onNodeWithTag("free-keep").performClick()
+            compose.waitForIdle()
+            check(kept == 1 && freed == 0) { "Cancel: kept $kept, freed $freed" }
+            compose.onNodeWithTag("free-confirm").performClick()
+            compose.waitForIdle()
+            check(kept == 1 && freed == 1) { "Confirm: kept $kept, freed $freed" }
+        }) {
+            MovingScreen(localized.getString(R.string.sending), 62, speed, left, lines, {}, {}, onFree = {})
+            FreeDialog({ kept++ }, { freed++ })
+        }
         shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0 (srsendd 0.1.0)", true, {}, {}, {}, {}, {}, {}, {}) }
         shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {}) }
         shot("language") {
@@ -202,14 +247,106 @@ class ScreensTest {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {})
             HistoryOffDialog({}, {})
         }
-        shot("licenses") {
-            LicensesScreen(
-                context.assets.open("open-source-licenses.txt").bufferedReader().readLines().take(120),
-                {},
-            )
-        }
+        val packages = readLicenceIndex(context.assets.open("licenses/index.json").bufferedReader().use { it.readText() })
+        shot("licenses") { LicensesScreen(packages, "", {}, {}, {}) }
         shot("unreadable") { UnreadableDialog(listOf("IMG_2043.jpg", "trip/<U+202E>gpj.exe", "notes.txt"), true, {}, {}) }
         shot("unreadable-none") { UnreadableDialog(listOf("IMG_2043.jpg"), false, {}, {}) }
+        // The end of Settings, which is below the fold on a phone.
+        shot("settings-end", then = { compose.onNodeWithTag("made-by").performScrollTo() }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
+        }
+        // The camera on, as bright as it gets: the hint must still read. After the others, so that they keep their numbers.
+        shot("scan-camera", then = {
+            // The hint stands clear of the gold corners, at every text size.
+            val frame = compose.onNodeWithTag("scan-frame", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val hint = compose.onNodeWithTag("scan-hint", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val gap = (hint.top - frame.bottom) / real.density
+            assertTrue("the hint is $gap dp under the frame", gap >= 8f)
+        }) {
+            ScanScreen("", false, true, {}, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
+        }
+        // The licence list while searching, and one text.
+        shot("licenses-search") { LicensesScreen(packages, "iroh", {}, {}, {}) }
+        val iroh = packages.first { it.name == "iroh" }
+        shot("licence-text") {
+            LicenceTextScreen(iroh, context.assets.open("licenses/texts/" + iroh.text).bufferedReader().use { it.readLines() }, {})
+        }
+        // A text with paragraphs: their lines are joined, so no word stands alone on a line.
+        val font = packages.first { it.name == "JetBrains Mono (font)" }
+        shot("licence-text-font") {
+            LicenceTextScreen(font, context.assets.open("licenses/texts/" + font.text).bufferedReader().use { it.readLines() }, {})
+        }
+        // Settings of the build that updates itself: the Version row checks, and says what it found.
+        var checks = 0
+        fun updates(on: Boolean, status: Int, allow: Boolean = false) =
+            UpdatesRow(on, localized.getString(status, "0.1.1"), allow, {}, { checks++ }, {})
+        shot("settings-updates-off", then = {
+            compose.onNodeWithTag("set-version").performScrollTo()
+            assertTrue(compose.onAllNodesWithTag("updates-check").fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodesWithTag("updates-allow").fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.updates_idle))
+            compose.onNodeWithTag("version", useUnmergedTree = true).assertTextEquals("0.1.0")
+            // The daily check is off, and a tap still checks.
+            compose.onNodeWithTag("set-version").performClick()
+            assertEquals(1, checks)
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
+        }
+        shot("settings-updates-allow", then = {
+            compose.onNodeWithTag("updates-allow").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
+        }
+        // An update that did not work says why: the longest of the reasons.
+        shot("settings-update-failed", then = {
+            compose.onNodeWithTag("set-version").performScrollTo()
+            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
+                .assertTextEquals(localized.getString(updateFailureText(UpdateFailure.TooMany)))
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, updateFailureText(UpdateFailure.TooMany)))
+        }
+        // The store build has no updater: the row is plain text.
+        shot("settings-version-plain", then = {
+            compose.onNodeWithTag("set-version").performScrollTo().assertHasNoClickAction()
+            assertTrue(compose.onAllNodesWithTag("updates-status", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }) {
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
+        }
+        // Real files, so that the pictures are the ones the phone makes of them.
+        val previews = listOf(
+            Triple("IMG_2041.jpg", TestMedia.picture(context, "IMG_2041.jpg"), "image/jpeg"),
+            Triple("clip.mp4", TestMedia.video(context), "video/mp4"),
+            Triple("report.pdf", TestMedia.pdf(context), "application/pdf"),
+        ).map { (name, uri, mime) -> Pick(name, false, listOf(Item(name, 2_400_000, 0, null, uri, mime) { -1 })) } +
+            listOf(pick("song.mp3", 5_100_000), pick("backup.zip", 48_000_000), pick("notes.txt", 2_100), pick("data.bin", 900_000)) +
+            Pick("Trip 2026", true, listOf(Item("Trip 2026/a.jpg", 311_000_000, 0) { -1 }))
+        try {
+            shot("check-previews", then = {
+                compose.waitUntil(30_000) { compose.onAllNodesWithTag("check-thumb", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+            }) { CheckScreen(previews, false, {}, {}, {}, {}) }
+        } finally {
+            TestMedia.deleteAll(context)
+        }
+        shot("camera-choice") {
+            HomeScreen({}, {}, {}, {}, {})
+            CameraDialog({}, {}, {})
+        }
+        // "Send feedback": the two choices, and the address on a phone with no mail app.
+        shot("feedback-choice", then = {
+            compose.onNodeWithTag("feedback-email").assertTextEquals(localized.getString(R.string.feedback_email))
+            compose.onNodeWithTag("feedback-github").assertTextEquals(localized.getString(R.string.feedback_github))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            FeedbackDialog({}, {}, {})
+        }
+        shot("feedback-no-mail", then = {
+            compose.onNodeWithTag("feedback-address", useUnmergedTree = true).assertTextEquals(Feedback.ADDRESS)
+            compose.onNodeWithTag("feedback-copy").assertTextEquals(localized.getString(R.string.feedback_copy))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            NoMailDialog(Feedback.ADDRESS, {}, {})
+        }
     }
 
     private val sampleHistory: List<HistoryEntry>

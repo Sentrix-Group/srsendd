@@ -48,6 +48,7 @@ receive what it offers, so a ticket is shared like a password.
   before all data was sent is refused. A receiver that is only stopped closes with
   code 0 and gets the 5 minute wait.
 - The claim token is not a secret from the ticket's point of view: anyone who has the ticket can still be the first to accept, and then holds the transfer. It stops a second device from taking an accepted transfer away or from seeing the offer, not a device that has the ticket from being first. The token stays on the receiver's disk in its data folder, readable only as far as that folder is; whoever can read it can come back as that receiver, which someone who can read the output folder could do anyway. A device turned away learns only that a transfer is under way at this address.
+- Local network discovery (mDNS) is off by default and is turned on only with `--mdns`. The app and the full screen have no setting for it. A transfer on one network uses the addresses in the ticket, or the relay.
 - A relay cannot read what it carries, but it sees IP addresses, endpoint ids,
   times and byte counts. By default that is one of the two srsendd relays. n0
   is used only if the sender asks for it with `--relay n0`; a receiver then

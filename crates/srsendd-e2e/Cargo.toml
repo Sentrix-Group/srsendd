@@ -16,3 +16,4 @@ srsendd-proto = { workspace = true, features = ["std"] }
 iroh.workspace = true
 iroh-tickets.workspace = true
 tokio.workspace = true
+socket2.workspace = true

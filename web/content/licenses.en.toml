@@ -5,3 +5,10 @@ intro = [
   "The licence texts are shown as their authors wrote them, in English, and are not translated.",
 ]
 back = "Back to srsendd"
+search = "Search the packages"
+packages = "Packages"
+no_file = "ships no licence file"
+repository = "repository"
+text_of = "Licence text of"
+to_list = "Back to the list"
+none = "No package matches."

@@ -17,8 +17,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -35,9 +37,12 @@ import org.json.JSONObject
  *
  * Asked once, off until the person says yes, and it can be turned off in
  * Settings. Once a day, on an unmetered network (Wi-Fi), it reads the latest
- * release of the project, downloads the APK, checks its hash against the
+ * release of the project (the nightly build reads the release tagged "nightly"
+ * and takes the versionCode from its nightly.json), downloads the APK, checks its hash against the
  * release's SHA256SUMS, checks that it is this app, signed by this app's key
  * and newer ([UpdatePolicy]), and installs it only when no transfer is running.
+ * A download that was cut short continues from where it was; the hash of the
+ * whole file is checked all the same.
  * On Android 12 and later the install needs no tap when this app installed
  * itself the last time; on 10 and 11 the system asks.
  */
@@ -46,9 +51,16 @@ object Updater : SelfUpdate {
     private const val ENABLED = "enabled"
     private const val ASKED = "asked"
     private const val WORK = "updates"
+
+    /** The key of a worker's input: this check was asked for by the person. */
+    const val ASKED_NOW = "asked_now"
     private const val CHANNEL = "updates"
     private const val NOTIFICATION = 3
-    private const val RELEASES = "https://api.github.com/repos/Sentrix-Group/srsendd/releases/latest"
+    private const val DOWNLOADING = 4
+    private const val LAST_CHECK = "last_check"
+
+    /** Kept free beyond the size of the download. */
+    private const val SPARE_BYTES = 16L * 1024 * 1024
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
 
     override var enabled by mutableStateOf(false)
@@ -59,6 +71,8 @@ object Updater : SelfUpdate {
         private set
     override var version by mutableStateOf<String?>(null)
         private set
+    override var failure by mutableStateOf<UpdateFailure?>(null)
+        private set
 
     /** The checked APK waiting for a moment without a transfer. */
     @Volatile private var ready: File? = null
@@ -66,11 +80,33 @@ object Updater : SelfUpdate {
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     override fun start(context: Context) {
+        load(context)
+        // A phone that restricts background work may never run the daily job.
+        // The app then checks when it is opened, under the same rules (Wi-Fi,
+        // battery not low), once the last check is older than a day and a half.
+        if (enabled && UpdatePolicy.overdue(prefs(context).getLong(LAST_CHECK, 0), System.currentTimeMillis())) {
+            Log.i("srsendd-update", "the last check is old: checking now")
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "$WORK-open",
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<UpdateWorker>().setConstraints(rules()).build(),
+            )
+        }
+    }
+
+    /** Reads the choice and keeps the daily check scheduled. From the worker too, which must not queue more work. */
+    internal fun load(context: Context) {
         val sp = prefs(context)
         enabled = sp.getBoolean(ENABLED, false)
         asked = sp.getBoolean(ASKED, false)
         schedule(context)
     }
+
+    // The download is large: Wi-Fi only (an unmetered network), and not on a low battery.
+    private fun rules() = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.UNMETERED)
+        .setRequiresBatteryNotLow(true)
+        .build()
 
     override fun choose(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(ENABLED, on).putBoolean(ASKED, true).apply()
@@ -78,6 +114,7 @@ object Updater : SelfUpdate {
         asked = true
         if (!on) {
             state = UpdateState.Idle
+            failure = null
             version = null
             ready = null
             File(context.cacheDir, "updates").deleteRecursively()
@@ -91,35 +128,29 @@ object Updater : SelfUpdate {
             work.cancelUniqueWork(WORK)
             return
         }
-        // The download is large: Wi-Fi only (an unmetered network), and not on a low battery.
-        val rules = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.UNMETERED)
-            .setRequiresBatteryNotLow(true)
-            .build()
         work.enqueueUniquePeriodicWork(
             WORK,
             ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS).setConstraints(rules).build(),
+            PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS).setConstraints(rules()).build(),
         )
     }
 
+    /** The person asked: this check runs with the daily check off too, and installs what it finds. */
     override fun checkNow(context: Context) {
-        if (!enabled) {
-            Log.i("srsendd-update", "check not queued: updates are off")
-            return
-        }
+        failure = null
         state = UpdateState.Checking
         // Also on mobile data: the person asked, so the Wi-Fi rule does not apply.
         WorkManager.getInstance(context).enqueueUniqueWork(
             "$WORK-now",
             ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<UpdateWorker>().build(),
+            OneTimeWorkRequestBuilder<UpdateWorker>().setInputData(Data.Builder().putBoolean(ASKED_NOW, true).build()).build(),
         )
     }
 
     override fun onIdle(context: Context) {
         val file = ready ?: return
-        if (enabled && !busy()) install(context, file)
+        // Something is ready only after a check that was allowed: the daily one, or one the person asked for.
+        if (!busy()) install(context, file)
     }
 
     override fun allowInstalls(context: Context) {
@@ -140,20 +171,41 @@ object Updater : SelfUpdate {
             val override = File(context.filesDir, "update-endpoint.txt")
             if (override.isFile) return override.readText().trim()
         }
-        return RELEASES
+        return UpdatePolicy.endpointOf(UpdatePolicy.channelOf(context.packageName))
     }
 
-    /** One check, from the worker: finds, downloads, verifies, and installs when idle. */
-    fun run(context: Context): Boolean {
-        if (!enabled) {
+    /**
+     * One check, from the worker: finds, downloads, verifies, and installs when idle.
+     * With the daily check off only a check the person asked for ([askedNow]) runs.
+     * [beforeDownload] is called when there is something to download.
+     * One check at a time: two would write the same download.
+     */
+    fun run(context: Context, askedNow: Boolean = false, beforeDownload: () -> Unit = {}): Boolean {
+        if (!enabled && !askedNow) {
             Log.i("srsendd-update", "check skipped: updates are off")
             return true
         }
+        if (!running.compareAndSet(false, true)) {
+            Log.i("srsendd-update", "check skipped: one is running")
+            return true
+        }
+        try {
+            return check(context, beforeDownload)
+        } finally {
+            running.set(false)
+        }
+    }
+
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun check(context: Context, beforeDownload: () -> Unit): Boolean {
         Log.i("srsendd-update", "check started")
+        prefs(context).edit().putLong(LAST_CHECK, System.currentTimeMillis()).apply()
+        failure = null
         state = UpdateState.Checking
         return try {
-            val release = fetchRelease(endpoint(context))
-            val expected = UpdatePolicy.codeOf(release.version)
+            val release = fetchRelease(UpdatePolicy.channelOf(context.packageName), endpoint(context))
+            val expected = release.code
             val own = ownInfo(context)
             if (expected == null || expected <= own.first) {
                 Log.i("srsendd-update", "nothing newer: this build is ${own.first}, the release says ${expected ?: "nothing I understand"}")
@@ -165,14 +217,15 @@ object Updater : SelfUpdate {
             state = UpdateState.Downloading
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val apk = File(dir, release.apkName)
-            val sums = String(download(release.sumsUrl, 1 shl 20), Charsets.UTF_8)
-            val want = UpdatePolicy.hashFor(sums, release.apkName) ?: error("no hash for ${release.apkName}")
+            val sums = release.sums ?: String(download(release.sumsUrl, 1 shl 20), Charsets.UTF_8)
+            val want = UpdatePolicy.hashFor(sums, release.apkName) ?: throw UpdatePolicy.Failed(UpdateFailure.NoMatch, "no hash for ${release.apkName}")
             if (!apk.isFile || sha256(apk) != want) {
-                downloadTo(release.apkUrl, apk, MAX_APK_BYTES)
+                beforeDownload()
+                downloadTo(release.apkUrl, apk, want, MAX_APK_BYTES)
             }
             if (sha256(apk) != want) {
                 apk.delete()
-                error("the hash of the download does not match")
+                throw UpdatePolicy.Failed(UpdateFailure.NoMatch, "the hash of the download does not match")
             }
             val archive = context.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
             val refusal = UpdatePolicy.judge(
@@ -187,7 +240,7 @@ object Updater : SelfUpdate {
             if (refusal != null) {
                 apk.delete()
                 Log.w("srsendd-update", "refused: $refusal")
-                error("refused: $refusal")
+                throw UpdatePolicy.Failed(UpdateFailure.NoMatch, "refused: $refusal")
             }
             ready = apk
             if (busy()) {
@@ -198,35 +251,70 @@ object Updater : SelfUpdate {
             }
             true
         } catch (e: Exception) {
-            Log.w("srsendd-update", "failed: ${e.message}")
-            state = UpdateState.Failed
+            failed(UpdatePolicy.failureOf(e), "${e.javaClass.simpleName}: ${e.message}")
             false
         } catch (e: OutOfMemoryError) {
             // An Error, not an Exception: without this the check would end with no word at all.
-            Log.w("srsendd-update", "failed: out of memory")
-            state = UpdateState.Failed
+            failed(UpdateFailure.Other, "out of memory")
             false
         }
     }
 
-    private class Release(val version: String, val apkName: String, val apkUrl: String, val sumsUrl: String)
+    /** The end of a check or an install that did not work: the reason is shown in Settings. */
+    private fun failed(why: UpdateFailure, detail: String) {
+        Log.w("srsendd-update", "failed: $why: $detail")
+        failure = why
+        state = UpdateState.Failed
+    }
 
-    private fun fetchRelease(url: String): Release {
+    /**
+     * What a release offers: the version to show, the versionCode it must have,
+     * the APK and the checksum list ([sums] when it was already read).
+     */
+    private class Release(
+        val version: String,
+        val code: Long?,
+        val apkName: String,
+        val apkUrl: String,
+        val sumsUrl: String,
+        val sums: String?,
+    )
+
+    private fun fetchRelease(channel: UpdatePolicy.Channel, url: String): Release {
         val json = JSONObject(String(download(url, 4L shl 20), Charsets.UTF_8))
-        if (json.optBoolean("draft") || json.optBoolean("prerelease")) error("not a release")
-        val version = UpdatePolicy.versionOfTag(json.getString("tag_name")) ?: error("not a plain version")
-        val name = "srsendd-$version-android.apk"
+        val tag = json.getString("tag_name")
+        if (!UpdatePolicy.takes(channel, tag, json.optBoolean("draft"), json.optBoolean("prerelease"))) {
+            error("not a release for this app")
+        }
+        val plain = UpdatePolicy.versionOfTag(tag)
+        val name = UpdatePolicy.apkNameOf(channel, plain) ?: error("not a plain version")
         var apk: String? = null
-        var sums: String? = null
+        var sumsUrl: String? = null
+        var infoUrl: String? = null
         val assets = json.getJSONArray("assets")
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             when (a.getString("name")) {
                 name -> apk = a.getString("browser_download_url")
-                "SHA256SUMS" -> sums = a.getString("browser_download_url")
+                "SHA256SUMS" -> sumsUrl = a.getString("browser_download_url")
+                UpdatePolicy.NIGHTLY_INFO -> infoUrl = a.getString("browser_download_url")
             }
         }
-        return Release(version, name, apk ?: error("no APK in the release"), sums ?: error("no SHA256SUMS in the release"))
+        val apkUrl = apk ?: error("no APK in the release")
+        val sumsAt = sumsUrl ?: error("no SHA256SUMS in the release")
+        if (channel == UpdatePolicy.Channel.Release) {
+            val version = plain ?: error("not a plain version")
+            return Release(version, UpdatePolicy.codeOf(version), name, apkUrl, sumsAt, null)
+        }
+        val sums = String(download(sumsAt, 1 shl 20), Charsets.UTF_8)
+        // Nightly: the tag never changes, so the version comes from nightly.json,
+        // which has to be the file the checksum list names.
+        val bytes = download(infoUrl ?: error("no nightly.json in the release"), 64L shl 10)
+        val want = UpdatePolicy.hashFor(sums, UpdatePolicy.NIGHTLY_INFO) ?: throw UpdatePolicy.Failed(UpdateFailure.NoMatch, "no hash for nightly.json")
+        if (hex(MessageDigest.getInstance("SHA-256").digest(bytes)) != want) throw UpdatePolicy.Failed(UpdateFailure.NoMatch, "the hash of nightly.json does not match")
+        val info = String(bytes, Charsets.UTF_8)
+        val code = UpdatePolicy.nightlyCode(info) ?: error("no versionCode in nightly.json")
+        return Release(UpdatePolicy.nightlyName(info) ?: "nightly $code", code, name, apkUrl, sumsAt, sums)
     }
 
     /** A connection to an https address (plain http only to the emulator's host, for the update test). */
@@ -242,37 +330,104 @@ object Updater : SelfUpdate {
         return connection
     }
 
-    /** A large file goes to disk as it arrives: never the whole APK in memory (a phone's heap is small). */
-    private fun downloadTo(url: String, target: File, limit: Long) {
-        val part = File(target.path + ".part")
+    /** A request that ended with a connection error or an HTTP 5xx is made again, a few times, after a short wait. */
+    private fun <T> patiently(block: () -> T): T = UpdatePolicy.retrying(
+        sleep = { Thread.sleep(it) },
+        onRetry = { n, e -> Log.i("srsendd-update", "trying again ($n of ${UpdatePolicy.RETRIES}): ${e.javaClass.simpleName}: ${e.message}") },
+        block = block,
+    )
+
+    private fun answered(connection: HttpURLConnection) {
+        val code = connection.responseCode
+        if (code != 200) throw UpdatePolicy.Failed(UpdatePolicy.failureOfStatus(code), "HTTP $code")
+    }
+
+    /**
+     * A large file goes to disk as it arrives: never the whole APK in memory (a
+     * phone's heap is small). What arrived is kept when the download is cut
+     * short, under a name that holds the hash the whole file must have ([want]),
+     * and the next try asks only for the rest. The caller checks the hash of
+     * the whole file, however it came together.
+     */
+    private fun downloadTo(url: String, target: File, want: String, limit: Long) = patiently {
+        val part = File(target.path + "." + want.take(16) + ".part")
+        // What was kept of any other file is of no use.
+        target.parentFile?.listFiles()?.forEach { if (it.name.endsWith(".part") && it != part) it.delete() }
+        var have = if (part.isFile) part.length() else 0L
         val connection = connect(url)
         try {
-            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
-            var total = 0L
+            if (have > 0) {
+                connection.setRequestProperty("Range", "bytes=$have-")
+                // The bytes as they are in the file, so that the count is right.
+                connection.setRequestProperty("Accept-Encoding", "identity")
+            }
+            val code = connection.responseCode
+            when (UpdatePolicy.resumeOf(have, code, connection.getHeaderField("Content-Range"))) {
+                UpdatePolicy.Resume.Append -> if (have > 0) Log.i("srsendd-update", "the download continues at $have bytes")
+                UpdatePolicy.Resume.Restart -> {
+                    Log.i("srsendd-update", "the server sent the whole file again")
+                    have = 0
+                }
+                UpdatePolicy.Resume.Again -> {
+                    part.delete()
+                    throw java.io.IOException("what was kept of the download does not fit (HTTP $code)")
+                }
+                UpdatePolicy.Resume.Fail -> throw UpdatePolicy.Failed(UpdatePolicy.failureOfStatus(code), "HTTP $code")
+            }
+            val coming = connection.contentLengthLong
+            val free = target.parentFile?.usableSpace ?: Long.MAX_VALUE
+            if (coming > 0 && free < coming + SPARE_BYTES) {
+                throw UpdatePolicy.Failed(UpdateFailure.NoSpace, "$coming bytes to come, $free free")
+            }
+            var total = have
             connection.inputStream.use { input ->
-                part.outputStream().use { out ->
+                java.io.FileOutputStream(part, have > 0).use { out ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
                         total += n
-                        if (total > limit) error("too large")
-                        out.write(buffer, 0, n)
+                        if (total > limit) {
+                            part.delete()
+                            error("too large")
+                        }
+                        try {
+                            out.write(buffer, 0, n)
+                        } catch (e: java.io.IOException) {
+                            // Not the network: the storage. It is not "no connection" and is not tried again.
+                            if (UpdatePolicy.isNoSpace(e)) throw UpdatePolicy.Failed(UpdateFailure.NoSpace, "the storage is full")
+                            throw IllegalStateException("cannot write the download: ${e.message}")
+                        }
                     }
                 }
             }
             if (!part.renameTo(target)) error("cannot keep the download")
         } finally {
             connection.disconnect()
-            part.delete()
         }
     }
 
+    /** What the system shows while a download the person asked for runs, so that it goes on when the app is left. */
+    internal fun downloading(context: Context): ForegroundInfo {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, context.getString(R.string.updates_channel), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val note = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(context.getString(R.string.updates_downloading, version ?: ""))
+            .setProgress(0, 0, true)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+        return ForegroundInfo(DOWNLOADING, note, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
     /** A small answer (release information, the checksum list), in memory. */
-    private fun download(url: String, limit: Long): ByteArray {
+    private fun download(url: String, limit: Long): ByteArray = patiently {
         val connection = connect(url)
         try {
-            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+            answered(connection)
             val out = java.io.ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(64 * 1024)
@@ -283,7 +438,7 @@ object Updater : SelfUpdate {
                     if (out.size() > limit) error("too large")
                 }
             }
-            return out.toByteArray()
+            out.toByteArray()
         } finally {
             connection.disconnect()
         }
@@ -351,8 +506,7 @@ object Updater : SelfUpdate {
                 session.commit(pending.intentSender)
             }
         } catch (e: Exception) {
-            Log.w("srsendd-update", "install failed: ${e.javaClass.simpleName}: ${e.message}")
-            state = UpdateState.Failed
+            failed(UpdateFailure.NotInstalled, "${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
@@ -383,6 +537,6 @@ object Updater : SelfUpdate {
     }
 
     internal fun installFailed() {
-        state = UpdateState.Failed
+        failed(UpdateFailure.NotInstalled, "the installer did not install it")
     }
 }

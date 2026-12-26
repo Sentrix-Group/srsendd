@@ -56,12 +56,12 @@ URL=http://$RELAY_IP:3340/
 fails=0
 run() { # label
     rm -rf "$WORK"/*; head -c 3000000 /dev/urandom > "$WORK/src.bin"
-    docker exec -d $N-a sh -c "/b/srsendd -v --relay $URL --no-mdns --no-port-mapping send /w/src.bin > /w/send.log 2>&1"
+    docker exec -d $N-a sh -c "/b/srsendd -v --relay $URL --no-port-mapping send /w/src.bin > /w/send.log 2>&1"
     local ticket=
     for _ in $(seq 60); do ticket=$(grep -oE 'srs1endpoint[a-z2-7]+' "$WORK/send.log" 2>/dev/null | head -1); [ -n "$ticket" ] && break; sleep 0.5; done
     [ -n "$ticket" ] || { echo "FAIL  $label: no ticket"; fails=$((fails+1)); return; }
     local start=$(date +%s)
-    docker exec -w /w $N-b timeout 120 /b/srsendd -v --relay $URL --no-mdns --no-port-mapping recv --yes --out /w/out "$ticket" > "$WORK/recv.log" 2>&1
+    docker exec -w /w $N-b timeout 120 /b/srsendd -v --relay $URL --no-port-mapping recv --yes --out /w/out "$ticket" > "$WORK/recv.log" 2>&1
     local code=$? took=$(( $(date +%s) - start ))
     local path=$(grep -oE 'Path: [a-z]+' "$WORK/recv.log" | tail -1)
     if [ $code -eq 0 ] && cmp -s "$WORK/src.bin" "$WORK/out/src.bin" && [ "$path" = "Path: relay" ]; then

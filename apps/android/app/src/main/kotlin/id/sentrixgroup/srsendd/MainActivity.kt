@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -142,6 +143,8 @@ private fun AppRoot(incoming: String) {
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var asking by rememberSaveable { mutableStateOf(false) }
+    // "Let another device receive" while a transfer runs: asked first.
+    var freeing by rememberSaveable { mutableStateOf(false) }
     var copied by rememberSaveable { mutableStateOf(false) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var cameraAllowed by rememberSaveable {
@@ -149,7 +152,15 @@ private fun AppRoot(incoming: String) {
     }
     var prefill by rememberSaveable { mutableStateOf("") }
     var historyFrom by rememberSaveable { mutableStateOf(Page.Home) }
+    // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
+    var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
+    // "Send feedback": the two choices, and the address when the phone has no mail app.
+    var feedbackDialog by rememberSaveable { mutableStateOf(false) }
+    var noMailDialog by rememberSaveable { mutableStateOf(false) }
+    // The licence text that is open, and what was typed in the search of the list.
+    var licenceOpen by remember { mutableStateOf<LicencePackage?>(null) }
+    var licenceQuery by rememberSaveable { mutableStateOf("") }
     var historyOffDialog by rememberSaveable { mutableStateOf(false) }
     var clearAllDialog by rememberSaveable { mutableStateOf(false) }
     val session = Transfers.current
@@ -196,7 +207,10 @@ private fun AppRoot(incoming: String) {
     }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraAllowed = granted
-        if (!granted) page = Page.Camera
+        if (!granted) {
+            cameraFrom = Page.Scan
+            page = Page.Camera
+        }
     }
     LaunchedEffect(page) {
         if (page == Page.Scan && !cameraAllowed && !asked) {
@@ -229,6 +243,101 @@ private fun AppRoot(incoming: String) {
             page = Page.Check
         }
     }
+    // ---- A photo or a video from the phone's camera app ------------------
+    var shotDialog by rememberSaveable { mutableStateOf(false) }
+    // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
+    var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var shotVideo by rememberSaveable { mutableStateOf(false) }
+    // Once per start of the screen. The camera's answer may come before or after this: a shot that was taken is held by its pick by then.
+    LaunchedEffect(Unit) { Transfers.shotsAtStart(shotPath?.let { File(it).parentFile }) }
+
+    fun shotBack(taken: Boolean) {
+        val file = shotPath?.let { File(it) }
+        shotPath = null
+        val uri = if (taken && file != null && file.length() > 0) {
+            try {
+                Shots.uriOf(context, file)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        } else {
+            null
+        }
+        if (Transfers.shotDone(file, taken, shotVideo, uri)) page = Page.Check
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { shotBack(it) }
+    val takeVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { shotBack(it) }
+
+    fun shoot(video: Boolean) {
+        val file = Shots.newFile(context, video)
+        shotPath = file.path
+        shotVideo = video
+        Transfers.shotStarted(file)
+        try {
+            val uri = Shots.uriOf(context, file)
+            val fake = Shots.camera
+            if (fake != null) {
+                shotBack(fake(context, uri, video))
+            } else if (video) {
+                takeVideo.launch(uri)
+            } else {
+                takePhoto.launch(uri)
+            }
+        } catch (_: ActivityNotFoundException) {
+            shotBack(false)
+            Toast.makeText(context, R.string.no_camera_app, Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            shotBack(false)
+            Toast.makeText(context, R.string.no_camera_app, Toast.LENGTH_LONG).show()
+        }
+    }
+    // The manifest names CAMERA, so the camera app may only be asked once it is granted.
+    val askCameraForShot = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraAllowed = granted
+        if (granted) {
+            shoot(shotVideo)
+        } else {
+            cameraFrom = page
+            page = Page.Camera
+        }
+    }
+
+    fun shotChosen(video: Boolean) {
+        shotDialog = false
+        shotVideo = video
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            shoot(video)
+        } else {
+            askCameraForShot.launch(Manifest.permission.CAMERA)
+        }
+    }
+    if (shotDialog) {
+        CameraDialog(onPhoto = { shotChosen(false) }, onVideo = { shotChosen(true) }, onDismiss = { shotDialog = false })
+    }
+    if (feedbackDialog) {
+        FeedbackDialog(
+            onEmail = {
+                feedbackDialog = false
+                if (!Feedback.mail(context, appVersion(context))) noMailDialog = true
+            },
+            onGithub = {
+                feedbackDialog = false
+                openLink(context, Feedback.GITHUB)
+            },
+            onDismiss = { feedbackDialog = false },
+        )
+    }
+    if (noMailDialog) {
+        NoMailDialog(
+            address = Feedback.ADDRESS,
+            onCopy = {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("srsendd", Feedback.ADDRESS))
+                noMailDialog = false
+            },
+            onDismiss = { noMailDialog = false },
+        )
+    }
+
     val files = { pickFiles.launch(arrayOf("*/*")) }
     val media = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val folder = { pickFolder.launch(null) }
@@ -273,6 +382,8 @@ private fun AppRoot(incoming: String) {
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
                     link = link,
                     copied = copied,
+                    otherTried = session.otherTried,
+                    onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
                     onBack = { closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check) },
                     onCopy = {
                         if (link != null) {
@@ -302,6 +413,9 @@ private fun AppRoot(incoming: String) {
                 lines = logLines(session),
                 onBack = { asking = true },
                 onCancel = { asking = true },
+                waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
+                hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
+                onFree = if (session.sending) ({ freeing = true }) else null,
             )
             View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
@@ -359,7 +473,7 @@ private fun AppRoot(incoming: String) {
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
-                    onOpen = { openPublished(context, session.published) },
+                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                 )
@@ -397,6 +511,18 @@ private fun AppRoot(incoming: String) {
                 }
             }
         }
+        if (freeing && view == View.Moving && session.sending) {
+            FreeDialog(
+                onKeep = { freeing = false },
+                onFree = {
+                    freeing = false
+                    Transfers.release()
+                },
+            )
+        } else if (freeing) {
+            // The transfer ended or changed while the question was open.
+            freeing = false
+        }
         if (asking && (view == View.Moving || view == View.Lost)) {
             CancelDialog(
                 percent = session.percent,
@@ -417,12 +543,14 @@ private fun AppRoot(incoming: String) {
 
     BackHandler(enabled = page != Page.Home) {
         page = when (page) {
-            Page.Camera -> Page.Scan
+            Page.Camera -> cameraFrom
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
-            Page.Licenses -> Page.Settings
+            Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.Settings
             Page.Home -> Page.Home
         }
+        // Back from a licence text goes to the list, back from the list to Settings.
+        if (licenceOpen != null) licenceOpen = null else licenceQuery = ""
         if (page == Page.Home && Transfers.picks.isNotEmpty()) Transfers.clearPicks()
     }
     if (languageDialog) {
@@ -462,7 +590,7 @@ private fun AppRoot(incoming: String) {
         )
     }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onHistory = ::openHistory)
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory)
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -481,6 +609,8 @@ private fun AppRoot(incoming: String) {
                 onRemove = { Transfers.remove(it) },
                 onAdd = files,
                 onGo = { Transfers.sendPicks() },
+                onOpen = { openPick(context, it) },
+                onCamera = { shotDialog = true },
             )
         }
         Page.Scan -> ScanScreen(
@@ -517,7 +647,7 @@ private fun AppRoot(incoming: String) {
                 onTab = ::goTab,
                 onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
                 onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
-                onProblem = { openLink(context, "https://github.com/Sentrix-Group/srsendd/issues") },
+                onFeedback = { feedbackDialog = true },
                 onMadeBy = { openLink(context, "https://sentrixgroup.id") },
                 updates = Dist.updates?.let { u ->
                     UpdatesRow(
@@ -532,16 +662,47 @@ private fun AppRoot(incoming: String) {
             )
         }
         Page.Licenses -> {
-            val lines by produceState(emptyList<String>()) {
+            // The index is small. A text is read when it is opened, one at a time:
+            // all of them together do not fit the heap of a small device.
+            val packages by produceState<List<LicencePackage>?>(null) {
                 value = withContext(Dispatchers.IO) {
                     try {
-                        context.assets.open("open-source-licenses.txt").bufferedReader().readLines()
+                        readLicenceIndex(context.assets.open("licenses/index.json").bufferedReader().use { it.readText() })
                     } catch (_: Exception) {
                         emptyList()
                     }
                 }
             }
-            LicensesScreen(lines, onBack = { page = Page.Settings })
+            val list = rememberLazyListState()
+            val open = licenceOpen
+            if (open == null) {
+                LicensesScreen(
+                    packages,
+                    licenceQuery,
+                    onQuery = { licenceQuery = it },
+                    onOpen = { licenceOpen = it },
+                    onBack = {
+                        licenceQuery = ""
+                        page = Page.Settings
+                    },
+                    state = list,
+                )
+            } else {
+                val lines by produceState<List<String>?>(null, open) {
+                    value = if (open.text.isEmpty()) {
+                        emptyList()
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                context.assets.open("licenses/texts/" + open.text).bufferedReader().use { it.readLines() }
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        }
+                    }
+                }
+                LicenceTextScreen(open, lines, onBack = { licenceOpen = null })
+            }
         }
         Page.History -> HistoryScreen(
             entries = History.entries,
@@ -551,23 +712,23 @@ private fun AppRoot(incoming: String) {
             onClearAll = { clearAllDialog = true },
         )
         Page.Camera -> ProblemScreen(
-            barTitle = stringResource(R.string.receive_title),
+            barTitle = stringResource(if (cameraFrom == Page.Scan) R.string.receive_title else R.string.camera),
             view = ProblemView(
                 Icons.camera,
                 stringResource(R.string.camera_title),
-                stringResource(R.string.camera_text),
+                stringResource(if (cameraFrom == Page.Scan) R.string.camera_text else R.string.camera_text_shot),
                 stringResource(R.string.open_settings),
-                stringResource(R.string.paste_link),
+                stringResource(if (cameraFrom == Page.Scan) R.string.paste_link else R.string.back),
             ),
             detail = null,
-            onClose = { page = Page.Scan },
+            onClose = { page = cameraFrom },
             onMain = {
                 context.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             },
-            onOther = { page = Page.Scan },
+            onOther = { page = cameraFrom },
         )
     }
 }
@@ -642,24 +803,46 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
         )
         Problem.Declined -> ProblemView(Icons.hand, stringResource(R.string.declined_title), stringResource(R.string.declined_text), stringResource(R.string.send_again), close)
         Problem.NotFound -> ProblemView(Icons.wifi, stringResource(R.string.notfound_title), stringResource(R.string.notfound_text), again, close)
+        Problem.Busy -> ProblemView(Icons.hand, stringResource(R.string.busy_title), stringResource(R.string.busy_text), stringResource(R.string.scan_again), close)
+        Problem.Released -> ProblemView(Icons.hand, stringResource(R.string.released_title), stringResource(R.string.released_text), stringResource(R.string.scan_again), close)
         Problem.Cancelled -> ProblemView(Icons.hand, stringResource(R.string.cancelled_title), stringResource(R.string.cancelled_text), again, close)
         Problem.Damaged -> ProblemView(Icons.disk, stringResource(R.string.damaged_title), stringResource(R.string.damaged_text), again, close)
         else -> ProblemView(Icons.wifi, stringResource(R.string.failed_title), stringResource(R.string.failed_text), again, close)
     }
 }
 
-/** One file opens in the app that handles it; several open the Download list. */
+/** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
 private fun openPublished(context: Context, uris: List<Uri>) {
-    val intent = if (uris.size == 1) {
-        Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    } else {
-        Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+    if (uris.size != 1) {
+        openFolder(context, "")
+        return
     }
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
+    }
+}
+
+/**
+ * A file on the check screen opens in the app that handles it, with the read
+ * permission this app was given for it passed on. When no app takes it, or
+ * the permission may not be passed on, a line says so.
+ */
+internal fun openPick(context: Context, pick: Pick) {
+    val item = if (pick.folder) null else pick.items.singleOrNull()
+    val uri = item?.uri ?: return
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, item.mime ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
         Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
     }
 }
@@ -681,7 +864,14 @@ private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.stat
     UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
     UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
     UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
-    UpdateState.Failed -> context.getString(R.string.updates_failed)
+    UpdateState.Failed -> context.getString(updateFailureText(u.failure))
+}
+
+/** The version of the app alone, for the feedback mail. */
+private fun appVersion(context: Context): String = try {
+    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
+} catch (_: Exception) {
+    "?"
 }
 
 private fun versionText(context: Context): String {

@@ -89,6 +89,40 @@ the package, the signing key and the version are what they must be, and install 
 when no transfer is running. The version must be a plain `vMAJOR.MINOR.PATCH`;
 drafts and pre-releases are ignored.
 
+## Nightly builds
+
+The **nightly** workflow runs after every push to `develop` that changes the
+programs (`crates/`, `apps/android/`, the Cargo files or the workflow itself).
+It builds Linux x86_64 and arm64, Windows, the Termux command line and the
+Android app, and keeps one pre-release: tag `nightly`, title "srsendd Nightly".
+Each run replaces the files and moves the tag to the commit it built. It is
+never the latest release, so `install.sh`, the website and the normal app do
+not see it. Nobody makes this tag or release by hand.
+
+- The version is `<workspace version>-nightly.<run number>+<short commit>`.
+  `srsendd --version`, the full screen and the app show it. The Android
+  versionCode is the run number of the workflow.
+- The files have fixed names: the archives as in a release,
+  `srsendd-nightly-android.apk`, `SHA256SUMS`, `nightly.json` (the versionCode
+  and versionName of the APK, and the commit) and the licences.
+- The nightly app is another application, `id.sentrixgroup.srsendd.nightly`,
+  named "srsendd Nightly", with a purple icon background. It installs beside the
+  normal app. It updates itself only from the `nightly` release, which has to
+  be marked as a pre-release, and takes the versionCode from `nightly.json`;
+  the checks of the hash, the package, the signer and the version are the same
+  as for the normal app. The normal app never takes a nightly build, and the
+  nightly app never takes a release.
+- It is signed with its own key, not the release key. The key is in the
+  environment `nightly` (only the branch `develop`, no reviewer) as the secrets
+  `NIGHTLY_KEYSTORE` (base64 of the keystore) and `NIGHTLY_KEYSTORE_PASSWORD`
+  (store and key), alias `srsendd-nightly`. Only the APK job uses that
+  environment. It stops when the certificate of the APK is not
+  `NIGHTLY_CERT_SHA256` in `nightly.yml`, and removes the key file at the end.
+- Only the publish job may write to the repository. If the token may not move
+  the tag (GitHub refuses that when workflow files differ between the two
+  commits), the tag stays where it is and the release text names the commit
+  the files are from.
+
 ## If the key is lost or stolen
 
 - **Lost**: the app can no longer be updated in place. Publish a new app under a
@@ -102,4 +136,8 @@ drafts and pre-releases are ignored.
 `android-update` makes its own throwaway keys, builds three versions, and on an
 emulator checks that: a newer build with the same key is installed without anyone
 touching the screen; a newer build with another key, another package, and an
-older build are all refused and the installed version stays.
+older build are all refused and the installed version stays. The same run builds
+two nightly builds with a throwaway key: the normal app refuses the nightly
+build, the nightly build refuses the normal APK and a nightly release that is
+not a pre-release, nightly A updates to nightly B, and both apps stay installed
+side by side.

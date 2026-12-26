@@ -11,16 +11,16 @@ status = "Status"
 faq = "FAQ"
 language = "Bahasa Indonesia"
 star = "Star"
-github = "Open the web app"
+download = "Download"
 menu = "Menu"
 
 [hero]
 title_before = "Send files"
 title_after = "straight to another device."
 lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a ticket you paste."
-soon = "v0.1.0"
+soon = "soon"
 app = "Open the web app"
-note = "Nothing to install. Works on phones and computers."
+note = "The web app runs in your browser. It needs internet and is slower, up to 2 MB per second. The Android app and the command line connect directly when they can."
 how = "How it works"
 strip = "Pixel parcels on the ground, a few flying to the right"
 
@@ -54,6 +54,10 @@ text = "binary, nothing else to install"
 value = "MIT / Apache"
 text = "license, read every line"
 
+[proof]
+value = "994 MB in 48 seconds"
+text = "A Windows laptop to an Android phone on the same Wi-Fi, direct, measured once on 25 December 2026."
+
 [how]
 title = "Three ways to send"
 lead = "srsendd chooses between a direct path and a relay by itself."
@@ -72,6 +76,26 @@ tag = "short codes soon: 7-apple-river-stone"
 title = "Nothing to install"
 text = "Open the web app in a browser, pick files or paste a ticket, and send or receive. In the browser the files go through a relay that only forwards encrypted bytes and keeps nothing."
 tag = "browser"
+
+[android]
+title = "The Android app"
+download = "Download for Android"
+
+[[android.screens]]
+caption = "Choose what to send."
+alt = "The first screen of the srsendd Android app, with a button to choose files and rows for photos and videos, a folder, and text."
+
+[[android.screens]]
+caption = "See what is coming. Nothing is saved until you accept."
+alt = "The app asks whether to receive 4 files, one folder of 994.4 MB, with Decline and Receive buttons."
+
+[[android.screens]]
+caption = "Speed and time left while the files arrive."
+alt = "The app at 56 percent, receiving at 30 MB per second with 15 seconds left."
+
+[[android.screens]]
+caption = "Done: complete, checked, saved in Download/srsendd."
+alt = "The app says the files were received: 4 files, 994.4 MB, 48 seconds, 20.8 MB per second on average."
 
 [why]
 title = "Why srsendd"
@@ -103,9 +127,32 @@ title = "Run your own relay"
 text = "Host the relay on your own server when you want no third party in the path."
 doc = "deploy/relay/README.md"
 
+[compare]
+title = "Which tool for which job"
+lead = "Each of these is good at something. This is where they differ."
+columns = ["No internet needed", "Devices far apart", "No account", "Good to know"]
+after = "Use LocalSend when everything is on one Wi-Fi and you want an app on every system. Use Quick Share when it is already on both devices. Use srsendd when the other device is on another network, when the files are large, or when you do not want an account."
+small = "Checked against each product's own help pages on 25 December 2026. If something has changed, tell us and we will correct it."
+
+[[compare.rows]]
+name = "WhatsApp"
+cells = ["No", "Yes", "No", "Documents up to 2 GB"]
+
+[[compare.rows]]
+name = "Quick Share"
+cells = ["Yes", "No", "Yes", "Devices must be near each other, about 5 m"]
+
+[[compare.rows]]
+name = "LocalSend"
+cells = ["Yes", "No", "Yes", "Both devices on the same local network. Apps for Windows, macOS, Linux, Android and iPhone"]
+
+[[compare.rows]]
+name = "srsendd"
+cells = ["Yes", "Yes", "Yes", "Up to 1 TB per transfer. No iPhone app and no desktop window yet"]
+
 [cli]
 title = "Or do it from a terminal."
-lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1; on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
+lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1, with the same install line; until then, on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
 tabs_label = "Install method"
 cargo = "Cargo"
 download = "Download"
@@ -149,7 +196,7 @@ a = "Yes. Open the web app in a browser, or download the command line tool or th
 
 [[faq.items]]
 q = "Does it need internet?"
-a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Internet is only needed to send across networks."
+a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Internet is only needed to send across networks. The web app is the exception: it always needs internet."
 
 [[faq.items]]
 q = "Is it free?"
@@ -158,6 +205,56 @@ a = "Yes. Licensed MIT or Apache-2.0, with no account and no ads."
 [[faq.items]]
 q = "Where do my files go?"
 a = "Only to the device you send to. When a relay is needed it forwards encrypted bytes and stores no files."
+
+[[faq.items]]
+q = "Windows asks about the firewall. What do I choose?"
+a = "Windows asks this for any program that accepts connections from the network. Allow srsendd on private networks, such as your home Wi-Fi. The publisher shows as unknown because the program is not code signed yet."
+
+[[faq.items]]
+q = "Why is it slower in a browser?"
+a = "A direct connection uses the full speed of your network. A browser cannot connect directly, so it goes through a relay, and our relays carry 2 MB per second for each connection. For large files, use the app or the command line on both devices."
+
+[[faq.items]]
+q = "How large can a transfer be?"
+a = "1 TB and 100,000 files and folders in one transfer. In a browser it also depends on the room the browser has. Chrome and Edge can save straight to your disk."
+
+[[faq.items]]
+q = "Is it safe to share the link or the QR code?"
+a = "Share it like a password, and only with the person who should get the files. Whoever accepts it first receives them, and a second device is refused. The link also holds your network addresses, so do not post it in public."
+
+[[faq.items]]
+q = "What if the connection drops?"
+a = "The transfer continues from the last piece that arrived intact once the receiver is back. The sender waits 5 minutes for that."
+
+[[faq.items]]
+q = "Do both devices have to be on at the same time?"
+a = "Yes. Nothing is stored in between, so the sender stays open until the receiver has everything."
+
+[[faq.items]]
+q = "Does it work on an iPhone?"
+a = "In Safari, through the web app. There is no iPhone app yet, and we have tested it in WebKit only, not on a real iPhone."
+
+[[faq.items]]
+q = "Where are received files saved?"
+a = "On Android, in Download/srsendd. On the command line, in the folder you are in, or the one you name with --out. In a browser, in the place you choose or in your downloads."
+
+[[faq.items]]
+q = "What do you know about me?"
+a = "There is no account, no advertising and no analytics. A relay sees IP addresses and how much data passes through, not what is inside. The privacy page has the details."
+
+[[faq.items]]
+q = "How do I update?"
+a = "The Android app checks for a new version if you allow it. On a computer, run the install command again."
+
+[about]
+title = "Who makes it"
+text = [
+  "srsendd sends files from device to device: nothing is stored on a server on the way. Every transfer is encrypted, every file is checked when it arrives, and a transfer that stops continues where it stopped. It is free and has no ads.",
+  "srsendd is made by Sentrix Group in Indonesia and maintained by Satya Kwik Pianto.",
+  "It exists because we could not find one tool that works with no internet, works between two cities, needs no account and has an Android app. So we built one.",
+  "The code is open under the MIT or Apache-2.0 license. What runs on your device is what you can read, and anyone can run their own relay.",
+  "Questions: hello@sentrixgroup.id. Security reports go privately through GitHub, as SECURITY.md in the repository explains.",
+]
 
 [footer]
 privacy = "Privacy"
@@ -173,3 +270,14 @@ theme = "Theme"
 system = "System"
 light = "Light"
 dark = "Dark"
+nightly = "Nightly builds"
+nightly_note = "for testing, may be broken"
+changelog = "Changelog"
+contact = "Contact"
+product = "Product"
+project = "Project"
+legal = "Legal"
+web_app = "Web app"
+download = "Download"
+relay = "Run your own relay"
+security = "Security"

@@ -1,9 +1,18 @@
 //! The page template, shared by every language.
 
 use crate::art::{self, Icon};
-use crate::content::{Content, Licenses, Privacy};
+use crate::content::{Content, Footer, Licenses, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
+/// The page of the latest release, where the downloads are.
+const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
+
+/// Where questions go. Shown as text and as a `mailto:` link.
+pub const EMAIL: &str = "hello@sentrixgroup.id";
+
+/// The screens of the Android app, in the order of the content files, 720 by 1465.
+pub const SCREENS: [&str; 4] = ["home", "incoming", "receiving", "done"];
+const SCREEN_SIZE: (u32, u32) = (720, 1465);
 
 /// Segments of the progress bar in the hero card.
 const SEGMENTS: usize = 24;
@@ -163,6 +172,7 @@ fn head(lang: Lang, root: &str, sub: &str, title: &str, description: &str) -> St
 <script src="{root}assets/theme-init.js"></script>
 <link rel="stylesheet" href="{root}assets/tokens.css">
 <link rel="stylesheet" href="{root}assets/site.css">
+<link rel="stylesheet" href="{root}assets/footer.css">
 <script type="module" src="{root}assets/boot.js"></script>
 </head>"#,
         title = esc(title),
@@ -213,7 +223,7 @@ fn header(lang: Lang, c: &Content) -> String {
 <a href="#faq">{faq}</a>
 {switch}
 <a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
-<a class="pill pill-solid" href="app/">{github}</a>
+<a class="pill pill-solid" href="#cli">{download}</a>
 </nav>
 </header>
 "##,
@@ -228,7 +238,7 @@ fn header(lang: Lang, c: &Content) -> String {
         switch = lang_switch(lang, &format!("{}{}", lang.root(), other.dir())),
         star_icon = star,
         star_text = esc(&n.star),
-        github = esc(&n.github),
+        download = esc(&n.download),
     )
 }
 
@@ -262,7 +272,7 @@ fn card(c: &Content) -> String {
 </div>
 </div>
 </div>
-<figcaption>{preview}{chip}</figcaption>
+<figcaption>{preview}</figcaption>
 </figure>
 "#,
         label = esc(&k.label),
@@ -298,7 +308,7 @@ fn hero(c: &Content) -> String {
 <p class="lead">{lead}</p>
 <p class="hero-links"><a class="cta cta-solid" href="app/">{app} <span aria-hidden="true">→</span></a><a class="cta cta-line" href="#how">{how}</a></p>
 <p class="hero-note">{note}</p>
-<div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code><span class="soon">{soon}</span></div>
+<div class="command"><span class="prompt" aria-hidden="true">$</span><code>srsendd send ./photos</code></div>
 </div>
 {card}</section>
 <div class="stage">
@@ -309,7 +319,6 @@ fn hero(c: &Content) -> String {
         logo = art::logo().svg_inline(r#"class="h1-logo" aria-hidden="true""#),
         after = esc(&h.title_after),
         lead = esc(&h.lead),
-        soon = esc(&h.soon),
         app = esc(&h.app),
         note = esc(&h.note),
         how = esc(&h.how),
@@ -331,6 +340,92 @@ fn stats(c: &Content) -> String {
         })
         .collect();
     format!("<ul class=\"stats wide\">\n{items}</ul>\n")
+}
+
+/// One measured transfer, under the hero.
+fn proof(c: &Content) -> String {
+    format!(
+        "<p class=\"proof wide\"><strong>{}</strong> <span class=\"mute\">{}</span></p>\n",
+        esc(&c.proof.value),
+        esc(&c.proof.text)
+    )
+}
+
+fn android(lang: Lang, c: &Content) -> String {
+    let (width, height) = SCREEN_SIZE;
+    let screens: String = c
+        .android
+        .screens
+        .iter()
+        .zip(SCREENS)
+        .map(|(s, file)| {
+            format!(
+                "<li><figure><img src=\"{}assets/screens/{file}.png\" width=\"{width}\" height=\"{height}\" alt=\"{}\" loading=\"lazy\"><figcaption class=\"mute\">{}</figcaption></figure></li>\n",
+                lang.root(),
+                esc(&s.alt),
+                esc(&s.caption)
+            )
+        })
+        .collect();
+    format!(
+        "<section id=\"android\" class=\"section wide\">\n<h2>{}</h2>\n<ul class=\"screens\">\n{screens}</ul>\n<p class=\"android-get\"><a class=\"cta cta-solid\" href=\"{LATEST}\">{}</a></p>\n</section>\n",
+        esc(&c.android.title),
+        esc(&c.android.download)
+    )
+}
+
+/// The table scrolls inside its own box, so that it never widens the page.
+fn compare(c: &Content) -> String {
+    let k = &c.compare;
+    let columns: String = k
+        .columns
+        .iter()
+        .map(|t| format!("<th scope=\"col\">{}</th>", esc(t)))
+        .collect();
+    let rows: String = k
+        .rows
+        .iter()
+        .map(|r| {
+            // Each cell carries its column's name: a narrow screen shows the row
+            // as a card and puts that name before the answer.
+            let cells: String = r
+                .cells
+                .iter()
+                .zip(&k.columns)
+                .map(|(t, column)| format!("<td data-label=\"{}\">{}</td>", esc(column), esc(t)))
+                .collect();
+            format!("<tr><th scope=\"row\">{}</th>{cells}</tr>\n", esc(&r.name))
+        })
+        .collect();
+    format!(
+        "<section id=\"compare\" class=\"section wide\">\n{}<div class=\"card flat table-card\">{BAND}<div class=\"table-box\" role=\"region\" aria-label=\"{}\" tabindex=\"0\">\n<table>\n<thead><tr><td></td>{columns}</tr></thead>\n<tbody>\n{rows}</tbody>\n</table>\n</div></div>\n<p class=\"after\">{}</p>\n<p class=\"note mute\">{}</p>\n</section>\n",
+        heading(&k.title, &k.lead),
+        esc(&k.title),
+        esc(&k.after),
+        esc(&k.small)
+    )
+}
+
+/// The address and the name of the security file become links.
+fn about(c: &Content) -> String {
+    let text: String = c
+        .about
+        .text
+        .iter()
+        .map(|t| {
+            let t = esc(t)
+                .replace(EMAIL, &format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"))
+                .replace(
+                    "SECURITY.md",
+                    &format!("<a href=\"{REPO}/blob/main/SECURITY.md\">SECURITY.md</a>"),
+                );
+            format!("<p>{t}</p>\n")
+        })
+        .collect();
+    format!(
+        "<section id=\"about\" class=\"section wide\">\n<h2>{}</h2>\n<div class=\"makers\">\n{text}</div>\n</section>\n",
+        esc(&c.about.title)
+    )
 }
 
 fn how(c: &Content) -> String {
@@ -477,7 +572,6 @@ Accept? [y/N] y
 /// Buttons to the files of the latest release. The app's file name has the version in
 /// it, so it goes to the release page.
 fn downloads(t: &crate::content::Cli) -> String {
-    const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
     let files = [
         (
             &t.dl_windows,
@@ -560,34 +654,98 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
         )
     })
     .collect();
+    let bar = footer_bar(root, lang, f, &themes);
     format!(
         r#"<div class="outro">
 <div class="wide">{wordmark}</div>
 <div class="strip" aria-hidden="true"><span class="ground shifted"></span></div>
-<footer class="footer">
-<div class="footer-inner wide">
-<a class="group" href="https://sentrixgroup.id/" aria-label="{group}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>
-<p>{line}</p>
-<p class="built">{built_with} <a href="https://github.com/n0-computer/iroh">iroh</a> {built_and} <a href="{reliakit_url}">reliakit</a></p>
-<a href="{REPO}">{github}</a>
-<span class="bright">{license}</span>
-<a href="{root}{dir}privacy/">{privacy}</a>
-<a href="{root}{dir}licenses/">{licenses}</a>
-<div class="switch" role="group" aria-label="{theme}" data-theme-switch hidden>{themes}</div>
-</div>
-</footer>
-</div>
+{bar}</div>
 "#,
         wordmark = art::wordmark().svg_inline(r#"class="giant" aria-hidden="true""#),
-        group = esc(&f.group),
-        root = root,
-        dir = lang.dir(),
-        privacy = esc(&f.privacy),
-        licenses = esc(&f.licenses),
+    )
+}
+
+/// The footer of an app page: the same groups and bottom row. The app has one
+/// theme, so the switch is left out.
+pub fn app_footer(root: &str, lang: Lang, f: &Footer) -> String {
+    footer_bar(root, lang, f, "")
+}
+
+/// Four groups of links, each link on its own line, and one bottom row.
+fn footer_bar(root: &str, lang: Lang, f: &Footer, themes: &str) -> String {
+    let dir = lang.dir();
+    let link =
+        |href: String, text: &str| format!("<li><a href=\"{href}\">{}</a></li>\n", esc(text));
+    let group = |head: &str, items: String| {
+        format!(
+            "<div class=\"footer-group\">\n<p class=\"footer-head\">{}</p>\n<ul>\n{items}</ul>\n</div>\n",
+            esc(head)
+        )
+    };
+    let product = [
+        link(format!("{root}{dir}app/"), &f.web_app),
+        link(format!("{REPO}/releases/latest"), &f.download),
+        format!(
+            "<li><a href=\"{REPO}/releases/tag/nightly\">{}</a> ({})</li>\n",
+            esc(&f.nightly),
+            esc(&f.nightly_note)
+        ),
+        link(format!("{REPO}/blob/main/CHANGELOG.md"), &f.changelog),
+    ]
+    .concat();
+    let project = [
+        link(REPO.to_string(), &f.github),
+        link(format!("{REPO}/blob/main/deploy/relay/README.md"), &f.relay),
+        link(format!("{REPO}/blob/main/SECURITY.md"), &f.security),
+    ]
+    .concat();
+    let legal = [
+        link(format!("{root}{dir}privacy/"), &f.privacy),
+        link(format!("{root}{dir}licenses/"), &f.licenses),
+        format!("<li>{}</li>\n", esc(&f.license)),
+    ]
+    .concat();
+    // On the app pages the address may break after the "@" only, so a phone
+    // never cuts it before ".id". The other pages keep their footer as it is.
+    let contact = if themes.is_empty() {
+        format!(
+            "<li><a href=\"mailto:{EMAIL}\"><span class=\"mail\">{}</span></a></li>\n",
+            esc(EMAIL).replacen('@', "@<wbr>", 1)
+        )
+    } else {
+        link(format!("mailto:{EMAIL}"), EMAIL)
+    };
+    let groups = [
+        group(&f.product, product),
+        group(&f.project, project),
+        group(&f.legal, legal),
+        group(&f.contact, contact),
+    ]
+    .concat();
+    let switch = if themes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"switch\" role=\"group\" aria-label=\"{}\" data-theme-switch hidden>{themes}</div>\n",
+            esc(&f.theme)
+        )
+    };
+    format!(
+        r#"<footer class="footer">
+<div class="footer-inner">
+<div class="footer-groups">
+{groups}</div>
+<div class="footer-bottom">
+<div class="footer-made">
+<p class="footer-mark"><a class="group" href="https://sentrixgroup.id/" aria-label="{group_name}"><img src="{root}assets/sentrix-group-dark.svg" width="23" height="22" alt=""></a>{line}</p>
+<p class="built">{built_with} <a href="https://github.com/n0-computer/iroh">iroh</a> {built_and} <a href="{reliakit_url}">reliakit</a></p>
+</div>
+{switch}</div>
+</div>
+</footer>
+"#,
+        group_name = esc(&f.group),
         line = esc(&f.line),
-        github = esc(&f.github),
-        license = esc(&f.license),
-        theme = esc(&f.theme),
         built_with = esc(&f.built_with),
         built_and = esc(&f.built_and),
         reliakit_url = esc(&f.reliakit_url),
@@ -605,7 +763,7 @@ pub fn page(lang: Lang, c: &Content) -> String {
 <div class="intro">
 {header}{hero}</div>
 <main id="main">
-{stats}{how}{why}{cli}{status}{faq}</main>
+{proof}{stats}{how}{android}{why}{compare}{cli}{status}{faq}{about}</main>
 {footer}</body>
 </html>
 "##,
@@ -614,12 +772,16 @@ pub fn page(lang: Lang, c: &Content) -> String {
         skip = esc(&c.nav.skip),
         header = header(lang, c),
         hero = hero(c),
+        proof = proof(c),
         stats = stats(c),
         how = how(c),
+        android = android(lang, c),
         why = why(c),
+        compare = compare(c),
         cli = cli(c),
         status = status(c),
         faq = faq(c),
+        about = about(c),
         footer = footer(lang.root(), lang, c),
     )
 }
@@ -690,9 +852,13 @@ pub fn privacy(lang: Lang, c: &Content, p: &Privacy) -> String {
     )
 }
 
-/// Renders the page of third party licences of one language. The notice around
-/// the list is translated; the licence texts below it are not.
-pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
+/// Renders the page of third party licences of one language: the packages as
+/// a list, and under it every licence text once. A name in the list leads to
+/// its text. The notice around the list is translated; the texts are not.
+///
+/// It works without a script: the style sheet shows the one text that was
+/// asked for. `licenses.js` only adds the search.
+pub fn licenses(lang: Lang, c: &Content, l: &Licenses, list: &crate::LicenceList) -> String {
     let root = format!("../{}", lang.root());
     let other = lang.other();
     let intro: String = l
@@ -700,6 +866,55 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
         .iter()
         .map(|t| format!("<p>{}</p>\n", esc(t)))
         .collect();
+    let id = |file: &str| format!("text-{}", file.trim_end_matches(".txt"));
+    let mut rows = String::new();
+    for p in &list.packages {
+        let name = if p.text.is_empty() {
+            format!("<span class=\"licence-name\">{}</span>", esc(&p.name))
+        } else {
+            format!(
+                "<a class=\"licence-name\" href=\"#{}\">{}</a>",
+                id(&p.text),
+                esc(&p.name)
+            )
+        };
+        let note = if p.text.is_empty() {
+            format!(" <span class=\"licence-note\">{}</span>", esc(&l.no_file))
+        } else {
+            String::new()
+        };
+        let source = if p.repository.starts_with("https://") {
+            format!(
+                " <a class=\"licence-source\" href=\"{}\" rel=\"noopener noreferrer\">{}</a>",
+                esc(&p.repository),
+                esc(&l.repository)
+            )
+        } else {
+            String::new()
+        };
+        rows.push_str(&format!(
+            "<li lang=\"en\">{name} <span class=\"licence-version\">{version}</span> <span class=\"licence-kind\">{kind}</span>{note}{source}</li>\n",
+            version = esc(&p.version),
+            kind = esc(&p.license),
+        ));
+    }
+    let mut texts = String::new();
+    for (file, text) in &list.texts {
+        let users: Vec<String> = list
+            .packages
+            .iter()
+            .filter(|p| &p.text == file)
+            .map(|p| esc(format!("{} {}", p.name, p.version).trim()))
+            .collect();
+        texts.push_str(&format!(
+            "<section class=\"licence-text\" id=\"{id}\">\n<h2>{of} <span lang=\"en\">{users}</span></h2>\n<p><a href=\"#packages\">{to_list}</a></p>\n<pre class=\"licenses\" lang=\"en\" tabindex=\"0\">{text}</pre>\n</section>\n",
+            id = id(file),
+            of = esc(&l.text_of),
+            users = users.join(", "),
+            to_list = esc(&l.to_list),
+            text = esc(text),
+        ));
+    }
     format!(
         r##"<!doctype html>
 <html lang="{code}">
@@ -713,9 +928,14 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
 <main id="main" class="wide prose">
 <h1>{title}</h1>
 {intro}<p><a href="{root}{dir}">{back}</a></p>
-<pre class="licenses" lang="en" tabindex="0">{texts}</pre>
-</main>
-{footer}</body>
+<h2 id="packages">{packages}</h2>
+<p class="licence-search" hidden><label for="licence-search">{search}</label> <input id="licence-search" type="search" autocomplete="off" spellcheck="false"></p>
+<p class="licence-none" id="licence-none" hidden>{none}</p>
+<ul class="licence-list" id="licence-list">
+{rows}</ul>
+{texts}</main>
+{footer}<script src="{root}assets/licenses.js"></script>
+</body>
 </html>
 "##,
         code = lang.code(),
@@ -732,7 +952,9 @@ pub fn licenses(lang: Lang, c: &Content, l: &Licenses, texts: &str) -> String {
         switch = lang_switch(lang, &format!("{root}{}licenses/", other.dir())),
         title = esc(&l.title),
         back = esc(&l.back),
-        texts = esc(texts),
+        packages = esc(&l.packages),
+        search = esc(&l.search),
+        none = esc(&l.none),
         footer = footer(&root, lang, c),
     )
 }

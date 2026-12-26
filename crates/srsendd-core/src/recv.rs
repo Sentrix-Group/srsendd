@@ -43,6 +43,23 @@ pub struct ReceiveConfig {
     /// Where a front end reports that the network changed, if it cannot be seen
     /// from here (Android).
     pub changes: Option<NetworkChanges>,
+    /// Tests only: runs when a direct connection is ready, before the receiver
+    /// does anything with it. A test that waits for the event instead acts
+    /// some time later, and the receiver may have greeted by then.
+    #[cfg(test)]
+    pub(crate) at_ready: Option<Hook>,
+}
+
+/// Tests only: something to run at a set moment of a receive.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct Hook(pub(crate) Arc<dyn Fn() + Send + Sync>);
+
+#[cfg(test)]
+impl std::fmt::Debug for Hook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hook")
+    }
 }
 
 const CONNECT: Duration = Duration::from_secs(30);
@@ -58,6 +75,29 @@ const CHECKPOINT_BYTES: u64 = 64 * 1024 * 1024;
 const CHECKPOINT_TIME: Duration = Duration::from_secs(5);
 /// Verified files are renamed into place at least this often.
 const BATCH_FILES: usize = 256;
+
+/// A transfer through the relay alone looks for a direct connection after 2, 4,
+/// 8, 16 and 32 s, and then every minute.
+const SCOUT_FIRST: Duration = Duration::from_secs(2);
+const SCOUT_SLOWEST: Duration = Duration::from_secs(60);
+/// One such dial is given up after this long. The sender saw nothing of it.
+const SCOUT_DIAL: Duration = Duration::from_secs(10);
+/// A connection that came up has this long to find a direct path, well under
+/// the time a sender waits for a greeting.
+const SCOUT_DIRECT: Duration = Duration::from_secs(8);
+/// After this many connections in a row that came up and stayed on the relay,
+/// the looking stops until the network changes: an older sender prints a line
+/// for each of them.
+const SCOUT_STRIKES: u32 = 3;
+/// How long the session on the relay may go on reading to end on a whole chunk
+/// once a direct connection is there.
+const BOUNDARY: Duration = Duration::from_secs(3);
+/// How long the end of a receive waits for the endpoint of the relay-only dial to close.
+const RELAY_CLOSE: Duration = Duration::from_secs(2);
+/// How long the sender has to greet on the direct connection.
+const GREET: Duration = Duration::from_secs(5);
+/// How long the sender has to close the relay connection it was taken over on.
+const LET_GO: Duration = Duration::from_secs(5);
 
 /// Test setting: a smaller checkpoint makes resume observable on small files.
 fn checkpoint_bytes() -> u64 {
@@ -110,9 +150,17 @@ pub(crate) async fn receive_on(
     let mut accepted = None;
     let mut failures = 0;
     let moved = AtomicU64::new(0);
+    let mut scout = Scout::new(ep.clone(), addr.clone(), config.changes.as_ref());
+    // The direct connection a session on the relay moves to, and the relay
+    // connection it left.
+    let mut direct = None::<Connection>;
+    let mut parked = Parked::default();
+    let shown = AtomicU64::new(0);
     let result = loop {
         let before = moved.load(Relaxed);
         let mut cancel = stop.clone();
+        // A session that continues one that moved: to the front end it is the same one.
+        let continued = direct.is_some();
         // After accepting, the loop below does the repeating.
         let patience = if accepted.is_some() {
             Duration::ZERO
@@ -120,12 +168,28 @@ pub(crate) async fn receive_on(
             REACH
         };
         let outcome = async {
-            let conn = tokio::select! {
-                c = dialer.reach(&addr, patience, &policy, &events) => c?,
-                () = wait_stop(&mut cancel) => return Err(Error::Stopped),
+            let conn = match direct.take() {
+                Some(conn) => conn,
+                None => tokio::select! {
+                    c = dialer.reach(&addr, patience, &policy, &events) => c?,
+                    () = wait_stop(&mut cancel) => return Err(Error::Stopped),
+                },
             };
-            let _ = events.send(Event::Connected);
-            let watcher = endpoint::watch_path(&conn, events.clone());
+            if !continued {
+                let _ = events.send(Event::Connected);
+            }
+            // A connection that is moved to shows its path once the sender has
+            // greeted on it: until then the transfer is where it was.
+            let mut watcher = (!continued).then(|| endpoint::watch_path(&conn, events.clone()));
+            // Only a connection through the relay alone can never become direct by itself.
+            let on_relay = !continued && dialer.via_relay;
+            let mut moving = Moving {
+                scout: on_relay.then_some(&mut scout),
+                continued,
+                shown: &shown,
+                parked: &mut parked,
+                watcher: &mut watcher,
+            };
             let result = session(
                 &conn,
                 &config,
@@ -135,10 +199,25 @@ pub(crate) async fn receive_on(
                 &mut cancel,
                 token,
                 &sender,
+                &mut moving,
             )
             .await
             .map_err(|e| wire::explain(&conn, e));
-            watcher.abort();
+            if let Some(watcher) = watcher {
+                watcher.abort();
+            }
+            match (scout.found.take(), &result) {
+                // The move: this connection is not closed here. The sender ends
+                // its side when the same receiver greets it on the other one.
+                (Some(found), Err(Error::Lost(_))) => {
+                    parked.conn = Some(conn);
+                    direct = Some(found);
+                    return result;
+                }
+                // Found at the very end: not needed any more. It never greeted.
+                (Some(found), _) => found.close(close::DONE.into(), b""),
+                (None, _) => {}
+            }
             // Stopping is not cancelling: the sender keeps waiting.
             let code = match &result {
                 Err(Error::Verify(_) | Error::Failed(_)) => close::FAILED,
@@ -152,8 +231,20 @@ pub(crate) async fn receive_on(
         }
         .await;
         match outcome {
+            // Not lost: moved. No count, no wait, and nothing is shown.
+            Err(Error::Lost(_)) if direct.is_some() => {
+                dialer.via_relay = false;
+            }
             // Only an accepted transfer is worth dialling again on its own.
             Err(Error::Lost(why)) if accepted.is_some() => {
+                // The direct connection gave nothing: the relay is the way that
+                // works. And the move is not tried again on this network: it
+                // could fail the same way every time, and each failure stops
+                // the transfer and shows a lost connection.
+                if continued && moved.load(Relaxed) == before {
+                    dialer.via_relay = true;
+                    scout.strikes = SCOUT_STRIKES;
+                }
                 if moved.load(Relaxed) > before {
                     failures = 0;
                 }
@@ -182,10 +273,145 @@ pub(crate) async fn receive_on(
     {
         claim::forget(&config.data, &config.out, &sender);
     }
+    if let Some(old) = parked.conn.take() {
+        old.close(close::DONE.into(), b"");
+    }
     fallback.abort();
-    dialer.close().await;
+    // A slow relay still holds what was on its way when the transfer left it:
+    // the result does not wait for that to drain.
+    let _ = tokio::time::timeout(RELAY_CLOSE, dialer.close()).await;
     ep.close().await;
     result
+}
+
+/// When the scout dials next, after `tries` dials and `strikes` connections in
+/// a row that came up and stayed on the relay. `None`: not until the network changes.
+///
+/// The first such connection keeps the short schedule: a direct path that
+/// opens just as it comes up is found a few seconds later, not a minute. From
+/// the second one the next dial is a minute away, because a sender of 0.1.0
+/// shows a warning for each.
+fn scout_wait(tries: u32, strikes: u32) -> Option<Duration> {
+    if strikes >= SCOUT_STRIKES {
+        return None;
+    }
+    if strikes > 1 {
+        return Some(SCOUT_SLOWEST);
+    }
+    Backoff::exponential(SCOUT_FIRST, 2)
+        .with_max_delay(SCOUT_SLOWEST)
+        .delay(tries)
+}
+
+/// Looks for a direct connection to the sender while a transfer runs through
+/// the relay alone. It dials from the normal endpoint and greets nobody: a dial
+/// that gets no answer is not seen by the sender at all.
+struct Scout {
+    ep: Endpoint,
+    addr: EndpointAddr,
+    changes: Option<watch::Receiver<u64>>,
+    tries: u32,
+    strikes: u32,
+    /// A connection with a direct path, ready to be greeted on.
+    found: Option<Connection>,
+}
+
+impl Scout {
+    fn new(ep: Endpoint, addr: EndpointAddr, changes: Option<&NetworkChanges>) -> Self {
+        Self {
+            ep,
+            addr,
+            changes: changes.map(NetworkChanges::subscribe),
+            tries: 0,
+            strikes: 0,
+            found: None,
+        }
+    }
+
+    /// Returns when `found` is set, which may be never.
+    async fn run(&mut self) {
+        loop {
+            let wait = scout_wait(self.tries, self.strikes);
+            let changes = &mut self.changes;
+            let changed = tokio::select! {
+                () = async {
+                    match wait {
+                        Some(wait) => tokio::time::sleep(wait).await,
+                        None => std::future::pending().await,
+                    }
+                } => false,
+                () = async {
+                    let heard = match changes {
+                        Some(changes) => changes.changed().await.is_ok(),
+                        None => false,
+                    };
+                    if !heard {
+                        std::future::pending::<()>().await;
+                    }
+                } => true,
+            };
+            if changed {
+                (self.tries, self.strikes) = (0, 0);
+            }
+            self.tries = self.tries.saturating_add(1);
+            let dial = self.ep.connect(self.addr.clone(), ALPN);
+            let Ok(Ok(conn)) = tokio::time::timeout(SCOUT_DIAL, dial).await else {
+                continue;
+            };
+            if check_identity(self.addr.id, conn.remote_id()).is_err() {
+                conn.close(close::DONE.into(), b"");
+                self.strikes = SCOUT_STRIKES;
+                continue;
+            }
+            if tokio::time::timeout(SCOUT_DIRECT, endpoint::direct(&conn))
+                .await
+                .is_ok()
+            {
+                self.found = Some(conn);
+                return;
+            }
+            conn.close(close::DONE.into(), b"");
+            self.strikes += 1;
+        }
+    }
+}
+
+/// What a session knows about moving from the relay to a direct connection.
+struct Moving<'a> {
+    /// Set for a session on the connection through the relay alone.
+    scout: Option<&'a mut Scout>,
+    /// This session continues one that moved: the front end hears no second
+    /// `Accepted`, and its progress does not go back.
+    continued: bool,
+    /// The most progress the front end was shown.
+    shown: &'a AtomicU64,
+    /// What is left of the session that moved.
+    parked: &'a mut Parked,
+    /// Reports the path of this session's connection, once it is the one in use.
+    watcher: &'a mut Option<tokio::task::JoinHandle<()>>,
+}
+
+/// The relay connection of a session that moved, and its streams. Nothing of
+/// it is closed or dropped from here before a new session has greeted: to the
+/// sender a closed connection is a receiver that was stopped, and an ended
+/// stream a connection that was lost. The sender ends its side itself when the
+/// same receiver greets it again.
+#[derive(Default)]
+struct Parked {
+    conn: Option<Connection>,
+    control: Option<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)>,
+    data: Option<iroh::endpoint::RecvStream>,
+}
+
+/// Lets go of the parked connection once the sender has.
+fn let_go(old: Parked) {
+    tokio::spawn(async move {
+        if let Some(conn) = &old.conn {
+            let _ = tokio::time::timeout(LET_GO, conn.closed()).await;
+            conn.close(close::DONE.into(), b"");
+        }
+        drop(old);
+    });
 }
 
 /// How the receiver reaches the sender.
@@ -375,19 +601,43 @@ async fn session(
     stop: &mut watch::Receiver<bool>,
     token: claim::Token,
     sender: &[u8],
+    moving: &mut Moving<'_>,
 ) -> Result<Done, Error> {
     // Nothing is written to disk before this returns, so it can be dropped.
     let (mut tx, mut rx, offer, reports) = tokio::select! {
         biased;
         () = wait_stop(stop) => return Err(Error::Stopped),
-        r = agree(conn, events, accepted, token) => r?,
+        r = async {
+            let agree = agree(conn, events, accepted, token);
+            if moving.continued {
+                // Already accepted, so nobody is asked: only the sender can be slow.
+                tokio::time::timeout(GREET, agree).await.unwrap_or_else(|_| {
+                    Err(Error::Lost("the direct connection did not answer".to_string()))
+                })
+            } else {
+                agree.await
+            }
+        } => r?,
     };
+    // The sender has greeted and made its offer here, so it has ended its side
+    // of the connection this one replaces.
+    if moving.parked.conn.is_some() {
+        let_go(std::mem::take(moving.parked));
+    }
+    if moving.watcher.is_none() {
+        *moving.watcher = Some(endpoint::watch_path(conn, events.clone()));
+    }
     // Accepted: the token is kept before the sender hears it.
     claim::save(&config.data, &config.out, sender, &token)?;
-    receive_accepted(
-        conn, &mut tx, &mut rx, offer, reports, config, events, moved, stop,
+    let result = receive_accepted(
+        conn, &mut tx, &mut rx, offer, reports, config, events, moved, stop, moving,
     )
-    .await
+    .await;
+    // Moving: the streams stay open with the connection.
+    if moving.parked.data.is_some() {
+        moving.parked.control = Some((tx, rx));
+    }
+    result
 }
 
 /// Greets the sender, reads the offer and gets the user's answer.
@@ -490,6 +740,7 @@ async fn receive_accepted(
     events: &Sink,
     moved: &AtomicU64,
     stop: &mut watch::Receiver<bool>,
+    moving: &mut Moving<'_>,
 ) -> Result<Done, Error> {
     // Accepted: from here on the disk may be written.
     let done = if let Some(Item::Text { body, .. }) = offer.items.first() {
@@ -513,6 +764,7 @@ async fn receive_accepted(
             Arc::new(offer),
             moved,
             stop,
+            moving,
         )
         .await
         {
@@ -662,6 +914,7 @@ async fn receive_files(
     offer: Arc<Offer>,
     moved: &AtomicU64,
     stop: &mut watch::Receiver<bool>,
+    moving: &mut Moving<'_>,
 ) -> Result<Done, Error> {
     let (out, data, list) = (config.out.clone(), config.data.clone(), offer.clone());
     let (out, store, plan) = tokio::task::spawn_blocking(move || {
@@ -682,9 +935,11 @@ async fn receive_files(
         wire::write(tx, &resume).await?;
     }
     wire::write(tx, &Control::Accept { ext: Ext::new() }).await?;
-    let _ = events.send(Event::Accepted {
-        resumed: plan.resumed,
-    });
+    if !moving.continued {
+        let _ = events.send(Event::Accepted {
+            resumed: plan.resumed,
+        });
+    }
 
     // The sender may still answer on the control stream: a second device that
     // accepts after the first is told it is busy there. The stream stays open
@@ -699,8 +954,16 @@ async fn receive_files(
         () = wait_stop(stop) => return Err(Error::Stopped),
     };
     let done = Arc::new(AtomicU64::new(plan.resumed));
+    // What the front end is shown. After a move the part of a chunk that is
+    // read again was shown already: the number waits, it does not go back.
+    let floor = if moving.continued {
+        moving.shown.load(Relaxed)
+    } else {
+        0
+    };
+    let shown = Arc::new(AtomicU64::new(plan.resumed.max(floor)));
     let ticker = progress(
-        done.clone(),
+        shown.clone(),
         offer.total_bytes,
         offer.total_bytes,
         events.clone(),
@@ -724,13 +987,19 @@ async fn receive_files(
         .map(|h| (h.item as usize, ()))
         .collect();
     let mut session_bytes = 0;
+    // Set when a direct connection is ready: the reading stops at the next
+    // chunk boundary. The value says whether it stopped for that.
+    let stop_at_chunk = std::sync::atomic::AtomicBool::new(false);
     let network = async {
         loop {
+            if stop_at_chunk.load(Relaxed) {
+                return Ok(true);
+            }
             let mut header = [0; DataHeader::LEN];
             stall::read_exact(&mut stream, &mut header, stall::GIVE_UP, |_| {}).await?;
             let header = DataHeader::decode(header);
             if header.item == DataHeader::END {
-                return Ok::<_, Error>(());
+                return Ok::<_, Error>(false);
             }
             let index = header.item as usize;
             let Some(Item::File { size, .. }) = offer.items.get(index) else {
@@ -745,16 +1014,20 @@ async fn receive_files(
             let start = header.start_chunk;
             let begin = Work::Begin { item: index, start };
             if work.send(begin).await.is_err() {
-                return Ok(());
+                return Ok(false);
             }
             // Before the first byte of a resumed file the sender hashes what it
             // skips, which takes a while for a large one.
             let skipped = start.saturating_mul(CHUNK as u64);
             let mut patience = stall::GIVE_UP + Duration::from_secs(skipped / 20_000_000);
             for chunk in start..chunk_count(*size) {
+                if stop_at_chunk.load(Relaxed) {
+                    return Ok(true);
+                }
                 let mut data = vec![0; chunk_len(*size, chunk)];
                 stall::read_exact(&mut stream, &mut data, patience, |n| {
-                    done.fetch_add(n as u64, Relaxed);
+                    let here = done.fetch_add(n as u64, Relaxed) + n as u64;
+                    shown.fetch_max(here, Relaxed);
                     moved.fetch_add(n as u64, Relaxed);
                     session_bytes += n as u64;
                 })
@@ -763,13 +1036,13 @@ async fn receive_files(
                 let mut hash = [0; 32];
                 stall::read_exact(&mut stream, &mut hash, patience, |_| {}).await?;
                 if work.send(Work::Chunk { data, hash }).await.is_err() {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
             let mut root = [0; 32];
             stall::read_exact(&mut stream, &mut root, patience, |_| {}).await?;
             if work.send(Work::End { root }).await.is_err() {
-                return Ok(());
+                return Ok(false);
             }
         }
     };
@@ -784,14 +1057,39 @@ async fn receive_files(
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last = u64::MAX;
     let (mut pending, mut sent) = (Vec::<u8>::new(), 0usize);
+    let scout = moving.scout.take();
     let network = {
         tokio::pin!(network);
+        let scouting = async {
+            match scout {
+                Some(scout) => scout.run().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(scouting);
+        // Set once a direct connection is ready: by then the reading stops, on
+        // a whole chunk or not. The direct connection is never given up for it.
+        let mut by = None::<tokio::time::Instant>;
         loop {
             tokio::select! {
                 biased;
                 () = wait_stop(stop) => break Err(Error::Stopped),
                 e = &mut from_sender => break Err(e),
                 r = &mut network => break r,
+                () = &mut scouting, if by.is_none() => {
+                    #[cfg(test)]
+                    if let Some(hook) = &config.at_ready {
+                        (hook.0)();
+                    }
+                    let _ = events.send(Event::Debug(
+                        "a direct connection is ready: moving to it".to_string(),
+                    ));
+                    stop_at_chunk.store(true, Relaxed);
+                    by = Some(tokio::time::Instant::now() + BOUNDARY);
+                }
+                () = tokio::time::sleep_until(by.unwrap_or_else(tokio::time::Instant::now)), if by.is_some() => {
+                    break Ok(true);
+                }
                 n = tx.write(&pending[sent..]), if sent < pending.len() => match n {
                     Ok(n) => {
                         sent += n;
@@ -826,8 +1124,13 @@ async fn receive_files(
     // receiver was stopped, so that the next run resumes from it.
     let written = writer.await.map_err(|e| failed("writing stopped", e))?;
     drop(ticker);
+    moving.shown.fetch_max(shown.load(Relaxed), Relaxed);
     let (out, store, keys) = written?;
-    network?;
+    if network? {
+        moving.parked.data = Some(stream);
+        // Everything verified is recorded; the rest comes on the direct connection.
+        return Err(Error::Lost("moving to a direct connection".to_string()));
+    }
 
     let files: Vec<usize> = offer
         .items
@@ -1056,6 +1359,26 @@ mod tests {
     use iroh::SecretKey;
 
     use super::*;
+
+    /// 2, 4, 8, 16 and 32 s, then every minute. One connection that came up
+    /// and stayed on the relay changes nothing; after the second the next try
+    /// is a minute away, and after three in a row there is none until the
+    /// network changes.
+    #[test]
+    fn the_scout_slows_down_and_stops() {
+        let secs = |tries, strikes| scout_wait(tries, strikes).map(|d| d.as_secs());
+        let plain: Vec<_> = (0..8).map(|tries| secs(tries, 0)).collect();
+        let wanted = [2, 4, 8, 16, 32, 60, 60, 60].map(Some);
+        assert_eq!(plain, wanted);
+        // The first one that stayed on the relay changes nothing.
+        let once: Vec<_> = (0..8).map(|tries| secs(tries, 1)).collect();
+        assert_eq!(once, wanted);
+        assert_eq!(secs(1, 2), Some(60));
+        assert_eq!(secs(5, 2), Some(60));
+        assert_eq!(secs(3, 3), None);
+        assert_eq!(secs(0, 4), None);
+        assert_eq!(secs(u32::MAX, 0), Some(60));
+    }
 
     #[test]
     fn peer_must_match_the_ticket() {

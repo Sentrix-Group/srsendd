@@ -123,7 +123,7 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_version(
     _class: JClass,
 ) -> jstring {
     guard(std::ptr::null_mut(), || {
-        env.new_string(env!("CARGO_PKG_VERSION"))
+        env.new_string(srsendd_core::VERSION_TEXT)
             .map_or(std::ptr::null_mut(), JString::into_raw)
     })
 }
@@ -289,6 +289,16 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_stop(
     handle: jlong,
 ) {
     guard((), || Engine::global().stop(handle));
+}
+
+/// Frees a sender's transfer for another device.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_release(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    guard((), || Engine::global().release(handle));
 }
 
 /// The system reported a new network (`ConnectivityManager`).

@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.rule.GrantPermissionRule
 import org.junit.After
@@ -53,6 +55,16 @@ class SettingsTest {
         compose.onNodeWithTag("set-history").assertIsDisplayed()
     }
 
+    /** "Send feedback" asks how, and does nothing until the person chooses. */
+    @Test
+    fun sendFeedbackOffersEmailAndGitHub() {
+        openSettings()
+        compose.onNodeWithTag("set-feedback").performScrollTo().performClick()
+        compose.onNodeWithTag("feedback-email").assertIsDisplayed()
+        compose.onNodeWithTag("feedback-github").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithTag("no-mail-dialog").fetchSemanticsNodes().size)
+    }
+
     @Test
     fun theThreeTabsAreThere() {
         compose.onNodeWithTag("tab-send").assertIsDisplayed()
@@ -62,7 +74,7 @@ class SettingsTest {
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
         // The About group is below the fold on a small screen.
-        for (tag in listOf("about-title", "set-website", "set-source", "set-problem", "set-privacy", "set-licenses", "version", "made-by")) {
+        for (tag in listOf("about-title", "about-text", "set-website", "set-source", "set-feedback", "set-privacy", "set-licenses", "version", "made-by")) {
             compose.onNodeWithTag(tag).assertExists()
         }
     }
@@ -76,19 +88,73 @@ class SettingsTest {
         compose.onNodeWithTag("made-by").performScrollTo().assertIsDisplayed()
     }
 
+    /** Waits for what is read off the main thread: the list, then a text. */
+    private fun waitFor(what: String, found: () -> Boolean) {
+        try {
+            compose.waitUntil(20_000) { found() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("not there after 20 s: $what", e)
+        }
+    }
+
+    private fun rows(name: String) = compose.onAllNodes(hasTestTag("licence-row") and hasText(name)).fetchSemanticsNodes().size
+
+    private fun lineWith(text: String) =
+        compose.onAllNodes(hasTestTag("licence-line") and hasText(text, substring = true, ignoreCase = true)).fetchSemanticsNodes().isNotEmpty()
+
     @Test
-    fun theLicenceListOpensAndHasTheRustCratesAndTheFont() {
+    fun theLicenceListSearchesOpensATextAndHasTheFont() {
         openSettings()
         compose.onNodeWithTag("set-licenses").performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("licenses").assertExists()
-        // By line: the file is large and an API 29 emulator's heap is 16 MB, which the
-        // screen itself already uses part of.
-        val wanted = mutableSetOf("iroh ", "tokio ", "SIL Open Font License")
-        context().assets.open("open-source-licenses.txt").bufferedReader().useLines { lines ->
-            lines.forEach { line -> wanted.removeAll { line.contains(it) } }
+        waitFor("the list of packages") { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
+
+        // A Rust crate: search it, open it, read its licence text.
+        compose.onNodeWithTag("licence-search").performTextInput("iroh")
+        waitFor("the row of iroh alone at the top") { rows("iroh") == 1 && rows("JetBrains Mono (font)") == 0 }
+        compose.onNode(hasTestTag("licence-row") and hasText("iroh")).performClick()
+        waitFor("the licence text of iroh") { lineWith("license") }
+        compose.onNodeWithTag("licence-name").assertIsDisplayed()
+
+        // Back from a text is the list, with the search as it was.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the list again, still searching iroh") { rows("iroh") == 1 && rows("JetBrains Mono (font)") == 0 }
+
+        // The font is in the same list, with its own text.
+        compose.onNodeWithTag("licence-search").performTextReplacement("jetbrains")
+        waitFor("the row of the font") { rows("JetBrains Mono (font)") == 1 }
+        compose.onNode(hasTestTag("licence-row") and hasText("JetBrains Mono (font)")).performClick()
+        waitFor("the licence text of the font") { lineWith("SIL Open Font License") }
+
+        // Back twice: the list, then Settings.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the list again") { compose.onAllNodesWithTag("licence-search").fetchSemanticsNodes().isNotEmpty() }
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Settings") { compose.onAllNodesWithTag("set-licenses").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aSearchThatMatchesNoPackageSaysSo() {
+        openSettings()
+        compose.onNodeWithTag("set-licenses").performScrollTo().performClick()
+        waitFor("the list of packages") { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("licence-search").performTextInput("no such package")
+        waitFor("the line that nothing matches") { compose.onAllNodesWithTag("licence-none").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().size)
+    }
+
+    /** Every text the index names is in the app, and the Android libraries and the font are listed. */
+    @Test
+    fun theLicenceIndexNamesOnlyTextsThatAreThere() {
+        val assets = context().assets
+        val packages = readLicenceIndex(assets.open("licenses/index.json").bufferedReader().use { it.readText() })
+        val texts = assets.list("licenses/texts").orEmpty().toSet()
+        for (p in packages) assertTrue("${p.name}: ${p.text}", p.text.isEmpty() || p.text in texts)
+        assertEquals("a text nobody uses", texts, packages.map { it.text }.filter { it.isNotEmpty() }.toSet())
+        for (name in listOf("srsendd", "JetBrains Mono (font)", "Jetpack Compose", "ZXing core", "iroh", "tokio")) {
+            assertTrue(name, packages.any { it.name == name })
         }
-        assertTrue("not found: $wanted", wanted.isEmpty())
+        val tokio = packages.first { it.name == "tokio" }
+        assertTrue(assets.open("licenses/texts/" + tokio.text).bufferedReader().use { it.readText() }.contains("Permission is hereby granted"))
     }
 
     private fun context() = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext

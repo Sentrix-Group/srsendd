@@ -37,6 +37,7 @@ jni = "=0.21.1"
 redb = "=5.0.1"
 tokio = { version = "~1.54", features = ["fs", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = "=0.1.19"
+socket2 = { version = "0.6", features = ["all"] }
 xattr = "1"
 # Command line.
 clap = { version = "4", features = ["derive"] }

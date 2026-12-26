@@ -35,6 +35,12 @@ private class FakeEngine : Engine {
     override fun stop(handle: Long) {
         stopped += handle
     }
+
+    val released = ArrayList<Long>()
+
+    override fun release(handle: Long) {
+        released += handle
+    }
 }
 
 class TransfersFlowTest {
@@ -51,6 +57,8 @@ class TransfersFlowTest {
         Transfers.onWorker = { it() }
         root = Files.createTempDirectory("srsendd-test").toFile()
         Transfers.sendRoot = File(root, "send").apply { mkdirs() }
+        Transfers.shotRoot = File(root, "shots").apply { mkdirs() }
+        Transfers.pendingShot = null
         Transfers.clear()
         Transfers.clearPicks()
         Transfers.busy = false
@@ -261,6 +269,93 @@ class TransfersFlowTest {
         val s = acceptedReceive()
         s.apply(Native.FAILED, "declined", null, Native.CANCELLED, 0)
         assertTrue("the sender cancelled", !s.continuable())
+    }
+
+    // Shots from the camera app.
+
+    /** The file a camera would write, in a folder of its own. A size below zero leaves it unwritten. */
+    private fun shot(name: String = "IMG_20261226_101502.jpg", bytes: Int = 10): File {
+        val dir = File(Transfers.shotRoot, java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+        return File(dir, name).apply { if (bytes >= 0) writeBytes(ByteArray(bytes)) }
+    }
+
+    private fun shotFolders() = Transfers.shotRoot!!.listFiles()!!.toList()
+
+    @Test
+    fun aShotJoinsThePicksAndIsDeletedWithItsPick() {
+        val file = shot()
+        Transfers.shotStarted(file)
+        assertTrue(Transfers.shotDone(file, taken = true, video = false, uri = null))
+        val item = Transfers.picks.single().items.single()
+        assertEquals("IMG_20261226_101502.jpg", item.path)
+        assertEquals(10L, item.size)
+        assertEquals("image/jpeg", item.mime)
+        assertEquals("its folder is the copy to delete", file.parentFile, item.temp)
+        Transfers.sweep()
+        assertTrue("held by the pick", file.exists())
+        Transfers.remove(0)
+        assertFalse("gone with the pick", file.parentFile!!.exists())
+    }
+
+    @Test
+    fun aShotThatWasSentIsDeletedWhenTheTransferIsClosed() {
+        val file = shot("VID_20261226_101502.mp4")
+        assertTrue(Transfers.shotDone(file, taken = true, video = true, uri = null))
+        assertEquals("video/mp4", Transfers.picks.single().items.single().mime)
+        Transfers.sendPicks()
+        assertTrue("kept while it is offered", file.exists())
+        Transfers.clear()
+        assertFalse(file.parentFile!!.exists())
+    }
+
+    @Test
+    fun leavingTheCameraWithoutAShotAddsNothingAndDeletesTheFolder() {
+        for ((taken, bytes) in listOf(false to -1, false to 0, true to -1, true to 0, false to 10)) {
+            val file = shot(bytes = bytes)
+            Transfers.shotStarted(file)
+            assertFalse("taken=$taken bytes=$bytes", Transfers.shotDone(file, taken, video = false, uri = null))
+            assertTrue(Transfers.picks.isEmpty())
+            assertTrue("taken=$taken bytes=$bytes", shotFolders().isEmpty())
+            assertNull(Transfers.pendingShot)
+        }
+        assertFalse(Transfers.shotDone(null, taken = true, video = false, uri = null))
+    }
+
+    @Test
+    fun theShotBeingTakenIsKeptAndWhatAKilledRunLeftIsRemoved() {
+        val left = shot("IMG_20260101_000000.jpg")
+        val taking = shot(bytes = -1)
+        Transfers.shotStarted(taking)
+        Transfers.sweep()
+        assertFalse("nothing holds it", left.parentFile!!.exists())
+        assertTrue("the camera is writing here", taking.parentFile!!.exists())
+        // The screen comes back after the app was closed under the camera: the folder is named again.
+        Transfers.pendingShot = null
+        Transfers.shotsAtStart(taking.parentFile)
+        assertTrue(taking.parentFile!!.exists())
+        // A start with no shot under way removes it.
+        Transfers.shotsAtStart(null)
+        assertTrue(shotFolders().isEmpty())
+    }
+
+    @Test
+    fun twoShotsInOneSecondGetTwoNames() {
+        for (i in 1..3) assertTrue(Transfers.shotDone(shot(), taken = true, video = false, uri = null))
+        assertEquals(
+            listOf("IMG_20261226_101502.jpg", "IMG_20261226_101502-2.jpg", "IMG_20261226_101502-3.jpg"),
+            Transfers.picks.map { it.label },
+        )
+        assertEquals(Transfers.picks.map { it.label }, Transfers.picks.map { it.items.single().path })
+    }
+
+    @Test
+    fun aFileOutsideTheShotFolderIsNeitherTakenNorDeleted() {
+        val dir = File(Transfers.sendRoot, "copy").apply { mkdirs() }
+        val file = File(dir, "f").apply { writeBytes(ByteArray(10)) }
+        assertFalse(Transfers.shotDone(file, taken = true, video = false, uri = null))
+        assertFalse(Transfers.shotDone(file, taken = false, video = false, uri = null))
+        assertTrue(Transfers.picks.isEmpty())
+        assertTrue(file.exists())
     }
 
     @Test

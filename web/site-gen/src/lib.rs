@@ -23,15 +23,24 @@ pub fn web_dir() -> PathBuf {
 pub const ASSETS: &[(&str, &str)] = &[
     ("vendor/sentrix-ui/tokens.css", "assets/tokens.css"),
     ("static/site.css", "assets/site.css"),
+    ("static/footer.css", "assets/footer.css"),
     ("static/brand/sentrix-group.svg", "assets/sentrix-group.svg"),
     (
         "static/brand/sentrix-group-dark.svg",
         "assets/sentrix-group-dark.svg",
     ),
     ("static/og.png", "assets/og.png"),
+    ("static/screens/home.png", "assets/screens/home.png"),
+    ("static/screens/incoming.png", "assets/screens/incoming.png"),
+    (
+        "static/screens/receiving.png",
+        "assets/screens/receiving.png",
+    ),
+    ("static/screens/done.png", "assets/screens/done.png"),
     ("static/theme-init.js", "assets/theme-init.js"),
     ("static/lang-init.js", "assets/lang-init.js"),
     ("static/boot.js", "assets/boot.js"),
+    ("static/licenses.js", "assets/licenses.js"),
     ("static/app.css", "assets/app.css"),
     ("static/app.js", "assets/app.js"),
     ("static/ui.js", "assets/ui.js"),
@@ -93,12 +102,32 @@ pub fn load_licenses(lang: Lang) -> Result<Licenses, Box<dyn Error>> {
     Ok(toml::from_str(&fs::read_to_string(path)?)?)
 }
 
-/// The licence list itself, written by `apps/android/scripts/licenses.py web`.
-/// Its texts stay in the language they were written in.
-pub fn licence_texts() -> Result<String, Box<dyn Error>> {
-    Ok(fs::read_to_string(
-        web_dir().join("content/third-party-licenses.txt"),
-    )?)
+/// The packages of the website and web app, and every licence text once, by
+/// its file name. Written by `apps/android/scripts/licenses.py regenerate`.
+/// The texts stay in the language they were written in.
+pub struct LicenceList {
+    /// The packages, in the order of the index.
+    pub packages: Vec<content::Package>,
+    /// The texts by file name.
+    pub texts: std::collections::BTreeMap<String, String>,
+}
+
+/// Loads the licence index and its texts.
+pub fn licence_list() -> Result<LicenceList, Box<dyn Error>> {
+    let dir = web_dir().join("content/licenses");
+    let index: content::LicenceIndex =
+        serde_json::from_str(&fs::read_to_string(dir.join("index.json"))?)?;
+    let mut texts = std::collections::BTreeMap::new();
+    for package in &index.packages {
+        if !package.text.is_empty() && !texts.contains_key(&package.text) {
+            let text = fs::read_to_string(dir.join("texts").join(&package.text))?;
+            texts.insert(package.text.clone(), text);
+        }
+    }
+    Ok(LicenceList {
+        packages: index.packages,
+        texts,
+    })
 }
 
 /// Writes the pages, pictures and static files into `out`.
@@ -113,17 +142,18 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
             fs::create_dir_all(dir.join(route))?;
             fs::write(
                 dir.join(route).join("index.html"),
-                app::page(lang, &copy, route),
+                app::page(lang, &copy, &content.footer, route),
             )?;
         }
         fs::create_dir_all(dir.join("privacy"))?;
         let privacy = render::privacy(lang, &content, &load_privacy(lang)?);
         fs::write(dir.join("privacy/index.html"), privacy)?;
         fs::create_dir_all(dir.join("licenses"))?;
-        let licences = render::licenses(lang, &content, &load_licenses(lang)?, &licence_texts()?);
+        let licences = render::licenses(lang, &content, &load_licenses(lang)?, &licence_list()?);
         fs::write(dir.join("licenses/index.html"), licences)?;
     }
     fs::create_dir_all(out.join("assets/fonts"))?;
+    fs::create_dir_all(out.join("assets/screens"))?;
     for (name, bytes) in art::files()? {
         fs::write(out.join("assets").join(name), bytes)?;
     }

@@ -1,8 +1,9 @@
 name: ci
 
 on:
+  # develop too: its runs write the caches that pull requests read.
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -16,6 +17,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Smaller build folders, which is what the caches hold.
+  CARGO_INCREMENTAL: 0
 
 jobs:
   fmt:
@@ -35,7 +38,27 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - name: Read the build cache
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-clippy-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-clippy-${{ hashFiles('Cargo.lock') }}
 
   test:
     name: test (${{ matrix.os }})
@@ -49,6 +72,16 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - name: Read the build cache
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-test-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --workspace --locked
       - name: The certificate comparison of the release workflow
         if: runner.os == 'Linux'
@@ -65,6 +98,16 @@ jobs:
           cargo build -p srsendd --locked
           python -m pip install --disable-pip-version-check pywinpty
           python tests/tui/transfer_windows.py target/debug/srsendd.exe
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-test-${{ hashFiles('Cargo.lock') }}
 
   deny:
     runs-on: ubuntu-latest
@@ -95,7 +138,27 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.91 --profile minimal
+      - name: Read the build cache
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-1.91-msrv-${{ hashFiles('Cargo.lock') }}
       - run: cargo +1.91 build --workspace --all-targets --locked
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-1.91-msrv-${{ hashFiles('Cargo.lock') }}
 
   engine-wasm32:
     runs-on: ubuntu-latest
@@ -105,6 +168,16 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
+      - name: Read the build cache
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-engine-wasm32-${{ hashFiles('Cargo.lock') }}
       - run: cargo build -p srsendd-wasm --target wasm32-unknown-unknown --locked
       - name: Show that the post-quantum key exchange is in the browser build
         run: |
@@ -117,6 +190,16 @@ jobs:
             echo "::error::the browser build pulled in a native networking crate"
             exit 1
           fi
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-engine-wasm32-${{ hashFiles('Cargo.lock') }}
 
   android-bridge:
     runs-on: ubuntu-latest
@@ -126,6 +209,16 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add aarch64-linux-android
+      - name: Read the build cache
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-bridge-${{ hashFiles('Cargo.lock') }}
       - name: Point Cargo at the Android NDK
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -149,6 +242,16 @@ jobs:
           "$READELF" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | while read -r align; do
             [ $((align)) -ge 16384 ] || { echo "::error::segment aligned to $align, not 16 KB"; exit 1; }
           done
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-bridge-${{ hashFiles('Cargo.lock') }}
 
   android-build:
     runs-on: ubuntu-latest
@@ -163,6 +266,24 @@ jobs:
           java-version: "21"
       - run: rustup toolchain install
       - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Read the build cache
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-build-${{ hashFiles('Cargo.lock') }}
+      - name: Read the Gradle cache
+        id: gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
       - name: Build the library for both ABIs
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -225,6 +346,24 @@ jobs:
             target/release/srsendd
           if-no-files-found: error
           retention-days: 3
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-build-${{ hashFiles('Cargo.lock') }}
+      - name: Write the Gradle cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
 
   android-emulator:
     needs: android-build
@@ -271,6 +410,19 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
+      - name: Read the build cache
+        id: cargo
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ~/.cargo/bin/wasm-bindgen*
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-browser-interop-${{ hashFiles('Cargo.lock') }}
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: cargo build --locked -p srsendd
       - run: cargo build --locked -p srsendd-core --example test_relay
@@ -306,6 +458,19 @@ jobs:
         continue-on-error: true
         working-directory: crates/srsendd-wasm/browser
         run: node perf.mjs "$GITHUB_WORKSPACE/target/release/srsendd" "$GITHUB_WORKSPACE/target/release/examples/test_relay" "$GITHUB_WORKSPACE/web/dist"
+      - name: Write the build cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ~/.cargo/bin/wasm-bindgen*
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-browser-interop-${{ hashFiles('Cargo.lock') }}
 
   proto-wasm32:
     runs-on: ubuntu-latest
@@ -356,6 +521,14 @@ jobs:
           persist-credentials: false
       # A workflow that GitHub rejects (a bad expression, a wrong key) fails at once
       # on every push; this finds it before. Pinned by version and hash.
+      - name: The release and the nightly workflow use no cache
+        run: |
+          bash tests/release/no-cache.sh
+          # The check itself: it must find the caches of this workflow.
+          if bash tests/release/no-cache.sh .github/workflows/ci.yml > /dev/null; then
+            echo "::error::the check does not see a cache where there is one"
+            exit 1
+          fi
       - name: Check every workflow file
         run: |
           v=1.7.12
