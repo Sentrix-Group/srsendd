@@ -146,6 +146,8 @@ private fun AppRoot(incoming: String) {
     // "Let another device receive" while a transfer runs: asked first.
     var freeing by rememberSaveable { mutableStateOf(false) }
     var copied by rememberSaveable { mutableStateOf(false) }
+    // The link of this transfer was copied or handed to another app: the person is about to leave.
+    var linkOut by rememberSaveable { mutableStateOf(false) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var cameraAllowed by rememberSaveable {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -361,6 +363,7 @@ private fun AppRoot(incoming: String) {
     fun closeSession(toPage: Page) {
         Transfers.clear()
         asking = false
+        linkOut = false
         page = toPage
     }
 
@@ -385,6 +388,7 @@ private fun AppRoot(incoming: String) {
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
                     link = link,
                     copied = copied,
+                    linkOut = linkOut,
                     otherTried = session.otherTried,
                     onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
                     onBack = { closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check) },
@@ -392,12 +396,14 @@ private fun AppRoot(incoming: String) {
                         if (link != null) {
                             copy(context, link, "srsendd")
                             copied = true
+                            linkOut = true
                         }
                     },
                     onShare = {
                         if (link != null) {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
                             context.startActivity(Intent.createChooser(send, chooserTitle))
+                            linkOut = true
                         }
                     },
                 )
@@ -422,12 +428,18 @@ private fun AppRoot(incoming: String) {
                     session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
                     else -> stringResource(R.string.waiting_accept)
                 },
-                hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
+                hint = when (Link.hint(session.farApart)) {
+                    Hint.Vpn -> stringResource(R.string.vpn_hint)
+                    Hint.Nearby -> stringResource(R.string.nearby_hint)
+                    Hint.None -> null
+                },
                 onFree = if (session.sending) ({ freeing = true }) else null,
             )
+            // Nothing has moved yet, so there is nothing to ask about: both close at
+            // once, as the system's back does.
             View.Contacting -> ContactingScreen(
-                onBack = { asking = true },
-                onCancel = { asking = true },
+                onBack = { closeSession(home) },
+                onCancel = { closeSession(home) },
             )
             View.Lost -> {
                 var taps by remember { mutableIntStateOf(0) }

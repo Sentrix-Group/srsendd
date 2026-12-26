@@ -428,6 +428,8 @@ fun WaitingScreen(
     onShare: () -> Unit,
     otherTried: Int = 0,
     onFree: (() -> Unit)? = null,
+    /** The link was copied or shared: say to come back, because some phones pause an app that is not on the screen. */
+    linkOut: Boolean = false,
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.waiting_title), onBack) },
@@ -444,9 +446,9 @@ fun WaitingScreen(
                 OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("free"))
             }
             T(
-                stringResource(R.string.keep_open),
-                Modifier.fillMaxWidth().padding(top = 16.dp),
-                color = Colors.Body,
+                stringResource(if (linkOut) R.string.come_back else R.string.keep_open),
+                Modifier.fillMaxWidth().padding(top = 16.dp).testTag("keep-open"),
+                color = if (linkOut) Colors.Text else Colors.Body,
                 align = TextAlign.Center,
             )
         },
