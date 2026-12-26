@@ -277,10 +277,18 @@ pub(crate) async fn receive_on(
         old.close(close::DONE.into(), b"");
     }
     fallback.abort();
-    // A slow relay still holds what was on its way when the transfer left it:
-    // the result does not wait for that to drain.
-    let _ = tokio::time::timeout(RELAY_CLOSE, dialer.close()).await;
-    ep.close().await;
+    if result.is_ok() {
+        // All of it arrived and the sender was told: both endpoints get one
+        // short time to close, together.
+        let both = async { tokio::join!(dialer.close(), ep.close()) };
+        let _ = tokio::time::timeout(endpoint::END_CLOSE, both).await;
+    } else {
+        // A slow relay still holds what was on its way when the transfer left
+        // it: the result does not wait for that to drain. The main endpoint
+        // may still carry a stop or a refusal, and gets the time it needs.
+        let _ = tokio::time::timeout(RELAY_CLOSE, dialer.close()).await;
+        ep.close().await;
+    }
     result
 }
 

@@ -485,6 +485,13 @@ pub fn data_dir() -> Result<PathBuf, Error> {
     })
 }
 
+/// How long the end of a complete transfer waits for its endpoints to close.
+/// A closed connection is kept for three timeouts of its slowest path, which
+/// is half a minute after a relay with a queue. Both sides have said all they
+/// had to say by then, so nothing is lost when the wait is cut. After a
+/// stop, a cancel or an error the close is not cut: it may still carry the word.
+pub(crate) const END_CLOSE: Duration = Duration::from_secs(2);
+
 #[cfg(test)]
 mod tests {
     use std::net::Ipv4Addr;
@@ -1500,6 +1507,114 @@ mod tests {
             }
         }
         assert_eq!(seen, ["connected", "left", "connected"]);
+    }
+
+    /// A way to the relay at `url` on which everything takes `each_way` longer.
+    /// Once `deaf` is set, nothing more comes back to those who connected
+    /// after `late` was set.
+    async fn far(
+        url: &str,
+        each_way: Duration,
+        late: Arc<std::sync::atomic::AtomicBool>,
+        deaf: Arc<std::sync::atomic::AtomicBool>,
+    ) -> String {
+        use std::sync::atomic::Ordering::SeqCst;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let target = url
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (client, _) = listener.accept().await.unwrap();
+                let came_late = late.load(SeqCst);
+                let server = tokio::net::TcpStream::connect(&target).await.unwrap();
+                let (client, server) = (client.into_split(), server.into_split());
+                let ways = [(client.0, server.1, false), (server.0, client.1, came_late)];
+                for (mut from, mut to, back_to_late) in ways {
+                    let (queue, mut due) = mpsc::unbounded_channel();
+                    tokio::spawn(async move {
+                        let mut bytes = vec![0u8; 16 * 1024];
+                        while let Ok(n @ 1..) = from.read(&mut bytes).await {
+                            let at = tokio::time::Instant::now() + each_way;
+                            if queue.send((at, bytes[..n].to_vec())).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    let deaf = deaf.clone();
+                    tokio::spawn(async move {
+                        while let Some((at, bytes)) = due.recv().await {
+                            tokio::time::sleep_until(at).await;
+                            if back_to_late && deaf.load(SeqCst) {
+                                continue;
+                            }
+                            if to.write_all(&bytes).await.is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        format!("http://{address}")
+    }
+
+    /// A complete transfer ends soon when the goodbye is not answered. The
+    /// only way between the two is a relay two seconds away, there and back,
+    /// and from the moment the text has arrived nothing comes back to the
+    /// receiver. A closed connection that hears nothing is kept for three
+    /// timeouts of its path.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_complete_transfer_ends_soon_when_the_goodbye_is_not_answered() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        const EACH_WAY: Duration = Duration::from_millis(500);
+        let (late, deaf) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (_up, url) = relay_server().await;
+        let url = far(&url, EACH_WAY, late.clone(), deaf.clone()).await;
+        let sender = sending(relay_only(&[&url])).await;
+        late.store(true, SeqCst);
+        let mut receiver = receiving(relay_only(&[&url]), sender.ticket.clone());
+        let sender_done = tokio::spawn(async move {
+            let result = sender.done.await.unwrap();
+            (result, std::time::Instant::now())
+        });
+
+        // From the text on the receiver's side to each side's result.
+        let mut shown = None;
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                Event::Text(text) => {
+                    assert_eq!(text, "hello");
+                    deaf.store(true, SeqCst);
+                    shown = Some(std::time::Instant::now());
+                }
+                _ => {}
+            }
+        }
+        let shown = shown.expect("the text did not arrive");
+        let received = receiver.done.await.unwrap().map(|_| shown.elapsed());
+        let (sent, at) = sender_done.await.unwrap();
+        let sent = sent.map(|_| at.duration_since(shown));
+        println!("ENDS received {received:?} sent {sent:?}");
+        let (received, sent) = (received.unwrap(), sent.unwrap());
+        // The sender hears that all arrived after one trip, and closes. The
+        // receiver waits five seconds for the sender's goodbye, and closes.
+        let slack = Duration::from_millis(1500);
+        assert!(
+            sent < EACH_WAY * 2 + END_CLOSE + slack,
+            "the sender ended after {sent:?}"
+        );
+        assert!(
+            received < Duration::from_secs(5) + END_CLOSE + slack,
+            "the receiver ended after {received:?}"
+        );
     }
 
     /// The ticket names one identity and another answers at its address.
