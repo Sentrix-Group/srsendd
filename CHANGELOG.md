@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android, check screen: a tap on a photo or a video opens a large preview inside the app, with the name and the size under it, "Close" and "Remove from the list". It works for every source (photo picker, file picker, camera, share) because the app reads the file itself and hands nothing to another app. A video shows one still picture with a play mark; other files open in the phone's own app as before (#144).
 - Android: a receiver is told when the sender is already sending to another device ("The sender is busy") or gave the transfer to another device ("Taken by another device"), with what to do. A sender sees that another device tried and was turned away, and has a button "Let another device receive" that frees the transfer. While a transfer runs it asks first, because the transfer stops (#130).
 - Android and the full screen: while a transfer goes through a relay or straight over the internet, one line says "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster." It never shows on the same network. A narrow terminal says it in fewer words (#112).
 - A short README in Chinese, Japanese, Spanish, Portuguese and Indonesian in `docs/readme`, and a line with the languages at the top of `README.md` (#166).
@@ -44,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A complete transfer no longer waits up to half a minute at its end when the other side does not answer the goodbye, as after a move away from a slow relay. Both sides give their connections two seconds to close once everything has arrived; after a stop, a cancel or an error the close takes the time it needs, as before.
+- Tests on macOS: the tests of `--mdns` run as root there, because macOS 15 lets no other program on a build machine reach the local network. A failing one prints what the program wrote and what a send to the group answers.
 - Full screen, the screen with the link: when the device that connected goes away without accepting, Esc and Ctrl+C stop at once again instead of asking. The engine tells its front ends that nobody is connected any more (#134).
 - A transfer that started through the relay because no direct path was there moves to a direct path when one opens, without showing a lost connection on either side. Until now it stayed on the relay to the end (#108).
 - Tests, Android: the test that receives from the command line waits until the keyboard has gone and the buttons stand still before it taps, as the other tests on that screen did already. A tap now and then landed beside the button on Android 11 (#141).

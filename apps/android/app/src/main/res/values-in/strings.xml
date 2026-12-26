@@ -109,6 +109,8 @@
     <string name="copy_text">Salin teks</string>
     <string name="text_received">Teks diterima</string>
     <string name="open_file">Buka file</string>
+    <string name="open_preview">Buka pratinjau</string>
+    <string name="preview_remove">Hapus dari daftar</string>
     <string name="open_folder">Buka folder</string>
     <string name="finish">Selesai</string>
     <string name="no_app_for_file">Tidak ada aplikasi yang bisa membuka file ini.</string>
