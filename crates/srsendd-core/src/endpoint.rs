@@ -1128,7 +1128,7 @@ mod tests {
         use std::io::Write;
         let dir = empty_folder(&format!("srsendd-hold-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let body: Vec<u8> = (0..8 * 1024 * 1024)
+        let body: Vec<u8> = (0..16 * 1024 * 1024)
             .map(|i| (i % 251) as u8 ^ (i >> 16) as u8)
             .collect();
         let file = dir.join("big.bin");
@@ -1139,7 +1139,7 @@ mod tests {
 
         // Through a relay with little room, so that the transfer lasts.
         let (_up, url) = relay_server().await;
-        let speed = Arc::new(std::sync::atomic::AtomicU64::new(512 * 1024));
+        let speed = Arc::new(std::sync::atomic::AtomicU64::new(1024 * 1024));
         let url = narrow(&url, speed.clone()).await;
         let hold = crate::send::Hold::new();
         let config = SendConfig {
@@ -1161,18 +1161,13 @@ mod tests {
             }
         };
         let mut receiver = receiving(relay_only(&[&url]), ticket);
-        // Long enough for the receiver to have written down what it holds:
-        // it does that every few seconds, as for any loss.
-        let mut began = None;
+        // Until the receiver holds more than one whole chunk: whole chunks
+        // are what it keeps after a loss. Not a time: a slow machine starts late.
+        let chunk = srsendd_proto::limits::CHUNK as u64;
         let before = loop {
             match receiver.events.recv().await.unwrap() {
                 Event::Offer { reply, .. } => reply.send(true).unwrap(),
-                Event::Accepted { .. } => began = Some(std::time::Instant::now()),
-                Event::Progress { done, .. }
-                    if began.is_some_and(|b| b.elapsed() >= Duration::from_secs(7)) =>
-                {
-                    break done;
-                }
+                Event::Progress { done, .. } if done >= chunk + chunk / 2 => break done,
                 _ => {}
             }
         };
@@ -1227,7 +1222,10 @@ mod tests {
         done.unwrap();
         sender.await.unwrap().unwrap();
         // What had arrived was kept, not sent again.
-        assert!(resumed.is_some_and(|r| r > 0), "resumed at {resumed:?}");
+        assert!(
+            resumed.is_some_and(|r| r >= chunk),
+            "resumed at {resumed:?}"
+        );
         assert!(std::fs::read(receiver.out.join("big.bin")).unwrap() == body);
         let _ = std::fs::remove_dir_all(&dir);
     }
