@@ -96,15 +96,20 @@ export function sendScreen(problem) {
     text,
     sendText,
   );
-  // A drop anywhere on the screen is taken, also where the drop area is not shown.
+  // A file dropped anywhere on the screen is taken, also where the drop area
+  // is not shown. Anything else is left to the browser: text dragged into the
+  // message box must land there.
+  const carriesFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
   for (const type of ["dragenter", "dragover"]) {
     whole.addEventListener(type, (event) => {
+      if (!carriesFiles(event)) return;
       event.preventDefault();
       drop.classList.add("over");
     });
   }
   whole.addEventListener("dragleave", () => drop.classList.remove("over"));
   whole.addEventListener("drop", (event) => {
+    if (!carriesFiles(event)) return;
     event.preventDefault();
     add([...(event.dataTransfer?.files ?? [])]);
   });
