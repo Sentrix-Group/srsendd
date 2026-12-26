@@ -1,6 +1,6 @@
 # Protocol `srsendd/1`
 
-Pre-release: the protocol may still change before the first release.
+The version is 1. A change that older builds cannot read raises the number.
 
 ## Connection
 

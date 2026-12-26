@@ -123,11 +123,13 @@ Warnings go to stderr as plain text.
 | `waiting` | `attempt`: the sender has not answered yet |
 | `via_relay` | none: a second dial over the relay alone has started |
 | `accepted` | `resumed_bytes` |
+| `other_device_tried` | none: a sender turned another device away |
+| `released` | none: a sender freed the transfer and waits for any device again |
 | `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
 | `file_done` | `path`, `size` |
 | `verified` | `files`, `bytes` |
 | `done` | `status` (`sent`, `received`), `files`, `bytes`, `moved_bytes`, `elapsed_ms`, and for a received text `text` |
-| `error` | `status` (`cancelled`, `failed`), `exit_code`, `message` |
+| `error` | `status` (`cancelled`, `failed`, `refused` with exit code 5), `exit_code`, `message` |
 
 `progress` comes at most twice a second.
 
