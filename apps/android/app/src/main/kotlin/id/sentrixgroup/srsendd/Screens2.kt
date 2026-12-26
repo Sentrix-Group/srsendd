@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.draw.clipToBounds
@@ -166,6 +168,45 @@ private fun Modifier.drawDashedTop(): Modifier = this.drawBehind {
 /** One line of the log: "> label   value". */
 class Line(val label: String, val value: String, val color: Color)
 
+/**
+ * A label at the start and its value at the end of one line. A value that is
+ * too long for that, like the name of a route in large text on a small
+ * screen, goes on a line of its own under the label and wraps there, so
+ * neither is cut off.
+ */
+@Composable
+private fun LabelAndValue(modifier: Modifier, label: @Composable () -> Unit, value: @Composable () -> Unit) {
+    Layout(
+        content = {
+            label()
+            value()
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val gap = 10.dp.roundToPx()
+        val width = constraints.maxWidth
+        val loose = Constraints(maxWidth = width)
+        val wantLabel = measurables[0].maxIntrinsicWidth(Constraints.Infinity)
+        val wantValue = measurables[1].maxIntrinsicWidth(Constraints.Infinity)
+        // Side by side when the value fits whole and leaves the label its own width, or half the line if it is long.
+        if (wantValue + gap + minOf(wantLabel, width / 2) <= width) {
+            val v = measurables[1].measure(loose)
+            val l = measurables[0].measure(Constraints(maxWidth = width - gap - v.width))
+            layout(width, maxOf(l.height, v.height)) {
+                l.placeRelative(0, 0)
+                v.placeRelative(width - v.width, 0)
+            }
+        } else {
+            val l = measurables[0].measure(loose)
+            val v = measurables[1].measure(loose)
+            layout(width, l.height + v.height) {
+                l.placeRelative(0, 0)
+                v.placeRelative(width - v.width, l.height)
+            }
+        }
+    }
+}
+
 @Composable
 private fun LogPanel(lines: List<Line>, minHeight: androidx.compose.ui.unit.Dp = 156.dp, modifier: Modifier = Modifier, dither: Boolean = true) {
     Panel(modifier, dither = dither) {
@@ -173,9 +214,14 @@ private fun LogPanel(lines: List<Line>, minHeight: androidx.compose.ui.unit.Dp =
             for (line in lines) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     T(">", color = Colors.Gold, size = 14.sp, lineHeight = 26f / 14f)
-                    T(line.label, Modifier.weight(1f), size = 14.sp, lineHeight = 26f / 14f, maxLines = 4)
-                    if (line.value.isNotEmpty()) {
-                        T(line.value, size = 14.sp, weight = FontWeight.Bold, color = line.color, lineHeight = 26f / 14f)
+                    if (line.value.isEmpty()) {
+                        T(line.label, Modifier.weight(1f), size = 14.sp, lineHeight = 26f / 14f, maxLines = 4)
+                    } else {
+                        LabelAndValue(
+                            Modifier.weight(1f),
+                            label = { T(line.label, size = 14.sp, lineHeight = 26f / 14f, maxLines = 4) },
+                            value = { T(line.value, size = 14.sp, weight = FontWeight.Bold, color = line.color, lineHeight = 26f / 14f) },
+                        )
                     }
                 }
             }
