@@ -14,6 +14,7 @@ class SrsenddApp : Application() {
         Prefs.init(this)
         Native.deviceName(Prefs.shownDeviceName())
         History.init(filesDir)
+        Alerts.init(this)
         Dist.updates?.start(this)
         // Tells the engine when the phone changes network, so a transfer finds
         // a new path without waiting for a timeout.

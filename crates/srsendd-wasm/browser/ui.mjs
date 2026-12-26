@@ -472,8 +472,9 @@ async function browserToProgram(type, label) {
 // One page sends, another receives, both through the relay.
 async function browserToBrowser(from, to, label) {
   const where = `${label} browser to browser`;
+  let a = null;
   try {
-    const a = await open(from, noPickers);
+    a = await open(from, noPickers);
     await a.page.goto(`${origin}/app/`);
     await a.page.locator("#pick-files").setInputFiles(files.map((f) => f.path));
     await a.page.getByRole("button", { name: "Make a link" }).click();
@@ -496,6 +497,7 @@ async function browserToBrowser(from, to, label) {
   } catch (error) {
     fail(where, String(error?.stack ?? error));
     console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+    console.log("  the sender's screen said:", JSON.stringify(await a?.page.locator("#screen").innerText().catch(() => "?")));
   }
 }
 

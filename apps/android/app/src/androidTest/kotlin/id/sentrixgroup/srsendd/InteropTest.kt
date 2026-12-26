@@ -56,6 +56,11 @@ class InteropTest {
     private fun wait(tag: String, seconds: Long = 120) {
         try {
             compose.waitUntil(seconds * 1000) {
+                // The emulator's Wi-Fi goes away now and then, and the app then asks about mobile data.
+                if (Transfers.mobileQuestion != null) {
+                    println("NOTE: the emulator fell to mobile data, the test said yes")
+                    compose.runOnUiThread { Transfers.continueOnMobile() }
+                }
                 compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
             }
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {

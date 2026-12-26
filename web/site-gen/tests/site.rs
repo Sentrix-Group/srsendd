@@ -1876,3 +1876,88 @@ fn no_picture_is_drawn_in_code() {
     assert!(css.contains("@media (prefers-reduced-motion:reduce) {\n  *,*::before,*::after{animation:none!important;transition:none!important}"));
     assert!(css.contains(":root[data-theme=dark] .ban.l{display:none}"));
 }
+
+/// Android opens a link in the app by itself only when the site names the app
+/// and the certificate it is signed with.
+#[test]
+fn the_site_names_the_android_apps_that_may_open_its_links() {
+    let out = std::env::temp_dir().join(format!("srsendd-site-links-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out);
+    site_gen::generate(&out).unwrap();
+    let text = fs::read_to_string(out.join(".well-known/assetlinks.json")).unwrap();
+    fs::remove_dir_all(&out).unwrap();
+    assert_eq!(text, site_gen::asset_links());
+    let list: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let list = list.as_array().unwrap();
+    let names: Vec<&str> = list
+        .iter()
+        .map(|e| e["target"]["package_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["id.sentrixgroup.srsendd", "id.sentrixgroup.srsendd.nightly"]
+    );
+    for entry in list {
+        assert_eq!(
+            entry["relation"],
+            serde_json::json!(["delegate_permission/common.handle_all_urls"])
+        );
+        assert_eq!(entry["target"]["namespace"], "android_app");
+        let prints = entry["target"]["sha256_cert_fingerprints"]
+            .as_array()
+            .unwrap();
+        assert_eq!(prints.len(), 1);
+        // 32 bytes in capital hex, with a colon between them: the form Android reads.
+        let print = prints[0].as_str().unwrap();
+        let bytes: Vec<&str> = print.split(':').collect();
+        assert_eq!(bytes.len(), 32, "{print}");
+        assert!(
+            bytes.iter().all(|b| b.len() == 2
+                && b.chars()
+                    .all(|c| c.is_ascii_digit() || ('A'..='F').contains(&c))),
+            "{print}"
+        );
+    }
+    // The nightly certificate is the one the nightly workflow checks every APK against.
+    let root = web_dir().join("..");
+    let nightly = fs::read_to_string(root.join(".github/workflows/nightly.yml")).unwrap();
+    assert!(nightly.contains(&format!(
+        "NIGHTLY_CERT_SHA256: \"{}\"",
+        site_gen::ANDROID_APPS[1].1
+    )));
+    // The app asks Android to check, for this host alone: one that redirects cannot be checked.
+    let manifest =
+        fs::read_to_string(root.join("apps/android/app/src/main/AndroidManifest.xml")).unwrap();
+    assert!(manifest.contains("<intent-filter android:autoVerify=\"true\">"));
+    assert_eq!(manifest.matches("android:host=").count(), 1);
+    assert!(manifest.contains("android:host=\"srsendd.com\""));
+    // The page artifact keeps the folder, whose name starts with a dot.
+    let pages = fs::read_to_string(root.join(".github/workflows/pages.yml")).unwrap();
+    assert!(pages.contains("include-hidden-files: true"));
+}
+
+/// On an Android phone the receive page asks first: the app, the nightly app
+/// or the browser. The address of an app keeps the ticket in front of the
+/// last "#", and the address to fall back to has no ticket.
+#[test]
+fn the_receive_page_can_hand_a_link_to_the_android_app() {
+    let js = fs::read_to_string(web_dir().join("static/app.js")).unwrap();
+    assert!(js.contains("`intent://srsendd.com/r/#${ticket}#Intent;scheme=https;package=${name};S.browser_fallback_url=${encodeURIComponent("));
+    assert!(js.contains("appAddress(ticket, \"id.sentrixgroup.srsendd\")"));
+    assert!(js.contains("appAddress(ticket, \"id.sentrixgroup.srsendd.nightly\")"));
+    assert!(
+        js.contains("if (fromLink && /\\bAndroid\\b/.test(navigator.userAgent)) choose(fromLink);")
+    );
+    for l in Lang::ALL {
+        let msg = load_app(l).unwrap().msg;
+        for key in [
+            "open_title",
+            "open_note",
+            "open_app",
+            "open_nightly",
+            "open_browser",
+        ] {
+            assert!(msg.get(key).is_some_and(|v| !v.is_empty()), "{key}");
+        }
+    }
+}

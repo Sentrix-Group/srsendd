@@ -414,6 +414,60 @@ async function run(type, label) {
     await context.close();
   }
 
+  // A link opened on an Android phone asks first: the app, the nightly app or the browser.
+  // The ticket here is made up: nothing is dialled until the person chooses the browser.
+  {
+    const ticket = "srs2endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(6);
+    const phone = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    for (const [url, id] of [["/r/", false], ["/id/r/", true]]) {
+      const context = await browser.newContext({ locale: "en-US", viewport: { width: 390, height: 800 }, userAgent: phone });
+      await context.addInitScript((v) => { try { localStorage.setItem("lang", v); } catch (e) {} }, id ? "id" : "en");
+      const page = await context.newPage();
+      await page.goto(`${origin}${url}#${ticket}`);
+      await page.locator("[data-choice]").waitFor({ timeout: 10000 }).catch(() => {});
+      const seen = await page.evaluate(() => ({
+        address: location.href,
+        texts: [...document.querySelectorAll("[data-choice] a, [data-choice] button")].map((e) => e.textContent),
+        links: [...document.querySelectorAll("[data-choice] a")].map((e) => e.getAttribute("href")),
+        heights: [...document.querySelectorAll("[data-choice] a, [data-choice] button")].map((e) => Math.round(e.getBoundingClientRect().height)),
+        status: document.querySelectorAll("[role=status]").length,
+      }));
+      const fallback = encodeURIComponent(`https://srsendd.com/${id ? "id/" : ""}#devices`);
+      const want = ["id.sentrixgroup.srsendd", "id.sentrixgroup.srsendd.nightly"].map((name) => `intent://srsendd.com/r/#${ticket}#Intent;scheme=https;package=${name};S.browser_fallback_url=${fallback};end`);
+      check(JSON.stringify(seen.texts) === JSON.stringify(id ? ["Buka di srsendd", "Lanjut di browser", "Buka di srsendd Nightly"] : ["Open in srsendd", "Continue in the browser", "Open in srsendd Nightly"]),
+        `${label}: ${url} on Android offers the app, the browser and the nightly app (${seen.texts.join(" | ")})`);
+      check(JSON.stringify(seen.links) === JSON.stringify(want), `${label}: the two app links of ${url} carry the ticket in front of the last # (${seen.links.map((l) => l.replace(ticket, "<ticket>")).join(" , ")})`);
+      // Android cuts the address at its last "#": what is in front of it is the link, whole.
+      const cut = seen.links.map((l) => l.slice(0, l.lastIndexOf("#")).replace(/^intent:/, "https:"));
+      check(cut.every((l) => l === `https://srsendd.com/r/#${ticket}`) && seen.links.every((l) => !decodeURIComponent(l.slice(l.lastIndexOf("#"))).includes("srs2endpoint")),
+        `${label}: cut at the last # the address is the link, and the address to fall back to has no ticket`);
+      check(!seen.address.includes("#") && seen.status === 0, `${label}: the ticket left the address bar and nothing connects before a choice (${seen.address.replace(origin, "")}, ${seen.status})`);
+      check(seen.heights.every((h) => h >= 44), `${label}: the three choices are tall enough to tap (${seen.heights.join(", ")})`);
+      await page.locator("[data-choice] button").click();
+      await page.locator("[role=status], [role=alert], .problem").first().waitFor({ timeout: 10000 }).catch(() => {});
+      const after = await page.evaluate(() => document.querySelectorAll("[data-choice]").length);
+      check(after === 0, `${label}: "Continue in the browser" on ${url} leaves the question and connects`);
+      await context.close();
+    }
+    // Any other device connects at once, as before.
+    const context = await browser.newContext({ locale: "en-US", viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.goto(`${origin}/r/#${ticket}`);
+    await page.locator("[role=status], [role=alert], .problem").first().waitFor({ timeout: 10000 }).catch(() => {});
+    const asked = await page.evaluate(() => `${document.querySelectorAll("[data-choice]").length},${location.hash}`);
+    check(asked === "0,", `${label}: a computer is not asked and connects at once (${asked})`);
+    await context.close();
+    // The form on an Android phone is not a link: it connects without the question.
+    const typed = await browser.newContext({ locale: "en-US", viewport: { width: 390, height: 800 }, userAgent: phone });
+    const form = await typed.newPage();
+    await form.goto(`${origin}/r/`);
+    await form.locator("#ticket").fill(ticket);
+    await form.locator("form button[type=submit]").click();
+    await form.locator("[role=status], [role=alert], .problem").first().waitFor({ timeout: 10000 }).catch(() => {});
+    check((await form.evaluate(() => document.querySelectorAll("[data-choice]").length)) === 0, `${label}: a ticket typed on Android connects without the question`);
+    await typed.close();
+  }
+
   // The licence page: a list of packages, one text at a time. With no script a name
   // still opens its text; with the script a search narrows the list.
   for (const url of ["/licenses/", "/id/licenses/"]) {

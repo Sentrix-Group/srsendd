@@ -89,6 +89,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     /** A sender whose receiver is there and has not said yes yet: nothing moves until it does. */
     val awaitingAccept: Boolean get() = sending && phase == Phase.Connected
+
+    /** A sender whose receiver went away after it accepted: nothing moves until it is back. */
+    var away by mutableStateOf(false)
     var ticket by mutableStateOf<String?>(null)
     var offer by mutableStateOf<Summary?>(summary)
     var done by mutableLongStateOf(0)
@@ -132,6 +135,12 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     /** Called once when the transfer has ended, well or not, for the history. */
     var onEnded: ((Session) -> Unit)? = null
+
+    /** Called when an offer came in and when the transfer ended, for the sound and the notification. */
+    var onCue: ((Session) -> Unit)? = null
+
+    /** What the person was already told about this transfer: each sound and notification comes once. */
+    val told = HashSet<Cue>()
 
     /** Receiving: finished files are being copied into Download, then these are their URIs. */
     var publishing by mutableStateOf(false)
@@ -190,6 +199,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 phase = Phase.Waiting
             }
             Native.CONNECTED -> {
+                away = false
                 connected = true
                 reconnecting = 0
                 if (phase == Phase.Starting || phase == Phase.Waiting) phase = Phase.Connected
@@ -199,6 +209,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.OFFER -> {
                 offer = Summary.parse(extra)
                 phase = Phase.Offered
+                onCue?.invoke(this)
             }
             Native.ACCEPTED -> {
                 accepted = true
@@ -246,9 +257,15 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             }
             Native.TEXT -> receivedText = text
             Native.WARNING -> if (text != null) log += Entry.Warning(text)
+            Native.LEFT -> if (accepted) {
+                away = true
+                speed = 0.0
+                sampleAt = 0L
+            }
             Native.OTHER_DEVICE_TRIED -> otherTried++
             // The transfer was freed: it waits for any device again.
             Native.RELEASED -> {
+                away = false
                 otherTried = 0
                 accepted = false
                 connected = false
@@ -266,6 +283,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 phase = Phase.Done
                 onDone?.invoke()
                 ended()
+                onCue?.invoke(this)
             }
             Native.FAILED -> {
                 failure = a
@@ -273,6 +291,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 reconnecting = 0
                 phase = Phase.Failed
                 ended()
+                onCue?.invoke(this)
             }
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,9 @@ class MainActivity : ComponentActivity() {
     /** A link that opened the app, to show in the receive field. */
     private var incoming by mutableStateOf("")
 
+    /** How many links arrived: the same link opened a second time is a new arrival. */
+    private var arrivals by mutableIntStateOf(0)
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(localized(newBase))
     }
@@ -54,7 +58,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handle(intent)
         updateTest(intent)
-        setContent { AppRoot(incoming) }
+        setContent { AppRoot(incoming, arrivals) }
     }
 
     /** For the update test only: a debuggable build can be told to turn updates on and check at once. */
@@ -76,7 +80,10 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         intent ?: return
         when (intent.action) {
-            Intent.ACTION_VIEW -> incoming = intent.data?.toString().orEmpty()
+            Intent.ACTION_VIEW -> {
+                incoming = intent.data?.toString().orEmpty()
+                arrivals++
+            }
             Intent.ACTION_SEND -> {
                 val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 if (uri != null) {
@@ -139,7 +146,7 @@ private fun copy(context: Context, text: String, label: String) {
 }
 
 @Composable
-private fun AppRoot(incoming: String) {
+private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -184,7 +191,8 @@ private fun AppRoot(incoming: String) {
         )
     }
 
-    LaunchedEffect(incoming) {
+    // Keyed by the arrival too: the same text again must fill the field again.
+    LaunchedEffect(incoming, arrivals) {
         if (incoming.isNotEmpty()) {
             prefill = incoming
             page = Page.Scan
@@ -424,6 +432,7 @@ private fun AppRoot(incoming: String) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
                 waiting = when {
+                    session.away -> stringResource(R.string.waiting_back)
                     !session.awaitingAccept -> null
                     session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
                     else -> stringResource(R.string.waiting_accept)
@@ -496,6 +505,7 @@ private fun AppRoot(incoming: String) {
                     onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
+                    onOpened = { Alerts.opened(session) },
                 )
             }
             is View.Problem -> {
@@ -662,15 +672,18 @@ private fun AppRoot(incoming: String) {
                 onCamera = { shotDialog = true },
             )
         }
-        Page.Scan -> ScanScreen(
-            initial = prefill,
-            badLink = Transfers.badLink,
-            cameraAllowed = cameraAllowed,
-            onOpen = { Transfers.receive(context, it) },
-            onTab = ::goTab,
-            onHistory = ::openHistory,
-            camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
-        )
+        // A link that arrives starts the screen anew: the field holds that link, also when it is the one from before.
+        Page.Scan -> key(arrivals) {
+            ScanScreen(
+                initial = prefill,
+                badLink = Transfers.badLink,
+                cameraAllowed = cameraAllowed,
+                onOpen = { Transfers.receive(context, it) },
+                onTab = ::goTab,
+                onHistory = ::openHistory,
+                camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
+            )
+        }
         Page.Settings -> {
             val keep = Prefs.keepHistory
             SettingsScreen(
@@ -695,6 +708,8 @@ private fun AppRoot(incoming: String) {
                 onFeedback = { feedbackDialog = true },
                 onAbout = { page = Page.About },
                 onTab = ::goTab,
+                sounds = Prefs.sounds,
+                onSounds = { Prefs.chooseSounds(it) },
                 updates = Dist.updates?.let { u ->
                     UpdatesRow(
                         enabled = u.enabled,
