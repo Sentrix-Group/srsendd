@@ -33,4 +33,16 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo test --workspace --locked
+      # Everything but the mDNS tests, which need the local network.
+      - run: cargo test --workspace --locked --exclude srsendd-e2e
+      - run: |
+          others=$(ls crates/srsendd-e2e/tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | grep -vx mdns | sed 's/^/--test /')
+          cargo test --locked -p srsendd-e2e --lib $others
+      # macOS 15 lets a program reach the local network only with a permission
+      # that nobody can give on a runner; a multicast send then fails with
+      # "No route to host". Root does not need the permission.
+      - name: mDNS tests as root
+        run: |
+          printf '#!/bin/sh\nexec sudo -E env "HOME=%s" "PATH=%s" "$@"\n' "$HOME" "$PATH" > "$RUNNER_TEMP/as-root"
+          chmod +x "$RUNNER_TEMP/as-root"
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="$RUNNER_TEMP/as-root" cargo test --locked -p srsendd-e2e --test mdns
