@@ -33,7 +33,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -47,28 +49,77 @@ import java.util.Date
 
 // ---- Pengaturan --------------------------------------------------------
 
+/** The small gold title of a group of settings. */
+@Composable
+private fun GroupTitle(text: String, tag: String) {
+    T(
+        text,
+        Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp).testTag(tag).semantics { heading() },
+        size = 13.sp,
+        color = Colors.Gold,
+        weight = FontWeight.Bold,
+    )
+}
+
+/** The line under the last row of a group. Every row draws the line above itself. */
+@Composable
+private fun GroupEnd() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+}
+
+/**
+ * The one row of Settings and of About. Label, value, arrow and switch are
+ * centred on each other; long text wraps. With [checked] it is a switch, whose
+ * state is said to a screen reader and not written out. With [onClick] alone it
+ * is a button, with an arrow unless [arrow] is off. With neither it is text.
+ */
 @Composable
 private fun SettingRow(
     label: String,
     modifier: Modifier = Modifier,
     value: String? = null,
+    valueTag: String? = null,
     hint: String? = null,
-    onClick: () -> Unit,
+    hintTag: String? = null,
+    checked: Boolean? = null,
+    onToggle: ((Boolean) -> Unit)? = null,
+    arrow: Boolean = true,
+    onClick: (() -> Unit)? = null,
 ) {
-    Column(
-        modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 10.dp),
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+    val state = stringResource(if (checked == true) R.string.state_on else R.string.state_off)
+    val act = when {
+        checked != null && onToggle != null ->
+            Modifier.focusRing().toggleable(checked, role = Role.Switch, onValueChange = onToggle).semantics { stateDescription = state }
+        onClick != null -> Modifier.focusRing().clickable(role = Role.Button, onClick = onClick)
+        else -> Modifier
+    }
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).then(act).padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             T(label, size = 16.sp, weight = FontWeight.Medium)
-            // The value takes what the label leaves and sits against the arrow.
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (value != null) T(value, color = Colors.Gold, size = 14.sp, align = TextAlign.End)
+            if (hint != null) {
+                T(hint, Modifier.padding(top = 2.dp).then(if (hintTag != null) Modifier.testTag(hintTag) else Modifier), size = 13.sp, color = Colors.Body)
             }
+        }
+        if (value != null) {
+            T(
+                value,
+                Modifier.weight(1f).then(if (valueTag != null) Modifier.testTag(valueTag) else Modifier),
+                color = if (onClick != null) Colors.Gold else Colors.Body,
+                size = 14.sp,
+                align = TextAlign.End,
+            )
+        }
+        if (checked != null) {
+            PixelSwitch(checked)
+        } else if (onClick != null && arrow) {
             T(">", color = Colors.Gray, size = 16.sp)
         }
-        if (hint != null) T(hint, Modifier.padding(top = 2.dp), size = 12.sp, color = Colors.Body)
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
 }
 
 /** A pixel switch: a bar with a block that sits left when off and right when on. */
@@ -84,8 +135,8 @@ fun PixelSwitch(on: Boolean) {
 
 /**
  * The self update of Settings; only the GitHub build passes one. The switch
- * is the daily check. The Version row checks when it is tapped, also with the
- * switch off, and shows [status] under its name.
+ * is the daily check. "Check for updates" checks when it is tapped, also with
+ * the switch off, and shows [status] under its name.
  */
 class UpdatesRow(
     val enabled: Boolean,
@@ -114,86 +165,81 @@ fun UpdateQuestionDialog(onAnswer: (Boolean) -> Unit) {
 fun SettingsScreen(
     languageName: String,
     location: String,
-    version: String,
     keepHistory: Boolean,
     onLanguage: () -> Unit,
     onNotifications: () -> Unit,
     onLocation: () -> Unit,
     onKeepHistory: (Boolean) -> Unit,
-    onPrivacy: () -> Unit,
-    onLicenses: () -> Unit,
+    onFeedback: () -> Unit,
+    onAbout: () -> Unit,
     onTab: (Tab) -> Unit,
-    onWebsite: () -> Unit = {},
-    onSource: () -> Unit = {},
-    onFeedback: () -> Unit = {},
-    onMadeBy: () -> Unit = {},
     updates: UpdatesRow? = null,
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
         tabs = { Tabs(Tab.Settings, onTab) },
     ) {
+        GroupTitle(stringResource(R.string.set_group_general), "group-general")
         SettingRow(stringResource(R.string.set_language), Modifier.testTag("set-language"), value = languageName, onClick = onLanguage)
-        SettingRow(
-            stringResource(R.string.set_notifications),
-            Modifier.testTag("set-notifications"),
-            hint = stringResource(R.string.set_notifications_hint),
-            onClick = onNotifications,
-        )
+        SettingRow(stringResource(R.string.set_notifications), Modifier.testTag("set-notifications"), onClick = onNotifications)
+        GroupEnd()
+
+        GroupTitle(stringResource(R.string.set_group_files), "group-files")
         SettingRow(stringResource(R.string.set_location), Modifier.testTag("set-location"), value = location, onClick = onLocation)
-        val stateText = stringResource(if (keepHistory) R.string.state_on else R.string.state_off)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-history").focusRing()
-                .toggleable(keepHistory, role = Role.Switch, onValueChange = onKeepHistory)
-                .padding(horizontal = 4.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T(stringResource(R.string.set_history), Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium)
-            T(stateText, color = Colors.Body, size = 14.sp)
-            PixelSwitch(keepHistory)
-        }
+        SettingRow(stringResource(R.string.set_history), Modifier.testTag("set-history"), checked = keepHistory, onToggle = onKeepHistory)
+        GroupEnd()
+
+        // The store build has no updater, and no such group.
         if (updates != null) {
-            val on = stringResource(if (updates.enabled) R.string.state_on else R.string.state_off)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-updates").focusRing()
-                    .toggleable(updates.enabled, role = Role.Switch, onValueChange = updates.onToggle)
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    T(stringResource(R.string.set_updates), size = 16.sp, weight = FontWeight.Medium)
-                    T(stringResource(R.string.set_updates_hint), color = Colors.Body, size = 13.sp)
-                }
-                T(on, color = Colors.Body, size = 14.sp)
-                PixelSwitch(updates.enabled)
+            GroupTitle(stringResource(R.string.set_group_updates), "group-updates")
+            SettingRow(
+                stringResource(R.string.set_updates),
+                Modifier.testTag("set-updates"),
+                hint = stringResource(R.string.set_updates_hint),
+                checked = updates.enabled,
+                onToggle = updates.onToggle,
+            )
+            SettingRow(
+                stringResource(R.string.set_check),
+                Modifier.testTag("set-check"),
+                hint = updates.status,
+                hintTag = "updates-status",
+                arrow = false,
+                onClick = updates.onCheck,
+            )
+            if (updates.needsPermission) {
+                OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
             }
+            GroupEnd()
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
-        T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)
-        T(stringResource(R.string.about_text), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 10.dp).testTag("about-text"), size = 14.sp, color = Colors.Body)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+
+        GroupTitle(stringResource(R.string.set_group_more), "group-more")
+        SettingRow(stringResource(R.string.set_feedback), Modifier.testTag("set-feedback"), hint = stringResource(R.string.set_feedback_hint), onClick = onFeedback)
+        SettingRow(stringResource(R.string.set_about_app), Modifier.testTag("set-about"), onClick = onAbout)
+        GroupEnd()
+        Box(Modifier.height(18.dp))
+    }
+}
+
+/** What srsendd is, its version, where to read more, and who makes it. Opened from Settings. */
+@Composable
+fun AboutScreen(
+    version: String,
+    onBack: () -> Unit,
+    onWebsite: () -> Unit,
+    onSource: () -> Unit,
+    onPrivacy: () -> Unit,
+    onLicenses: () -> Unit,
+    onMadeBy: () -> Unit,
+) {
+    Frame(header = { SubHeader(stringResource(R.string.set_about_app), onBack) }) {
+        T(stringResource(R.string.about_text), Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 16.dp).testTag("about-text"), size = 14.sp, color = Colors.Body)
+        SettingRow(stringResource(R.string.set_version), Modifier.testTag("set-version"), value = version, valueTag = "version")
         SettingRow(stringResource(R.string.set_website), Modifier.testTag("set-website"), onClick = onWebsite)
         SettingRow(stringResource(R.string.set_source), Modifier.testTag("set-source"), onClick = onSource)
-        SettingRow(stringResource(R.string.set_feedback), Modifier.testTag("set-feedback"), hint = stringResource(R.string.set_feedback_hint), onClick = onFeedback)
         SettingRow(stringResource(R.string.set_privacy), Modifier.testTag("set-privacy"), onClick = onPrivacy)
         SettingRow(stringResource(R.string.set_licenses), Modifier.testTag("set-licenses"), onClick = onLicenses)
-        // With an updater a tap on the row checks for a new version; the store build shows plain text.
-        val check = if (updates == null) Modifier else Modifier.focusRing().clickable(role = Role.Button, onClick = updates.onCheck)
-        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-version").then(check).padding(horizontal = 4.dp, vertical = 10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
-                T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
-            }
-            if (updates != null) {
-                T(updates.status, Modifier.padding(top = 2.dp).testTag("updates-status"), color = Colors.Body, size = 13.sp)
-            }
-        }
-        if (updates != null && updates.needsPermission) {
-            OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+        GroupEnd()
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 18.dp).focusRing().clickable(role = Role.Button, onClick = onMadeBy).testTag("made-by").padding(horizontal = 4.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),

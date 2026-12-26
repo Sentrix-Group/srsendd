@@ -231,10 +231,10 @@ class ScreensTest {
             MovingScreen(localized.getString(R.string.sending), 62, speed, left, lines, {}, {}, onFree = {})
             FreeDialog({ kept++ }, { freed++ })
         }
-        shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0 (srsendd 0.1.0)", true, {}, {}, {}, {}, {}, {}, {}) }
-        shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {}) }
+        shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}) }
+        shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, false, {}, {}, {}, {}, {}, {}, {}) }
         shot("language") {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {})
             LanguageDialog("", {}, {})
         }
         shot("history") { HistoryScreen(sampleHistory, {}, {}, {}, {}) }
@@ -244,16 +244,16 @@ class ScreensTest {
             ClearHistoryDialog({}, {})
         }
         shot("history-off") {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {})
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, false, {}, {}, {}, {}, {}, {}, {})
             HistoryOffDialog({}, {})
         }
         val packages = readLicenceIndex(context.assets.open("licenses/index.json").bufferedReader().use { it.readText() })
         shot("licenses") { LicensesScreen(packages, "", {}, {}, {}) }
         shot("unreadable") { UnreadableDialog(listOf("IMG_2043.jpg", "trip/<U+202E>gpj.exe", "notes.txt"), true, {}, {}) }
         shot("unreadable-none") { UnreadableDialog(listOf("IMG_2043.jpg"), false, {}, {}) }
-        // The end of Settings, which is below the fold on a phone.
-        shot("settings-end", then = { compose.onNodeWithTag("made-by").performScrollTo() }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
+        // The end of About, which is below the fold on a phone.
+        shot("about-end", then = { compose.onNodeWithTag("made-by").performScrollTo() }) {
+            AboutScreen("0.1.0", {}, {}, {}, {}, {}, {})
         }
         // The camera on, as bright as it gets: the hint must still read. After the others, so that they keep their numbers.
         shot("scan-camera", then = {
@@ -276,42 +276,53 @@ class ScreensTest {
         shot("licence-text-font") {
             LicenceTextScreen(font, context.assets.open("licenses/texts/" + font.text).bufferedReader().use { it.readLines() }, {})
         }
-        // Settings of the build that updates itself: the Version row checks, and says what it found.
+        // Settings of the build that updates itself: "Check for updates" checks, and says what it found.
         var checks = 0
         fun updates(on: Boolean, status: Int, allow: Boolean = false) =
             UpdatesRow(on, localized.getString(status, "0.1.1"), allow, {}, { checks++ }, {})
         shot("settings-updates-off", then = {
-            compose.onNodeWithTag("set-version").performScrollTo()
-            assertTrue(compose.onAllNodesWithTag("updates-check").fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithTag("set-check").performScrollTo()
             assertTrue(compose.onAllNodesWithTag("updates-allow").fetchSemanticsNodes().isEmpty())
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.updates_idle))
-            compose.onNodeWithTag("version", useUnmergedTree = true).assertTextEquals("0.1.0")
-            // The daily check is off, and a tap still checks.
-            compose.onNodeWithTag("set-version").performClick()
+            // The daily check is off, and a tap on "Check for updates" still checks.
+            compose.onNodeWithTag("set-check").performClick()
             assertEquals(1, checks)
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
         }
         shot("settings-updates-allow", then = {
             compose.onNodeWithTag("updates-allow").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
         }
         // An update that did not work says why: the longest of the reasons.
         shot("settings-update-failed", then = {
-            compose.onNodeWithTag("set-version").performScrollTo()
+            compose.onNodeWithTag("set-check").performScrollTo()
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
                 .assertTextEquals(localized.getString(updateFailureText(UpdateFailure.TooMany)))
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, updateFailureText(UpdateFailure.TooMany)))
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, updateFailureText(UpdateFailure.TooMany)))
         }
-        // The store build has no updater: the row is plain text.
-        shot("settings-version-plain", then = {
-            compose.onNodeWithTag("set-version").performScrollTo().assertHasNoClickAction()
-            assertTrue(compose.onAllNodesWithTag("updates-status", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        // The store build has no updater: no group for it, and the version on About is plain text.
+        shot("settings-store", then = {
+            for (tag in listOf("group-updates", "set-updates", "set-check", "updates-status")) {
+                assertTrue(tag, compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            }
+            compose.onNodeWithTag("set-about").performScrollTo().assertIsDisplayed()
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0", true, {}, {}, {}, {}, {}, {}, {})
+            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, {}, {}, {}, {}, {}, {}, {})
+        }
+        shot("about", then = {
+            compose.onNodeWithTag("set-version").assertHasNoClickAction()
+            compose.onNodeWithTag("version", useUnmergedTree = true).assertTextEquals("0.1.0")
+            // Every row is tall enough to tap, at every text size.
+            for (tag in listOf("set-website", "set-source", "set-privacy", "set-licenses")) {
+                val height = compose.onNodeWithTag(tag).fetchSemanticsNode().size.height / real.density
+                assertTrue("$tag is $height dp high", height >= 48f)
+            }
+        }) {
+            AboutScreen("0.1.0", {}, {}, {}, {}, {}, {})
         }
         // Real files, so that the pictures are the ones the phone makes of them.
         val previews = listOf(

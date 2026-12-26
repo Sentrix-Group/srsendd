@@ -175,7 +175,6 @@
     <string name="lang_id">Indonesia</string>
     <string name="lang_en">English</string>
     <string name="set_notifications">Notifikasi</string>
-    <string name="set_notifications_hint">Buka pengaturan sistem</string>
     <string name="set_location">Lokasi file</string>
     <string name="set_history">Simpan riwayat</string>
     <string name="set_privacy">Privasi</string>
@@ -206,7 +205,12 @@
     <string name="licenses_search">Cari paket</string>
     <string name="licenses_none">Tidak ada paket yang cocok.</string>
     <string name="licenses_no_file">Paket ini tidak menyertakan berkas lisensi. Lisensinya disebut di atas.</string>
-    <string name="set_about">Tentang</string>
+    <string name="set_group_general">Umum</string>
+    <string name="set_group_files">File</string>
+    <string name="set_group_updates">Pembaruan</string>
+    <string name="set_group_more">Lainnya</string>
+    <string name="set_check">Cek pembaruan</string>
+    <string name="set_about_app">Tentang srsendd</string>
     <string name="about_text">Kirim file langsung ke perangkat lain, di sebelah Anda atau di kota lain.</string>
     <string name="set_website">Situs web</string>
     <string name="set_source">Kode sumber</string>
@@ -232,7 +236,7 @@
 
     <!-- Pembaruan (hanya build GitHub) -->
     <string name="set_updates">Perbarui otomatis</string>
-    <string name="set_updates_hint">Cek sekali sehari, unduh lewat Wi-Fi, pasang saat tidak ada transfer</string>
+    <string name="set_updates_hint">Sekali sehari, lewat Wi-Fi</string>
     <string name="updates_question_title">Perbarui srsendd otomatis?</string>
     <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
     <string name="updates_yes">Ya, perbarui</string>

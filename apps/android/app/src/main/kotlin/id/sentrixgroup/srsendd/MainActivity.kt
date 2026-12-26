@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Scan, Camera, Settings, History, Licenses }
+private enum class Page { Home, Text, Check, Scan, Camera, Settings, About, History, Licenses }
 
 private sealed interface View {
     data object Waiting : View
@@ -546,10 +546,11 @@ private fun AppRoot(incoming: String) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
-            Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.Settings
+            Page.About -> Page.Settings
+            Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.About
             Page.Home -> Page.Home
         }
-        // Back from a licence text goes to the list, back from the list to Settings.
+        // Back from a licence text goes to the list, back from the list to About, and from About to Settings.
         if (licenceOpen != null) licenceOpen = null else licenceQuery = ""
         if (page == Page.Home && Transfers.picks.isNotEmpty()) Transfers.clearPicks()
     }
@@ -633,7 +634,6 @@ private fun AppRoot(incoming: String) {
                     },
                 ),
                 location = Storage.SHOWN_FOLDER,
-                version = versionText(context),
                 keepHistory = keep,
                 onLanguage = { languageDialog = true },
                 onNotifications = { openNotificationSettings(context) },
@@ -642,13 +642,9 @@ private fun AppRoot(incoming: String) {
                     Prefs.chooseHistory(on)
                     if (!on && History.entries.isNotEmpty()) historyOffDialog = true
                 },
-                onPrivacy = { openLink(context, privacyUrl(context)) },
-                onLicenses = { page = Page.Licenses },
-                onTab = ::goTab,
-                onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
-                onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
                 onFeedback = { feedbackDialog = true },
-                onMadeBy = { openLink(context, "https://sentrixgroup.id") },
+                onAbout = { page = Page.About },
+                onTab = ::goTab,
                 updates = Dist.updates?.let { u ->
                     UpdatesRow(
                         enabled = u.enabled,
@@ -661,6 +657,15 @@ private fun AppRoot(incoming: String) {
                 },
             )
         }
+        Page.About -> AboutScreen(
+            version = versionText(context),
+            onBack = { page = Page.Settings },
+            onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
+            onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
+            onPrivacy = { openLink(context, privacyUrl(context)) },
+            onLicenses = { page = Page.Licenses },
+            onMadeBy = { openLink(context, "https://sentrixgroup.id") },
+        )
         Page.Licenses -> {
             // The index is small. A text is read when it is opened, one at a time:
             // all of them together do not fit the heap of a small device.
@@ -683,7 +688,7 @@ private fun AppRoot(incoming: String) {
                     onOpen = { licenceOpen = it },
                     onBack = {
                         licenceQuery = ""
-                        page = Page.Settings
+                        page = Page.About
                     },
                     state = list,
                 )
