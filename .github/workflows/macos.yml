@@ -36,8 +36,12 @@ jobs:
       # Everything but the mDNS tests, which need the local network.
       - run: cargo test --workspace --locked --exclude srsendd-e2e
       - run: |
-          others=$(ls crates/srsendd-e2e/tests/*.rs | xargs -n1 basename | sed 's/\.rs$//' | grep -vx mdns | sed 's/^/--test /')
-          cargo test --locked -p srsendd-e2e --lib $others
+          others=()
+          for file in crates/srsendd-e2e/tests/*.rs; do
+            name=$(basename "$file" .rs)
+            if [ "$name" != mdns ]; then others+=(--test "$name"); fi
+          done
+          cargo test --locked -p srsendd-e2e --lib "${others[@]}"
       # macOS 15 lets a program reach the local network only with a permission
       # that nobody can give on a runner; a multicast send then fails with
       # "No route to host". Root does not need the permission.
