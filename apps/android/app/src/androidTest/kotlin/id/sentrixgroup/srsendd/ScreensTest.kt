@@ -336,6 +336,23 @@ class ScreensTest {
             shot("check-previews", then = {
                 compose.waitUntil(30_000) { compose.onAllNodesWithTag("check-thumb", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
             }) { CheckScreen(previews, false, {}, {}, {}, {}) }
+            // The preview of the photo and of the video, and of a photo that gives no picture.
+            fun reachable() {
+                compose.onNodeWithTag("preview-close").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("preview-remove").performScrollTo().assertIsDisplayed()
+            }
+            shot("preview-photo", then = {
+                compose.waitUntil(30_000) { compose.onAllNodesWithTag("preview-picture", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                reachable()
+            }) { PreviewScreen(previews[0], {}, {}) }
+            shot("preview-video", then = {
+                compose.waitUntil(30_000) { compose.onAllNodesWithTag("preview-play", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                reachable()
+            }) { PreviewScreen(previews[1], {}, {}) }
+            shot("preview-no-picture", then = {
+                compose.waitUntil(30_000) { compose.onAllNodesWithTag("preview-icon", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                reachable()
+            }) { PreviewScreen(pick("IMG_2046.jpg", 3_800_000), {}, {}) }
         } finally {
             TestMedia.deleteAll(context)
         }

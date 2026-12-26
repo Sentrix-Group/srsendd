@@ -50,6 +50,10 @@ object TestMedia {
         return uri
     }
 
+    /** A file with the name and the type of a picture whose bytes are no picture. */
+    fun broken(context: Context, name: String = "broken.jpg"): Uri =
+        insert(context, MediaStore.Downloads.EXTERNAL_CONTENT_URI, name, "application/octet-stream", "Download") { it.write("not a picture".toByteArray()) }
+
     /** One second of one colour, encoded on the device. */
     fun video(context: Context, name: String = "small.mp4"): Uri {
         val file = File(context.cacheDir, "test-video.mp4")
