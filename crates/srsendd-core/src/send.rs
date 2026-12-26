@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -156,6 +156,8 @@ struct Reached {
     accepted: bool,
     /// The receiver closed the connection itself, the way it does when it is stopped.
     peer_stopped: bool,
+    /// Counted up when `connected` is set, by the loop that waits for sessions.
+    present: Option<Arc<AtomicUsize>>,
 }
 
 /// "5 minutes", "1 minute" or "90 seconds".
@@ -236,6 +238,8 @@ async fn serve_until_done(
     let mut freed = release.watch();
     let flag = stop.clone();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(Reached, Result<Done, Error>)>();
+    // Devices that greeted and whose session has not ended.
+    let present = Arc::new(AtomicUsize::new(0));
     // Set while an accepted transfer has lost its receiver.
     let mut deadline = None::<Instant>;
     loop {
@@ -255,14 +259,21 @@ async fn serve_until_done(
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
                 let claims = claims.clone();
+                let present = present.clone();
                 tokio::spawn(async move {
-                    let mut reached = Reached::default();
+                    let mut reached = Reached {
+                        present: Some(present),
+                        ..Reached::default()
+                    };
                     let result = session(incoming, entries, events, stop, &claims, &mut reached).await;
                     let _ = done.send((reached, result));
                 });
             }
             Some((reached, result)) = done_rx.recv() => {
                 gate.release();
+                // The session of the last device that greeted is over: unless
+                // this ends the transfer, the sender waits with nobody there.
+                let last_left = reached.connected && present.fetch_sub(1, SeqCst) == 1;
                 match result {
                     Ok(done) => return Ok(done),
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
@@ -271,6 +282,9 @@ async fn serve_until_done(
                     Err(Error::Busy | Error::Released) => {
                         if !claims.held() {
                             deadline = None;
+                        }
+                        if last_left {
+                            let _ = events.send(Event::Left);
                         }
                     }
                     // The receiver may come back.
@@ -286,6 +300,9 @@ async fn serve_until_done(
                         } else {
                             Event::Debug(line)
                         });
+                        if last_left {
+                            let _ = events.send(Event::Left);
+                        }
                     }
                 }
             }
@@ -412,6 +429,9 @@ async fn serve_inner(
     let greeting = wire::read(&mut rx).await?.0;
     if matches!(greeting, Control::Hello { .. }) {
         reached.connected = true;
+        if let Some(present) = &reached.present {
+            present.fetch_add(1, SeqCst);
+        }
         let _ = events.send(Event::Connected);
         *watcher = Some(endpoint::watch_path(conn, events.clone()));
     }
@@ -876,6 +896,7 @@ mod waiting_tests {
             connected: true,
             accepted: true,
             peer_stopped: true,
+            present: None,
         };
         assert_eq!(
             waiting_line(&lost, &stopped, wait),
@@ -885,6 +906,7 @@ mod waiting_tests {
             connected: true,
             accepted: true,
             peer_stopped: false,
+            present: None,
         };
         assert_eq!(
             waiting_line(&lost, &broken, wait),
@@ -894,6 +916,7 @@ mod waiting_tests {
             connected: true,
             accepted: false,
             peer_stopped: true,
+            present: None,
         };
         assert_eq!(
             waiting_line(&lost, &early, wait),
