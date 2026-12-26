@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Android: when a transfer does not run inside one network and a VPN is on, the hint under the progress says so: "VPN is on. Next to each other? Turn it off and use the same Wi-Fi, it is much faster." The VPN state is read on the phone and goes nowhere.
 - Android: when the phone falls from Wi-Fi to mobile data during a transfer, the transfer stops and the app asks first: "600 MB left. Continue on mobile data?". What already arrived is kept, and the transfer goes on by itself if Wi-Fi comes back within 5 minutes. A transfer that was started on mobile data is not asked about (#109).
 - Both sides see a name for the other device, before a receiver accepts and while a sender waits: "From Google Pixel 8". The default says the kind of device and nothing about the owner: maker and model on Android, browser and system in the web app ("Chrome on Windows"), and "Windows computer", "Linux computer" or "Mac" for the program. It can be changed in Settings on Android and in the full screen, and with `--name`. Names are claims, at most 32 characters, cleaned on both sides; 0.1.0 sends none and still works both ways (#110).
 - Android, check screen: a tap on a photo or a video opens a large preview inside the app, with the name and the size under it, "Close" and "Remove from the list". It works for every source (photo picker, file picker, camera, share) because the app reads the file itself and hands nothing to another app. A video shows one still picture with a play mark; other files open in the phone's own app as before (#144).
@@ -47,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android, found on two real phones: Cancel and the arrow on the "Contacting the sender" screen did nothing and now go back at once; the texts no longer promise that the app keeps running in the background and say to come back after sending the link, because some phones pause the sender; and when a transfer does not run inside one network while a VPN is on, the hint says to turn the VPN off (the VPN state is read on the phone and goes nowhere).
 - A complete transfer no longer waits up to half a minute at its end when the other side does not answer the goodbye, as after a move away from a slow relay. Both sides give their connections two seconds to close once everything has arrived; after a stop, a cancel or an error the close takes the time it needs, as before.
 - The program could end by itself in the middle of a transfer, now and then, most often when the path between the two devices changed (on Windows without a message). The cause is in the network library, in the request to answer less often, so that request is no longer made. A browser that receives over a fast relay of your own gets slower by it, about 13 to 27% in our measurement; over the public relays it makes no difference.
 - Tests on macOS: the tests of `--mdns` run as root there, because macOS 15 lets no other program on a build machine reach the local network. A failing one prints what the program wrote and what a send to the group answers.

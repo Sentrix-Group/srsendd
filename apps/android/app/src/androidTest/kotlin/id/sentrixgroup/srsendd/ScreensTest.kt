@@ -150,6 +150,10 @@ class ScreensTest {
         shot("check") { CheckScreen(photos, false, {}, {}, {}, {}) }
         shot("text") { TextScreen({}, {}) }
         shot("waiting") { WaitingScreen(files(3), size, link, false, {}, {}, {}) }
+        // After Copy or Share: the line that says to come back.
+        shot("waiting-link-out", then = {
+            compose.onNodeWithTag("keep-open", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.come_back))
+        }) { WaitingScreen(files(3), size, link, true, {}, {}, {}, linkOut = true) }
         shot("scan") { ScanScreen("", false, false, {}, {}) {} }
         shot("offer") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}) }
         shot("moving") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}) }

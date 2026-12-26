@@ -39,7 +39,8 @@
     <string name="copied">Copied</string>
     <string name="share">Share</string>
     <string name="share_chooser">Share the link</string>
-    <string name="keep_open">The app keeps running in the background.</string>
+    <string name="keep_open">Keep srsendd open for the best result.</string>
+    <string name="come_back">After sending the link, come back here. Some phones pause apps in the background.</string>
     <string name="qr_description">QR code with the link to this transfer</string>
     <string name="preparing">Getting ready…</string>
 
@@ -259,7 +260,7 @@
     <string name="contacting_title">Contacting the sender</string>
     <string name="contacting_text">Looking for the other device. This takes a few seconds.</string>
     <string name="contacting_slow_title">No answer yet</string>
-    <string name="contacting_slow_text">The sender may be done or closed. If so, ask for a new code or link. It is still trying. If there is no internet, connect both devices to the same Wi-Fi or a hotspot.</string>
+    <string name="contacting_slow_text">Ask the sender to open srsendd. The sender may be done or closed. If so, ask for a new code or link. It is still trying. If there is no internet, connect both devices to the same Wi-Fi or a hotspot.</string>
 
     <!-- Updates (GitHub build only) -->
     <string name="set_updates">Update automatically</string>

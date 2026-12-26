@@ -36,7 +36,8 @@
     <string name="copied">Tersalin</string>
     <string name="share">Bagikan</string>
     <string name="share_chooser">Bagikan link</string>
-    <string name="keep_open">Aplikasi tetap jalan di background.</string>
+    <string name="keep_open">Biarkan srsendd terbuka supaya lancar.</string>
+    <string name="come_back">Setelah mengirim link, kembali ke sini. Beberapa HP menjeda aplikasi di latar belakang.</string>
     <string name="qr_description">Kode QR berisi link transfer ini</string>
     <string name="preparing">Menyiapkan…</string>
 
@@ -246,7 +247,7 @@
     <string name="contacting_title">Menghubungi pengirim</string>
     <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
     <string name="contacting_slow_title">Belum ada jawaban</string>
-    <string name="contacting_slow_text">Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
+    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
 
     <!-- Pembaruan (hanya build GitHub) -->
     <string name="set_updates">Perbarui otomatis</string>
