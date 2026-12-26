@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The program could end by itself in the middle of a transfer, now and then, most often when the path between the two devices changed (on Windows without a message). The cause is in the network library, in the request to answer less often, so that request is no longer made. A browser that receives over a fast relay of your own gets slower by it, about 13 to 27% in our measurement; over the public relays it makes no difference.
 - Tests on macOS: the tests of `--mdns` run as root there, because macOS 15 lets no other program on a build machine reach the local network. A failing one prints what the program wrote and what a send to the group answers.
 - Full screen, the screen with the link: when the device that connected goes away without accepting, Esc and Ctrl+C stop at once again instead of asking. The engine tells its front ends that nobody is connected any more (#134).
 - A transfer that started through the relay because no direct path was there moves to a direct path when one opens, without showing a lost connection on either side. Until now it stayed on the relay to the end (#108).
