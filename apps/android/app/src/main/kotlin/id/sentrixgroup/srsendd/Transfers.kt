@@ -48,6 +48,9 @@ interface Engine {
     fun stop(handle: Long)
 
     fun release(handle: Long)
+
+    /** A sender sends nothing while it is held. */
+    fun hold(handle: Long, held: Boolean) {}
 }
 
 object NativeEngine : Engine {
@@ -62,6 +65,8 @@ object NativeEngine : Engine {
     override fun stop(handle: Long) = Native.stop(handle)
 
     override fun release(handle: Long) = Native.release(handle)
+
+    override fun hold(handle: Long, held: Boolean) = Native.hold(handle, held)
 }
 
 /** Files that could not be read when something was collected, and what was readable. */
@@ -106,8 +111,17 @@ object Transfers {
     /** Pasted or scanned text that was not a ticket, for the screen to say so. */
     var badLink by mutableStateOf(false)
 
+    /** Set while the person is asked whether the transfer may use mobile data: the bytes still to move. */
+    var mobileQuestion by mutableStateOf<Long?>(null)
+        private set
+
     private var lastTicket: String? = null
     private var app: Context? = null
+
+    /** Where a receive is continued; from the application context unless a test says otherwise. */
+    internal var receivePaths: () -> Pair<String, String>? = {
+        app?.let { Storage.staging(it).path to Storage.data(it).path }
+    }
 
     /** Remembers the application context: a transfer can outlive the screen. */
     fun init(context: Context) {
@@ -208,7 +222,59 @@ object Transfers {
     internal fun retry(out: String, data: String): Boolean {
         val ticket = lastTicket ?: return false
         clear()
-        return beginReceive(ticket, out, data)
+        val began = beginReceive(ticket, out, data)
+        // Continued by hand on mobile data: that is a yes.
+        if (began) current?.mobileAllowed = Link.cellular
+        return began
+    }
+
+    // ---- Mobile data (issue #109) ----------------------------------------
+
+    /**
+     * Stops the transfer and asks when the phone fell to mobile data, and goes
+     * on without asking when Wi-Fi is back. Called when the default network
+     * changes and when a transfer is accepted.
+     */
+    internal fun mobileDataCheck() {
+        val s = current ?: return
+        if (MobileData.mustAsk(Link.cellular, s.mobileAllowed, s.sending, s.accepted, active(s))) {
+            if (s.waitingWifi) return
+            s.waitingWifi = true
+            // A sender is held and its transfer stays; a receiver stops the way the Stop
+            // button does: the sender waits for it and what was verified is kept.
+            if (s.sending) engine.hold(s.handle, true) else engine.stop(s.handle)
+            mobileQuestion = MobileData.left(s.total, s.done, s.offer?.bytes ?: 0)
+        } else if (s.waitingWifi && !Link.cellular) {
+            goOn(allow = false)
+        }
+    }
+
+    /** The person said yes: this transfer may use mobile data from now on. */
+    fun continueOnMobile() = goOn(allow = true)
+
+    /** The person said no. A sender cancels; a receiver stays stopped and can be continued by hand. */
+    fun stopOnMobile() {
+        val s = current ?: return
+        mobileQuestion = null
+        if (!s.waitingWifi) return
+        s.waitingWifi = false
+        if (s.sending) engine.stop(s.handle)
+    }
+
+    private fun goOn(allow: Boolean) {
+        val s = current ?: return
+        mobileQuestion = null
+        if (!s.waitingWifi) return
+        s.waitingWifi = false
+        if (s.sending) {
+            if (allow) s.mobileAllowed = true
+            engine.hold(s.handle, false)
+            return
+        }
+        // The sender waited only so long: after that there is nothing to continue.
+        if (!s.continuable()) return
+        val (out, data) = receivePaths() ?: return
+        if (retry(out, data) && allow) current?.mobileAllowed = true
     }
 
     /** Writes the end of [s] to the history (which skips it when the history is off). */
@@ -473,6 +539,8 @@ object Transfers {
         }
         currentItems = items
         session.onEnded = { remember(it) }
+        // Started on mobile data: the person chose that, and is not asked.
+        session.mobileAllowed = Link.cellular
         current = session
         app?.let { TransferService.start(it) }
         session.handle = engine.startSend(
@@ -516,6 +584,7 @@ object Transfers {
         lastTicket = ticket
         val session = Session(sending = false)
         session.onDone = { publishAsync(session) }
+        session.onAccepted = { mobileDataCheck() }
         // A receive that went well is written after its files are in place, with where they are.
         session.onEnded = { if (it.phase != Phase.Done) remember(it) }
         current = session
@@ -547,6 +616,8 @@ object Transfers {
         }
         if (accept) {
             app = context.applicationContext
+            // Accepted on mobile data: the person chose that, and is not asked.
+            session.mobileAllowed = Link.cellular
             TransferService.start(context.applicationContext)
         }
         engine.answer(session.handle, accept)
@@ -571,6 +642,7 @@ object Transfers {
 
     /** Stops and forgets the session but keeps what "Kirim lagi" needs. */
     private fun drop() {
+        mobileQuestion = null
         current?.let { engine.stop(it.handle) }
         current = null
         currentItems = emptyList()
