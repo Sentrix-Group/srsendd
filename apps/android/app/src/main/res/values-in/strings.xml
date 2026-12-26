@@ -169,6 +169,8 @@
     <string name="notification_open">Buka</string>
     <string name="notification_cancel">Batalkan</string>
     <string name="notification_timeout">Dihentikan Android setelah transfer panjang. Yang sudah masuk tetap tersimpan.</string>
+    <string name="alerts_channel_name">Kiriman masuk dan selesai</string>
+    <string name="alert_failed">Kiriman tidak selesai. Buka srsendd untuk melihat sebabnya.</string>
     <string name="busy_toast">Masih ada transfer yang berjalan. Selesaikan atau batalkan dulu.</string>
     <string name="unreadable_title">Sebagian file tidak bisa dibaca</string>
     <string name="unreadable_text">File ini tidak ikut dikirim:</string>
@@ -188,6 +190,8 @@
     <string name="lang_id">Indonesia</string>
     <string name="lang_en">English</string>
     <string name="set_notifications">Notifikasi</string>
+    <string name="set_sounds">Suara</string>
+    <string name="set_sounds_hint">Diam kalau HP dalam mode senyap</string>
     <string name="set_location">Lokasi file</string>
     <string name="set_history">Simpan riwayat</string>
     <string name="set_privacy">Privasi</string>

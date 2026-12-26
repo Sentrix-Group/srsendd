@@ -201,6 +201,8 @@ fun SettingsScreen(
     onAbout: () -> Unit,
     onTab: (Tab) -> Unit,
     updates: UpdatesRow? = null,
+    sounds: Boolean = true,
+    onSounds: (Boolean) -> Unit = {},
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
@@ -216,6 +218,14 @@ fun SettingsScreen(
             onClick = onDeviceName,
         )
         SettingRow(stringResource(R.string.set_notifications), Modifier.testTag("set-notifications"), onClick = onNotifications)
+        SettingRow(
+            stringResource(R.string.set_sounds),
+            Modifier.testTag("set-sounds"),
+            hint = stringResource(R.string.set_sounds_hint),
+            hintTag = "sounds-hint",
+            checked = sounds,
+            onToggle = onSounds,
+        )
         GroupEnd()
 
         GroupTitle(stringResource(R.string.set_group_files), "group-files")

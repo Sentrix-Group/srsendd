@@ -40,6 +40,7 @@ class SettingsTest {
             Transfers.clearPicks()
             History.clear()
             Prefs.chooseHistory(true)
+            Prefs.chooseSounds(true)
         }
         compose.waitForIdle()
     }
@@ -51,6 +52,7 @@ class SettingsTest {
             Prefs.chooseHistory(true)
             Prefs.chooseLanguage("")
             Prefs.chooseDeviceName("")
+            Prefs.chooseSounds(true)
         }
     }
 
@@ -116,7 +118,7 @@ class SettingsTest {
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
         // The groups and their rows, in order from the top. The last ones are below the fold on a small screen.
-        val tags = listOf("group-general", "set-language", "set-device-name", "set-notifications", "group-files", "set-location", "set-history") +
+        val tags = listOf("group-general", "set-language", "set-device-name", "set-notifications", "set-sounds", "group-files", "set-location", "set-history") +
             (if (Dist.updates != null) listOf("group-updates", "set-updates", "set-check") else emptyList()) +
             listOf("group-more", "set-feedback", "set-about")
         var above = -1f
@@ -149,6 +151,27 @@ class SettingsTest {
         compose.onNodeWithTag("set-history").performClick()
         assertEquals(listOf(compose.activity.getString(R.string.set_history)), texts())
         assertEquals(off, state())
+    }
+
+    /** Sounds are on until the person turns them off, and the choice is there again after a new start. */
+    @Test
+    fun theSoundsSwitchIsOnAndItsChoiceIsKept() {
+        openSettings()
+        fun state() = compose.onNodeWithTag("set-sounds").fetchSemanticsNode().config
+            .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.StateDescription)
+        compose.onNodeWithTag("set-sounds").performScrollTo()
+        compose.onNodeWithTag("sounds-hint", useUnmergedTree = true).assertTextEquals(compose.activity.getString(R.string.set_sounds_hint))
+        assertTrue(Prefs.sounds)
+        assertEquals(compose.activity.getString(R.string.state_on), state())
+        compose.onNodeWithTag("set-sounds").performClick()
+        assertFalse(Prefs.sounds)
+        assertEquals(compose.activity.getString(R.string.state_off), state())
+        // What the app reads when it starts.
+        compose.runOnUiThread { Prefs.init(compose.activity) }
+        assertFalse("off is kept", Prefs.sounds)
+        compose.onNodeWithTag("set-sounds").performClick()
+        compose.runOnUiThread { Prefs.init(compose.activity) }
+        assertTrue("and on again", Prefs.sounds)
     }
 
     /** About opens from Settings and holds what moved there; back goes to Settings. */

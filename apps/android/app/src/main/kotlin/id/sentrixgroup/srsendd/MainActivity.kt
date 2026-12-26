@@ -496,6 +496,7 @@ private fun AppRoot(incoming: String) {
                     onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
+                    onOpened = { Alerts.opened(session) },
                 )
             }
             is View.Problem -> {
@@ -695,6 +696,8 @@ private fun AppRoot(incoming: String) {
                 onFeedback = { feedbackDialog = true },
                 onAbout = { page = Page.About },
                 onTab = ::goTab,
+                sounds = Prefs.sounds,
+                onSounds = { Prefs.chooseSounds(it) },
                 updates = Dist.updates?.let { u ->
                     UpdatesRow(
                         enabled = u.enabled,

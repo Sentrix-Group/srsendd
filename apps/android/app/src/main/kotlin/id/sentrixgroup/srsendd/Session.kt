@@ -133,6 +133,12 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** Called once when the transfer has ended, well or not, for the history. */
     var onEnded: ((Session) -> Unit)? = null
 
+    /** Called when an offer came in and when the transfer ended, for the sound and the notification. */
+    var onCue: ((Session) -> Unit)? = null
+
+    /** What the person was already told about this transfer: each sound and notification comes once. */
+    val told = HashSet<Cue>()
+
     /** Receiving: finished files are being copied into Download, then these are their URIs. */
     var publishing by mutableStateOf(false)
     var published by mutableStateOf<List<android.net.Uri>>(emptyList())
@@ -199,6 +205,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.OFFER -> {
                 offer = Summary.parse(extra)
                 phase = Phase.Offered
+                onCue?.invoke(this)
             }
             Native.ACCEPTED -> {
                 accepted = true
@@ -266,6 +273,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 phase = Phase.Done
                 onDone?.invoke()
                 ended()
+                onCue?.invoke(this)
             }
             Native.FAILED -> {
                 failure = a
@@ -273,6 +281,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 reconnecting = 0
                 phase = Phase.Failed
                 ended()
+                onCue?.invoke(this)
             }
         }
     }
