@@ -36,6 +36,9 @@ enum class UpdateFailure {
     /** The system did not install it, or the person said no. */
     NotInstalled,
 
+    /** The phone's storage is too full for the download. */
+    NoSpace,
+
     /** Anything else. */
     Other,
 }
@@ -47,6 +50,7 @@ fun updateFailureText(failure: UpdateFailure?): Int = when (failure) {
     UpdateFailure.TooMany -> R.string.updates_failed_limit
     UpdateFailure.NoMatch -> R.string.updates_failed_mismatch
     UpdateFailure.NotInstalled -> R.string.updates_failed_install
+    UpdateFailure.NoSpace -> R.string.updates_failed_space
     UpdateFailure.Other, null -> R.string.updates_failed
 }
 

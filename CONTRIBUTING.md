@@ -46,3 +46,4 @@ The copy is in `web/content/`, one file per language with the same keys.
   prefix such as `feat:`.
 - Pull requests are squash merged.
 - Note user-visible changes in [CHANGELOG.md](CHANGELOG.md).
+- When the install or use commands in `README.md` change, change them in the translations in `docs/readme` too.
