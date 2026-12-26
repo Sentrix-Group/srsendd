@@ -27,6 +27,21 @@ object Thumbs {
      * the wait ended goes on there: what it does next is to change what the screen shows.
      */
     suspend fun load(context: Context, uri: Uri, px: Int): Bitmap? = suspendCancellableCoroutine { waiting ->
+        loadInto(context, uri, px, waiting)
+    }
+
+    /** The system's picture of [uri] about [px] wide, made on the calling thread. It throws when there is none. */
+    internal fun make(context: Context, uri: Uri, px: Int, signal: CancellationSignal?): Bitmap {
+        // A shot of our own is a plain file: the system makes the picture from the file, also of a video.
+        val shot = Shots.fileOf(context, uri)
+        return when {
+            shot == null -> context.contentResolver.loadThumbnail(uri, Size(px, px), signal)
+            shot.name.endsWith(".mp4") -> ThumbnailUtils.createVideoThumbnail(shot, Size(px, px), signal)
+            else -> ThumbnailUtils.createImageThumbnail(shot, Size(px, px), signal)
+        }
+    }
+
+    private fun loadInto(context: Context, uri: Uri, px: Int, waiting: kotlinx.coroutines.CancellableContinuation<Bitmap?>) {
         val signal = CancellationSignal()
         waiting.invokeOnCancellation { signal.cancel() }
         pool.execute {
@@ -34,13 +49,7 @@ object Thumbs {
                 null
             } else {
                 try {
-                    // A shot of our own is a plain file: the system makes the picture from the file, also of a video.
-                    val shot = Shots.fileOf(context, uri)
-                    when {
-                        shot == null -> context.contentResolver.loadThumbnail(uri, Size(px, px), signal)
-                        shot.name.endsWith(".mp4") -> ThumbnailUtils.createVideoThumbnail(shot, Size(px, px), signal)
-                        else -> ThumbnailUtils.createImageThumbnail(shot, Size(px, px), signal)
-                    }
+                    make(context, uri, px, signal)
                 } catch (_: Throwable) {
                     // Not a picture, no longer readable, cancelled, or too big to decode: the row keeps its icon.
                     null
