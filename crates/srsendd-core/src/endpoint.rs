@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 
 use iroh::endpoint::PortmapperConfig;
 use iroh::endpoint::{
-    AckFrequencyConfig, BindOpts, Connection, LocalTransportAddr, PathEvent, QuicTransportConfig,
-    VarInt, presets,
+    BindOpts, Connection, LocalTransportAddr, PathEvent, QuicTransportConfig, VarInt, presets,
 };
 use iroh::{Endpoint, EndpointAddr, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
@@ -136,9 +135,6 @@ pub(crate) fn on_same_link(local: Option<std::net::IpAddr>, remote: &std::net::I
 /// round trip is long.
 const STREAM_WINDOW: u32 = 8_000_000;
 
-/// How many packets a sender lets the receiver take in before it answers.
-const ACK_EVERY: u32 = 8;
-
 /// The provider iroh would use, with ChaCha20-Poly1305 first among the TLS 1.3
 /// cipher suites. AES-128 stays in the list: QUIC protects its first packets
 /// with it. The key exchange order is untouched.
@@ -234,12 +230,14 @@ pub(crate) async fn bind(
 ) -> Result<Endpoint, Error> {
     // A sender accepts one control stream and no data; a receiver the reverse.
     let (bidi, uni): (u32, u32) = if sender { (1, 0) } else { (0, 1) };
-    // A sender asks the receiver to answer every few packets, not every other
-    // one: each answer costs a browser a WebSocket message.
-    let mut ack = AckFrequencyConfig::default();
-    ack.ack_eliciting_threshold(VarInt::from_u32(ACK_EVERY - 1));
+    // Nobody asks the other side to answer less often: noq 1.7.0 writes that
+    // request into a packet without looking at the room left, and the program
+    // then ends by itself now and then (n0-computer/noq#957). It made a
+    // browser that receives faster, so turn it on again, here and in the
+    // browser engine, when noq has a fix and the two tests that cut the
+    // direct path run 150 times with it, six at a time, without one abort.
     let transport = QuicTransportConfig::builder()
-        .ack_frequency_config(sender.then_some(ack))
+        .ack_frequency_config(None)
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(bidi))
         .max_concurrent_uni_streams(VarInt::from_u32(uni))
