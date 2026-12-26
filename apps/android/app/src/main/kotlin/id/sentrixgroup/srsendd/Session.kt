@@ -105,6 +105,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** The attempt of a reconnect in progress, 0 when the link is fine. */
     var reconnecting by mutableIntStateOf(0)
 
+    /** Sender: how many times another device found this transfer and was turned away. */
+    var otherTried by mutableIntStateOf(0)
+
     /** Set when the receiver chose to decline or the app declined for lack of room. */
     var declinedHere by mutableStateOf(false)
 
@@ -229,6 +232,19 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             }
             Native.TEXT -> receivedText = text
             Native.WARNING -> if (text != null) log += Entry.Warning(text)
+            Native.OTHER_DEVICE_TRIED -> otherTried++
+            // The transfer was freed: it waits for any device again.
+            Native.RELEASED -> {
+                otherTried = 0
+                accepted = false
+                connected = false
+                reconnecting = 0
+                done = 0
+                speed = 0.0
+                sampleAt = 0L
+                dataStartedAt = 0L
+                phase = Phase.Waiting
+            }
             Native.DONE -> {
                 files = a
                 bytes = b

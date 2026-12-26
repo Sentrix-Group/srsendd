@@ -291,6 +291,16 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_stop(
     guard((), || Engine::global().stop(handle));
 }
 
+/// Frees a sender's transfer for another device.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_release(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    guard((), || Engine::global().release(handle));
+}
+
 /// The system reported a new network (`ConnectivityManager`).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_networkChanged(

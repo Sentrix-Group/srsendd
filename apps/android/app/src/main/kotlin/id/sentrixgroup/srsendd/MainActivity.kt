@@ -143,6 +143,8 @@ private fun AppRoot(incoming: String) {
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var asking by rememberSaveable { mutableStateOf(false) }
+    // "Let another device receive" while a transfer runs: asked first.
+    var freeing by rememberSaveable { mutableStateOf(false) }
     var copied by rememberSaveable { mutableStateOf(false) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var cameraAllowed by rememberSaveable {
@@ -380,6 +382,8 @@ private fun AppRoot(incoming: String) {
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
                     link = link,
                     copied = copied,
+                    otherTried = session.otherTried,
+                    onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
                     onBack = { closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check) },
                     onCopy = {
                         if (link != null) {
@@ -411,6 +415,7 @@ private fun AppRoot(incoming: String) {
                 onCancel = { asking = true },
                 waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
                 hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
+                onFree = if (session.sending) ({ freeing = true }) else null,
             )
             View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
@@ -505,6 +510,18 @@ private fun AppRoot(incoming: String) {
                     )
                 }
             }
+        }
+        if (freeing && view == View.Moving && session.sending) {
+            FreeDialog(
+                onKeep = { freeing = false },
+                onFree = {
+                    freeing = false
+                    Transfers.release()
+                },
+            )
+        } else if (freeing) {
+            // The transfer ended or changed while the question was open.
+            freeing = false
         }
         if (asking && (view == View.Moving || view == View.Lost)) {
             CancelDialog(
@@ -786,6 +803,8 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
         )
         Problem.Declined -> ProblemView(Icons.hand, stringResource(R.string.declined_title), stringResource(R.string.declined_text), stringResource(R.string.send_again), close)
         Problem.NotFound -> ProblemView(Icons.wifi, stringResource(R.string.notfound_title), stringResource(R.string.notfound_text), again, close)
+        Problem.Busy -> ProblemView(Icons.hand, stringResource(R.string.busy_title), stringResource(R.string.busy_text), stringResource(R.string.scan_again), close)
+        Problem.Released -> ProblemView(Icons.hand, stringResource(R.string.released_title), stringResource(R.string.released_text), stringResource(R.string.scan_again), close)
         Problem.Cancelled -> ProblemView(Icons.hand, stringResource(R.string.cancelled_title), stringResource(R.string.cancelled_text), again, close)
         Problem.Damaged -> ProblemView(Icons.disk, stringResource(R.string.damaged_title), stringResource(R.string.damaged_text), again, close)
         else -> ProblemView(Icons.wifi, stringResource(R.string.failed_title), stringResource(R.string.failed_text), again, close)

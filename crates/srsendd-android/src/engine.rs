@@ -98,6 +98,8 @@ pub trait Callback: Send + Sync + 'static {
 struct Transfer {
     stop: watch::Sender<bool>,
     reply: Option<oneshot::Sender<bool>>,
+    /// A sender's way to take the transfer back from the device that holds it.
+    release: Option<srsendd_core::Release>,
 }
 
 /// What a front end can ask of running transfers.
@@ -143,9 +145,11 @@ impl Engine {
         callback: Arc<dyn Callback>,
     ) -> i64 {
         let changes = Some(self.changes.clone());
-        self.launch(callback, move |events, stop| async move {
+        let release = srsendd_core::Release::new();
+        let kept = release.clone();
+        let handle = self.launch(callback, move |events, stop| async move {
             let config = SendConfig {
-                release: Default::default(),
+                release,
                 content,
                 relay,
                 port: None,
@@ -153,7 +157,25 @@ impl Engine {
                 changes,
             };
             srsendd_core::send(config, events, stop).await
-        })
+        });
+        if let Some(t) = self.transfers.lock().expect("transfers").get_mut(&handle) {
+            t.release = Some(kept);
+        }
+        handle
+    }
+
+    /// Takes the transfer back from the device that holds it, so that another
+    /// device can have it. Does nothing for a receiver or an unknown handle.
+    pub fn release(&self, handle: i64) {
+        let release = self
+            .transfers
+            .lock()
+            .expect("transfers")
+            .get(&handle)
+            .and_then(|t| t.release.clone());
+        if let Some(release) = release {
+            release.now();
+        }
     }
 
     /// Dials the sender in `ticket`; the offer then comes as [`kind::OFFER`].
@@ -188,10 +210,14 @@ impl Engine {
         let handle = self.next.fetch_add(1, Ordering::Relaxed);
         let (events, inbox) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
-        self.transfers
-            .lock()
-            .expect("transfers")
-            .insert(handle, Transfer { stop, reply: None });
+        self.transfers.lock().expect("transfers").insert(
+            handle,
+            Transfer {
+                stop,
+                reply: None,
+                release: None,
+            },
+        );
         let (result_tx, result_rx) = oneshot::channel();
         // `events` moves into the transfer, so the inbox closes when it ends.
         let task = run(events, stopped);
