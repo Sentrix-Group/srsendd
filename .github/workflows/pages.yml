@@ -27,6 +27,8 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: cargo test -p site-gen --locked
+      # The Worker of the contact form. Its tests need no network and no account.
+      - run: node --test deploy/contact/worker.test.mjs
       - run: cargo xtask site
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

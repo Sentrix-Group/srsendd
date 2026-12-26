@@ -29,10 +29,10 @@ When no direct path exists, the data goes through a relay, encrypted, so the rel
 <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/demo.gif" width="830" alt="A Windows terminal sends a 994 MB folder to an Android phone, sped up">
 
 <p>
-  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/web/static/screens/home.png" width="200" alt="Choose what to send.">
-  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/web/static/screens/incoming.png" width="200" alt="See what is coming. Nothing is saved until you accept.">
-  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/web/static/screens/receiving.png" width="200" alt="Speed and time left while the files arrive.">
-  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/web/static/screens/done.png" width="200" alt="Done: complete, checked, saved in Download/srsendd.">
+  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/web/screens/android-home.png" width="200" alt="Choose what to send.">
+  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/web/screens/android-incoming.png" width="200" alt="See what is coming. Nothing is saved until you accept.">
+  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/web/screens/android-receiving.png" width="200" alt="Speed and time left while the files arrive.">
+  <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/web/screens/android-done.png" width="200" alt="Done: complete, checked, saved in Download/srsendd.">
 </p>
 
 ## How it works

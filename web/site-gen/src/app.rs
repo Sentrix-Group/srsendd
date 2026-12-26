@@ -143,7 +143,6 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
 <link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
 <link rel="preload" href="{root}assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{root}assets/app.css">
-<link rel="stylesheet" href="{root}assets/footer.css">
 </head>
 <body data-route="{route}">
 <a class="skip" href="#screen">{skip}</a>

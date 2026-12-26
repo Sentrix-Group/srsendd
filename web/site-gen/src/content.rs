@@ -34,66 +34,58 @@ tables! {
     LicenceIndex { packages: Vec<Package> }
     Package { name: String, version: String, license: String, repository: String, text: String }
     Content {
-        meta: Meta, nav: Nav, hero: Hero, card: Card, proof: Stat, stats: Vec<Stat>, how: How,
-        android: Android, why: Why, compare: Compare, cli: Cli, status: Status, faq: Faq,
-        about: About, footer: Footer,
+        meta: Meta, nav: Nav, hero: Hero, facts: Vec<Fact>, devices: Devices, film: Film,
+        steps: Steps, paths: Paths, why: Why, faq: Faq, about: About, form: Form, help: Help,
+        footer: Footer,
     }
-    Android { title: String, download: String, screens: Vec<Screen> }
-    Screen { caption: String, alt: String }
-    Compare {
-        title: String, lead: String, columns: Vec<String>, rows: Vec<CompareRow>, after: String,
-        small: String,
-    }
-    CompareRow { name: String, cells: Vec<String> }
-    About { title: String, text: Vec<String> }
     Meta { title: String, description: String }
-    Nav {
-        label: String, skip: String, how: String, security: String, status: String, faq: String,
-        language: String, star: String, download: String, menu: String,
+    Nav { label: String, skip: String, devices: String, how: String, relay: String, faq: String }
+    Hero { banner: String, title: String, lead: String, choose: String, app: String }
+    Fact { value: String, text: String }
+    Devices {
+        title: String, lead: String, label: String, soon: String, android: Android, web: Web,
+        terminal: Terminal, ios: Ios, windows: Windows,
     }
-    Hero {
-        title_before: String, title_after: String, lead: String, soon: String, app: String, note: String, how: String,
-        strip: String,
+    Android {
+        name: String, note: String, title: String, text: String, items: Vec<String>,
+        download: String, qr_alt: String, scan: String, scan_note: String, screens: Vec<Screen>,
     }
-    Card {
-        label: String, incoming: String, receiving: String, received: String, path: String,
-        folder: String, folder_size: String, file: String, file_size: String, pattern: String,
-        compare: String, nothing: String, decline: String, accept: String, saved: String,
-        preview: String,
+    Screen { caption: String, alt: String }
+    Web {
+        name: String, note: String, title: String, text: String, items: Vec<String>, open: String,
+        caption: String, alt: String,
     }
-    Stat { value: String, text: String }
-    How { title: String, lead: String, cards: Vec<HowCard> }
-    HowCard {
-        title: String,
-        text: String,
-        tag: String,
-        // Not built yet.
-        soon: Option<bool>,
+    Terminal {
+        name: String, note: String, title: String, text: String, items: Vec<String>,
+        download: String, unix: String, windows: String, shots: Vec<Screen>,
     }
-    Why { title: String, lead: String, items: Vec<WhyItem> }
-    WhyItem {
-        title: String,
-        text: String,
-        // A file in the repository that the item links to.
-        doc: Option<String>,
-        soon: Option<bool>,
-    }
-    Cli {
-        title: String, lead: String, tabs_label: String, cargo: String, download: String,
-        termux: String, download_platforms: String, download_from: String, termux_comment: String,
-        note: String, terminal_label: String, sender: String, receiver: String,
-        dl_label: String, dl_windows: String, dl_linux: String, dl_linux_arm: String, dl_android: String, dl_all: String,
-    }
-    Status { title: String, lead: String, cards: Vec<StatusCard> }
-    StatusCard { label: String, text: String }
+    Ios { name: String, title: String, text: String, open: String }
+    Windows { name: String, title: String, text: String, see: String }
+    Film { title: String, lead: String, alt: String }
+    Steps { title: String, items: Vec<Step> }
+    Step { title: String, text: String, alt: String }
+    Paths { title: String, lead: String, alt: String, how: String, notes: Vec<Item> }
+    Item { title: String, text: String }
+    Why { title: String, items: Vec<Item> }
     Faq { title: String, items: Vec<FaqItem> }
     FaqItem { q: String, a: String }
+    About { title: String, text: Vec<String> }
+    Form {
+        title: String, lead: String, topic: String, question: String, idea: String,
+        problem: String, help: String, message: String, email: String, email_note: String,
+        note: String, privacy: String, send: String, empty: String, bad: String, wait: String,
+        ok: String, failed: String, busy: String, mail: String,
+    }
+    Help {
+        title: String, text: String, share: String, copy: String, copied: String, paste: String,
+        more: String, star: String,
+    }
     Footer { privacy: String, licenses: String,
         line: String, group: String, github: String, license: String, theme: String, system: String,
-        built_with: String, built_and: String, reliakit_url: String,
+        built_with: String, reliakit_url: String,
         light: String, dark: String,
-        nightly: String, nightly_note: String, changelog: String, contact: String,
+        nightly: String, changelog: String, contact: String,
         product: String, project: String, legal: String, web_app: String, download: String,
-        relay: String, security: String,
+        relay: String, security: String, discussions: String,
     }
 }

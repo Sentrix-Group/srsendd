@@ -25,7 +25,6 @@ web-sys = { workspace = true, features = [
     "EventTarget",
     "HtmlElement",
     "KeyboardEvent",
-    "MediaQueryList",
     "Node",
     "NodeList",
     "Storage",

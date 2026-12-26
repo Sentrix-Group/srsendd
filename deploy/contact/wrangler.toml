@@ -1,0 +1,26 @@
+# The contact form of srsendd.com. CONTACT_TO is a secret, set once with
+# `npx wrangler secret put CONTACT_TO`. It is never written in this file.
+name = "srsendd-contact"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+[[routes]]
+pattern = "contact.srsendd.com"
+custom_domain = true
+
+[vars]
+ALLOWED_ORIGIN = "https://srsendd.com"
+CONTACT_FROM = "form@sentrixgroup.id"
+
+[[send_email]]
+name = "EMAIL"
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "2701"
+
+  [ratelimits.simple]
+  limit = 3
+  period = 60
