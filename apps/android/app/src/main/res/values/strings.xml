@@ -82,8 +82,8 @@
     <string name="log_via">via</string>
     <string name="log_resumed">resuming from %1$s</string>
     <string name="log_text">text</string>
-    <string name="route_wifi">WiFi</string>
-    <string name="route_internet">internet</string>
+    <string name="route_wifi">direct · same network</string>
+    <string name="route_internet">direct · internet</string>
     <string name="route_relay">relay</string>
 
     <!-- Lost -->
