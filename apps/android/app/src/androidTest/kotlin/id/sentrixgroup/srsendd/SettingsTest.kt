@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.getOrNull
@@ -48,7 +50,36 @@ class SettingsTest {
             History.clear()
             Prefs.chooseHistory(true)
             Prefs.chooseLanguage("")
+            Prefs.chooseDeviceName("")
         }
+    }
+
+    /** The name the other side sees: the maker and the model until the person types one, and again when they empty it. */
+    @Test
+    fun theDeviceNameCanBeChangedAndGoesBackToTheDefault() {
+        compose.runOnUiThread { Prefs.chooseDeviceName("") }
+        val default = DeviceName.default()
+        openSettings()
+        compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(default)
+        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("device-name-text").assertIsDisplayed()
+        // More than fits, with a line break: the field keeps 32 characters on one line.
+        compose.onNodeWithTag("device-name-input").performTextInput("Kitchen tablet\n" + "x".repeat(40))
+        compose.onNodeWithTag("device-name-save").performClick()
+        val kept = "Kitchen tablet" + "x".repeat(18)
+        compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(kept)
+        assertEquals(kept, Prefs.deviceName)
+        // Cancel changes nothing.
+        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("device-name-input").performTextClearance()
+        compose.onNodeWithTag("device-name-cancel").performClick()
+        assertEquals(kept, Prefs.deviceName)
+        // Empty and saved: the default again.
+        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("device-name-input").performTextClearance()
+        compose.onNodeWithTag("device-name-save").performClick()
+        compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(default)
+        assertEquals("", Prefs.deviceName)
     }
 
     private fun openSettings() {
@@ -85,7 +116,7 @@ class SettingsTest {
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
         // The groups and their rows, in order from the top. The last ones are below the fold on a small screen.
-        val tags = listOf("group-general", "set-language", "set-notifications", "group-files", "set-location", "set-history") +
+        val tags = listOf("group-general", "set-language", "set-device-name", "set-notifications", "group-files", "set-location", "set-history") +
             (if (Dist.updates != null) listOf("group-updates", "set-updates", "set-check") else emptyList()) +
             listOf("group-more", "set-feedback", "set-about")
         var above = -1f

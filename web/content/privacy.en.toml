@@ -18,7 +18,7 @@ items = [
 [[sections]]
 title = "The command line tool"
 text = [
-  "The receiver gets the names, sizes and modification times of what you offer, and the content once they accept. Both sides can learn each other's IP addresses.",
+  "The receiver gets the names, sizes and modification times of what you offer, and the content once they accept. Both sides can learn each other's IP addresses. From 0.1.1 each side also sees the name the other device gives itself. By default that is the kind of device, such as the maker and model of a phone, \"Chrome on Windows\" or \"Linux computer\", never your own name or the name you gave the device. You can set another name; 0.1.0 sends none.",
   "A ticket holds a random ID made for that run, the relay addresses and your IP addresses, including your public and local network addresses. Anyone who has the ticket can receive what it offers. Share it like a password.",
   "srsendd does not announce itself on the local network (mDNS), and does not look for senders there, unless you start the command line with --mdns. This is so from version 0.1.1. Version 0.1.0 announces itself on the local network while sending, and looks for the sender there while receiving; --no-mdns turns that off on the command line. It may ask your router to open a port (UPnP, NAT-PMP, PCP); --no-port-mapping turns that off. --relay off changes neither.",
   "srsendd uses your system's DNS servers. If they all fail, it can ask the public DNS services of Cloudflare, Google or Quad9.",

@@ -116,7 +116,7 @@ fun ScanScreen(
 // ---- Offer -------------------------------------------------------------
 
 @Composable
-fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit) {
+fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit, from: String? = null) {
     val what = whatText(offer.files, offer.text)
     Frame(
         header = { SubHeader(stringResource(R.string.offer_title), onDecline) },
@@ -129,6 +129,10 @@ fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept:
     ) {
         Sprite(R.drawable.sprite_parcel, 84.dp, 60.dp, Modifier.padding(top = 20.dp))
         H1(stringResource(R.string.offer_question, what), Modifier.padding(top = 18.dp, bottom = 18.dp).testTag("offer"))
+        // What the sender calls itself. Anybody can claim any name, so the note below stays.
+        if (from != null) {
+            T(stringResource(R.string.offer_from, Format.safe(from)), Modifier.padding(bottom = 12.dp).testTag("offer-from"), weight = FontWeight.Bold)
+        }
         Panel {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 for (entry in offer.top) {

@@ -485,6 +485,21 @@ pub fn data_dir() -> Result<PathBuf, Error> {
     })
 }
 
+/// What a computer calls itself when nobody chose a name: what kind of
+/// computer it is. Not the host name and not the account: those often hold
+/// the owner's name.
+pub fn device_name() -> &'static str {
+    if cfg!(windows) {
+        "Windows computer"
+    } else if cfg!(target_os = "macos") {
+        "Mac"
+    } else if cfg!(target_os = "linux") {
+        "Linux computer"
+    } else {
+        "Computer"
+    }
+}
+
 /// How long the end of a complete transfer waits for its endpoints to close.
 /// A closed connection is kept for three timeouts of its slowest path, which
 /// is half a minute after a relay with a queue. Both sides have said all they
@@ -672,6 +687,7 @@ mod tests {
             network: Network::default(),
             changes: None,
             at_ready,
+            name: Some("A receiver".to_string()),
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -706,6 +722,7 @@ mod tests {
             port,
             network: Network::default(),
             changes: None,
+            name: Some("A sender".to_string()),
         };
         let (sink, mut events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -836,6 +853,7 @@ mod tests {
             port: None,
             network: Network::default(),
             changes: Some(changes.clone()),
+            name: Some("A sender".to_string()),
         };
         let (sink, mut sent) = mpsc::unbounded_channel();
         let (_stop, stopped) = watch::channel(false);
@@ -1180,6 +1198,7 @@ mod tests {
             port: Some(port),
             network: Network::default(),
             changes: None,
+            name: Some("A sender".to_string()),
         };
         let (sink, mut sent) = mpsc::unbounded_channel();
         let (_stop, stopped) = watch::channel(false);

@@ -46,6 +46,8 @@ pub struct Ui {
     text: Option<String>,
     /// Draw the ticket as a QR code under it (a terminal, not --no-qr).
     qr: bool,
+    /// What the other device calls itself, once it said so.
+    peer: Option<String>,
 }
 
 fn path_word(path: Option<Path>) -> &'static str {
@@ -83,6 +85,7 @@ impl Ui {
             meter: Meter::default(),
             stalled: None,
             text: None,
+            peer: None,
         }
     }
 
@@ -161,6 +164,10 @@ impl Ui {
             return;
         }
         self.section("Offer");
+        // The name the sender gave itself. Anybody can claim any name.
+        if let (Role::Receive, Some(peer)) = (self.role, self.peer.clone()) {
+            self.row("From", &peer);
+        }
         if summary.text {
             self.row("Text", &size(summary.bytes));
         } else {
@@ -251,6 +258,16 @@ impl Ui {
                 if !self.json && self.verbose {
                     self.out("Connected.");
                 }
+            }
+            // Every connection says it again: once is enough.
+            Event::Peer { name } if self.peer.as_deref() == Some(name.as_str()) => {}
+            Event::Peer { name } => {
+                if self.json {
+                    self.json("peer", vec![("name", name.as_str().into())]);
+                } else if matches!(self.role, Role::Send) {
+                    self.out(&format!("Connected to {name}."));
+                }
+                self.peer = Some(name);
             }
             // The warning line before it already says so.
             Event::Left => {}

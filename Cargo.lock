@@ -3928,6 +3928,7 @@ version = "0.1.0"
 dependencies = [
  "iroh",
  "iroh-tickets",
+ "serde_json",
  "socket2",
  "srsendd-proto",
  "tokio",

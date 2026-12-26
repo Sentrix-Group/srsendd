@@ -33,6 +33,9 @@ object Native {
     const val WARNING = 13
     const val OTHER_DEVICE_TRIED = 14
     const val RELEASED = 15
+
+    /** What the other device calls itself, in the text. Anybody can claim any name. */
+    const val PEER = 16
     const val DONE = 20
     const val FAILED = 21
 
@@ -65,6 +68,9 @@ object Native {
 
     @JvmStatic
     external fun startReceive(callback: Listener, ticket: String, out: String, data: String): Long
+
+    /** What this device calls itself in the transfers that start from now on. The other side sees it. */
+    @JvmStatic external fun deviceName(name: String?)
 
     @JvmStatic external fun answer(handle: Long, accept: Boolean)
 

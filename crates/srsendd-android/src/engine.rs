@@ -47,6 +47,8 @@ pub mod kind {
     pub const OTHER_DEVICE_TRIED: i32 = 14;
     /// Sender: the transfer was taken back from the device that held it.
     pub const RELEASED: i32 = 15;
+    /// What the other device calls itself, in `text`. Anybody can claim any name.
+    pub const PEER: i32 = 16;
     /// The transfer ended well. `a` files, `b` bytes, `extra` the bytes moved.
     pub const DONE: i32 = 20;
     /// The transfer ended otherwise. `a` is a [`failure`], `text` the message.
@@ -108,6 +110,8 @@ pub struct Engine {
     transfers: Mutex<HashMap<i64, Transfer>>,
     next: AtomicI64,
     changes: NetworkChanges,
+    /// What this device calls itself in the transfers that start from now on.
+    name: Mutex<Option<String>>,
 }
 
 impl Engine {
@@ -127,6 +131,7 @@ impl Engine {
             transfers: Mutex::new(HashMap::new()),
             next: AtomicI64::new(1),
             changes: NetworkChanges::new(),
+            name: Mutex::new(None),
         }
     }
 
@@ -134,6 +139,16 @@ impl Engine {
     pub fn global() -> &'static Arc<Engine> {
         static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
         ENGINE.get_or_init(|| Arc::new(Engine::new()))
+    }
+
+    /// Sets what this device calls itself to the other side. `None`, or a
+    /// name with nothing left once it is cleaned, sends no name.
+    pub fn set_name(&self, name: Option<String>) {
+        *self.name.lock().expect("name") = name;
+    }
+
+    fn name(&self) -> Option<String> {
+        self.name.lock().expect("name").clone()
     }
 
     /// Offers `content` and waits for a receiver. Returns the handle.
@@ -145,6 +160,7 @@ impl Engine {
         callback: Arc<dyn Callback>,
     ) -> i64 {
         let changes = Some(self.changes.clone());
+        let name = self.name();
         let release = srsendd_core::Release::new();
         let kept = release.clone();
         let handle = self.launch(callback, move |events, stop| async move {
@@ -155,6 +171,7 @@ impl Engine {
                 port: None,
                 network,
                 changes,
+                name,
             };
             srsendd_core::send(config, events, stop).await
         });
@@ -189,6 +206,7 @@ impl Engine {
         callback: Arc<dyn Callback>,
     ) -> i64 {
         let changes = Some(self.changes.clone());
+        let name = self.name();
         self.launch(callback, move |events, stop| async move {
             let config = ReceiveConfig {
                 ticket,
@@ -197,6 +215,7 @@ impl Engine {
                 relay,
                 network,
                 changes,
+                name,
             };
             srsendd_core::receive(config, events, stop).await
         })
@@ -340,6 +359,11 @@ fn flatten(event: Event) -> Option<Flat> {
             ..Flat::default()
         }),
         Event::Connected => num(kind::CONNECTED, 0, 0),
+        Event::Peer { name } => Some(Flat {
+            kind: kind::PEER,
+            text: Some(name),
+            ..Flat::default()
+        }),
         Event::OtherDeviceTried => num(kind::OTHER_DEVICE_TRIED, 0, 0),
         Event::Released => num(kind::RELEASED, 0, 0),
         // The app shows the warning that came before it, and nothing else.
@@ -516,6 +540,89 @@ mod tests {
         // Both handles are gone once they ended.
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(engine.running(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each side is told what the other calls itself, cleaned, before the
+    /// offer. A name set later is for the transfers that start after it, and
+    /// an engine without a name sends none.
+    #[test]
+    fn each_side_is_told_the_name_of_the_other() {
+        let engine = Arc::new(Engine::new());
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+        };
+        engine.set_name(Some("Google\u{202e} Pixel 8\n".to_string()));
+        let (cb, events) = collector();
+        engine.start_send(Content::Text("x".to_string()), Relay::Off, network, cb);
+        let ticket = next(&events, kind::TICKET).text.unwrap();
+        engine.set_name(Some("The tablet".to_string()));
+        let (cb, got) = collector();
+        let dir = std::env::temp_dir().join(format!("srsendd-bridge-n-{}", std::process::id()));
+        let receiver = engine.start_receive(
+            ticket,
+            dir.join("out"),
+            dir.join("data"),
+            Relay::Off,
+            network,
+            cb,
+        );
+        // The name comes before the question it belongs to.
+        let mut before_offer = Vec::new();
+        loop {
+            let (_, flat) = got.recv_timeout(Duration::from_secs(60)).expect("an event");
+            if flat.kind == kind::OFFER {
+                break;
+            }
+            before_offer.push(flat);
+        }
+        let named: Vec<_> = before_offer
+            .iter()
+            .filter(|f| f.kind == kind::PEER)
+            .map(|f| f.text.clone())
+            .collect();
+        assert_eq!(named, [Some("Google Pixel 8".to_string())]);
+        assert_eq!(
+            next(&events, kind::PEER).text.as_deref(),
+            Some("The tablet")
+        );
+        engine.answer(receiver, true);
+        next(&got, kind::DONE);
+        next(&events, kind::DONE);
+
+        // No name set: nothing is told.
+        let engine = Arc::new(Engine::new());
+        let (cb, events) = collector();
+        engine.start_send(Content::Text("x".to_string()), Relay::Off, network, cb);
+        let ticket = next(&events, kind::TICKET).text.unwrap();
+        let (cb, got) = collector();
+        let receiver = engine.start_receive(
+            ticket,
+            dir.join("out2"),
+            dir.join("data2"),
+            Relay::Off,
+            network,
+            cb,
+        );
+        loop {
+            let (_, flat) = got.recv_timeout(Duration::from_secs(60)).expect("an event");
+            assert_ne!(flat.kind, kind::PEER, "{flat:?}");
+            if flat.kind == kind::OFFER {
+                break;
+            }
+        }
+        engine.answer(receiver, true);
+        next(&got, kind::DONE);
+        loop {
+            let (_, flat) = events
+                .recv_timeout(Duration::from_secs(60))
+                .expect("an event");
+            assert_ne!(flat.kind, kind::PEER, "{flat:?}");
+            if flat.kind == kind::DONE {
+                break;
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

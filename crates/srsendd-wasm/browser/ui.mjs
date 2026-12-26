@@ -108,6 +108,10 @@ async function open(type, init, options = {}) {
   return { context, page, problems };
 }
 
+// What the program and a browser call themselves to the other side.
+const computer = { win32: "Windows computer", darwin: "Mac", linux: "Linux computer" }[process.platform] ?? "Computer";
+const browserName = /(Chrome|Firefox|Safari) on (Linux|Mac|Windows)/;
+
 const noPickers = () => {
   delete window.showSaveFilePicker;
   delete window.showDirectoryPicker;
@@ -140,6 +144,8 @@ async function receiveThroughStorage(type, label) {
     if (/srs\d/.test(page.url())) fail(where, `the ticket is still in the address bar: ${page.url()}`);
     await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
     await checkAgreed(page, `${where} encryption`, true);
+    // The page says what the program calls itself, before the person accepts.
+    await page.getByText(`From ${computer}`).waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: /Accept/ }).click();
     await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
     const links = page.locator("a.download");
@@ -437,6 +443,10 @@ async function browserToProgram(type, label) {
     receiver.stderr.on("data", (d) => (text += d));
     const code = await new Promise((resolve) => receiver.on("exit", resolve));
     if (code !== 0 || !text.includes("VERIFIED")) fail(where, `the program ended with ${code}:\n${text}`);
+    // Each side saw what the other calls itself: the browser and its system, and the kind of computer.
+    if (!browserName.test(text)) fail(where, `the program did not name the browser:\n${text}`);
+    const named = await page.evaluate(() => document.body.dataset.peer ?? "");
+    if (named !== computer) fail(where, `the page saw the name "${named}", not "${computer}"`);
     for (const file of files) {
       let got;
       try {
@@ -467,6 +477,7 @@ async function browserToBrowser(from, to, label) {
     const link = await a.page.locator("input[readonly]").inputValue({ timeout: 60_000 });
     const b = await open(to, noPickers);
     await b.page.goto(link);
+    await b.page.getByText(browserName).first().waitFor({ timeout: 60_000 });
     await b.page.getByRole("button", { name: /Accept/ }).click();
     await b.page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
     for (const file of files) {

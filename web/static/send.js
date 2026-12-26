@@ -1,7 +1,7 @@
 // The send screen of the web app: choose files or a text, get a link, and keep
 // the tab open while the other device takes it. The files stay on this device
 // and are read one chunk at a time as they are sent.
-import { SEGMENTS, T, el, focusFirst, loadEngine, row, screen, show, size } from "./ui.js";
+import { SEGMENTS, T, deviceName, el, focusFirst, loadEngine, row, screen, show, size } from "./ui.js";
 
 // What one transfer may hold. The tab is the sender, so it must stay open until
 // the last byte is out: a bigger offer is better sent with the program.
@@ -125,7 +125,7 @@ async function begin(items, files) {
   let sender;
   try {
     engine = await loadEngine();
-    sender = await engine.Sender.start(relays(), items);
+    sender = await engine.Sender.start(relays(), items, deviceName());
   } catch (error) {
     return failed(error);
   }
@@ -173,6 +173,11 @@ async function begin(items, files) {
       if (kind === "connected") {
         status.textContent = T("receiver_connected");
         document.body.dataset.negotiated = note;
+      }
+      // What the receiver calls itself; it comes right after "connected".
+      else if (kind === "peer") {
+        status.textContent = T("receiver_connected_named", { name: note });
+        document.body.dataset.peer = note;
       }
       else if (kind === "accepted") {
         status.textContent = T("sending");

@@ -20,6 +20,8 @@ pub const MAX_OFFER_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: u64 = 1 << 40;
 /// Longest text message.
 pub const MAX_TEXT: usize = 32 * 1024;
+/// Longest name a device gives itself, in characters.
+pub const MAX_DEVICE_NAME: usize = 32;
 /// Longest relative path, in bytes.
 pub const MAX_PATH: usize = 1024;
 /// Longest path component, in bytes.

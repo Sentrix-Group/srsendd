@@ -11,6 +11,9 @@ pub struct Settings {
     pub same_network: bool,
     /// Colours and pictures; off is a plain screen.
     pub color: bool,
+    /// What this device calls itself to the other side; none is the kind of
+    /// computer, see [`srsendd_core::device_name`].
+    pub name: Option<String>,
 }
 
 fn var(name: &str) -> Option<PathBuf> {
@@ -53,6 +56,7 @@ impl Default for Settings {
             dir: downloads(),
             same_network: false,
             color: true,
+            name: None,
         }
     }
 }
@@ -60,6 +64,13 @@ impl Default for Settings {
 const FILE: &str = "tui.conf";
 
 impl Settings {
+    /// The name this device gives itself: the chosen one, or the kind of computer.
+    pub fn device_name(&self) -> String {
+        self.name
+            .clone()
+            .unwrap_or_else(|| srsendd_core::device_name().to_string())
+    }
+
     pub fn load() -> Self {
         config_dir().map_or_else(Self::default, |d| Self::load_in(&d))
     }
@@ -79,6 +90,7 @@ impl Settings {
                 ("connection", "auto") => s.same_network = false,
                 ("colors", "off") => s.color = false,
                 ("colors", "on") => s.color = true,
+                ("name", v) => s.name = srsendd_proto::name::device(v),
                 _ => {}
             }
         }
@@ -90,12 +102,15 @@ impl Settings {
         if std::fs::create_dir_all(dir).is_err() {
             return;
         }
-        let text = format!(
+        let mut text = format!(
             "dir={}\nconnection={}\ncolors={}\n",
             self.dir.display(),
             if self.same_network { "lan" } else { "auto" },
             if self.color { "on" } else { "off" },
         );
+        if let Some(name) = &self.name {
+            text.push_str(&format!("name={name}\n"));
+        }
         let part = dir.join(format!("{FILE}.part"));
         if std::fs::write(&part, text).is_ok() {
             let _ = std::fs::rename(&part, dir.join(FILE));
@@ -131,9 +146,24 @@ mod tests {
             Settings {
                 dir: PathBuf::from("/tmp/x y"),
                 same_network: true,
-                color: false
+                color: false,
+                name: None,
             }
         );
+        // A name is kept, cleaned when it is read, and an empty one is none.
+        let mut named = s.clone();
+        named.name = Some("The desk".to_string());
+        named.save_in(&dir);
+        assert_eq!(Settings::load_in(&dir), named);
+        std::fs::write(
+            dir.join("tui.conf"),
+            "dir=/tmp/x y\nname= The\u{202e}  desk \nconnection=lan\ncolors=off\n",
+        )
+        .unwrap();
+        assert_eq!(Settings::load_in(&dir).name.as_deref(), Some("The desk"));
+        std::fs::write(dir.join("tui.conf"), "dir=/tmp/x y\nname=\n").unwrap();
+        assert_eq!(Settings::load_in(&dir).name, None);
+        s.save_in(&dir);
         let mut t = s.clone();
         t.same_network = false;
         t.save_in(&dir);
