@@ -251,4 +251,7 @@
     <string name="released_text">Pengirim memberikan kiriman ini ke perangkat lain. Minta kode atau tautan baru.</string>
     <string name="other_tried">Perangkat lain mencoba kiriman ini dan ditolak.</string>
     <string name="free_for_other">Biarkan perangkat lain menerima</string>
+    <string name="free_question">Biarkan perangkat lain menerima?</string>
+    <string name="free_text">Transfer yang sedang berjalan akan berhenti.</string>
+    <string name="free_cancel">Batal</string>
 </resources>

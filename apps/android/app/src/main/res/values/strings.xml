@@ -258,10 +258,13 @@
     <string name="updates_channel">Updates</string>
     <string name="updates_ready_title">Update ready</string>
     <string name="updates_ready_text">Tap to install srsendd %1$s</string>
-    <string name="busy_title">Receiver is busy</string>
+    <string name="busy_title">The sender is busy</string>
     <string name="busy_text">The sender is already sending to another device. Ask the sender to free it, or wait until it is done.</string>
     <string name="released_title">Taken by another device</string>
     <string name="released_text">The sender gave this transfer to another device. Ask for a new code or link.</string>
     <string name="other_tried">Another device tried this transfer and was turned away.</string>
     <string name="free_for_other">Let another device receive</string>
+    <string name="free_question">Let another device receive?</string>
+    <string name="free_text">The running transfer stops.</string>
+    <string name="free_cancel">Cancel</string>
 </resources>

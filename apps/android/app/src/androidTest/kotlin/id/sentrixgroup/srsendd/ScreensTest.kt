@@ -67,7 +67,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice")
+        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "free-ask")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -206,6 +206,24 @@ class ScreensTest {
         shot("moving-cancel") {
             MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {})
             CancelDialog(62, {}, {})
+        }
+        // Asked before a running transfer is given to another device: it says
+        // that the transfer stops, and each button does its own thing only.
+        var kept = 0
+        var freed = 0
+        shot("free-ask", then = {
+            compose.onNodeWithTag("free-text", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.free_text))
+            compose.onNodeWithTag("free-keep").assertTextEquals(localized.getString(R.string.free_cancel))
+            compose.onNodeWithTag("free-confirm").assertTextEquals(localized.getString(R.string.free_for_other))
+            compose.onNodeWithTag("free-keep").performClick()
+            compose.waitForIdle()
+            check(kept == 1 && freed == 0) { "Cancel: kept $kept, freed $freed" }
+            compose.onNodeWithTag("free-confirm").performClick()
+            compose.waitForIdle()
+            check(kept == 1 && freed == 1) { "Confirm: kept $kept, freed $freed" }
+        }) {
+            MovingScreen(localized.getString(R.string.sending), 62, speed, left, lines, {}, {}, onFree = {})
+            FreeDialog({ kept++ }, { freed++ })
         }
         shot("settings") { SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, "0.1.0 (srsendd 0.1.0)", true, {}, {}, {}, {}, {}, {}, {}) }
         shot("settings-off") { SettingsScreen(localized.getString(R.string.lang_id), Storage.SHOWN_FOLDER, "0.1.0", false, {}, {}, {}, {}, {}, {}, {}) }

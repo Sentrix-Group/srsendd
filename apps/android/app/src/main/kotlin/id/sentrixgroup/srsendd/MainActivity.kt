@@ -143,6 +143,8 @@ private fun AppRoot(incoming: String) {
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var asking by rememberSaveable { mutableStateOf(false) }
+    // "Let another device receive" while a transfer runs: asked first.
+    var freeing by rememberSaveable { mutableStateOf(false) }
     var copied by rememberSaveable { mutableStateOf(false) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var cameraAllowed by rememberSaveable {
@@ -386,7 +388,7 @@ private fun AppRoot(incoming: String) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
                 waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
-                onFree = if (session.sending) ({ Transfers.release() }) else null,
+                onFree = if (session.sending) ({ freeing = true }) else null,
             )
             View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
@@ -481,6 +483,18 @@ private fun AppRoot(incoming: String) {
                     )
                 }
             }
+        }
+        if (freeing && view == View.Moving && session.sending) {
+            FreeDialog(
+                onKeep = { freeing = false },
+                onFree = {
+                    freeing = false
+                    Transfers.release()
+                },
+            )
+        } else if (freeing) {
+            // The transfer ended or changed while the question was open.
+            freeing = false
         }
         if (asking && (view == View.Moving || view == View.Lost)) {
             CancelDialog(
