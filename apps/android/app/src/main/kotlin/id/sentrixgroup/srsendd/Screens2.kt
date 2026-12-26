@@ -196,6 +196,8 @@ fun MovingScreen(
     onCancel: () -> Unit,
     /** Set while a sender waits for the other device to accept: the line to show where the progress will be. */
     waiting: String? = null,
+    /** A line under the progress, for two people who may sit next to each other on different networks. */
+    hint: String? = null,
 ) {
     Frame(
         header = { SubHeader(title, onBack) },
@@ -222,6 +224,9 @@ fun MovingScreen(
                 }
             }
             Blocks(percent, 20.dp, Modifier.padding(top = 16.dp, bottom = 22.dp), label = stringResource(R.string.progress_description))
+        }
+        if (hint != null) {
+            T(hint, Modifier.fillMaxWidth().padding(bottom = 18.dp).testTag("nearby-hint"), color = Colors.Body, lineHeight = 1.4f)
         }
         LogPanel(lines)
     }

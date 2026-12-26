@@ -410,6 +410,7 @@ private fun AppRoot(incoming: String) {
                 onBack = { asking = true },
                 onCancel = { asking = true },
                 waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
+                hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
             )
             View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
