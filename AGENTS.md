@@ -9,7 +9,7 @@ The rules are in [CONTRIBUTING.md](CONTRIBUTING.md). Read it first.
 - `crates/srsendd`: the command line and the full screen.
 - `crates/srsendd-android` and `apps/android`: the Android app.
 - `crates/srsendd-wasm` and `web/static`: the web app.
-- `web/content`: the website text, one file per language with the same keys.
+- `web/content`: the website text, the files for each language with the same keys.
 - `assets`: pictures and icons. Do not put them in code.
 - `docs/architecture.md`, `docs/protocol.md`, `docs/threat-model.md`: how it works and what must hold.
 
