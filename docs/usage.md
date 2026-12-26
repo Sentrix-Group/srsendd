@@ -1,0 +1,63 @@
+# Use srsendd
+
+Two commands, on two devices:
+
+```sh
+srsendd send photos/            # prints a ticket and waits
+srsendd recv <ticket>           # shows the offer, asks, receives
+```
+
+More:
+
+```sh
+srsendd send photos/ report.pdf      # several files and folders
+srsendd recv <ticket> --out inbox    # into a folder
+srsendd send --text "hello"          # or: echo hello | srsendd send
+```
+
+`recv --yes` skips the question. `--json` prints one event per line. `--relay
+<url>` uses only that relay, `--relay off` none. The other side sees a name for
+your device, "Linux computer" for example; `--name "Desk"` sets another. An interrupted transfer resumes
+when the same `recv` command runs again, also after the sender was restarted
+and gave a new ticket. Ctrl+C on the receiver keeps what it has, and the sender
+waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
+
+`send --port <udp>` listens on a fixed UDP port. On a server behind a firewall,
+allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
+receivers can connect directly instead of through a relay.
+
+Details and more screenshots:
+[docs/cli-output.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/cli-output.md).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Failed |
+| 2 | Wrong usage |
+| 3 | Cancelled or declined |
+| 4 | Data failed verification |
+| 5 | Refused: another device is receiving, or the sender freed the transfer |
+
+## Known issues
+
+- The macOS programs are built and tested on GitHub's Macs, not on a Mac of ours.
+- A transfer can rarely stall when the connection moves from a direct path to the relay in the middle of a transfer (we saw it once in about 250 test transfers on an emulator). The percentage stops and nothing moves. If nothing has moved for a minute, press Ctrl+C on the receiver (or close the transfer in the app) and run the same `srsendd recv <ticket>` again, or open the same link again: it continues from where it stopped. The cause is not found yet.
+- A browser cannot connect directly; it always uses a relay. A tab that is refreshed or closed during a transfer loses it, and the sender waits 5 minutes for a receiver to come back.
+- No Windows, macOS or Linux app with a window, and no iPhone app yet. The web app works in Safari, tested in WebKit only, not on a real iPhone.
+
+## Run your own relay
+
+When two devices cannot reach each other directly, the data goes through a
+relay. srsendd uses two of its own, `relay-jkt.sentrixgroup.id` (Jakarta) and
+`relay.sentrixgroup.id` (Singapore), and takes the nearest one that answers. If
+neither does, only direct connections work; `--relay n0` also allows
+[n0](https://n0.computer)'s public relays. To run your own, follow
+[deploy/relay/README.md](https://github.com/Sentrix-Group/srsendd/blob/main/deploy/relay/README.md).
+
+## Measurement
+
+One machine, loopback, 1 GB of random data, release build, with verification and
+fsync on, five runs: 181 to 239 MB/s (median 209). This says nothing about a
+real LAN or the internet.
+
+On real devices: 994 MB (one folder, 4 files) from a Windows 11 laptop to an Android phone on the same Wi-Fi took 48 seconds, 20.8 MB/s on average, over a direct connection. One run, on 25 December 2026. Your network decides the number.

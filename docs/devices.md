@@ -54,5 +54,5 @@ to Chromium, Firefox and WebKit.
 The ticket names srsendd's own relays. n0's public relays are used only with
 `--relay n0`.
 
-Direct speed on one machine (loopback, 1 GB) is in the README. Speed through a
+Direct speed on one machine (loopback, 1 GB) is in [usage.md](usage.md#measurement). Speed through a
 relay depends on the relay's link and has not been published here yet.
