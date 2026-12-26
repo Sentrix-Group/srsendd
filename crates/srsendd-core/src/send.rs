@@ -150,6 +150,8 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 /// How far one receiver got.
 #[derive(Default)]
 struct Reached {
+    /// The receiver greeted. A connection that ends before that was a second
+    /// way to dial or a look for a direct path, and is not shown.
     connected: bool,
     accepted: bool,
     /// The receiver closed the connection itself, the way it does when it is stopped.
@@ -277,8 +279,8 @@ async fn serve_until_done(
                             deadline = Some(Instant::now() + wait);
                         }
                         let line = waiting_line(&e, &reached, wait);
-                        // A receiver dials two ways and drops the slower one,
-                        // which never gets past the handshake here.
+                        // A receiver dials two ways and drops the slower one, and
+                        // one on a relay looks for a direct path: neither greets.
                         let _ = events.send(if reached.connected {
                             Event::Warning(line)
                         } else {
@@ -324,14 +326,16 @@ async fn session(
         .await
         .map_err(|_| Error::Lost("handshake timed out".to_string()))?
         .map_err(lost)?;
-    reached.connected = true;
-    let _ = events.send(Event::Connected);
-    let watcher = endpoint::watch_path(&conn, events.clone());
+    // Nothing is said about a connection before its greeting was read: a receiver
+    // dials more than one way and uses one.
+    let mut watcher = None;
     let result = tokio::select! {
-        r = serve(&conn, entries, &events, claims, &mut reached.accepted) => r.map_err(|e| wire::explain(&conn, e)),
+        r = serve(&conn, entries, &events, claims, reached, &mut watcher) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
-    watcher.abort();
+    if let Some(watcher) = watcher {
+        watcher.abort();
+    }
     // A stream that the receiver stopped is seen a moment before the close frame that says
     // why: a receiver whose disk is full or whose file could not be written closes
     // with "failed". Without this wait the sender would say only "sending stopped by peer"
@@ -367,12 +371,13 @@ async fn serve(
     entries: Arc<Vec<Entry>>,
     events: &Sink,
     claims: &Claims,
-    accepted: &mut bool,
+    reached: &mut Reached,
+    watcher: &mut Option<tokio::task::JoinHandle<()>>,
 ) -> Result<Done, Error> {
     // Set once everything was handed to the network: only then can a receiver's
     // "verified and stored" close count as the end of the transfer.
     let mut sent = None::<Done>;
-    let result = serve_inner(conn, entries, events, claims, accepted, &mut sent).await;
+    let result = serve_inner(conn, entries, events, claims, reached, watcher, &mut sent).await;
     match result {
         Err(Error::Lost(_)) if wire::closed_as_stored(conn) => match sent {
             // `Complete` was lost on the way, the close frame was not.
@@ -396,14 +401,22 @@ async fn serve_inner(
     entries: Arc<Vec<Entry>>,
     events: &Sink,
     claims: &Claims,
-    accepted: &mut bool,
+    reached: &mut Reached,
+    watcher: &mut Option<tokio::task::JoinHandle<()>>,
     sent: &mut Option<Done>,
 ) -> Result<Done, Error> {
     let (mut tx, mut rx) = tokio::time::timeout(HANDSHAKE, conn.accept_bi())
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
         .map_err(lost)?;
-    let (reports, token) = match wire::read(&mut rx).await?.0 {
+    let greeting = wire::read(&mut rx).await?.0;
+    if matches!(greeting, Control::Hello { .. }) {
+        reached.connected = true;
+        let _ = events.send(Event::Connected);
+        *watcher = Some(endpoint::watch_path(conn, events.clone()));
+    }
+    let accepted = &mut reached.accepted;
+    let (reports, token) = match greeting {
         Control::Hello { version, ext } if version == VERSION => (
             ext.contains_key(&msg::hello::PROGRESS),
             ext.get(&msg::hello::CLAIM)

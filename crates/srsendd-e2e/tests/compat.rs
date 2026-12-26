@@ -169,6 +169,42 @@ fn declining_ends_both_between_an_old_and_a_new_build() {
     });
 }
 
+/// A sender shows a connection once its receiver has greeted, and no earlier
+/// (issue #108). An old receiver greets as a new one does: it is still shown,
+/// once, and a new receiver is shown by an old sender.
+#[test]
+fn a_receiver_is_shown_once_it_greeted_between_an_old_and_a_new_build() {
+    each_way(|name, sender_bin, receiver_bin, s| {
+        let src = s.path("src/a.bin");
+        let mut c = Command::new(sender_bin);
+        c.current_dir(&s.0)
+            .env("HOME", s.path("home-send"))
+            .env("XDG_DATA_HOME", s.path("data-send"))
+            .env("XDG_STATE_HOME", s.path("state-send"))
+            .args(["-v", "send"])
+            .arg(&src);
+        let send = Running::start(c);
+        let out = send.wait_for("endpoint");
+        let ticket: String = out
+            .split_whitespace()
+            .find(|w| w.starts_with("srs") && w.contains("endpoint"))
+            .unwrap()
+            .to_string();
+        let ticket = if ticket.starts_with("srs2") {
+            as_version_1(&ticket)
+        } else {
+            ticket
+        };
+        let (code, out) = receiver(receiver_bin, s, &ticket, true).finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        let (code, out) = send.finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        assert_eq!(out.matches("Connected.").count(), 1, "{name}: {out}");
+        assert!(!out.contains("Warning:"), "{name}: {out}");
+        assert!(same(&src, &s.path("out/a.bin")), "{name}");
+    });
+}
+
 /// 0.1.0, the oldest build still supported, reads version 2 tickets: given
 /// this sender's own ticket it receives the file.
 #[test]
