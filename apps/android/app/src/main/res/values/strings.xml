@@ -223,7 +223,15 @@
     <string name="about_text">Send files straight to another device, next to you or a city away.</string>
     <string name="set_website">Website</string>
     <string name="set_source">Source code</string>
-    <string name="set_problem">Report a problem</string>
+    <string name="set_feedback">Send feedback</string>
+    <string name="set_feedback_hint">A problem or an idea</string>
+    <string name="feedback_email">By email</string>
+    <string name="feedback_github">On GitHub</string>
+    <string name="feedback_subject">srsendd: feedback</string>
+    <string name="feedback_lead">Your problem or idea:</string>
+    <string name="feedback_no_mail">No mail app on this phone</string>
+    <string name="feedback_write_to">Write to this address from any mail you use:</string>
+    <string name="feedback_copy">Copy the address</string>
     <string name="made_by">Made by Sentrix Group</string>
     <string name="fact_time">Time</string>
     <string name="fact_average">Average speed</string>

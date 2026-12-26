@@ -55,6 +55,16 @@ class SettingsTest {
         compose.onNodeWithTag("set-history").assertIsDisplayed()
     }
 
+    /** "Send feedback" asks how, and does nothing until the person chooses. */
+    @Test
+    fun sendFeedbackOffersEmailAndGitHub() {
+        openSettings()
+        compose.onNodeWithTag("set-feedback").performScrollTo().performClick()
+        compose.onNodeWithTag("feedback-email").assertIsDisplayed()
+        compose.onNodeWithTag("feedback-github").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithTag("no-mail-dialog").fetchSemanticsNodes().size)
+    }
+
     @Test
     fun theThreeTabsAreThere() {
         compose.onNodeWithTag("tab-send").assertIsDisplayed()
@@ -64,7 +74,7 @@ class SettingsTest {
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
         // The About group is below the fold on a small screen.
-        for (tag in listOf("about-title", "about-text", "set-website", "set-source", "set-problem", "set-privacy", "set-licenses", "version", "made-by")) {
+        for (tag in listOf("about-title", "about-text", "set-website", "set-source", "set-feedback", "set-privacy", "set-licenses", "version", "made-by")) {
             compose.onNodeWithTag(tag).assertExists()
         }
     }

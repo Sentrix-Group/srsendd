@@ -67,7 +67,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice")
+        val dialog = name in setOf("moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -313,6 +313,21 @@ class ScreensTest {
         shot("camera-choice") {
             HomeScreen({}, {}, {}, {}, {})
             CameraDialog({}, {}, {})
+        }
+        // "Send feedback": the two choices, and the address on a phone with no mail app.
+        shot("feedback-choice", then = {
+            compose.onNodeWithTag("feedback-email").assertTextEquals(localized.getString(R.string.feedback_email))
+            compose.onNodeWithTag("feedback-github").assertTextEquals(localized.getString(R.string.feedback_github))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            FeedbackDialog({}, {}, {})
+        }
+        shot("feedback-no-mail", then = {
+            compose.onNodeWithTag("feedback-address", useUnmergedTree = true).assertTextEquals(Feedback.ADDRESS)
+            compose.onNodeWithTag("feedback-copy").assertTextEquals(localized.getString(R.string.feedback_copy))
+        }) {
+            HomeScreen({}, {}, {}, {}, {})
+            NoMailDialog(Feedback.ADDRESS, {}, {})
         }
     }
 
