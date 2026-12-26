@@ -56,7 +56,7 @@ transfer is running. On Android 12 and later it installs without a tap when this
 app installed the previous version, and Android asks you once to allow the app to
 install updates. On Android 10 and 11 Android asks for a tap each time.
 
-From version 0.1.1, a tap on the version in Settings asks GitHub in the same
+From version 0.1.1, "Check for updates" in Settings asks GitHub in the same
 way, at once, also on mobile data and also when updates are off.
 
 Builds made for an app store have no update code and no permission to install
