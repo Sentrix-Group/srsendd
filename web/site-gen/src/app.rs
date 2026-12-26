@@ -167,6 +167,12 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
 <div id="screen" tabindex="-1"><noscript>{noscript}</noscript></div>
 </section>
 <p class="foot">{note}</p>
+<div class="cards">
+<section class="card"><h2>{fast_title}</h2><p>{fast_text}</p>
+<p class="card-links"><a class="button" href="{releases}">{fast_android}</a><a href="{root}{dir}#cli">{fast_other}</a></p></section>
+<section class="card"><h2>{help_title}</h2>
+<ul><li><a href="{root}{dir}#faq">{help_slow}</a></li><li><a href="{root}{dir}#faq">{help_safe}</a></li><li><a href="{relay_doc}">{help_relay}</a></li></ul></section>
+</div>
 </div>
 {footer}<script type="application/json" id="strings">{json}</script>
 <script type="application/json" id="relays">{relays}</script>
@@ -182,10 +188,20 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
         description = esc(&app.meta.description),
         skip = esc(&p.skip),
         dir = lang.dir(),
+        releases = "https://github.com/Sentrix-Group/srsendd/releases/latest",
+        relay_doc = "https://github.com/Sentrix-Group/srsendd/blob/main/deploy/relay/README.md",
+        fast_title = esc(&p.fast_title),
+        fast_text = esc(&p.fast_text),
+        fast_android = esc(&p.fast_android),
+        fast_other = esc(&p.fast_other),
+        help_title = esc(&p.help_title),
+        help_slow = esc(&p.help_slow),
+        help_safe = esc(&p.help_safe),
+        help_relay = esc(&p.help_relay),
         logo = art::logo().svg_inline(r#"aria-hidden="true""#),
         back = esc(&p.back),
         about = esc(&p.about),
-        switch = crate::render::lang_switch(lang, &other_link),
+        switch = crate::render::lang_menu(lang, &other_link),
         h1 = esc(heading),
         h1_send = esc(&p.title),
         h1_receive = esc(&p.title_receive),

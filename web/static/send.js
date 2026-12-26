@@ -16,6 +16,8 @@ const relays = () => JSON.parse(document.getElementById("relays").textContent);
 
 // What is chosen: `{file, path}` for files, kept in order.
 let chosen = [];
+// Which of the two is open: files or a text.
+let mode = "files";
 
 export function sendScreen(problem) {
   const total = chosen.reduce((sum, c) => sum + c.file.size, 0);
@@ -24,29 +26,29 @@ export function sendScreen(problem) {
       const path = (file.webkitRelativePath || file.name).replace(/^\/+/, "");
       if (!chosen.some((c) => c.path === path)) chosen.push({ file, path });
     }
+    // A file dropped while the text box is open must be seen: back to the files.
+    mode = "files";
     sendScreen();
   };
   const files = el("input", { type: "file", multiple: true, hidden: true, id: "pick-files" });
   const folder = el("input", { type: "file", webkitdirectory: true, hidden: true, id: "pick-folder" });
   files.addEventListener("change", () => add([...files.files]));
   folder.addEventListener("change", () => add([...folder.files]));
-  const drop = el("div", { class: "drop", "aria-hidden": "true" }, T("drop_here"));
-  const panel = el(
-    "div",
-    { class: "stack" },
-    el(
-      "div",
-      { class: "buttons" },
-      el("button", { type: "button", class: "button solid", "data-focus": true, onclick: () => files.click() }, T("choose_files")),
-      el("button", { type: "button", class: "button", onclick: () => folder.click() }, T("choose_folder")),
-    ),
-    el("p", { class: "muted", id: "limits" }, T("limits", { size: MAX_SIZE_TEXT, count: MAX_ITEMS_TEXT })),
-    files,
-    folder,
-    drop,
+  // One large button to choose files, and the place to drop them.
+  const drop = el(
+    "button",
+    { type: "button", class: "drop", "data-focus": true, onclick: () => files.click() },
+    el("span", { class: "strong" }, T("choose_files")),
+    el("span", { class: "drop-or" }, T("drop_or")),
   );
+  const pick = (which) => {
+    mode = which;
+    sendScreen();
+  };
+  const choice = (which, label) =>
+    el("button", { type: "button", class: "mode", "aria-pressed": String(mode === which), onclick: () => pick(which) }, label);
 
-  const text = el("textarea", { id: "text", rows: "3", placeholder: T("text_placeholder"), "aria-label": T("text_label") });
+  const text = el("textarea", { id: "text", rows: "6", placeholder: T("text_placeholder"), "aria-label": T("text_label") });
   const list = el("ul", { class: "items", "aria-label": T("files") });
   for (const [index, c] of chosen.slice(0, 200).entries()) {
     list.append(
@@ -72,7 +74,7 @@ export function sendScreen(problem) {
   }
   if (chosen.length > 200) list.append(el("li", { class: "muted" }, T("more", { n: chosen.length - 200 })));
   const go = el("button", { type: "button", class: "button solid", disabled: chosen.length === 0, onclick: () => start() }, T("make_link"));
-  const sendText = el("button", { type: "button", class: "button", onclick: () => startText() }, T("send_text"));
+  const sendText = el("button", { type: "button", class: "button solid", onclick: () => startText() }, T("send_text"));
   const startText = () => {
     const body = text.value;
     if (!body.trim()) return sendScreen(T("empty_text"));
@@ -87,14 +89,23 @@ export function sendScreen(problem) {
     );
   };
 
-  const whole = el("div", { class: "stack", "data-idle": true }, panel,
-    chosen.length ? el("div", { class: "lines" }, row(T("files"), chosen.length), row(T("size"), size(total))) : el("p", { class: "muted" }, T("nothing_chosen")),
-    chosen.length ? list : null,
+  const whole = el("div", { class: "stack", "data-idle": true },
+    el("div", { class: "modes", role: "group", "aria-label": T("mode_label") }, choice("files", T("mode_files")), choice("text", T("mode_text"))),
+    ...(mode === "text"
+      ? [text]
+      : [
+          drop,
+          files,
+          folder,
+          el("div", { class: "under" },
+            el("span", {}, T("count", { n: chosen.length }), " · ", size(total)),
+            el("button", { type: "button", class: "link", onclick: () => folder.click() }, T("choose_folder")),
+          ),
+          chosen.length ? list : null,
+        ]),
     problem ? el("p", { class: "problem", role: "alert" }, problem) : null,
-    go,
-    el("label", { for: "text", class: "strong" }, T("or_text")),
-    text,
-    sendText,
+    mode === "text" ? sendText : go,
+    el("p", { class: "muted", id: "limits" }, T("limits", { size: MAX_SIZE_TEXT, count: MAX_ITEMS_TEXT })),
   );
   // A file dropped anywhere on the screen is taken, also where the drop area
   // is not shown. Anything else is left to the browser: text dragged into the

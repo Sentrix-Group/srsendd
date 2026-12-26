@@ -212,7 +212,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 /* Parcel strip. The ground is a layer above whatever flies or falls. */
 .strip { position: relative; height: 264px; overflow: hidden; }
 .ground { position: absolute; inset: 0; z-index: 1; background: url("ground.svg") repeat-x center bottom / 1440px 264px; image-rendering: pixelated; }
-.ground.shifted { background-position: -420px bottom; }
 /* A parcel and its speed lines. --x is its place in the 1440px middle tile. */
 .fly { position: absolute; left: calc(50% - 720px + var(--x)); top: var(--y); width: 132px; height: 42px; }
 .fly i, .fly b { position: absolute; top: 0; height: 42px; }
@@ -288,7 +287,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 }
 .after { max-width: 46rem; margin-top: var(--sx-space-5); }
 
-/* Who makes it */
+/* About srsendd */
 .makers { max-width: 46rem; margin-top: var(--sx-space-4); }
 .makers p { margin-top: var(--sx-space-3); }
 .makers a { text-decoration: underline; text-underline-offset: 3px; }
@@ -331,8 +330,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
 .faq details[open] .chev { transform: rotate(45deg); }
 
 /* Footer */
-.outro { padding-top: var(--sx-space-10); background: linear-gradient(180deg, rgba(212, 180, 131, 0) 0%, rgba(212, 180, 131, 0.18) 55%, rgba(212, 180, 131, 0.3) 100%); }
-.giant { display: block; width: 100%; height: auto; opacity: 0.55; }
+/* One dark block in both themes: the name, then the links. */
+.outro { margin-top: var(--sx-space-16); padding-top: 72px; background: #141414; }
+.outro .footer { background: transparent; }
+.outro .footer-inner { padding-top: 64px; padding-bottom: 40px; }
+.outro .footer-bottom { margin-top: 40px; padding-top: 24px; }
+.giant { display: block; width: 100%; height: auto; opacity: 0.6; }
 /* The footer itself is in footer.css, which the app pages share. */
 
 /* Motion, unless the visitor asked for less of it. */
@@ -393,10 +396,8 @@ a:focus-visible, button:focus-visible, summary:focus-visible, pre:focus-visible 
   .faq { margin-top: var(--sx-space-4); }
   .faq details { padding-block: var(--sx-space-3); }
   .terminal pre { padding: 18px; font-size: calc(var(--sx-text-base) * 0.8125); line-height: 1.7; }
-  .outro { padding-top: var(--sx-space-6); }
-  .giant { width: 50%; margin-inline: auto; }
-  .outro .strip { height: 132px; }
-  .outro .ground { background-size: 720px 132px; background-position: -210px bottom; }
+  .outro { padding-top: 48px; }
+  .outro .footer-inner { padding-top: 40px; padding-bottom: 32px; }
 }
 
 /* Long text, such as the privacy page. */

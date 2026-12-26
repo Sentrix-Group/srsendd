@@ -94,7 +94,13 @@ async function run(type, label) {
       const { page: other } = await visit("id-ID", p, { context });
       check(at(other) === p, `${label}: after the click, ${p} stays English`);
       const there = other.locator('a[data-lang="id"]');
-      check((await there.first().textContent()).trim() === "ID" && (await there.first().getAttribute("aria-label")) === "Bahasa Indonesia", `${label}: the link on ${p} is ID, named Bahasa Indonesia`);
+      // The app pages have the menu: the pill says EN, the link is the name of the language.
+      if (p === "/app/" || p === "/r/") {
+        const pill = (await other.locator(".lang-menu summary").textContent()).trim();
+        check(pill === "EN" && (await there.first().textContent()).trim() === "Bahasa Indonesia", `${label}: the menu on ${p} shows EN and links to Bahasa Indonesia`);
+      } else {
+        check((await there.first().textContent()).trim() === "ID" && (await there.first().getAttribute("aria-label")) === "Bahasa Indonesia", `${label}: the link on ${p} is ID, named Bahasa Indonesia`);
+      }
       await other.close();
     }
     await context.close();
@@ -119,9 +125,17 @@ async function run(type, label) {
   for (const url of ["/app/", "/id/app/", "/r/", "/id/r/", "/privacy/", "/id/privacy/", "/licenses/", "/id/licenses/"]) {
     const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
     const link = page.locator("a[data-lang]").first();
+    // In the menu of an app page: the pill fits, and so does the open list with the link.
+    const pill = page.locator(".lang-menu summary");
+    let pillFits = true;
+    if (await pill.count()) {
+      const b = await pill.boundingBox();
+      pillFits = b && b.x >= 0 && b.x + b.width <= 360;
+      await pill.click();
+    }
     const box = await link.boundingBox();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
-    check(box && box.x >= 0 && box.x + box.width <= 360 && wide <= 360, `${label}: the language link fits at 360 px on ${url}`);
+    check(pillFits && box && box.x >= 0 && box.x + box.width <= 360 && wide <= 360, `${label}: the language link fits at 360 px on ${url}`);
     await context.close();
   }
 
@@ -196,6 +210,27 @@ async function run(type, label) {
   // The switch on a phone: ID | EN in that order on every page, tap targets of 44 px.
   for (const url of ["/", "/app/", "/r/", "/privacy/", "/licenses/", "/id/", "/id/app/", "/id/r/", "/id/privacy/", "/id/licenses/"]) {
     const { page, context } = await visit("en-US", url, { saved: url.startsWith("/id") ? "id" : "en" });
+    if (url.includes("/app/") || url.includes("/r/")) {
+      // The menu: a pill with the code of this language, closed at first. Open, it
+      // lists English and then Bahasa Indonesia; one is the link, of at least 44 px.
+      const here = url.startsWith("/id") ? "ID" : "EN";
+      const pill = page.locator(".lang-menu summary");
+      const closed = (await page.locator("a[data-lang]").isHidden()) && (await pill.textContent()).trim() === here;
+      const p = await pill.boundingBox();
+      await pill.click();
+      const names = (await page.locator(".lang-menu li").allTextContents()).join(", ");
+      const current = (await page.locator('.lang-menu [aria-current="true"]').textContent()).trim();
+      const b = await page.locator("a[data-lang]").boundingBox();
+      check(closed && names === "English, Bahasa Indonesia" && current === (here === "ID" ? "Bahasa Indonesia" : "English"), `${label}: the menu on ${url} shows ${here} and lists English, Bahasa Indonesia (${names}; now ${current})`);
+      check((await page.locator("a[data-lang]").count()) === 1 && b && b.width >= 43.9 && b.height >= 43.9 && p && p.width >= 43.9 && p.height >= 43.9, `${label}: one language link and a pill of at least 44 px on ${url}`);
+      await page.keyboard.press("Escape");
+      check(await page.locator("a[data-lang]").isHidden(), `${label}: Escape closes the menu on ${url}`);
+      await pill.click();
+      await page.mouse.click(8, 400);
+      check(await page.locator("a[data-lang]").isHidden(), `${label}: a click outside closes the menu on ${url}`);
+      await context.close();
+      continue;
+    }
     const now = page.locator('.lang-switch [aria-current="true"]');
     const go = page.locator("a[data-lang]");
     if (await go.isHidden()) await page.getByRole("button", { name: /menu/i }).click();
@@ -216,7 +251,7 @@ async function run(type, label) {
         if (text !== 100) await page.evaluate((t) => document.documentElement.style.setProperty("font-size", t + "%", "important"), text);
         await page.waitForTimeout(150);
         const boxes = {};
-        for (const [name, selector] of [["logo", ".brand"], ["about", ".about"], ["switch", ".lang-switch"], ["menu", ".menu-button"]]) {
+        for (const [name, selector] of [["logo", ".brand"], ["about", ".about"], ["switch", ".lang-switch, .lang-menu summary"], ["menu", ".menu-button"]]) {
           const item = page.locator(selector).first();
           if ((await item.count()) && (await item.isVisible())) boxes[name] = await item.boundingBox();
         }
@@ -228,11 +263,12 @@ async function run(type, label) {
         const inside = names.every((n) => boxes[n].x >= 0 && boxes[n].x + boxes[n].width <= width);
         const wide = await page.evaluate(() => document.documentElement.scrollWidth);
         const taps = [];
-        for (const sel of [".about", ".lang-switch .lang-now", ".lang-switch .lang-go"]) {
+        for (const sel of [".about", ".lang-switch .lang-now", ".lang-switch .lang-go", ".lang-menu summary"]) {
           const item = page.locator(sel).first();
           if ((await item.count()) && (await item.isVisible())) { const b = await item.boundingBox(); taps.push(b.width >= 43.9 && b.height >= 43.9); }
         }
-        check(names.length >= 2 && gaps.every((g) => g >= 12) && oneLine && inside && wide <= width && taps.every(Boolean),
+        // 11.9, as 43.9 stands for 44 above: Firefox places boxes on fractions of a pixel, and 247.2 - 235.2 is a hair under 12.
+        check(names.length >= 2 && gaps.every((g) => g >= 11.9) && oneLine && inside && wide <= width && taps.every(Boolean),
           `${where}: ${names.join(", ")} gaps ${gaps.map((g) => Math.round(g)).join("/")} px, one line ${oneLine}, scroll ${wide}, taps ok ${taps.every(Boolean)}`);
         await context.close();
       }
@@ -257,9 +293,19 @@ async function run(type, label) {
           labels: [...document.querySelectorAll(".table-box tbody td")].map((td) => getComputedStyle(td, "::before").content),
           wide: document.documentElement.scrollWidth,
           small: [...document.querySelectorAll("footer a[href]")].filter((e) => e.getBoundingClientRect().height < 36).length,
+          // The one row footer of an app page: its line and its four links.
+          row: [...document.querySelectorAll(".app-footer p, .app-footer li a")].map((e) => e.getBoundingClientRect()),
         };
       });
       const phone = width < 600;
+      if (url.includes("/app/") || url.includes("/r/")) {
+        const rows = new Set(seen.row.map((b) => Math.round(b.y))).size;
+        const inside = seen.row.every((b) => b.x >= 0 && b.right <= width && b.height >= 44);
+        check(seen.groups === 0 && seen.row.length === 5 && inside && (phone || rows === 1) && seen.wide <= width && seen.small === 0,
+          `${label}: footer of ${url} at ${width} px: the line and 4 links (${seen.row.length - 1}) of 44 px inside the screen ${inside}, in ${rows} row(s), scroll ${seen.wide}, links under 36 px ${seen.small}`);
+        await context.close();
+        continue;
+      }
       check(seen.groups === 4 && seen.columns === (phone ? 2 : 4) && seen.links && seen.wide <= width && seen.small === 0,
         `${label}: footer of ${url} at ${width} px: ${seen.groups} groups in ${seen.columns} columns, one link a line ${seen.links}, scroll ${seen.wide}, links under 36 px ${seen.small}`);
       if (seen.head !== null) {

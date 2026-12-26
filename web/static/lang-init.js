@@ -15,6 +15,22 @@
 //    language, and the page it moves to has that language.
 (function () {
   var KEY = "lang";
+  // The language menu opens without a script. This closes it again on a click
+  // outside it and on Escape, on every page.
+  var openMenu = function () {
+    return document.querySelector("details.lang-menu[open]");
+  };
+  document.addEventListener("click", function (e) {
+    var menu = openMenu();
+    if (menu && !menu.contains(e.target)) menu.removeAttribute("open");
+  });
+  document.addEventListener("keydown", function (e) {
+    var menu = e.key === "Escape" ? openMenu() : null;
+    if (!menu) return;
+    menu.removeAttribute("open");
+    var pill = menu.querySelector("summary");
+    if (pill) pill.focus();
+  });
   var script = document.currentScript;
   if (!script || !script.src) return;
   // This script is at <root>assets/lang-init.js, so the site starts one level up.
