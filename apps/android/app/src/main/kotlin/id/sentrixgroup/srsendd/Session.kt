@@ -115,6 +115,15 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     var neededBytes by mutableLongStateOf(0)
     var freeBytes by mutableLongStateOf(0)
 
+    /** The person started this transfer on mobile data, or said yes to it: it is not asked about (again). */
+    var mobileAllowed = false
+
+    /** Stopped by the app because the phone fell to mobile data, and no yes yet. */
+    var waitingWifi by mutableStateOf(false)
+
+    /** Called when the other side accepted and data is about to move. */
+    var onAccepted: (() -> Unit)? = null
+
     /** Set when the transfer ended well, to publish what arrived. */
     var onDone: (() -> Unit)? = null
 
@@ -193,6 +202,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 reconnecting = 0
                 done = a
                 if (a > 0) log += Entry.Resumed(a)
+                onAccepted?.invoke()
             }
             Native.PATH -> {
                 viaRelay = a == 1L

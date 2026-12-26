@@ -176,6 +176,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
             watch_for_free(&release);
             let config = SendConfig {
                 release,
+                hold: Default::default(),
                 content,
                 relay,
                 port,

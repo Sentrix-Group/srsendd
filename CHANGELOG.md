@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android: when the phone falls from Wi-Fi to mobile data during a transfer, the transfer stops and the app asks first: "600 MB left. Continue on mobile data?". What already arrived is kept, and the transfer goes on by itself if Wi-Fi comes back within 5 minutes. A transfer that was started on mobile data is not asked about (#109).
 - Android: a receiver is told when the sender is already sending to another device ("The sender is busy") or gave the transfer to another device ("Taken by another device"), with what to do. A sender sees that another device tried and was turned away, and has a button "Let another device receive" that frees the transfer. While a transfer runs it asks first, because the transfer stops (#130).
 - Android and the full screen: while a transfer goes through a relay or straight over the internet, one line says "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster." It never shows on the same network. A narrow terminal says it in fewer words (#112).
 - A short README in Chinese, Japanese, Spanish, Portuguese and Indonesian in `docs/readme`, and a line with the languages at the top of `README.md` (#166).

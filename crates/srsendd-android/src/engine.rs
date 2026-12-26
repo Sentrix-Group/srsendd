@@ -100,6 +100,7 @@ struct Transfer {
     reply: Option<oneshot::Sender<bool>>,
     /// A sender's way to take the transfer back from the device that holds it.
     release: Option<srsendd_core::Release>,
+    hold: Option<srsendd_core::Hold>,
 }
 
 /// What a front end can ask of running transfers.
@@ -147,9 +148,12 @@ impl Engine {
         let changes = Some(self.changes.clone());
         let release = srsendd_core::Release::new();
         let kept = release.clone();
+        let hold = srsendd_core::Hold::new();
+        let held = hold.clone();
         let handle = self.launch(callback, move |events, stop| async move {
             let config = SendConfig {
                 release,
+                hold,
                 content,
                 relay,
                 port: None,
@@ -160,8 +164,24 @@ impl Engine {
         });
         if let Some(t) = self.transfers.lock().expect("transfers").get_mut(&handle) {
             t.release = Some(kept);
+            t.hold = Some(held);
         }
         handle
+    }
+
+    /// Holds a sender, or lets it go on: while it is held it sends nothing and
+    /// takes nobody in, and the transfer is not over. Does nothing for a
+    /// receiver or an unknown handle.
+    pub fn hold(&self, handle: i64, held: bool) {
+        let hold = self
+            .transfers
+            .lock()
+            .expect("transfers")
+            .get(&handle)
+            .and_then(|t| t.hold.clone());
+        if let Some(hold) = hold {
+            hold.set(held);
+        }
     }
 
     /// Takes the transfer back from the device that holds it, so that another
@@ -216,6 +236,7 @@ impl Engine {
                 stop,
                 reply: None,
                 release: None,
+                hold: None,
             },
         );
         let (result_tx, result_rx) = oneshot::channel();
@@ -516,6 +537,46 @@ mod tests {
         // Both handles are gone once they ended.
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(engine.running(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A held sender takes nobody in, and the same receiver gets the offer
+    /// once the sender is let go. Holding a receiver or nothing does nothing.
+    #[test]
+    fn a_held_sender_shows_its_offer_only_when_it_is_let_go() {
+        let engine = Arc::new(Engine::new());
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+        };
+        let (cb, events) = collector();
+        let sender = engine.start_send(Content::Text("x".to_string()), Relay::Off, network, cb);
+        let ticket = next(&events, kind::TICKET).text.unwrap();
+        engine.hold(sender, true);
+        engine.hold(sender + 100, true);
+        let (cb, got) = collector();
+        let dir = std::env::temp_dir().join(format!("srsendd-bridge-h-{}", std::process::id()));
+        let receiver = engine.start_receive(
+            ticket,
+            dir.join("out"),
+            dir.join("data"),
+            Relay::Off,
+            network,
+            cb,
+        );
+        engine.hold(receiver, true);
+        let until = std::time::Instant::now() + Duration::from_secs(4);
+        while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+            if let Ok((_, flat)) = got.recv_timeout(left) {
+                assert_ne!(flat.kind, kind::OFFER, "a held sender showed its offer");
+                assert_ne!(flat.kind, kind::FAILED, "{flat:?}");
+            }
+        }
+        engine.hold(sender, false);
+        next(&got, kind::OFFER);
+        engine.answer(receiver, true);
+        next(&got, kind::DONE);
+        next(&events, kind::DONE);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

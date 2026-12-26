@@ -281,6 +281,7 @@ impl App {
         self.release = Some(release.clone());
         let config = SendConfig {
             release,
+            hold: Default::default(),
             content,
             relay: self.relay(),
             port: None,

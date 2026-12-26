@@ -31,4 +31,4 @@ pub use endpoint::{Network, NetworkChanges, Relay, data_dir};
 pub use error::Error;
 pub use event::{Done, Event, LIST_MAX, Path, Summary, TopEntry};
 pub use recv::{ReceiveConfig, receive};
-pub use send::{Content, ContentItem, Opener, Release, SendConfig, send};
+pub use send::{Content, ContentItem, Hold, Opener, Release, SendConfig, send};

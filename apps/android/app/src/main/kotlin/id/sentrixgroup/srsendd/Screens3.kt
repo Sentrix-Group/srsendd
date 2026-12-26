@@ -147,6 +147,26 @@ class UpdatesRow(
     val onAllow: () -> Unit,
 )
 
+/**
+ * Asked when the phone fell from Wi-Fi to mobile data during a transfer. The
+ * transfer is stopped already: nothing moves until the person chooses, so the
+ * question cannot be put aside.
+ */
+@Composable
+fun MobileDataDialog(left: String, onContinue: () -> Unit, onStop: () -> Unit) {
+    Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp).testTag("mobile-question"),
+        ) {
+            T(stringResource(R.string.mobile_question_title), Modifier.padding(bottom = 12.dp), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.mobile_question_text, left), Modifier.padding(bottom = 18.dp).testTag("mobile-text"), color = Colors.Body)
+            // Neither is the main button: waiting for Wi-Fi needs no tap, and both of these cost something.
+            OutlineButton(stringResource(R.string.mobile_continue), onContinue, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("mobile-continue"))
+            OutlineButton(stringResource(R.string.mobile_stop), onStop, Modifier.fillMaxWidth().testTag("mobile-stop"), color = Colors.Orange)
+        }
+    }
+}
+
 @Composable
 fun UpdateQuestionDialog(onAnswer: (Boolean) -> Unit) {
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {

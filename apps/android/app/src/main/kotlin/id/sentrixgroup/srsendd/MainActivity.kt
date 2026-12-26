@@ -568,6 +568,14 @@ private fun AppRoot(incoming: String) {
             onDismiss = { languageDialog = false },
         )
     }
+    // The phone fell to mobile data during a transfer: it is stopped, and this asks. A sender
+    // that ended meanwhile has nothing left to ask about.
+    Transfers.mobileQuestion?.let { left ->
+        val s = Transfers.current
+        if (s != null && s.waitingWifi && s.phase != Phase.Done && !(s.sending && s.phase == Phase.Failed)) {
+            MobileDataDialog(Format.bytes(left), onContinue = { Transfers.continueOnMobile() }, onStop = { Transfers.stopOnMobile() })
+        }
+    }
     // The GitHub build asks once whether it may update itself.
     Dist.updates?.let { u ->
         if (!u.asked) UpdateQuestionDialog { u.choose(context, it) }

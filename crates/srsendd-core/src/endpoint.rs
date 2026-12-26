@@ -696,6 +696,7 @@ mod tests {
     async fn sending_on(relays: Relays, port: Option<u16>) -> Sending {
         let config = SendConfig {
             release: Default::default(),
+            hold: Default::default(),
             content: Content::Text("hello".to_string()),
             relay: Relay::Default,
             port,
@@ -826,6 +827,7 @@ mod tests {
         let changes = NetworkChanges::new();
         let config = SendConfig {
             release: Default::default(),
+            hold: Default::default(),
             content: Content::Items(items),
             relay: Relay::Default,
             port: None,
@@ -1095,6 +1097,117 @@ mod tests {
         format!("http://{address}")
     }
 
+    /// Issue #109. A sender that is held ends the session without ending the
+    /// transfer and takes nobody in. The receiver sees a lost connection,
+    /// keeps what it has, and gets the rest once the sender is let go.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_sender_sends_nothing_and_goes_on_when_it_is_let_go() {
+        use std::io::Write;
+        let dir = empty_folder(&format!("srsendd-hold-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body: Vec<u8> = (0..8 * 1024 * 1024)
+            .map(|i| (i % 251) as u8 ^ (i >> 16) as u8)
+            .collect();
+        let file = dir.join("big.bin");
+        std::fs::File::create(&file)
+            .unwrap()
+            .write_all(&body)
+            .unwrap();
+
+        // Through a relay with little room, so that the transfer lasts.
+        let (_up, url) = relay_server().await;
+        let speed = Arc::new(std::sync::atomic::AtomicU64::new(512 * 1024));
+        let url = narrow(&url, speed.clone()).await;
+        let hold = crate::send::Hold::new();
+        let config = SendConfig {
+            release: Default::default(),
+            hold: hold.clone(),
+            content: Content::Paths(vec![file.clone()]),
+            relay: Relay::Default,
+            port: None,
+            network: Network::default(),
+            changes: None,
+        };
+        let (sink, mut sent) = mpsc::unbounded_channel();
+        let (_stop, stopped) = watch::channel(false);
+        let sender = tokio::spawn(send_on(relay_only(&[&url]), config, sink, stopped));
+        let ticket = loop {
+            if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
+                break ticket;
+            }
+        };
+        let mut receiver = receiving(relay_only(&[&url]), ticket);
+        // Long enough for the receiver to have written down what it holds:
+        // it does that every few seconds, as for any loss.
+        let mut began = None;
+        let before = loop {
+            match receiver.events.recv().await.unwrap() {
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                Event::Accepted { .. } => began = Some(std::time::Instant::now()),
+                Event::Progress { done, .. }
+                    if began.is_some_and(|b| b.elapsed() >= Duration::from_secs(7)) =>
+                {
+                    break done;
+                }
+                _ => {}
+            }
+        };
+        assert!(before < body.len() as u64, "it was over before the hold");
+
+        hold.set(true);
+        let lost = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Event::Reconnecting { .. } = receiver.events.recv().await.unwrap() {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(lost.is_ok(), "the receiver did not see the hold as a loss");
+        while sent.try_recv().is_ok() {}
+        // Held: the receiver dials, nobody takes it in, and nothing moves.
+        let got_in = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Event::Accepted { .. } | Event::Progress { .. } =
+                    receiver.events.recv().await.unwrap()
+                {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(got_in.is_err(), "data moved while the sender was held");
+        while let Ok(event) = sent.try_recv() {
+            assert!(
+                !matches!(event, Event::Connected | Event::Accepted { .. }),
+                "the held sender took a receiver in"
+            );
+        }
+
+        // Let go: the same receiver comes back by itself and gets the rest.
+        speed.store(1 << 40, std::sync::atomic::Ordering::Relaxed);
+        hold.set(false);
+        let mut resumed = None;
+        let done = tokio::time::timeout(Duration::from_secs(120), async {
+            loop {
+                match receiver.events.recv().await {
+                    Some(Event::Accepted { resumed: r }) => resumed = Some(r),
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            receiver.done.await.unwrap()
+        })
+        .await
+        .expect("the transfer did not go on after the hold");
+        done.unwrap();
+        sender.await.unwrap().unwrap();
+        // What had arrived was kept, not sent again.
+        assert!(resumed.is_some_and(|r| r > 0), "resumed at {resumed:?}");
+        assert!(std::fs::read(receiver.out.join("big.bin")).unwrap() == body);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What a transfer that started on the relay showed while a direct path came up.
     struct Moved {
         /// Each path the receiver showed, and whether the direct path was open by then.
@@ -1170,6 +1283,7 @@ mod tests {
         };
         let config = SendConfig {
             release: Default::default(),
+            hold: Default::default(),
             content: Content::Paths(vec![file.clone()]),
             relay: Relay::Default,
             port: Some(port),
