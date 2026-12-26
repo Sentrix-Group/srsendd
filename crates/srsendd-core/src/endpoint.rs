@@ -622,9 +622,38 @@ mod tests {
         stop: watch::Sender<bool>,
     }
 
+    /// A folder in the temporary folder with nothing in it. A process id comes
+    /// back, and a receiver does not overwrite: next to a file an earlier run
+    /// left, the new one gets another name and the test would read the old one.
+    fn empty_folder(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_receiver_in_a_test_starts_from_an_empty_folder() {
+        let name = format!("srsendd-core-{}-left", std::process::id());
+        let out = std::env::temp_dir().join(&name).join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("big.bin"), b"from an earlier run").unwrap();
+        let dir = empty_folder(&name);
+        assert!(!dir.exists());
+    }
+
     fn receiving(relays: Relays, ticket: String) -> Receiving {
+        receiving_with(relays, ticket, None)
+    }
+
+    /// A receiver that runs `at_ready` at the moment a direct connection is
+    /// ready, before it does anything with it.
+    fn receiving_with(
+        relays: Relays,
+        ticket: String,
+        at_ready: Option<crate::recv::Hook>,
+    ) -> Receiving {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = empty_folder(&format!(
             "srsendd-core-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
@@ -637,6 +666,7 @@ mod tests {
             relay: Relay::Default,
             network: Network::default(),
             changes: None,
+            at_ready,
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -1185,7 +1215,25 @@ mod tests {
         let addr = EndpointAddr::new(real.id)
             .with_relay_url(url.parse().unwrap())
             .with_ip_addr(forwarder);
-        let mut receiver = receiving(relays(), crate::ticket::encode(addr));
+        // What the path does once a direct connection is ready is done at that
+        // moment, in the receiver's own task. Done on the event instead, it
+        // came some time later: now and then the receiver had greeted on the
+        // direct connection by then, and the move that was to fail went well.
+        let at_ready = {
+            let (state, speed) = (state.clone(), speed.clone());
+            let first = std::sync::atomic::AtomicBool::new(true);
+            crate::recv::Hook(Arc::new(move || {
+                if then != Then::Stays {
+                    if first.swap(false, SeqCst) {
+                        state.store(CUT, SeqCst);
+                    }
+                    // The relay must not be slow to dial again. With `Cut`
+                    // what is tested is over by then.
+                    speed.store(64 * 1024 * 1024, SeqCst);
+                }
+            }))
+        };
+        let mut receiver = receiving_with(relays(), crate::ticket::encode(addr), Some(at_ready));
         let out = receiver.out.clone();
 
         let mut moved = Moved {
@@ -1229,12 +1277,6 @@ mod tests {
                     moved.ready += 1;
                     if then != Then::Stays && moved.ready == 1 {
                         println!("{:?} cut", began.elapsed());
-                        state.store(CUT, SeqCst);
-                    }
-                    if then != Then::Stays {
-                        // The relay must not be slow to dial again. With `Cut`
-                        // what is tested is over by then.
-                        speed.store(64 * 1024 * 1024, SeqCst);
                     }
                 }
                 Event::Progress { done, .. } => {
@@ -1271,6 +1313,9 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+        if let Some(home) = out.parent() {
+            let _ = std::fs::remove_dir_all(home);
+        }
         moved.took = began.elapsed();
         println!("{:?} in all; paths {:?}", moved.took, moved.paths);
         moved

@@ -43,6 +43,23 @@ pub struct ReceiveConfig {
     /// Where a front end reports that the network changed, if it cannot be seen
     /// from here (Android).
     pub changes: Option<NetworkChanges>,
+    /// Tests only: runs when a direct connection is ready, before the receiver
+    /// does anything with it. A test that waits for the event instead acts
+    /// some time later, and the receiver may have greeted by then.
+    #[cfg(test)]
+    pub(crate) at_ready: Option<Hook>,
+}
+
+/// Tests only: something to run at a set moment of a receive.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct Hook(pub(crate) Arc<dyn Fn() + Send + Sync>);
+
+#[cfg(test)]
+impl std::fmt::Debug for Hook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hook")
+    }
 }
 
 const CONNECT: Duration = Duration::from_secs(30);
@@ -1060,6 +1077,10 @@ async fn receive_files(
                 e = &mut from_sender => break Err(e),
                 r = &mut network => break r,
                 () = &mut scouting, if by.is_none() => {
+                    #[cfg(test)]
+                    if let Some(hook) = &config.at_ready {
+                        (hook.0)();
+                    }
                     let _ = events.send(Event::Debug(
                         "a direct connection is ready: moving to it".to_string(),
                     ));
