@@ -74,7 +74,7 @@ text = "Open it in a browser, choose files and send the link. Nothing to install
 items = [
   "Works on an iPhone, a Mac and an office computer",
   "Up to 5 GiB at a time",
-  "Always through a relay, encrypted, up to 2 MB per second",
+  "Always through a relay, encrypted, so it can be slower than a direct connection",
 ]
 open = "Open the web app"
 caption = "The web app in a browser"
@@ -199,11 +199,11 @@ a = "Windows asks this for any program that accepts connections from the network
 
 [[faq.items]]
 q = "Why is it slower in a browser?"
-a = "A direct connection uses the full speed of your network. A browser cannot connect directly, so it goes through a relay, and our relays carry 2 MB per second for each connection. For large files, use the app or the command line on both devices."
+a = "A direct connection uses the full speed of your network. A browser cannot connect directly, so it always goes through a relay, and that can be slower. For large files, use the app or the command line on both devices."
 
 [[faq.items]]
 q = "How large can a transfer be?"
-a = "1 TB and 100,000 files and folders in one transfer. In a browser it also depends on the room the browser has. Chrome and Edge can save straight to your disk."
+a = "With the Android app or the command line: 1 TB and 100,000 files and folders in one transfer. From the web app: 5 GiB and 1,000 files. A direct connection has no allowance. Through a relay there is a daily allowance so that it stays fair for everyone; above it a transfer goes on, but slower. When receiving in a browser it also depends on the room the browser has. Chrome and Edge can save straight to your disk."
 
 [[faq.items]]
 q = "Is it safe to share the link or the QR code?"
@@ -244,6 +244,10 @@ text = [
 ]
 
 [form]
+# The message form needs the Worker of web/contact. While this is false the
+# mail address stands in its place. PRIVACY.md needs its part on the form back
+# when this turns true.
+on = false
 title = "Send us a message"
 lead = "A question, an idea, a problem, or want to help? Write it here and it goes straight to our email."
 topic = "What it is about"

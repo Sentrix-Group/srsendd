@@ -1,0 +1,12 @@
+[Unit]
+Description=Limit each address on the relay port
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/iroh-relay/limit.nft
+ExecStop=/usr/sbin/nft delete table inet relay_limit
+
+[Install]
+WantedBy=multi-user.target

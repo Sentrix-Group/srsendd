@@ -74,7 +74,7 @@ text = "Buka di browser, pilih file, lalu kirim tautannya. Tidak ada yang perlu 
 items = [
   "Bisa di iPhone, Mac, dan komputer kantor",
   "Maksimal 5 GiB sekali kirim",
-  "Selalu lewat relay terenkripsi, kecepatan sampai 2 MB per detik",
+  "Selalu lewat relay terenkripsi, jadi bisa lebih pelan daripada sambungan langsung",
 ]
 open = "Buka aplikasi web"
 caption = "Aplikasi web di browser"
@@ -199,11 +199,11 @@ a = "Windows menanyakan ini untuk setiap program yang menerima sambungan dari ja
 
 [[faq.items]]
 q = "Kenapa lebih lambat di browser?"
-a = "Sambungan langsung memakai kecepatan penuh jaringan Anda. Browser tidak bisa tersambung langsung, jadi lewat relay, dan relay kami membawa 2 MB per detik untuk tiap sambungan. Untuk file besar, pakai aplikasi atau command line di kedua perangkat."
+a = "Sambungan langsung memakai kecepatan penuh jaringan Anda. Browser tidak bisa tersambung langsung, jadi selalu lewat relay, dan itu bisa lebih pelan. Untuk file besar, pakai aplikasi atau command line di kedua perangkat."
 
 [[faq.items]]
 q = "Seberapa besar yang bisa dikirim?"
-a = "1 TB dan 100.000 file dan folder dalam satu kali kirim. Di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
+a = "Dengan aplikasi Android atau command line: 1 TB dan 100.000 file dan folder dalam satu kali kirim. Dari aplikasi web: 5 GiB dan 1.000 file. Sambungan langsung tidak dijatah. Lewat relay ada jatah harian supaya adil untuk semua orang; di atas itu kiriman tetap jalan, tetapi lebih pelan. Saat menerima di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
 
 [[faq.items]]
 q = "Aman tidak membagikan link atau kode QR-nya?"
@@ -244,6 +244,10 @@ text = [
 ]
 
 [form]
+# The message form needs the Worker of web/contact. While this is false the
+# mail address stands in its place. PRIVACY.md needs its part on the form back
+# when this turns true.
+on = false
 title = "Kirim pesan ke kami"
 lead = "Ada pertanyaan, ide, masalah, atau mau ikut membantu? Tulis di sini, langsung masuk ke email kami."
 topic = "Tentang apa"

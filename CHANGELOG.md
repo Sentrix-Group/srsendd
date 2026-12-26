@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Website: the message form is switched off until its server is live, and the home page shows the mail address. The texts about the web app's speed name no number, and the answer about how much can be sent is new.
+- Relay files in `deploy/relay`: `LIMIT_BYTES=0` makes `budget.sh` count without stopping, it keeps a total since the count began, and `limit.nft` limits each address (optional).
 - Website: a new home page. It starts with the device you use (Android, web, terminal), shows the recording and the three steps, and has a form to send us a message, with its part in the privacy text. Every page has the same language menu and footer, and the pictures of the site are files in `assets/web`. The comparison with other tools and the status part are gone.
 - Web app: a new screen. Choosing files is one large button that also takes a drop, text has its own mode, two cards under the tool lead to the apps and to the common questions, the footer is one row, and the language is chosen from a small menu. Indonesian says "terputus" and the about part of the home page is called "About srsendd".
 - Android, Settings: "Report a problem" is "Send feedback", for a problem or an idea. It asks how: by email, with your own mail app and a mail that starts with the app version, the Android version and the phone model, or on GitHub, where you pick a form. A phone with no mail app shows the address with a button to copy it. srsendd does not send the mail, you do, and the privacy text says so (#164).

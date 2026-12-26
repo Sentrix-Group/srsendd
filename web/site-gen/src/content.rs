@@ -25,7 +25,7 @@ tables! {
         title: String, description: String, updated: String, back: String, intro: String,
         contact: String, sections: Vec<Section>,
     }
-    Section { title: String, text: Vec<String>, items: Vec<String> }
+    Section { title: String, text: Vec<String>, items: Vec<String>, form: Option<bool> }
     Licenses {
         title: String, description: String, intro: Vec<String>, back: String,
         search: String, packages: String, no_file: String, repository: String,
@@ -71,7 +71,7 @@ tables! {
     FaqItem { q: String, a: String }
     About { title: String, text: Vec<String> }
     Form {
-        title: String, lead: String, topic: String, question: String, idea: String,
+        on: bool, title: String, lead: String, topic: String, question: String, idea: String,
         problem: String, help: String, message: String, email: String, email_note: String,
         note: String, privacy: String, send: String, empty: String, bad: String, wait: String,
         ok: String, failed: String, busy: String, mail: String,

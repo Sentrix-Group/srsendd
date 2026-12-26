@@ -50,6 +50,7 @@ items = [
   "The relay software records warnings and errors, without IP addresses or IDs.",
   "Server firewall logs can hold IP addresses of blocked connections and of addresses that exceed our limits.",
   "Byte totals for the whole server, not per person.",
+  "To prevent abuse, the relay keeps addresses and their amount of data in memory for up to one day.",
   "The system journal is kept for 30 days, and text log files for about five weeks.",
 ]
 
@@ -80,9 +81,11 @@ items = [
 
 [[sections]]
 title = "Contact form"
+form = true
 text = [
   "The website has a form to write to us. We get the topic you pick, your message and, if you fill it in, your email address. The address is only used to answer you. Nothing is sent until you press the button.",
   "The form is sent through Cloudflare to our Gmail account. Cloudflare sees your IP address. We use it only to limit how many messages one address can send, and we do not put it in the mail. We keep the message as we keep email (see Email).",
+  "We use what you send in the contact form on the basis of your consent.",
 ]
 items = [
 ]
@@ -98,7 +101,7 @@ items = [
 [[sections]]
 title = "Legal basis"
 text = [
-  "We run the relays and keep security logs on the basis of our legitimate interest. We use what you send in the contact form on the basis of your consent.",
+  "We run the relays and keep security logs on the basis of our legitimate interest.",
 ]
 items = [
 ]
