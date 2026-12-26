@@ -69,15 +69,17 @@ fun ScanScreen(
             contentAlignment = Alignment.Center,
         ) {
             if (cameraAllowed) camera(Modifier.matchParentSize())
-            Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp)
-            // On its own dark plate: the picture behind it can be bright.
-            T(
-                stringResource(R.string.scan_hint),
-                Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
-                    .background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
-                weight = FontWeight.Medium,
-                align = TextAlign.Center,
-            )
+            // The hint stands under the frame with a gap, however many lines it takes.
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.testTag("scan-frame")) { Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp) }
+                // On its own dark plate: the picture behind it can be bright.
+                T(
+                    stringResource(R.string.scan_hint),
+                    Modifier.padding(top = 10.dp).background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
+                    weight = FontWeight.Medium,
+                    align = TextAlign.Center,
+                )
+            }
         }
         T(stringResource(R.string.paste_label), Modifier.padding(top = 18.dp, bottom = 8.dp), weight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -116,7 +118,7 @@ fun ScanScreen(
 // ---- Offer -------------------------------------------------------------
 
 @Composable
-fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit) {
+fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit, from: String? = null) {
     val what = whatText(offer.files, offer.text)
     Frame(
         header = { SubHeader(stringResource(R.string.offer_title), onDecline) },
@@ -129,6 +131,10 @@ fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept:
     ) {
         Sprite(R.drawable.sprite_parcel, 84.dp, 60.dp, Modifier.padding(top = 20.dp))
         H1(stringResource(R.string.offer_question, what), Modifier.padding(top = 18.dp, bottom = 18.dp).testTag("offer"))
+        // What the sender calls itself. Anybody can claim any name, so the note below stays.
+        if (from != null) {
+            T(stringResource(R.string.offer_from, Format.safe(from)), Modifier.padding(bottom = 12.dp).testTag("offer-from"), weight = FontWeight.Bold)
+        }
         Panel {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 for (entry in offer.top) {
@@ -238,6 +244,11 @@ fun MovingScreen(
     lines: List<Line>,
     onBack: () -> Unit,
     onCancel: () -> Unit,
+    /** Set while a sender waits for the other device to accept: the line to show where the progress will be. */
+    waiting: String? = null,
+    /** A line under the progress, for two people who may sit next to each other on different networks. */
+    hint: String? = null,
+    onFree: (() -> Unit)? = null,
 ) {
     Frame(
         header = { SubHeader(title, onBack) },
@@ -248,18 +259,29 @@ fun MovingScreen(
                 color = Colors.Body,
                 align = TextAlign.Center,
             )
+            if (onFree != null) {
+                OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("free"))
+            }
             OutlineButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth().testTag("stop"))
         },
     ) {
-        Courier(Modifier.padding(top = 14.dp, bottom = 22.dp), moving = true)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-            T("$percent%", Modifier.testTag("progress"), size = 60.sp, weight = FontWeight.ExtraBold, lineHeight = 1f, letterSpacing = (-0.05).em)
-            Column(horizontalAlignment = Alignment.End) {
-                if (speed != null) T(speed, lineHeight = 1.4f, align = TextAlign.End)
-                if (left != null) T(left, color = Colors.Body, lineHeight = 1.4f, align = TextAlign.End)
+        Courier(Modifier.padding(top = 14.dp, bottom = 22.dp), moving = waiting == null)
+        if (waiting != null) {
+            // No percent and no bar yet: "0%" would say that it had begun.
+            T(waiting, Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("waiting-accept"), size = 20.sp, weight = FontWeight.Bold, lineHeight = 1.3f)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                T("$percent%", Modifier.testTag("progress"), size = 60.sp, weight = FontWeight.ExtraBold, lineHeight = 1f, letterSpacing = (-0.05).em)
+                Column(horizontalAlignment = Alignment.End) {
+                    if (speed != null) T(speed, lineHeight = 1.4f, align = TextAlign.End)
+                    if (left != null) T(left, color = Colors.Body, lineHeight = 1.4f, align = TextAlign.End)
+                }
             }
+            Blocks(percent, 20.dp, Modifier.padding(top = 16.dp, bottom = 22.dp), label = stringResource(R.string.progress_description))
         }
-        Blocks(percent, 20.dp, Modifier.padding(top = 16.dp, bottom = 22.dp), label = stringResource(R.string.progress_description))
+        if (hint != null) {
+            T(hint, Modifier.fillMaxWidth().padding(bottom = 18.dp).testTag("nearby-hint"), color = Colors.Body, lineHeight = 1.4f)
+        }
         LogPanel(lines)
     }
 }
@@ -371,7 +393,8 @@ fun DoneScreen(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
         footer = {
             if (received && canOpen) {
-                PrimaryButton(stringResource(R.string.open_file), onOpen, Modifier.padding(bottom = 10.dp).testTag("open-file"))
+                // Several files are in one folder, and that is what opens.
+                PrimaryButton(stringResource(if (count > 1) R.string.open_folder else R.string.open_file), onOpen, Modifier.padding(bottom = 10.dp).testTag("open-file"))
             }
             if (text != null) OutlineButton(stringResource(R.string.copy_text), onCopyText, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             OutlineButton(stringResource(R.string.finish), onFinish, Modifier.fillMaxWidth().testTag("close"))
@@ -455,6 +478,24 @@ fun CancelDialog(percent: Int, onKeep: () -> Unit, onStop: () -> Unit) {
             T(stringResource(R.string.cancel_text, percent), Modifier.padding(top = 8.dp, bottom = 22.dp), color = Colors.Body)
             PrimaryButton(stringResource(R.string.keep_going), onKeep, Modifier.padding(bottom = 10.dp).testTag("keep-going"))
             OutlineButton(stringResource(R.string.yes_cancel), onStop, Modifier.fillMaxWidth().testTag("confirm-cancel"), color = Colors.Orange)
+        }
+    }
+}
+
+/**
+ * Asked before a running transfer is given up for another device: one tap
+ * must not end it. Staying is the main button.
+ */
+@Composable
+fun FreeDialog(onKeep: () -> Unit, onFree: () -> Unit) {
+    Dialog(onDismissRequest = onKeep, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(R.string.free_question), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.free_text), Modifier.padding(top = 8.dp, bottom = 22.dp).testTag("free-text"), color = Colors.Body)
+            PrimaryButton(stringResource(R.string.free_cancel), onKeep, Modifier.padding(bottom = 10.dp).testTag("free-keep"))
+            OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().testTag("free-confirm"), color = Colors.Orange)
         }
     }
 }

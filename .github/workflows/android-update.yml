@@ -74,9 +74,9 @@ jobs:
           # The nightly build has its own key, as the real one does.
           build na 2 0 1
           build nb 2 0 2
-      - name: Build a debug APK (another package)
+      - name: Build a debug APK (another package) and its device tests
         working-directory: apps/android
-        run: ./gradlew --no-daemon assembleGithubDebug
+        run: ./gradlew --no-daemon assembleGithubDebug assembleGithubDebugAndroidTest
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -89,4 +89,6 @@ jobs:
           target: google_apis
           profile: pixel_5
           disable-animations: true
-          script: apps/android/scripts/update-test.sh ${{ runner.temp }}/a/srsendd-0.1.0-android.apk ${{ runner.temp }}/b/srsendd-0.1.0-android.apk ${{ runner.temp }}/c/srsendd-0.1.0-android.apk apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk ${{ runner.temp }}/na/srsendd-nightly-android.apk ${{ runner.temp }}/nb/srsendd-nightly-android.apk
+          script: |
+            apps/android/scripts/update-test.sh ${{ runner.temp }}/a/srsendd-0.1.0-android.apk ${{ runner.temp }}/b/srsendd-0.1.0-android.apk ${{ runner.temp }}/c/srsendd-0.1.0-android.apk apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk ${{ runner.temp }}/na/srsendd-nightly-android.apk ${{ runner.temp }}/nb/srsendd-nightly-android.apk
+            apps/android/scripts/install-answer-test.sh apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk apps/android/app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk

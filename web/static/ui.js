@@ -7,6 +7,30 @@ export const T = (key, values = {}) =>
 
 export const SEGMENTS = 32;
 
+// What this browser calls itself to the other device: the browser and the
+// system, like "Chrome on Windows". Nothing of the person, and the same in
+// every language, because the other side reads it.
+export function deviceName(agent = navigator.userAgent) {
+  const browser = [
+    [/Edg(e|A|iOS)?\//, "Edge"],
+    [/OPR\/|Opera/, "Opera"],
+    [/SamsungBrowser\//, "Samsung Internet"],
+    [/Firefox\/|FxiOS\//, "Firefox"],
+    [/Chrome\/|CriOS\//, "Chrome"],
+    [/Safari\//, "Safari"],
+  ].find(([pattern]) => pattern.test(agent))?.[1] ?? "Browser";
+  const system = [
+    [/Android/, "Android"],
+    [/iPhone|iPod/, "iPhone"],
+    [/iPad/, "iPad"],
+    [/Windows/, "Windows"],
+    [/CrOS/, "ChromeOS"],
+    [/Macintosh|Mac OS X/, "Mac"],
+    [/Linux|X11/, "Linux"],
+  ].find(([pattern]) => pattern.test(agent))?.[1];
+  return system ? `${browser} on ${system}` : browser;
+}
+
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -35,13 +59,34 @@ export function size(bytes) {
 }
 
 export const base = (path) => path.split("/").pop();
-export const show = (...nodes) => screen.replaceChildren(...nodes);
+// How many screens were shown. The first one is the page as it opens.
+let shown = 0;
+export const show = (...nodes) => {
+  shown += 1;
+  screen.replaceChildren(...nodes);
+};
 export const row = (label, value) => el("div", { class: "kv" }, el("span", { class: "k" }, label), " ", value);
 
 // Moves the keyboard focus to the first thing a screen offers, so that a
-// screen reader announces the change and the keys work at once.
+// screen reader announces the change and the keys work at once. Not on the
+// screen the page opens with: nobody has acted yet, and a focus there only
+// draws a ring around a button the person did not choose.
 export function focusFirst() {
-  screen.querySelector("[data-focus]")?.focus();
+  if (shown > 1) screen.querySelector("[data-focus]")?.focus();
+}
+
+// Which of the two the page is doing: the tab that is marked, the heading and
+// the title of the browser tab.
+export function mark(tab) {
+  for (const button of document.querySelectorAll("[data-tab]")) {
+    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  const heading = document.getElementById("heading");
+  const text = heading?.dataset[tab];
+  if (!text) return;
+  heading.textContent = text;
+  document.title = `${text.replace(/\.$/, "")} · srsendd`;
 }
 
 let engine = null;

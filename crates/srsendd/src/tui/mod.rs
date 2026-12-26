@@ -9,6 +9,7 @@
 //! panic.
 
 mod clip;
+mod look;
 mod paths;
 mod pixels;
 mod screens;
@@ -145,6 +146,7 @@ where
     let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
     let mut interrupted = false;
     while !app.quit {
+        app.look();
         terminal
             .draw(|f| render(app, f.area(), f.buffer_mut(), depth))
             .map_err(Into::into)?;

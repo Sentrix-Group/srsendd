@@ -5,9 +5,12 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.getOrNull
@@ -47,12 +50,61 @@ class SettingsTest {
             History.clear()
             Prefs.chooseHistory(true)
             Prefs.chooseLanguage("")
+            Prefs.chooseDeviceName("")
         }
+    }
+
+    /** The name the other side sees: the maker and the model until the person types one, and again when they empty it. */
+    @Test
+    fun theDeviceNameCanBeChangedAndGoesBackToTheDefault() {
+        compose.runOnUiThread { Prefs.chooseDeviceName("") }
+        val default = DeviceName.default()
+        openSettings()
+        compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(default)
+        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("device-name-text").assertIsDisplayed()
+        // More than fits, with a line break: the field keeps 32 characters on one line.
+        compose.onNodeWithTag("device-name-input").performTextInput("Kitchen tablet\n" + "x".repeat(40))
+        compose.onNodeWithTag("device-name-save").performClick()
+        val kept = "Kitchen tablet" + "x".repeat(18)
+        compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(kept)
+        assertEquals(kept, Prefs.deviceName)
+        // Cancel changes nothing.
+        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("device-name-input").performTextClearance()
+        compose.onNodeWithTag("device-name-cancel").performClick()
+        assertEquals(kept, Prefs.deviceName)
+        // Empty and saved: the default again.
+        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("device-name-input").performTextClearance()
+        compose.onNodeWithTag("device-name-save").performClick()
+        compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(default)
+        assertEquals("", Prefs.deviceName)
     }
 
     private fun openSettings() {
         compose.onNodeWithTag("tab-settings").performClick()
         compose.onNodeWithTag("set-history").assertIsDisplayed()
+    }
+
+    private fun openAbout() {
+        openSettings()
+        compose.onNodeWithTag("set-about").performScrollTo().performClick()
+        compose.onNodeWithTag("about-text").assertIsDisplayed()
+    }
+
+    private fun back() = compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+    private fun there(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    /** "Send feedback" asks how, and does nothing until the person chooses. */
+    @Test
+    fun sendFeedbackOffersEmailAndGitHub() {
+        openSettings()
+        compose.onNodeWithTag("set-feedback").performScrollTo().performClick()
+        compose.onNodeWithTag("feedback-email").assertIsDisplayed()
+        compose.onNodeWithTag("feedback-github").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithTag("no-mail-dialog").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -63,15 +115,61 @@ class SettingsTest {
         openSettings()
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
-        // The About group is below the fold on a small screen.
-        for (tag in listOf("about-title", "about-text", "set-website", "set-source", "set-problem", "set-privacy", "set-licenses", "version", "made-by")) {
+        // The groups and their rows, in order from the top. The last ones are below the fold on a small screen.
+        val tags = listOf("group-general", "set-language", "set-device-name", "set-notifications", "group-files", "set-location", "set-history") +
+            (if (Dist.updates != null) listOf("group-updates", "set-updates", "set-check") else emptyList()) +
+            listOf("group-more", "set-feedback", "set-about")
+        var above = -1f
+        for (tag in tags) {
+            val top = compose.onNodeWithTag(tag).assertExists().fetchSemanticsNode().positionInRoot.y
+            assertTrue("$tag is not below the one before it", top > above)
+            above = top
+        }
+        // What moved to About is not here any more, and the build without an updater has no such group.
+        for (tag in listOf("about-text", "set-website", "set-source", "set-privacy", "set-licenses", "set-version", "made-by")) {
+            assertFalse(tag, there(tag))
+        }
+        if (Dist.updates == null) {
+            for (tag in listOf("group-updates", "set-updates", "set-check", "updates-status")) assertFalse(tag, there(tag))
+        }
+    }
+
+    /** A switch shows no "On" or "Off", and a screen reader still hears the state. */
+    @Test
+    fun aSwitchSaysItsStateWithoutWritingIt() {
+        openSettings()
+        fun row() = compose.onNodeWithTag("set-history").fetchSemanticsNode().config
+        fun texts() = row().getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.map { it.text }.orEmpty()
+        fun state() = row().getOrNull(androidx.compose.ui.semantics.SemanticsProperties.StateDescription)
+        val on = compose.activity.getString(R.string.state_on)
+        val off = compose.activity.getString(R.string.state_off)
+        assertEquals(listOf(compose.activity.getString(R.string.set_history)), texts())
+        assertEquals(on, state())
+        // The history is empty here, so turning it off asks nothing.
+        compose.onNodeWithTag("set-history").performClick()
+        assertEquals(listOf(compose.activity.getString(R.string.set_history)), texts())
+        assertEquals(off, state())
+    }
+
+    /** About opens from Settings and holds what moved there; back goes to Settings. */
+    @Test
+    fun aboutOpensFromSettingsAndBackGoesToSettings() {
+        openAbout()
+        for (tag in listOf("about-text", "set-version", "version", "set-website", "set-source", "set-privacy", "set-licenses", "made-by")) {
             compose.onNodeWithTag(tag).assertExists()
         }
+        assertFalse("Settings is still shown", there("set-history"))
+        back()
+        waitFor("Settings") { there("set-about") && !there("about-text") }
+        // The arrow in the header goes back too.
+        compose.onNodeWithTag("set-about").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.back)).performClick()
+        waitFor("Settings") { there("set-about") && !there("about-text") }
     }
 
     @Test
     fun theAppShowsOneVersionAndTheCredit() {
-        openSettings()
+        openAbout()
         val version = compose.onNodeWithTag("version").performScrollTo().fetchSemanticsNode().config
             .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("").orEmpty()
         assertTrue("one version, no second one in brackets: $version", Regex("""\d+\.\d+\.\d+""").matches(version.trim()))
@@ -94,7 +192,7 @@ class SettingsTest {
 
     @Test
     fun theLicenceListSearchesOpensATextAndHasTheFont() {
-        openSettings()
+        openAbout()
         compose.onNodeWithTag("set-licenses").performScrollTo().performClick()
         waitFor("the list of packages") { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
 
@@ -115,16 +213,18 @@ class SettingsTest {
         compose.onNode(hasTestTag("licence-row") and hasText("JetBrains Mono (font)")).performClick()
         waitFor("the licence text of the font") { lineWith("SIL Open Font License") }
 
-        // Back twice: the list, then Settings.
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        waitFor("the list again") { compose.onAllNodesWithTag("licence-search").fetchSemanticsNodes().isNotEmpty() }
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        waitFor("Settings") { compose.onAllNodesWithTag("set-licenses").fetchSemanticsNodes().isNotEmpty() }
+        // Back three times: the list, then About, then Settings.
+        back()
+        waitFor("the list again") { there("licence-search") }
+        back()
+        waitFor("About") { there("set-licenses") && there("about-text") }
+        back()
+        waitFor("Settings") { there("set-about") && !there("about-text") }
     }
 
     @Test
     fun aSearchThatMatchesNoPackageSaysSo() {
-        openSettings()
+        openAbout()
         compose.onNodeWithTag("set-licenses").performScrollTo().performClick()
         waitFor("the list of packages") { compose.onAllNodesWithTag("licence-row").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("licence-search").performTextInput("no such package")
@@ -205,9 +305,19 @@ class SettingsTest {
         compose.waitUntil(20_000) { compose.onAllNodes(hasText("Settings")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("tab-send").assertIsDisplayed()
         compose.onNodeWithTag("tab-settings").performClick()
+        for (text in listOf("General", "Files", "More", "About srsendd")) {
+            assertTrue(text, compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty())
+        }
         compose.onNodeWithTag("set-language").performClick()
         compose.onNodeWithTag("lang-id").performClick()
         compose.waitUntil(20_000) { compose.onAllNodes(hasText("Pengaturan")).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodes(hasTestTag("tab-settings")).fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithTag("tab-settings").performClick()
+        for (text in listOf("Umum", "File", "Lainnya", "Tentang srsendd")) {
+            assertTrue(text, compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty())
+        }
+        compose.onNodeWithTag("set-about").performScrollTo().performClick()
+        assertTrue(compose.onAllNodes(hasText("Tentang srsendd")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("Kode sumber")).fetchSemanticsNodes().isNotEmpty())
     }
 }

@@ -95,6 +95,88 @@ object UpdatePolicy {
         if (m.groupValues[2] == name) m.groupValues[1].lowercase() else null
     }
 
+    /** A check that ended, with the reason the person is told. */
+    class Failed(val failure: UpdateFailure, message: String) : Exception(message)
+
+    /** What an HTTP status other than 200 means. */
+    fun failureOfStatus(code: Int): UpdateFailure = when (code) {
+        403, 429 -> UpdateFailure.TooMany
+        in 500..599 -> UpdateFailure.NoAnswer
+        else -> UpdateFailure.Other
+    }
+
+    /** The reason behind what went wrong. A network error of any kind is "no connection". */
+    fun failureOf(e: Throwable): UpdateFailure = when (e) {
+        is Failed -> e.failure
+        is java.io.IOException -> UpdateFailure.NoConnection
+        else -> UpdateFailure.Other
+    }
+
+    /** Whether writing ended because the storage is full: the system says ENOSPC, "No space left on device". */
+    fun isNoSpace(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
+        val said = it.message.orEmpty()
+        said.contains("ENOSPC") || said.contains("No space left", ignoreCase = true)
+    }
+
+    /** What a download does with the answer to its request, given the bytes it kept from an earlier try. */
+    enum class Resume {
+        /** The answer is the rest (or, with nothing kept, the whole file): write it after what is kept. */
+        Append,
+
+        /** The server sent the whole file again: what was kept is dropped, and the answer is written. */
+        Restart,
+
+        /** What was kept does not fit this file: it is dropped and the request is made again, from zero. */
+        Again,
+
+        /** The answer is an error. */
+        Fail,
+    }
+
+    /**
+     * [have] bytes are kept and the request asked for the rest ("Range: bytes=have-"),
+     * or [have] is 0 and it asked for everything. [contentRange] is the answer's
+     * Content-Range header.
+     */
+    fun resumeOf(have: Long, status: Int, contentRange: String?): Resume = when {
+        have <= 0 -> if (status == 200) Resume.Append else Resume.Fail
+        status == 200 -> Resume.Restart
+        status == 206 -> if (contentRange?.trim()?.startsWith("bytes $have-") == true) Resume.Append else Resume.Again
+        status == 416 -> Resume.Again
+        else -> Resume.Fail
+    }
+
+    /** How long after the last check the app checks by itself when it is opened: the daily job did not run. */
+    const val OVERDUE_MS = 36L * 60 * 60 * 1000
+
+    /** Whether a check is overdue. [last] is 0 when there was none yet; a clock that went back counts as overdue. */
+    fun overdue(last: Long, now: Long): Boolean = last <= 0 || now < last || now - last >= OVERDUE_MS
+
+    /** How often a request is made again after a connection error or an HTTP 5xx. */
+    const val RETRIES = 3
+
+    /** The wait before the first, second and third new try: 2, 4 and 8 seconds. */
+    fun waitBefore(retry: Int): Long = 2_000L shl (retry - 1)
+
+    /**
+     * Runs [block], and again up to [RETRIES] times when it ends with a connection
+     * error or an HTTP 5xx, with a short wait before each. Any other end is final.
+     */
+    fun <T> retrying(sleep: (Long) -> Unit, onRetry: (Int, Exception) -> Unit = { _, _ -> }, block: () -> T): T {
+        var retry = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: Exception) {
+                val why = failureOf(e)
+                if (retry >= RETRIES || (why != UpdateFailure.NoConnection && why != UpdateFailure.NoAnswer)) throw e
+                retry++
+                onRetry(retry, e)
+                sleep(waitBefore(retry))
+            }
+        }
+    }
+
     /** Null when the APK may be installed over this app, else the first reason it may not. */
     fun judge(
         ownPackage: String,

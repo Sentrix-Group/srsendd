@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -124,6 +124,9 @@ pub struct SendConfig {
     /// Where a front end reports that the network changed, if it cannot be seen
     /// from here (Android).
     pub changes: Option<NetworkChanges>,
+    /// What this device calls itself to the receiver, see
+    /// [`crate::device_name`]. `None` sends no name.
+    pub name: Option<String>,
 }
 
 /// How long a sender waits for a receiver that went away mid transfer.
@@ -150,10 +153,16 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 /// How far one receiver got.
 #[derive(Default)]
 struct Reached {
+    /// The receiver greeted. A connection that ends before that was a second
+    /// way to dial or a look for a direct path, and is not shown.
     connected: bool,
     accepted: bool,
     /// The receiver closed the connection itself, the way it does when it is stopped.
     peer_stopped: bool,
+    /// Counted up when `connected` is set, by the loop that waits for sessions.
+    present: Option<Arc<AtomicUsize>>,
+    /// Handed in like `present`: what this device calls itself.
+    name: Option<Arc<str>>,
 }
 
 /// "5 minutes", "1 minute" or "90 seconds".
@@ -216,8 +225,19 @@ pub(crate) async fn send_on(
     let ticket = crate::ticket::encode(endpoint::address(&ep, &relays));
     let _ = events.send(Event::Ticket { ticket, summary });
 
-    let result = serve_until_done(&ep, &entries, &events, &mut stop, &config.release).await;
-    ep.close().await;
+    let name = config
+        .name
+        .as_deref()
+        .and_then(srsendd_proto::name::device)
+        .map(Arc::from);
+    let result = serve_until_done(&ep, &entries, &events, &mut stop, &config.release, name).await;
+    if result.is_ok() {
+        // The receiver has said that all arrived: nothing more to tell it.
+        let _ = tokio::time::timeout(endpoint::END_CLOSE, ep.close()).await;
+    } else {
+        // A stop or an error may still be on its way to the receiver.
+        ep.close().await;
+    }
     result
 }
 
@@ -227,6 +247,7 @@ async fn serve_until_done(
     events: &Sink,
     stop: &mut watch::Receiver<bool>,
     release: &Release,
+    name: Option<Arc<str>>,
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
     let wait = resume_wait();
@@ -234,6 +255,8 @@ async fn serve_until_done(
     let mut freed = release.watch();
     let flag = stop.clone();
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(Reached, Result<Done, Error>)>();
+    // Devices that greeted and whose session has not ended.
+    let present = Arc::new(AtomicUsize::new(0));
     // Set while an accepted transfer has lost its receiver.
     let mut deadline = None::<Instant>;
     loop {
@@ -253,14 +276,23 @@ async fn serve_until_done(
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
                 let claims = claims.clone();
+                let present = present.clone();
+                let name = name.clone();
                 tokio::spawn(async move {
-                    let mut reached = Reached::default();
+                    let mut reached = Reached {
+                        present: Some(present),
+                        name,
+                        ..Reached::default()
+                    };
                     let result = session(incoming, entries, events, stop, &claims, &mut reached).await;
                     let _ = done.send((reached, result));
                 });
             }
             Some((reached, result)) = done_rx.recv() => {
                 gate.release();
+                // The session of the last device that greeted is over: unless
+                // this ends the transfer, the sender waits with nobody there.
+                let last_left = reached.connected && present.fetch_sub(1, SeqCst) == 1;
                 match result {
                     Ok(done) => return Ok(done),
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
@@ -270,6 +302,9 @@ async fn serve_until_done(
                         if !claims.held() {
                             deadline = None;
                         }
+                        if last_left {
+                            let _ = events.send(Event::Left);
+                        }
                     }
                     // The receiver may come back.
                     Err(e) => {
@@ -277,13 +312,16 @@ async fn serve_until_done(
                             deadline = Some(Instant::now() + wait);
                         }
                         let line = waiting_line(&e, &reached, wait);
-                        // A receiver dials two ways and drops the slower one,
-                        // which never gets past the handshake here.
+                        // A receiver dials two ways and drops the slower one, and
+                        // one on a relay looks for a direct path: neither greets.
                         let _ = events.send(if reached.connected {
                             Event::Warning(line)
                         } else {
                             Event::Debug(line)
                         });
+                        if last_left {
+                            let _ = events.send(Event::Left);
+                        }
                     }
                 }
             }
@@ -324,14 +362,16 @@ async fn session(
         .await
         .map_err(|_| Error::Lost("handshake timed out".to_string()))?
         .map_err(lost)?;
-    reached.connected = true;
-    let _ = events.send(Event::Connected);
-    let watcher = endpoint::watch_path(&conn, events.clone());
+    // Nothing is said about a connection before its greeting was read: a receiver
+    // dials more than one way and uses one.
+    let mut watcher = None;
     let result = tokio::select! {
-        r = serve(&conn, entries, &events, claims, &mut reached.accepted) => r.map_err(|e| wire::explain(&conn, e)),
+        r = serve(&conn, entries, &events, claims, reached, &mut watcher) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
     };
-    watcher.abort();
+    if let Some(watcher) = watcher {
+        watcher.abort();
+    }
     // A stream that the receiver stopped is seen a moment before the close frame that says
     // why: a receiver whose disk is full or whose file could not be written closes
     // with "failed". Without this wait the sender would say only "sending stopped by peer"
@@ -367,12 +407,13 @@ async fn serve(
     entries: Arc<Vec<Entry>>,
     events: &Sink,
     claims: &Claims,
-    accepted: &mut bool,
+    reached: &mut Reached,
+    watcher: &mut Option<tokio::task::JoinHandle<()>>,
 ) -> Result<Done, Error> {
     // Set once everything was handed to the network: only then can a receiver's
     // "verified and stored" close count as the end of the transfer.
     let mut sent = None::<Done>;
-    let result = serve_inner(conn, entries, events, claims, accepted, &mut sent).await;
+    let result = serve_inner(conn, entries, events, claims, reached, watcher, &mut sent).await;
     match result {
         Err(Error::Lost(_)) if wire::closed_as_stored(conn) => match sent {
             // `Complete` was lost on the way, the close frame was not.
@@ -396,28 +437,51 @@ async fn serve_inner(
     entries: Arc<Vec<Entry>>,
     events: &Sink,
     claims: &Claims,
-    accepted: &mut bool,
+    reached: &mut Reached,
+    watcher: &mut Option<tokio::task::JoinHandle<()>>,
     sent: &mut Option<Done>,
 ) -> Result<Done, Error> {
     let (mut tx, mut rx) = tokio::time::timeout(HANDSHAKE, conn.accept_bi())
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
         .map_err(lost)?;
-    let (reports, token) = match wire::read(&mut rx).await?.0 {
-        Control::Hello { version, ext } if version == VERSION => (
-            ext.contains_key(&msg::hello::PROGRESS),
-            ext.get(&msg::hello::CLAIM)
-                .and_then(|t| Token::try_from(t.as_slice()).ok()),
-        ),
+    let greeting = wire::read(&mut rx).await?.0;
+    if matches!(greeting, Control::Hello { .. }) {
+        reached.connected = true;
+        if let Some(present) = &reached.present {
+            present.fetch_add(1, SeqCst);
+        }
+        let _ = events.send(Event::Connected);
+        *watcher = Some(endpoint::watch_path(conn, events.clone()));
+    }
+    let accepted = &mut reached.accepted;
+    let (reports, token) = match greeting {
+        Control::Hello { version, ext } if version == VERSION => {
+            if let Some(name) = ext
+                .get(&msg::hello::NAME)
+                .and_then(|n| srsendd_proto::name::device_from(n))
+            {
+                let _ = events.send(Event::Peer { name });
+            }
+            (
+                ext.contains_key(&msg::hello::PROGRESS),
+                ext.get(&msg::hello::CLAIM)
+                    .and_then(|t| Token::try_from(t.as_slice()).ok()),
+            )
+        }
         Control::Hello { version, .. } => return Err(wire::other_version(version, "receiver")),
         _ => return Err(Error::Failed("the receiver did not greet us".to_string())),
     };
-    // Announced to everyone: a receiver that does not know the key ignores it.
+    // Announced to everyone: a receiver that does not know a key ignores it.
+    let mut ext = Ext::from([(msg::hello::PROGRESS, vec![1])]);
+    if let Some(name) = &reached.name {
+        ext.insert(msg::hello::NAME, name.as_bytes().to_vec());
+    }
     wire::write(
         &mut tx,
         &Control::Hello {
             version: VERSION,
-            ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
+            ext,
         },
     )
     .await?;
@@ -863,6 +927,8 @@ mod waiting_tests {
             connected: true,
             accepted: true,
             peer_stopped: true,
+            present: None,
+            name: None,
         };
         assert_eq!(
             waiting_line(&lost, &stopped, wait),
@@ -872,6 +938,8 @@ mod waiting_tests {
             connected: true,
             accepted: true,
             peer_stopped: false,
+            present: None,
+            name: None,
         };
         assert_eq!(
             waiting_line(&lost, &broken, wait),
@@ -881,6 +949,8 @@ mod waiting_tests {
             connected: true,
             accepted: false,
             peer_stopped: true,
+            present: None,
+            name: None,
         };
         assert_eq!(
             waiting_line(&lost, &early, wait),

@@ -1,6 +1,6 @@
 title = "Privasi"
 description = "Apa yang dilihat dan disimpan oleh srsendd, relay-nya, dan situs web ini."
-updated = "Terakhir diperbarui: 23 Desember 2026"
+updated = "Terakhir diperbarui: 26 Desember 2026"
 back = "Kembali ke srsendd"
 intro = "PT Sentrix Teknologi Digital (\"kami\") adalah pengendali data pribadi untuk srsendd, relay-nya, dan situs web ini. Kontak:"
 contact = "hello@sentrixgroup.id"
@@ -18,9 +18,9 @@ items = [
 [[sections]]
 title = "Alat baris perintah"
 text = [
-  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing.",
+  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing. Mulai 0.1.1, tiap pihak juga melihat nama yang diberikan perangkat lain untuk dirinya. Bawaannya adalah jenis perangkat, misalnya merek dan tipe ponsel, \"Chrome on Windows\", atau \"Linux computer\", bukan nama Anda dan bukan nama yang Anda berikan ke perangkat itu. Anda bisa mengatur nama lain; 0.1.0 tidak mengirim nama.",
   "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
-  "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
+  "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. Ini berlaku mulai versi 0.1.1. Versi 0.1.0 mengumumkan diri di jaringan lokal saat mengirim, dan mencari pengirim di sana saat menerima; di command line, --no-mdns mematikannya. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
   "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
 ]
@@ -32,6 +32,7 @@ title = "Aplikasi Android"
 text = [
   "Aplikasi memakai mesin yang sama dengan alat baris perintah, jadi bagian di atas dan di bawah berlaku juga untuknya.",
   "Build yang dipublikasikan di GitHub dapat memperbarui dirinya sendiri. Ia bertanya sekali, dan tidak melakukan apa pun sebelum Anda mengiyakan. Anda bisa mematikannya kapan saja di Pengaturan. Saat aktif, sekali sehari dan hanya lewat jaringan tanpa batas kuota (Wi-Fi), aplikasi menanyakan rilis srsendd terbaru ke GitHub (api.github.com) dan, jika ada yang lebih baru, mengunduh APK beserta checksum-nya dari GitHub. GitHub melihat alamat IP Anda dan nama aplikasi pada permintaan itu, seperti pada unduhan biasa; aplikasi tidak mengirim ID perangkat, akun, atau daftar file Anda. APK dicocokkan dengan hash SHA-256 yang diterbitkan dan baru dipasang jika itu aplikasi ini, ditandatangani kunci yang sama dengan yang terpasang, dan nomor versinya lebih tinggi. Pemasangan hanya terjadi saat tidak ada transfer. Di Android 12 ke atas pemasangan tanpa ketukan bila aplikasi ini yang memasang versi sebelumnya, dan Android meminta Anda mengizinkan aplikasi memasang pembaruan sekali saja. Di Android 10 dan 11 Android meminta ketukan setiap kali.",
+  "Mulai versi 0.1.1, \"Cek pembaruan\" di Pengaturan bertanya ke GitHub dengan cara yang sama, saat itu juga, juga lewat data seluler dan juga saat pembaruan dimatikan.",
   "Build untuk toko aplikasi tidak punya kode pembaruan dan tidak punya izin memasang aplikasi.",
 ]
 items = [
@@ -80,7 +81,7 @@ items = [
 [[sections]]
 title = "Email"
 text = [
-  "Jika Anda menulis ke hello@sentrixgroup.id, kami menerima alamat dan isi pesan Anda. Cloudflare Email Routing meneruskan email itu ke akun Gmail. Kami menyimpannya selama diperlukan untuk membalas dan menindaklanjuti, lalu menghapusnya saat sudah tidak diperlukan atau saat Anda minta.",
+  "Jika Anda menulis ke hello@sentrixgroup.id, kami menerima alamat dan isi pesan Anda. Mulai 0.1.1, \"Kirim masukan\" di aplikasi Android membuka aplikasi email Anda sendiri dengan email ke alamat itu. Teksnya diawali versi aplikasi, versi Android, dan model HP, yang Anda lihat dan bisa Anda hapus sebelum mengirim. Email itu Anda yang mengirim, bukan srsendd. Cloudflare Email Routing meneruskan email itu ke akun Gmail. Kami menyimpannya selama diperlukan untuk membalas dan menindaklanjuti, lalu menghapusnya saat sudah tidak diperlukan atau saat Anda minta.",
 ]
 items = [
 ]

@@ -3,7 +3,7 @@
 // The ticket is read from the URL fragment and removed from the address bar at
 // once. It is never sent anywhere except to the engine, which dials the sender
 // through a relay. Nothing is stored before the person presses Accept.
-import { SEGMENTS, T, base, el, findTicket, focusFirst, loadEngine, row, screen, show, size } from "./ui.js";
+import { SEGMENTS, T, base, deviceName, el, findTicket, focusFirst, loadEngine, mark, row, screen, show, size } from "./ui.js";
 import { sendScreen } from "./send.js";
 
 // ---------------------------------------------------------------- the form
@@ -47,7 +47,7 @@ async function connect(ticket) {
   let receiver;
   try {
     const { Receiver } = await loadEngine();
-    receiver = await Receiver.connect(ticket);
+    receiver = await Receiver.connect(ticket, deviceName());
     // For tests and for support: what the two ends agreed for encryption.
     document.body.dataset.negotiated = receiver.negotiated();
   } catch (error) {
@@ -90,6 +90,9 @@ function offer(receiver) {
     el("div", { class: "gap" }),
     el("div", { class: "strong" }, T("offer")),
   ];
+  // What the sender calls itself. Anybody can claim any name.
+  const from = receiver.peer();
+  if (from) lines.push(row(T("from"), from));
   if (files.length) lines.push(row(T("files"), files.length), row(T("size"), size(total)));
   if (texts.length) lines.push(row(T("texts"), texts.length));
   const list = el("ul", { class: "items", "aria-label": T("offer") });
@@ -505,10 +508,7 @@ function finished(items, saved, sink) {
 // The tabs. A tab is only switched when nothing is in progress.
 function select(tab, force = false) {
   if (!force && !screen.querySelector("[data-idle]")) return;
-  for (const button of document.querySelectorAll("[data-tab]")) {
-    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  }
+  mark(tab);
   if (tab === "send") sendScreen();
   else form();
 }
@@ -542,6 +542,8 @@ try {
   decoded = decodeURIComponent(fragment);
 } catch {}
 const fromLink = fragment ? findTicket(decoded) : null;
+// A link is for receiving, whichever of the two pages it opened.
+if (fromLink || fragment || document.body.dataset.route === "r") mark("receive");
 if (fromLink) connect(fromLink);
 else if (fragment || document.body.dataset.route === "r") form(fragment ? T("bad_ticket") : null);
 else select("send", true);

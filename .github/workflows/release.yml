@@ -116,8 +116,23 @@ jobs:
                 exit 1
               fi
               ;;
+            *apple-darwin*)
+              # The linker signs an arm64 binary itself ("ad hoc", with no key) and leaves an Intel
+              # one unsigned: sign that one the same way. Then both must hold a valid signature
+              # after stripping: an Apple silicon Mac does not start a binary without one.
+              case "$TARGET" in x86_64*) codesign --force -s - "$bin" ;; esac
+              codesign -v "$bin"
+              ;;
           esac
           if [ "$RUNNABLE" = "true" ]; then "$bin" --version; fi
+          # The Intel build is made on an arm64 Mac: it starts there only under Rosetta.
+          if [ "$TARGET" = x86_64-apple-darwin ]; then
+            if arch -x86_64 /usr/bin/true 2> /dev/null; then
+              arch -x86_64 "$bin" --version
+            else
+              echo "::warning::no Rosetta on this runner: the Intel build was not started"
+            fi
+          fi
       - name: Package
         shell: bash
         run: |

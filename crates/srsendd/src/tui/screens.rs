@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use super::look::Look;
 use super::pixels::*;
 use super::sprites;
 use super::state::{App, Role, Screen, Trouble};
@@ -303,9 +304,11 @@ fn send(app: &App, s: &mut Surface, n: bool) {
         None,
     );
     field(s, app, 7);
+    // Nothing is said about a path that does not exist.
+    let look = app.look.as_ref().filter(|l| !l.found.is_empty());
     if let Some(note) = &app.notice {
         s.put(3, 10, note, RD, false, None);
-    } else if !app.input.trim().is_empty() {
+    } else if !app.input.trim().is_empty() && (app.text_mode || look.is_some()) {
         s.put(
             3,
             if n { 16 } else { 17 },
@@ -315,50 +318,46 @@ fn send(app: &App, s: &mut Surface, n: bool) {
             None,
         );
     }
-    if !app.text_mode && !app.input.trim().is_empty() && app.notice.is_none() {
-        let found = super::paths::parse(app.input.trim(), |p| p.exists());
-        if let Some(first) = found.first() {
-            s.spr(sprites::PARCEL, 3, if n { 20 } else { 21 });
-            let x = if s.color { 19 } else { 3 };
-            let name = first.file_name().map_or_else(
-                || first.display().to_string(),
-                |f| f.to_string_lossy().into_owned(),
-            );
-            let name = srsendd_proto::name::escape(&name, false);
-            let room = (s.w - x - 2).max(4) as usize;
-            let extra = if found.len() > 1 {
-                format!(" and {} more", found.len() - 1)
-            } else {
-                String::new()
-            };
-            s.put(
-                x,
-                if n { 11 } else { 12 },
-                &shorten(&format!("{name}{extra}"), room),
-                TX,
-                true,
-                None,
-            );
-            s.put(x, if n { 12 } else { 13 }, &sizes(&found), MU, false, None);
-        }
+    if !app.text_mode
+        && app.notice.is_none()
+        && let Some(look) = look
+        && let Some(first) = look.found.first()
+    {
+        let found = &look.found;
+        s.spr(sprites::PARCEL, 3, if n { 20 } else { 21 });
+        let x = if s.color { 19 } else { 3 };
+        let name = first.file_name().map_or_else(
+            || first.display().to_string(),
+            |f| f.to_string_lossy().into_owned(),
+        );
+        let name = srsendd_proto::name::escape(&name, false);
+        let room = (s.w - x - 2).max(4) as usize;
+        let extra = if found.len() > 1 {
+            format!(" and {} more", found.len() - 1)
+        } else {
+            String::new()
+        };
+        s.put(
+            x,
+            if n { 11 } else { 12 },
+            &shorten(&format!("{name}{extra}"), room),
+            TX,
+            true,
+            None,
+        );
+        s.put(x, if n { 12 } else { 13 }, &sizes(look), MU, false, None);
     }
 }
 
-/// "1 file · 60.0 MB" for what is about to be sent, without walking a big folder.
-fn sizes(paths: &[std::path::PathBuf]) -> String {
-    let mut files = 0u64;
-    let mut bytes = 0u64;
-    let mut folders = 0u64;
-    for p in paths {
-        match p.metadata() {
-            Ok(m) if m.is_file() => {
-                files += 1;
-                bytes += m.len();
-            }
-            Ok(_) => folders += 1,
-            Err(_) => {}
-        }
+/// "1 file · 60.0 MB" for what is about to be sent. With a folder it is
+/// "1 folder" until what is in it is counted, then "4 files · 994 MB".
+fn sizes(look: &Look) -> String {
+    if let Some(all) = look.counted()
+        && all.files > 0
+    {
+        return format!("{} · {}", count(all.files, "file"), size(all.bytes));
     }
+    let (files, bytes, folders) = (look.top.files, look.top.bytes, look.folders);
     let mut parts = Vec::new();
     if files > 0 {
         parts.push(count(files, "file"));
@@ -579,6 +578,18 @@ fn offer(app: &App, s: &mut Surface, n: bool) {
     let r = if n { s.w - 3 } else { 56 };
     let t = if n { 4 } else { 5 };
     s.put(3, t, "Accept these files?", TX, true, None);
+    // What the sender calls itself. Anybody can claim any name.
+    if let Some(peer) = &app.peer {
+        // The narrow screen has no room for the word before the longest name.
+        let room = (r - 3).max(8) as usize;
+        let from = format!("From {peer}");
+        let line = if from.chars().count() <= room {
+            from
+        } else {
+            shorten(peer, room)
+        };
+        s.put(3, t + 1, &line, MU, false, None);
+    }
     let sum = &app.summary;
     let mut rows: Vec<(String, String)> = Vec::new();
     if sum.text {
@@ -674,6 +685,18 @@ fn route(app: &App) -> &'static str {
     }
 }
 
+/// The two devices are not on one network: through a relay, or direct over
+/// the internet. Never on the same network, and not while the path is unknown.
+fn far_apart(app: &App) -> bool {
+    app.via_relay || (app.direct && app.peer_far)
+}
+
+/// What to tell two people who may sit next to each other (issue #112).
+const NEARBY: &str = "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster.";
+/// A narrow screen has one row for the route and this, 36 cells wide.
+const NEARBY_RELAY: &str = "Relay. Close by? Use the same Wi-Fi.";
+const NEARBY_DIRECT: &str = "Close by? Use the same Wi-Fi.";
+
 fn moving(app: &App, s: &mut Surface, n: bool) {
     let keys: &[(&str, &str)] = if app.ask_stop {
         &[("Y", "yes, stop"), ("N", "no, go on")]
@@ -744,14 +767,13 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
             false,
             None,
         );
-        s.put(
-            if back { 3 } else { r0 - 12 },
-            13,
-            "Other device",
-            MU,
-            false,
-            None,
-        );
+        // The name the other device gave itself, once it said one.
+        let other = shorten(app.peer.as_deref().unwrap_or("Other device"), 20);
+        if back {
+            s.put(3, 13, &other, MU, false, None);
+        } else {
+            s.right(r0, 13, &other, MU, false);
+        }
     }
     let y = if n { 13 } else { 15 };
     let bw = s.w - 6;
@@ -831,8 +853,14 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
             line.push_str(&format!("  ·  {}", route(app)));
         }
         s.put(8, y + 3, &line, MU, false, None);
+        let far = far_apart(app);
         if n {
-            s.put(3, y + 4, route(app), MU, false, None);
+            let words = match (far, via) {
+                (false, _) => route(app),
+                (true, true) => NEARBY_RELAY,
+                (true, false) => NEARBY_DIRECT,
+            };
+            s.put(3, y + 4, words, MU, false, None);
         } else if via {
             s.put(
                 8,
@@ -845,6 +873,19 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
         }
         if let Some(w) = &app.warn {
             s.put(3, y + 5, &shorten(w, (s.w - 4) as usize), OR, false, None);
+        }
+        // Wide: the row below the numbers, or below the relay's line. A warning
+        // in that row comes first.
+        let row = if via { y + 5 } else { y + 4 };
+        if far && !n && !(app.warn.is_some() && row == y + 5) {
+            s.put(
+                8,
+                row,
+                &shorten(NEARBY, (s.w - 9) as usize),
+                MU,
+                false,
+                None,
+            );
         }
     }
 }
@@ -1006,6 +1047,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
     };
     let items = [
         ("Save files to", dir),
+        ("Device name", app.settings.device_name()),
         (
             "Connection",
             if app.settings.same_network {
@@ -1027,7 +1069,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             s.put(3, y, "▸", GO, false, None);
         }
         s.put(5, y, a, if on { GO } else { TX }, true, None);
-        if i == 0 && app.editing_dir {
+        if (i == 0 && app.editing_dir) || (i == 1 && app.editing_name) {
             continue;
         }
         let b = shorten(b, (s.w - 5 - 5 - a.len() as i32 - 2).max(6) as usize);
@@ -1048,9 +1090,23 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
         if let Some(note) = &app.notice {
             s.put(5, q + 1, note, RD, false, None);
         }
+    } else if app.editing_name {
+        field(s, app, y0 + st + 1);
+        s.put(
+            5,
+            q,
+            &shorten(
+                "Type a name, then press Enter. Empty: the default.",
+                (s.w - 5) as usize,
+            ),
+            MU,
+            false,
+            None,
+        );
     } else {
         let hint = [
             "Where received files go.",
+            "What the other device sees. Not your own name.",
             "Automatic, or same network only.",
             "Turn off for a plain screen.",
         ][app.ssel];

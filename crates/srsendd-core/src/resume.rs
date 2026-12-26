@@ -165,7 +165,8 @@ mod made_by_a_killed_run {
 
     #[test]
     fn a_file_that_is_no_database_is_started_again() {
-        let dir = std::env::temp_dir().join(format!("srsendd-resume-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("srsendd-resume-killed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let out = dir.join("out");
         let first = Store::open(&dir, &out).unwrap();

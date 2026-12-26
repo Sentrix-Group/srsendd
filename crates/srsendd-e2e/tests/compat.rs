@@ -1,6 +1,8 @@
-//! A build from before progress messages and version 2 tickets, against this
-//! one, in both directions. Set `SRSENDD_OLD_BIN` to that build's `srsendd`;
-//! without it these tests do nothing.
+//! An older build against this one, in both directions. Set `SRSENDD_OLD_BIN`
+//! to that build's `srsendd`; without it these tests do nothing, apart from
+//! the one about a ticket of a version that is not known yet. The oldest build
+//! still supported is the released 0.1.0, which reads version 1 and version 2
+//! tickets.
 
 mod common;
 
@@ -104,6 +106,56 @@ fn a_transfer_works_between_an_old_and_a_new_build() {
     });
 }
 
+/// The new build sends the name of its device in its greeting. The old build
+/// does not know the key: it must go on as before, and it sends no name back.
+#[test]
+fn a_device_name_does_not_disturb_an_old_build() {
+    let Some(old) = old() else { return };
+    let new = common::bin().to_path_buf();
+    for (name, sender_bin, receiver_bin) in [("old-to-new", &old, &new), ("new-to-old", &new, &old)]
+    {
+        let s = Sandbox::new(&format!("compat-name-{name}"));
+        let src = s.file("src/a.bin", 1024 * 1024);
+        let mut c = Command::new(sender_bin);
+        c.current_dir(&s.0)
+            .env("HOME", s.path("home-send"))
+            .env("XDG_DATA_HOME", s.path("data-send"))
+            .env("XDG_STATE_HOME", s.path("state-send"));
+        if name == "new-to-old" {
+            c.args(["--name", "The new one"]);
+        }
+        c.args(["--json", "send"]).arg(&src);
+        let send = Running::start(c);
+        let ticket = ticket_of(&send);
+        let ticket = if ticket.starts_with("srs2") {
+            as_version_1(&ticket)
+        } else {
+            ticket
+        };
+        let mut c = Command::new(receiver_bin);
+        c.current_dir(&s.0)
+            .env("HOME", s.path("home-recv"))
+            .env("XDG_DATA_HOME", s.path("data-recv"))
+            .env("XDG_STATE_HOME", s.path("state-recv"));
+        if name == "old-to-new" {
+            c.args(["--name", "The new one"]);
+        }
+        c.args(["--json", "recv", &ticket, "--yes", "--out"])
+            .arg(s.path("out"));
+        let (code, received) = Running::start(c).finish();
+        assert_eq!(code, 0, "{name}: {received}");
+        let (code, sent) = send.finish();
+        assert_eq!(code, 0, "{name}: {sent}");
+        assert!(same(&src, &s.path("out/a.bin")), "{name}");
+        // The old side told no name, so the new side shows none.
+        assert!(
+            !received.contains("\"event\":\"peer\""),
+            "{name}: {received}"
+        );
+        assert!(!sent.contains("\"event\":\"peer\""), "{name}: {sent}");
+    }
+}
+
 #[test]
 fn a_receiver_that_stops_resumes_between_an_old_and_a_new_build() {
     each_way(|name, sender_bin, receiver_bin, s| {
@@ -167,20 +219,79 @@ fn declining_ends_both_between_an_old_and_a_new_build() {
     });
 }
 
-/// The reason for the next test: an old build cannot read the new ticket and
-/// says so, it does not fail some other way.
+/// A sender shows a connection once its receiver has greeted, and no earlier
+/// (issue #108). An old receiver greets as a new one does: it is still shown,
+/// once, and a new receiver is shown by an old sender.
 #[test]
-fn an_old_receiver_given_a_version_2_ticket_says_to_update() {
+fn a_receiver_is_shown_once_it_greeted_between_an_old_and_a_new_build() {
+    each_way(|name, sender_bin, receiver_bin, s| {
+        let src = s.path("src/a.bin");
+        let mut c = Command::new(sender_bin);
+        c.current_dir(&s.0)
+            .env("HOME", s.path("home-send"))
+            .env("XDG_DATA_HOME", s.path("data-send"))
+            .env("XDG_STATE_HOME", s.path("state-send"))
+            .args(["-v", "send"])
+            .arg(&src);
+        let send = Running::start(c);
+        let out = send.wait_for("endpoint");
+        let ticket: String = out
+            .split_whitespace()
+            .find(|w| w.starts_with("srs") && w.contains("endpoint"))
+            .unwrap()
+            .to_string();
+        let ticket = if ticket.starts_with("srs2") {
+            as_version_1(&ticket)
+        } else {
+            ticket
+        };
+        let (code, out) = receiver(receiver_bin, s, &ticket, true).finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        let (code, out) = send.finish();
+        assert_eq!(code, 0, "{name}: {out}");
+        assert_eq!(out.matches("Connected.").count(), 1, "{name}: {out}");
+        assert!(!out.contains("Warning:"), "{name}: {out}");
+        assert!(same(&src, &s.path("out/a.bin")), "{name}");
+    });
+}
+
+/// 0.1.0, the oldest build still supported, reads version 2 tickets: given
+/// this sender's own ticket it receives the file.
+#[test]
+fn an_old_receiver_given_a_version_2_ticket_receives_the_file() {
     let Some(old) = old() else { return };
     let s = Sandbox::new("compat-ticket");
-    let (send, ticket) = sender(common::bin(), &s, &s.file("src/a.bin", 1000));
+    let src = s.file("src/a.bin", 1000);
+    let (send, ticket) = sender(common::bin(), &s, &src);
     assert!(ticket.starts_with("srs2endpoint"));
     let (code, out) = receiver(&old, &s, &ticket, true).finish();
-    assert_eq!(code, 1, "{out}");
-    assert!(
-        out.contains("newer srsendd") && out.contains("update srsendd"),
-        "{out}"
-    );
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&src, &s.path("out/a.bin")));
+}
+
+/// A ticket of a version that a build does not know yet, here a made-up
+/// version 3: the build says to update, it does not fail some other way. This
+/// build is asked, and the old one too when it is given.
+#[test]
+fn a_receiver_given_a_ticket_of_a_version_it_does_not_know_says_to_update() {
+    let s = Sandbox::new("compat-ticket-3");
+    let (send, ticket) = sender(common::bin(), &s, &s.file("src/a.bin", 1000));
+    let made_up = format!("srs3{}", ticket.strip_prefix("srs2").unwrap());
+    for binary in [Some(common::bin().to_path_buf()), old()]
+        .into_iter()
+        .flatten()
+    {
+        let (code, out) = receiver(&binary, &s, &made_up, true).finish();
+        assert_eq!(code, 1, "{}: {out}", binary.display());
+        assert!(
+            out.contains("newer srsendd") && out.contains("update srsendd"),
+            "{}: {out}",
+            binary.display()
+        );
+        assert!(!s.path("out/a.bin").exists(), "{}", binary.display());
+    }
     drop(send);
 }
 

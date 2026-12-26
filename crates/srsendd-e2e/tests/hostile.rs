@@ -50,7 +50,8 @@ async fn a_sender_that_sends_more_than_it_offered_is_refused() {
         stream.write_all(data).await.unwrap();
         stream.write_all(&hash::chunk(data)).await.unwrap();
         // Where the file's root hash belongs: one more chunk's worth of noise.
-        stream.write_all(&noise(CHUNK)).await.unwrap();
+        // The receiver may refuse the stream before all of it is written.
+        let _ = stream.write_all(&noise(CHUNK)).await;
         let _ = stream.finish();
     })
     .await;

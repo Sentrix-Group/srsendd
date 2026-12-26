@@ -499,8 +499,11 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
         let app_copy = load_app(l).unwrap();
         for route in app::ROUTES {
             let html = app::page(l, &app_copy, &load(l).unwrap().footer, route);
-            assert!(
-                html.contains(&format!("licenses/\">{}</a>", app_copy.page.licenses)),
+            // Once, in the footer: the line above it is gone.
+            assert_eq!(
+                html.matches(&format!("licenses/\">{}</a>", c.footer.licenses))
+                    .count(),
+                1,
                 "{route}"
             );
         }
@@ -1055,7 +1058,41 @@ fn the_new_parts_are_on_the_page_in_both_languages() {
             assert_eq!(item.q, q);
         }
         let about = section(&html, "about");
-        assert_eq!(about.matches("<p>").count(), 4);
+        assert_eq!(about.matches("<p>").count(), 5);
+        // What it is comes before who makes it: every point of the short text is there.
+        let what = about.split("<p>").nth(1).unwrap();
+        let points: [&str; 6] = if l == Lang::Id {
+            [
+                "dari perangkat ke perangkat",
+                "dienkripsi",
+                "diperiksa",
+                "dilanjutkan",
+                "Gratis",
+                "tanpa iklan",
+            ]
+        } else {
+            [
+                "from device to device",
+                "encrypted",
+                "checked",
+                "continues where it stopped",
+                "free",
+                "no ads",
+            ]
+        };
+        for point in points {
+            assert!(what.contains(point), "{point}");
+        }
+        for word in [
+            " first",
+            " only",
+            " best",
+            "pertama",
+            "satu-satunya",
+            "terbaik",
+        ] {
+            assert!(!what.contains(word), "{word}");
+        }
         assert!(about.contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")));
         assert!(about.contains(
             "<a href=\"https://github.com/Sentrix-Group/srsendd/blob/main/SECURITY.md\">SECURITY.md</a>"
@@ -1175,7 +1212,15 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
         assert_eq!(legal[2], texts.4, "{url}");
         assert_eq!(
             items(groups[3]),
-            [format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")],
+            // On the app pages the address breaks after the "@" or not at all.
+            [if url.contains("/app/") || url.contains("/r/") {
+                format!(
+                    "<a href=\"mailto:{EMAIL}\"><span class=\"mail\">{}</span></a>",
+                    EMAIL.replacen('@', "@<wbr>", 1)
+                )
+            } else {
+                format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")
+            }],
             "{url}"
         );
         // One link a line: no list item holds two links.
@@ -1290,4 +1335,76 @@ fn nothing_says_that_srsendd_is_the_first_or_the_only_one() {
             assert!(!text.contains(claim), "{name}: {claim:?}");
         }
     }
+}
+
+/// The app page says what it does: the tabs that work come first, the heading
+/// and the title of the browser tab name the side that is open, and nothing of
+/// the footer stands a second time above it.
+#[test]
+fn the_app_page_is_tidy() {
+    for l in Lang::ALL {
+        let copy = load_app(l).unwrap();
+        let p = &copy.page;
+        for route in app::ROUTES {
+            let html = app::page(l, &copy, &load(l).unwrap().footer, route);
+            let at = |needle: &str| html.find(needle).unwrap_or_else(|| panic!("{needle}"));
+            let order = [
+                at("data-tab=\"send\""),
+                at("data-tab=\"receive\""),
+                at(&format!(">{}<span class=\"tag\">", p.store)),
+                at(&format!(">{}<span class=\"tag\">", p.ssh)),
+            ];
+            assert!(order.windows(2).all(|w| w[0] < w[1]), "{route}: {order:?}");
+            let heading = if route == "r" {
+                &p.title_receive
+            } else {
+                &p.title
+            };
+            assert!(
+                html.contains(&format!(
+                    "<h1 id=\"heading\" data-send=\"{}\" data-receive=\"{}\">{heading}</h1>",
+                    p.title, p.title_receive
+                )),
+                "{route}"
+            );
+            assert!(
+                html.contains(&format!(
+                    "<title>{} · srsendd</title>",
+                    heading.trim_end_matches('.')
+                )),
+                "{route}"
+            );
+            assert!(html.contains(&format!("<p class=\"foot\">{}</p>", p.note)));
+            assert!(!html.contains("foot made"), "{route}");
+            assert_eq!(html.matches("sentrix-group-dark.svg").count(), 1, "{route}");
+        }
+        assert!(p.title.ends_with('.') && p.title_receive.ends_with('.'));
+        // The line under the choose buttons takes its numbers from the code.
+        let limits = &copy.msg["limits"];
+        assert!(
+            limits.contains("{size}") && limits.contains("{count}"),
+            "{limits}"
+        );
+        assert!(!limits.chars().any(|c| c.is_ascii_digit()), "{limits}");
+    }
+    let send = fs::read_to_string(web_dir().join("static/send.js")).unwrap();
+    assert!(send.contains("const MAX_SIZE_TEXT = `${MAX_BYTES / 1024 ** 3} GiB`;"));
+    assert!(send.contains("T(\"limits\", { size: MAX_SIZE_TEXT, count: MAX_ITEMS_TEXT })"));
+    assert!(send.contains("T(\"too_big\", { max: MAX_SIZE_TEXT })"));
+    assert!(send.contains("T(\"too_many\", { max: MAX_ITEMS_TEXT })"));
+    assert!(!send.contains("\"5 GiB\""));
+    let css = fs::read_to_string(web_dir().join("static/app.css")).unwrap();
+    assert!(css.contains("\n.drop { display: none;"));
+    assert!(
+        css.contains("@media (hover: hover) and (pointer: fine) { .drop { display: block; } }")
+    );
+    assert!(css.contains(".footer .footer-inner { max-width: 720px; padding-inline: 16px; }"));
+    assert!(css.contains(".footer .mail { overflow-wrap: normal; word-break: normal; }"));
+    assert!(css.contains(
+        "@media (max-width: 44.99em) { .footer .footer-group:last-child { grid-column: 1 / -1; } }"
+    ));
+    // The other pages keep their footer: its own width, and no rule for the address.
+    let footer = fs::read_to_string(web_dir().join("static/footer.css")).unwrap();
+    assert!(footer.contains(".footer-inner { width: 100%; max-width: 1200px;"));
+    assert!(!footer.contains(".mail"));
 }

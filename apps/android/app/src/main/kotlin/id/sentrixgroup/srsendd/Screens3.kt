@@ -8,23 +8,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -33,7 +38,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -47,28 +54,77 @@ import java.util.Date
 
 // ---- Pengaturan --------------------------------------------------------
 
+/** The small gold title of a group of settings. */
+@Composable
+private fun GroupTitle(text: String, tag: String) {
+    T(
+        text,
+        Modifier.padding(start = 4.dp, top = 22.dp, bottom = 8.dp).testTag(tag).semantics { heading() },
+        size = 13.sp,
+        color = Colors.Gold,
+        weight = FontWeight.Bold,
+    )
+}
+
+/** The line under the last row of a group. Every row draws the line above itself. */
+@Composable
+private fun GroupEnd() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+}
+
+/**
+ * The one row of Settings and of About. Label, value, arrow and switch are
+ * centred on each other; long text wraps. With [checked] it is a switch, whose
+ * state is said to a screen reader and not written out. With [onClick] alone it
+ * is a button, with an arrow unless [arrow] is off. With neither it is text.
+ */
 @Composable
 private fun SettingRow(
     label: String,
     modifier: Modifier = Modifier,
     value: String? = null,
+    valueTag: String? = null,
     hint: String? = null,
-    onClick: () -> Unit,
+    hintTag: String? = null,
+    checked: Boolean? = null,
+    onToggle: ((Boolean) -> Unit)? = null,
+    arrow: Boolean = true,
+    onClick: (() -> Unit)? = null,
 ) {
-    Column(
-        modifier.fillMaxWidth().heightIn(min = 56.dp).focusRing().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 10.dp),
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+    val state = stringResource(if (checked == true) R.string.state_on else R.string.state_off)
+    val act = when {
+        checked != null && onToggle != null ->
+            Modifier.focusRing().toggleable(checked, role = Role.Switch, onValueChange = onToggle).semantics { stateDescription = state }
+        onClick != null -> Modifier.focusRing().clickable(role = Role.Button, onClick = onClick)
+        else -> Modifier
+    }
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).then(act).padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
             T(label, size = 16.sp, weight = FontWeight.Medium)
-            // The value takes what the label leaves and sits against the arrow.
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (value != null) T(value, color = Colors.Gold, size = 14.sp, align = TextAlign.End)
+            if (hint != null) {
+                T(hint, Modifier.padding(top = 2.dp).then(if (hintTag != null) Modifier.testTag(hintTag) else Modifier), size = 13.sp, color = Colors.Body)
             }
+        }
+        if (value != null) {
+            T(
+                value,
+                Modifier.weight(1f).then(if (valueTag != null) Modifier.testTag(valueTag) else Modifier),
+                color = if (onClick != null) Colors.Gold else Colors.Body,
+                size = 14.sp,
+                align = TextAlign.End,
+            )
+        }
+        if (checked != null) {
+            PixelSwitch(checked)
+        } else if (onClick != null && arrow) {
             T(">", color = Colors.Gray, size = 16.sp)
         }
-        if (hint != null) T(hint, Modifier.padding(top = 2.dp), size = 12.sp, color = Colors.Body)
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
 }
 
 /** A pixel switch: a bar with a block that sits left when off and right when on. */
@@ -82,7 +138,11 @@ fun PixelSwitch(on: Boolean) {
     }
 }
 
-/** The self update row of Settings; only the GitHub build passes one. */
+/**
+ * The self update of Settings; only the GitHub build passes one. The switch
+ * is the daily check. "Check for updates" checks when it is tapped, also with
+ * the switch off, and shows [status] under its name.
+ */
 class UpdatesRow(
     val enabled: Boolean,
     val status: String,
@@ -110,83 +170,90 @@ fun UpdateQuestionDialog(onAnswer: (Boolean) -> Unit) {
 fun SettingsScreen(
     languageName: String,
     location: String,
-    version: String,
     keepHistory: Boolean,
+    deviceName: String,
+    onDeviceName: () -> Unit,
     onLanguage: () -> Unit,
     onNotifications: () -> Unit,
     onLocation: () -> Unit,
     onKeepHistory: (Boolean) -> Unit,
-    onPrivacy: () -> Unit,
-    onLicenses: () -> Unit,
+    onFeedback: () -> Unit,
+    onAbout: () -> Unit,
     onTab: (Tab) -> Unit,
-    onWebsite: () -> Unit = {},
-    onSource: () -> Unit = {},
-    onProblem: () -> Unit = {},
-    onMadeBy: () -> Unit = {},
     updates: UpdatesRow? = null,
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
         tabs = { Tabs(Tab.Settings, onTab) },
     ) {
+        GroupTitle(stringResource(R.string.set_group_general), "group-general")
         SettingRow(stringResource(R.string.set_language), Modifier.testTag("set-language"), value = languageName, onClick = onLanguage)
         SettingRow(
-            stringResource(R.string.set_notifications),
-            Modifier.testTag("set-notifications"),
-            hint = stringResource(R.string.set_notifications_hint),
-            onClick = onNotifications,
+            stringResource(R.string.set_device_name),
+            Modifier.testTag("set-device-name"),
+            value = deviceName,
+            valueTag = "device-name-value",
+            onClick = onDeviceName,
         )
+        SettingRow(stringResource(R.string.set_notifications), Modifier.testTag("set-notifications"), onClick = onNotifications)
+        GroupEnd()
+
+        GroupTitle(stringResource(R.string.set_group_files), "group-files")
         SettingRow(stringResource(R.string.set_location), Modifier.testTag("set-location"), value = location, onClick = onLocation)
-        val stateText = stringResource(if (keepHistory) R.string.state_on else R.string.state_off)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-history").focusRing()
-                .toggleable(keepHistory, role = Role.Switch, onValueChange = onKeepHistory)
-                .padding(horizontal = 4.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T(stringResource(R.string.set_history), Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium)
-            T(stateText, color = Colors.Body, size = 14.sp)
-            PixelSwitch(keepHistory)
-        }
+        SettingRow(stringResource(R.string.set_history), Modifier.testTag("set-history"), checked = keepHistory, onToggle = onKeepHistory)
+        GroupEnd()
+
+        // The store build has no updater, and no such group.
         if (updates != null) {
-            val on = stringResource(if (updates.enabled) R.string.state_on else R.string.state_off)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-updates").focusRing()
-                    .toggleable(updates.enabled, role = Role.Switch, onValueChange = updates.onToggle)
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    T(stringResource(R.string.set_updates), size = 16.sp, weight = FontWeight.Medium)
-                    T(stringResource(R.string.set_updates_hint), color = Colors.Body, size = 13.sp)
-                }
-                T(on, color = Colors.Body, size = 14.sp)
-                PixelSwitch(updates.enabled)
+            GroupTitle(stringResource(R.string.set_group_updates), "group-updates")
+            SettingRow(
+                stringResource(R.string.set_updates),
+                Modifier.testTag("set-updates"),
+                hint = stringResource(R.string.set_updates_hint),
+                checked = updates.enabled,
+                onToggle = updates.onToggle,
+            )
+            SettingRow(
+                stringResource(R.string.set_check),
+                Modifier.testTag("set-check"),
+                hint = updates.status,
+                hintTag = "updates-status",
+                arrow = false,
+                onClick = updates.onCheck,
+            )
+            if (updates.needsPermission) {
+                OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
             }
-            if (updates.enabled) {
-                T(updates.status, Modifier.padding(horizontal = 4.dp).testTag("updates-status"), color = Colors.Body, size = 14.sp)
-                OutlineButton(stringResource(R.string.updates_check_now), updates.onCheck, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-check"))
-                if (updates.needsPermission) {
-                    OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
-                }
-            }
+            GroupEnd()
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
-        T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)
-        T(stringResource(R.string.about_text), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 10.dp).testTag("about-text"), size = 14.sp, color = Colors.Body)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+
+        GroupTitle(stringResource(R.string.set_group_more), "group-more")
+        SettingRow(stringResource(R.string.set_feedback), Modifier.testTag("set-feedback"), hint = stringResource(R.string.set_feedback_hint), onClick = onFeedback)
+        SettingRow(stringResource(R.string.set_about_app), Modifier.testTag("set-about"), onClick = onAbout)
+        GroupEnd()
+        Box(Modifier.height(18.dp))
+    }
+}
+
+/** What srsendd is, its version, where to read more, and who makes it. Opened from Settings. */
+@Composable
+fun AboutScreen(
+    version: String,
+    onBack: () -> Unit,
+    onWebsite: () -> Unit,
+    onSource: () -> Unit,
+    onPrivacy: () -> Unit,
+    onLicenses: () -> Unit,
+    onMadeBy: () -> Unit,
+) {
+    Frame(header = { SubHeader(stringResource(R.string.set_about_app), onBack) }) {
+        T(stringResource(R.string.about_text), Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 16.dp).testTag("about-text"), size = 14.sp, color = Colors.Body)
+        SettingRow(stringResource(R.string.set_version), Modifier.testTag("set-version"), value = version, valueTag = "version")
         SettingRow(stringResource(R.string.set_website), Modifier.testTag("set-website"), onClick = onWebsite)
         SettingRow(stringResource(R.string.set_source), Modifier.testTag("set-source"), onClick = onSource)
-        SettingRow(stringResource(R.string.set_problem), Modifier.testTag("set-problem"), onClick = onProblem)
         SettingRow(stringResource(R.string.set_privacy), Modifier.testTag("set-privacy"), onClick = onPrivacy)
         SettingRow(stringResource(R.string.set_licenses), Modifier.testTag("set-licenses"), onClick = onLicenses)
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
-            T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
+        GroupEnd()
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 18.dp).focusRing().clickable(role = Role.Button, onClick = onMadeBy).testTag("made-by").padding(horizontal = 4.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -215,6 +282,90 @@ fun LanguageDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> U
                 val mod = Modifier.padding(bottom = 10.dp).testTag("lang-" + tag.ifEmpty { "system" })
                 if (picked) PrimaryButton(label, { onPick(tag) }, mod) else OutlineButton(label, { onPick(tag) }, mod.fillMaxWidth())
             }
+        }
+    }
+}
+
+/**
+ * The name the other device sees. An empty field is the maker and the model
+ * again, shown as the hint.
+ */
+@Composable
+fun DeviceNameDialog(current: String, default: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(current) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(18.dp),
+        ) {
+            T(stringResource(R.string.set_device_name), Modifier.padding(bottom = 8.dp), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.device_name_text), Modifier.padding(bottom = 14.dp).testTag("device-name-text"), color = Colors.Body)
+            val label = stringResource(R.string.set_device_name)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Colors.Bg).border(1.dp, Colors.Gray).padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    name,
+                    { typed -> name = typed.filter { it != '\n' }.let { if (it.codePointCount(0, it.length) > DeviceName.MAX) it.substring(0, it.offsetByCodePoints(0, DeviceName.MAX)) else it } },
+                    Modifier.fillMaxWidth().testTag("device-name-input").semantics { contentDescription = label },
+                    textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
+                    cursorBrush = SolidColor(Colors.Gold),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSave(name) }),
+                    decorationBox = { inner ->
+                        if (name.isEmpty()) T(default, color = Colors.Gray)
+                        inner()
+                    },
+                )
+            }
+            Box(Modifier.height(18.dp))
+            PrimaryButton(stringResource(R.string.save), { onSave(name) }, Modifier.padding(bottom = 10.dp).testTag("device-name-save"))
+            OutlineButton(stringResource(R.string.cancel), onDismiss, Modifier.fillMaxWidth().testTag("device-name-cancel"))
+        }
+    }
+}
+
+/** Asked after "Camera": a photo or a video? The phone's own camera app takes it. */
+@Composable
+fun CameraDialog(onPhoto: () -> Unit, onVideo: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp),
+        ) {
+            T(stringResource(R.string.camera), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            PrimaryButton(stringResource(R.string.camera_photo), onPhoto, Modifier.padding(bottom = 10.dp).testTag("shot-photo"))
+            OutlineButton(stringResource(R.string.camera_video), onVideo, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("shot-video"))
+        }
+    }
+}
+
+/** Asked after "Send feedback": by email, or on GitHub? */
+@Composable
+fun FeedbackDialog(onEmail: () -> Unit, onGithub: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp).testTag("feedback-dialog"),
+        ) {
+            T(stringResource(R.string.set_feedback), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            PrimaryButton(stringResource(R.string.feedback_email), onEmail, Modifier.padding(bottom = 10.dp).testTag("feedback-email"))
+            OutlineButton(stringResource(R.string.feedback_github), onGithub, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("feedback-github"))
+        }
+    }
+}
+
+/** The phone has no mail app: the address, to copy and use elsewhere. */
+@Composable
+fun NoMailDialog(address: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp).testTag("no-mail-dialog"),
+        ) {
+            T(stringResource(R.string.feedback_no_mail), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.feedback_write_to), Modifier.padding(top = 8.dp), color = Colors.Body)
+            T(address, Modifier.padding(top = 4.dp, bottom = 22.dp).testTag("feedback-address"), size = 16.sp, weight = FontWeight.Medium)
+            PrimaryButton(stringResource(R.string.feedback_copy), onCopy, Modifier.padding(bottom = 10.dp).testTag("feedback-copy"))
+            OutlineButton(stringResource(R.string.close), onDismiss, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("feedback-close"))
         }
     }
 }
@@ -270,6 +421,8 @@ fun LicensesScreen(
                     },
                 )
             }
+            // A gap, so that a row is not cut right at the border of the box.
+            Box(Modifier.height(12.dp))
             if (packages != null && shown.isEmpty()) {
                 T(stringResource(R.string.licenses_none), Modifier.padding(20.dp).testTag("licence-none"), color = Colors.Body)
             }
@@ -297,9 +450,11 @@ private fun LicenceRow(p: LicencePackage, onOpen: (LicencePackage) -> Unit) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
 }
 
-/** The licence text of one package. [lines] is null until the text is read; only this one text is in memory. */
+/** The licence text of one package. [lines] are the lines of its file, null until it is read; only this one text is in memory. */
 @Composable
 fun LicenceTextScreen(p: LicencePackage, lines: List<String>?, onBack: () -> Unit) {
+    // The lines of a paragraph as one, so that the screen wraps them once, not twice.
+    val shown = remember(lines) { joinParagraphs(lines.orEmpty()) }
     FullWidth(Modifier.background(Colors.Bg)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             SubHeader(stringResource(R.string.licenses_title), onBack)
@@ -312,7 +467,7 @@ fun LicenceTextScreen(p: LicencePackage, lines: List<String>?, onBack: () -> Uni
                         if (p.text.isEmpty()) T(stringResource(R.string.licenses_no_file), Modifier.padding(top = 12.dp).testTag("licence-no-file"), color = Colors.Body)
                     }
                 }
-                items(lines.orEmpty()) { line ->
+                items(shown) { line ->
                     T(line.ifEmpty { " " }, Modifier.testTag("licence-line"), size = 11.sp, color = Colors.Body, lineHeight = 1.4f)
                 }
             }
@@ -388,6 +543,14 @@ private fun HistoryRow(entry: HistoryEntry, onOpen: (HistoryEntry) -> Unit, onDe
             Column(Modifier.weight(1f)) {
                 T(what, size = 15.sp, weight = FontWeight.Bold, maxLines = 2)
                 T(meta, size = 12.sp, color = Colors.Body)
+                entry.peer?.let {
+                    T(
+                        stringResource(if (entry.sent) R.string.history_to else R.string.history_from, Format.safe(it)),
+                        Modifier.testTag("history-peer"),
+                        size = 12.sp,
+                        color = Colors.Body,
+                    )
+                }
                 T(
                     outcomeText(entry.outcome),
                     size = 12.sp,

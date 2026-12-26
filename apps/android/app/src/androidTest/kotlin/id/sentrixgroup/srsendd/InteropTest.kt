@@ -144,11 +144,8 @@ class InteropTest {
             .associate { it.substringBefore("  ") to it.substringAfter("  ") }
         cleanPublished()
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.onNodeWithTag("tab-receive").performClick()
-            compose.onNodeWithTag("ticket-input").performTextInput(ticket.readText().trim())
-            compose.onNodeWithTag("receive").performClick()
-            wait("accept")
-            compose.onNodeWithTag("accept").performClick()
+            startReceiving()
+            accept()
             wait("done", 300)
             val got = publishedHashes()
             assertEquals(expected.keys, got.keys)
@@ -246,12 +243,31 @@ class InteropTest {
         compose.onNodeWithTag("receive").performClick()
     }
 
-    /** Waits until the node has been in the same place for three looks, 100 ms apart. */
+    /**
+     * Waits for the offer and accepts it. The keyboard that was open for the link
+     * slides away while the offer comes up, and the buttons move with the page: a
+     * tap made at once can land where the button no longer is (issue #141).
+     */
+    private fun accept(seconds: Long = 120) {
+        wait("accept", seconds)
+        stopsMoving("accept")
+        compose.onNodeWithTag("accept").performClick()
+    }
+
+    /**
+     * Waits until the node has been in the same place on the screen for three
+     * looks, 100 ms apart. The place in the window is not enough: the keyboard
+     * moves the whole window, and the node stays where it was inside it.
+     */
     private fun stopsMoving(tag: String) {
         var last: androidx.compose.ui.geometry.Rect? = null
         var same = 0
         compose.waitUntil(10_000) {
-            val now = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+            val now = androidx.compose.ui.geometry.Rect(
+                node.positionOnScreen,
+                androidx.compose.ui.geometry.Size(node.size.width.toFloat(), node.size.height.toFloat()),
+            )
             same = if (now == last) same + 1 else 0
             last = now
             Thread.sleep(100)
@@ -267,6 +283,7 @@ class InteropTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             startReceiving()
             wait("decline")
+            stopsMoving("decline")
             compose.onNodeWithTag("decline").performClick()
             compose.waitUntil(30_000) { Transfers.current == null }
             assertEquals(emptyList<File>(), staged())
@@ -278,8 +295,7 @@ class InteropTest {
         assumeTrue("not run by the interop script", flag("cancel").exists())
         ActivityScenario.launch(MainActivity::class.java).use {
             startReceiving()
-            wait("accept")
-            compose.onNodeWithTag("accept").performClick()
+            accept()
             compose.waitUntil(120_000) { Transfers.current?.let { s -> s.phase == Phase.Running && s.percent >= 3 } == true }
             compose.onNodeWithTag("stop").performClick()
             wait("confirm-cancel")
@@ -300,8 +316,7 @@ class InteropTest {
         assumeTrue("not run by the interop script", flag("full").exists())
         ActivityScenario.launch(MainActivity::class.java).use {
             startReceiving()
-            wait("accept")
-            compose.onNodeWithTag("accept").performClick()
+            accept()
             wait("problem-title")
             val session = Transfers.current!!
             assertTrue("declined here", session.declinedHere)
@@ -320,8 +335,7 @@ class InteropTest {
             .associate { it.substringBefore("  ") to it.substringAfter("  ") }
         ActivityScenario.launch(MainActivity::class.java).use {
             startReceiving()
-            wait("accept", 240)
-            compose.onNodeWithTag("accept").performClick()
+            accept(240)
             if (phase == "first") {
                 // Report progress until the script kills this process.
                 compose.waitUntil(600_000) {
@@ -346,8 +360,7 @@ class InteropTest {
         val device = androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         ActivityScenario.launch(MainActivity::class.java).use {
             startReceiving()
-            wait("accept")
-            compose.onNodeWithTag("accept").performClick()
+            accept()
             compose.waitUntil(120_000) { Transfers.current?.phase == Phase.Running }
             val before = Transfers.current!!.done
             device.pressHome()

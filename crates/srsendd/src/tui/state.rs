@@ -12,6 +12,7 @@ use srsendd_proto::name::escape;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use super::look::Look;
 use super::paths;
 use super::settings::Settings;
 use crate::format::Meter;
@@ -81,9 +82,13 @@ pub struct App {
     pub input: String,
     /// The settings screen is typing a folder.
     pub editing_dir: bool,
+    /// The settings screen is typing the name of this device.
+    pub editing_name: bool,
     pub text_mode: bool,
     /// A line under the field about what was typed.
     pub notice: Option<String>,
+    /// What the paths in the field are, on the Send screen.
+    pub look: Option<Look>,
     // The sender's side.
     pub names: Vec<String>,
     pub ticket: Option<String>,
@@ -94,11 +99,15 @@ pub struct App {
     // Both.
     pub summary: Summary,
     pub offer_reply: Option<oneshot::Sender<bool>>,
+    /// What the other device calls itself, once it said so.
+    pub peer: Option<String>,
     pub connected: bool,
     pub waiting: u32,
     pub via_relay: bool,
     pub direct: bool,
     pub peer_local: bool,
+    /// The direct path is known to leave the local network.
+    pub peer_far: bool,
     pub done: u64,
     pub total: u64,
     pub speed: f64,
@@ -144,8 +153,10 @@ impl App {
             ssel: 0,
             input: String::new(),
             editing_dir: false,
+            editing_name: false,
             text_mode: false,
             notice: None,
+            look: None,
             names: Vec::new(),
             ticket: None,
             copied_at: None,
@@ -153,11 +164,13 @@ impl App {
             other_tried: 0,
             summary: Summary::default(),
             offer_reply: None,
+            peer: None,
             connected: false,
             waiting: 0,
             via_relay: false,
             direct: false,
             peer_local: false,
+            peer_far: false,
             done: 0,
             total: 0,
             speed: 0.0,
@@ -185,6 +198,17 @@ impl App {
         self.entered = self.now;
         self.ask_stop = false;
         self.notice = None;
+    }
+
+    /// Reads the paths in the field again if the line changed. Called before a
+    /// draw, so that drawing never reads the disk.
+    pub fn look(&mut self) {
+        let line = self.input.trim();
+        if self.screen != Screen::Send || self.text_mode || line.is_empty() {
+            self.look = None;
+        } else if !self.look.as_ref().is_some_and(|l| l.is_at(line)) {
+            self.look = Some(Look::at(line));
+        }
     }
 
     /// Seconds on this screen, for the animations.
@@ -216,11 +240,13 @@ impl App {
         self.other_tried = 0;
         self.summary = Summary::default();
         self.offer_reply = None;
+        self.peer = None;
         self.connected = false;
         self.waiting = 0;
         self.via_relay = false;
         self.direct = false;
         self.peer_local = false;
+        self.peer_far = false;
         self.done = 0;
         self.total = 0;
         self.speed = 0.0;
@@ -267,6 +293,7 @@ impl App {
             port: None,
             network: Network::default(),
             changes: None,
+            name: Some(self.settings.device_name()),
         };
         self.launch(|events, stopped| tokio::spawn(srsendd_core::send(config, events, stopped)));
         self.go(Screen::Link);
@@ -290,6 +317,7 @@ impl App {
             relay: self.relay(),
             network: Network::default(),
             changes: None,
+            name: Some(self.settings.device_name()),
         };
         self.launch(|events, stopped| tokio::spawn(srsendd_core::receive(config, events, stopped)));
         self.go(Screen::Contact);
@@ -333,6 +361,8 @@ impl App {
                 self.connected = true;
                 self.waiting = 0;
             }
+            // Cleaned by the engine already; once more costs nothing.
+            Event::Peer { name } => self.peer = srsendd_proto::name::device(&name),
             Event::Offer { summary, reply } => {
                 self.total = summary.bytes;
                 self.summary = summary;
@@ -352,8 +382,13 @@ impl App {
             Event::Path(p) => {
                 self.direct = p == Path::Direct;
                 self.via_relay = p == Path::Relay;
+                // Where a new path goes is not known until the core says so.
+                self.peer_far = false;
             }
-            Event::PeerNetwork { local } => self.peer_local = local,
+            Event::PeerNetwork { local } => {
+                self.peer_local = local;
+                self.peer_far = !local;
+            }
             Event::Progress { done, total } => {
                 self.done = done;
                 self.total = total.max(self.total);
@@ -372,6 +407,8 @@ impl App {
             Event::Text(body) => self.received_text = Some(body),
             Event::Warning(message) => self.warn = Some(clean(&message)),
             Event::OtherDeviceTried => self.other_tried += 1,
+            // Nobody is there any more: leaving needs no question again.
+            Event::Left => self.connected = false,
             Event::Released => {
                 // The sender took the transfer back: it waits for a device again.
                 self.other_tried = 0;
@@ -622,8 +659,8 @@ impl App {
     }
 
     /// Esc on the link screen. With no device connected the link is cancelled at
-    /// once; with one, leaving is asked first. `connected` stays true after a
-    /// device connected and left without accepting, so that case still asks.
+    /// once; with one, leaving is asked first. The core says when the last
+    /// device left again without accepting, and then nothing is asked either.
     fn leave_link(&mut self) {
         if !self.running() {
             self.go(Screen::Home);
@@ -789,9 +826,35 @@ impl App {
             }
             return;
         }
+        if self.editing_name {
+            match key.code {
+                KeyCode::Esc => {
+                    self.editing_name = false;
+                    self.input.clear();
+                }
+                // An empty name is the kind of computer again.
+                KeyCode::Enter => {
+                    self.settings.name = srsendd_proto::name::device(&self.input);
+                    self.save_settings();
+                    self.editing_name = false;
+                    self.input.clear();
+                }
+                KeyCode::Backspace => {
+                    self.input.pop();
+                }
+                KeyCode::Char(c)
+                    if !c.is_control()
+                        && self.input.chars().count() < srsendd_proto::limits::MAX_DEVICE_NAME =>
+                {
+                    self.input.push(c);
+                }
+                _ => {}
+            }
+            return;
+        }
         match key.code {
-            KeyCode::Up => self.ssel = (self.ssel + 2) % 3,
-            KeyCode::Down | KeyCode::Tab => self.ssel = (self.ssel + 1) % 3,
+            KeyCode::Up => self.ssel = (self.ssel + 3) % 4,
+            KeyCode::Down | KeyCode::Tab => self.ssel = (self.ssel + 1) % 4,
             KeyCode::Esc | KeyCode::Char('q' | 'Q') => self.go(Screen::Home),
             KeyCode::Enter | KeyCode::Char(' ') => self.change_setting(),
             _ => {}
@@ -811,6 +874,10 @@ impl App {
                 self.input = self.settings.dir.display().to_string();
             }
             1 => {
+                self.editing_name = true;
+                self.input = self.settings.name.clone().unwrap_or_default();
+            }
+            2 => {
                 self.settings.same_network = !self.settings.same_network;
                 self.save_settings();
             }

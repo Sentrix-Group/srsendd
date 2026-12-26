@@ -108,6 +108,10 @@ async function open(type, init, options = {}) {
   return { context, page, problems };
 }
 
+// What the program and a browser call themselves to the other side.
+const computer = { win32: "Windows computer", darwin: "Mac", linux: "Linux computer" }[process.platform] ?? "Computer";
+const browserName = /(Chrome|Firefox|Safari) on (Linux|Mac|Windows)/;
+
 const noPickers = () => {
   delete window.showSaveFilePicker;
   delete window.showDirectoryPicker;
@@ -140,6 +144,8 @@ async function receiveThroughStorage(type, label) {
     if (/srs\d/.test(page.url())) fail(where, `the ticket is still in the address bar: ${page.url()}`);
     await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
     await checkAgreed(page, `${where} encryption`, true);
+    // The page says what the program calls itself, before the person accepts.
+    await page.getByText(`From ${computer}`).waitFor({ timeout: 10_000 });
     await page.getByRole("button", { name: /Accept/ }).click();
     await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
     const links = page.locator("a.download");
@@ -437,6 +443,10 @@ async function browserToProgram(type, label) {
     receiver.stderr.on("data", (d) => (text += d));
     const code = await new Promise((resolve) => receiver.on("exit", resolve));
     if (code !== 0 || !text.includes("VERIFIED")) fail(where, `the program ended with ${code}:\n${text}`);
+    // Each side saw what the other calls itself: the browser and its system, and the kind of computer.
+    if (!browserName.test(text)) fail(where, `the program did not name the browser:\n${text}`);
+    const named = await page.evaluate(() => document.body.dataset.peer ?? "");
+    if (named !== computer) fail(where, `the page saw the name "${named}", not "${computer}"`);
     for (const file of files) {
       let got;
       try {
@@ -467,6 +477,7 @@ async function browserToBrowser(from, to, label) {
     const link = await a.page.locator("input[readonly]").inputValue({ timeout: 60_000 });
     const b = await open(to, noPickers);
     await b.page.goto(link);
+    await b.page.getByText(browserName).first().waitFor({ timeout: 60_000 });
     await b.page.getByRole("button", { name: /Accept/ }).click();
     await b.page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
     for (const file of files) {
@@ -597,6 +608,139 @@ async function overTheLimit(type, label) {
   }
 }
 
+// The app page is tidy: the heading and the title of the browser tab say which
+// side is open, no focus is set before the person acts, the limits stand under
+// the buttons, a drop is taken on the whole screen, the two tabs that are not
+// built come last, and the footer lines up with the app.
+async function tidy(type, label) {
+  const where = `${label} tidy page`;
+  const bad = [];
+  const want = (ok, what) => ok || bad.push(what);
+  try {
+    const { context, page } = await open(type, noPickers, { viewport: { width: 1280, height: 1000 } });
+    await page.goto(`${origin}/app/`);
+    await page.locator("#limits").waitFor();
+    const start = await page.evaluate(() => ({
+      focus: document.activeElement === document.body,
+      h1: document.querySelector("h1").textContent,
+      title: document.title,
+      tabs: [...document.querySelectorAll(".tab")].map((e) => e.firstChild.textContent).join(", "),
+      limits: document.getElementById("limits").textContent,
+      drop: getComputedStyle(document.querySelector(".drop")).display,
+      twice: document.querySelectorAll(".app a[href*='licenses'], .app a[href*='sentrixgroup.id']").length,
+      edges: ["left", "right"].map((side) => Math.round(document.querySelector(".footer-groups").getBoundingClientRect()[side] - document.querySelector(".app .panel").getBoundingClientRect()[side])).join(","),
+      bottom: Math.round(document.querySelector("footer").getBoundingClientRect().bottom + scrollY - Math.max(innerHeight, document.documentElement.scrollHeight)),
+      mail: document.querySelector(".footer .mail").getClientRects().length,
+    }));
+    want(start.focus, "the page opened with a focus set");
+    want(start.h1 === "Send files straight to another device.", `heading "${start.h1}"`);
+    want(start.title === "Send files straight to another device · srsendd", `title "${start.title}"`);
+    want(start.tabs === "Send files, Receive files, Store files, SSH", `tabs "${start.tabs}"`);
+    want(start.limits === "Up to 5 GiB and 1,000 files at a time. Keep this tab open until it is done.", `limits "${start.limits}"`);
+    want(start.drop === "block", `with a mouse the drop area is "${start.drop}"`);
+    want(start.twice === 0, `${start.twice} links of the footer stand above it too`);
+    want(start.edges === "0,0", `the footer is off the app by ${start.edges} px`);
+    want(start.bottom === 0, `the footer ends ${start.bottom} px from the bottom`);
+    want(start.mail === 1, `on a wide screen the mail address is in ${start.mail} lines`);
+    // Text dragged into the message box is the browser's to place: the page
+    // takes neither the drag nor the drop. (dispatchEvent answers false when
+    // a listener called preventDefault.)
+    const dragged = await page.evaluate(() => {
+      const box = document.getElementById("text");
+      const kept = [];
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        const data = new DataTransfer();
+        data.setData("text/plain", "hello");
+        if (!box.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))) kept.push(type);
+      }
+      return kept.join(",");
+    });
+    want(dragged === "", `text dragged into the message box was taken by the page (${dragged})`);
+    // A file is taken, wherever on the screen it lands: here on the message box.
+    const taken = await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["x"], "dropped.txt"));
+      const box = document.getElementById("text");
+      const over = box.dispatchEvent(new DragEvent("dragover", { dataTransfer: data, bubbles: true, cancelable: true }));
+      const drop = box.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+      return `${over},${drop}`;
+    });
+    want(taken === "false,false", `a file over the message box was left to the browser (${taken})`);
+    await page.getByText("dropped.txt").waitFor({ timeout: 5000 });
+    want((await page.locator("#text").inputValue()) === "", "the file went into the message box as text");
+    // After the first screen a change of screen moves the focus.
+    await page.getByRole("button", { name: "Receive files" }).click();
+    await page.locator("#ticket").waitFor();
+    const receive = await page.evaluate(() => ({ focus: document.activeElement?.id, h1: document.querySelector("h1").textContent, title: document.title }));
+    want(receive.focus === "ticket", `after a change of screen the focus is on "${receive.focus}"`);
+    want(receive.h1 === "Receive files on this device.", `receive heading "${receive.h1}"`);
+    want(receive.title === "Receive files on this device · srsendd", `receive title "${receive.title}"`);
+    await page.getByRole("button", { name: "Send files" }).click();
+    await page.locator("#limits").waitFor();
+    want((await page.title()) === "Send files straight to another device · srsendd", "the title did not come back");
+    // An opened link, and the other language.
+    await page.goto(`${origin}/r/`);
+    await page.locator("#ticket").waitFor();
+    const link = await page.evaluate(() => ({ focus: document.activeElement === document.body, h1: document.querySelector("h1").textContent, title: document.title }));
+    want(link.focus, "the link page opened with a focus set");
+    want(link.h1 === "Receive files on this device." && link.title === "Receive files on this device · srsendd", `link page "${link.h1}" / "${link.title}"`);
+    await context.close();
+    await context.browser()?.close();
+
+    const id = await open(type, noPickers, { locale: "id-ID", viewport: { width: 360, height: 760 } });
+    await id.page.goto(`${origin}/id/app/`);
+    await id.page.locator("#limits").waitFor();
+    const narrow = await id.page.evaluate(() => {
+      const box = (e) => e.getBoundingClientRect();
+      const tabs = [...document.querySelectorAll(".tab")].map(box);
+      const mail = document.querySelector(".footer .mail");
+      const tail = document.createRange();
+      tail.selectNodeContents(mail.lastChild);
+      return {
+        h1: document.querySelector("h1").textContent,
+        limits: document.getElementById("limits").textContent,
+        rows: tabs[0].top === tabs[1].top && tabs[2].top === tabs[3].top && tabs[2].top > tabs[0].top,
+        quiet: tabs[2].height < tabs[0].height && tabs[3].height < tabs[1].height,
+        mail: `${mail.textContent}|${tail.getClientRects().length}`,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    want(narrow.h1 === "Kirim file langsung ke perangkat lain.", `Indonesian heading "${narrow.h1}"`);
+    want(narrow.limits === "Maksimal 5 GiB dan 1.000 file sekali kirim. Jangan tutup tab ini sampai selesai.", `Indonesian limits "${narrow.limits}"`);
+    want(narrow.rows, "on a phone the two tabs that work are not the first row");
+    want(narrow.quiet, "on a phone the two soon tabs are not smaller");
+    want(narrow.mail === "hello@sentrixgroup.id|1", `the mail address breaks inside its second half (${narrow.mail})`);
+    want(!narrow.wide, "the page scrolls sideways at 360 px");
+    // The narrowest phone with large text: the address still holds and nothing scrolls sideways.
+    await id.page.setViewportSize({ width: 320, height: 760 });
+    await id.page.evaluate(() => document.documentElement.style.setProperty("font-size", "130%", "important"));
+    await id.page.waitForTimeout(150);
+    const large = await id.page.evaluate(() => {
+      const tail = document.createRange();
+      tail.selectNodeContents(document.querySelector(".footer .mail").lastChild);
+      return `${tail.getClientRects().length} piece, page ${document.documentElement.scrollWidth} px`;
+    });
+    want(large === "1 piece, page 320 px", `at 320 px with large text: ${large}`);
+    await id.context.close();
+    await id.context.browser()?.close();
+
+    // With a finger there is no drop area. Only Chromium can be told it is a phone.
+    if (type === chromium) {
+      const phone = await open(type, noPickers, { viewport: { width: 412, height: 800 }, isMobile: true, hasTouch: true });
+      await phone.page.goto(`${origin}/app/`);
+      await phone.page.locator("#limits").waitFor();
+      const shown = await phone.page.evaluate(() => getComputedStyle(document.querySelector(".drop")).display);
+      want(shown === "none", `with a finger the drop area is "${shown}"`);
+      await phone.context.close();
+      await phone.context.browser()?.close();
+    }
+    if (bad.length) fail(where, bad.join("; "));
+    else console.log(`ok   ${where}`);
+  } catch (error) {
+    fail(where, `${bad.join("; ")} ${String(error?.stack ?? error)}`);
+  }
+}
+
 async function badTicket(type, label) {
   const where = `${label} bad ticket`;
     try {
@@ -626,6 +770,7 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await badTicket(type, label);
   await sweepLeftovers(type, label);
   await accessibility(type, label);
+  await tidy(type, label);
   if (type === chromium) await overTheLimit(type, label);
   await receiveThroughStorage(type, label);
   await receiveAcrossLanguages(type, label);
