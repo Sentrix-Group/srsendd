@@ -4,6 +4,8 @@ use crate::art::{self, Icon};
 use crate::content::{Content, Footer, Licenses, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
+/// The page of the latest release, where the downloads are.
+const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
 
 /// Where questions go. Shown as text and as a `mailto:` link.
 pub const EMAIL: &str = "hello@sentrixgroup.id";
@@ -221,7 +223,7 @@ fn header(lang: Lang, c: &Content) -> String {
 <a href="#faq">{faq}</a>
 {switch}
 <a class="pill pill-line" href="{REPO}">{star_icon}{star_text}</a>
-<a class="pill pill-solid" href="app/">{github}</a>
+<a class="pill pill-solid" href="#cli">{download}</a>
 </nav>
 </header>
 "##,
@@ -236,7 +238,7 @@ fn header(lang: Lang, c: &Content) -> String {
         switch = lang_switch(lang, &format!("{}{}", lang.root(), other.dir())),
         star_icon = star,
         star_text = esc(&n.star),
-        github = esc(&n.github),
+        download = esc(&n.download),
     )
 }
 
@@ -366,8 +368,9 @@ fn android(lang: Lang, c: &Content) -> String {
         })
         .collect();
     format!(
-        "<section id=\"android\" class=\"section wide\">\n<h2>{}</h2>\n<ul class=\"screens\">\n{screens}</ul>\n</section>\n",
-        esc(&c.android.title)
+        "<section id=\"android\" class=\"section wide\">\n<h2>{}</h2>\n<ul class=\"screens\">\n{screens}</ul>\n<p class=\"android-get\"><a class=\"cta cta-solid\" href=\"{LATEST}\">{}</a></p>\n</section>\n",
+        esc(&c.android.title),
+        esc(&c.android.download)
     )
 }
 
@@ -569,7 +572,6 @@ Accept? [y/N] y
 /// Buttons to the files of the latest release. The app's file name has the version in
 /// it, so it goes to the release page.
 fn downloads(t: &crate::content::Cli) -> String {
-    const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
     let files = [
         (
             &t.dl_windows,

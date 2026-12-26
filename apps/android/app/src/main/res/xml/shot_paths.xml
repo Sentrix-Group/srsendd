@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The one folder another app can be let into: where the camera writes a shot that
+     is about to be sent. Nothing else of the app is reachable through this provider. -->
+<paths>
+    <cache-path name="shots" path="shots/" />
+</paths>

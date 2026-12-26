@@ -67,15 +67,17 @@ fun ScanScreen(
             contentAlignment = Alignment.Center,
         ) {
             if (cameraAllowed) camera(Modifier.matchParentSize())
-            Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp)
-            // On its own dark plate: the picture behind it can be bright.
-            T(
-                stringResource(R.string.scan_hint),
-                Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 18.dp)
-                    .background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
-                weight = FontWeight.Medium,
-                align = TextAlign.Center,
-            )
+            // The hint stands under the frame with a gap, however many lines it takes.
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.testTag("scan-frame")) { Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp) }
+                // On its own dark plate: the picture behind it can be bright.
+                T(
+                    stringResource(R.string.scan_hint),
+                    Modifier.padding(top = 10.dp).background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
+                    weight = FontWeight.Medium,
+                    align = TextAlign.Center,
+                )
+            }
         }
         T(stringResource(R.string.paste_label), Modifier.padding(top = 18.dp, bottom = 8.dp), weight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -192,6 +194,8 @@ fun MovingScreen(
     lines: List<Line>,
     onBack: () -> Unit,
     onCancel: () -> Unit,
+    /** Set while a sender waits for the other device to accept: the line to show where the progress will be. */
+    waiting: String? = null,
 ) {
     Frame(
         header = { SubHeader(title, onBack) },
@@ -205,15 +209,20 @@ fun MovingScreen(
             OutlineButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth().testTag("stop"))
         },
     ) {
-        Courier(Modifier.padding(top = 14.dp, bottom = 22.dp), moving = true)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-            T("$percent%", Modifier.testTag("progress"), size = 60.sp, weight = FontWeight.ExtraBold, lineHeight = 1f, letterSpacing = (-0.05).em)
-            Column(horizontalAlignment = Alignment.End) {
-                if (speed != null) T(speed, lineHeight = 1.4f, align = TextAlign.End)
-                if (left != null) T(left, color = Colors.Body, lineHeight = 1.4f, align = TextAlign.End)
+        Courier(Modifier.padding(top = 14.dp, bottom = 22.dp), moving = waiting == null)
+        if (waiting != null) {
+            // No percent and no bar yet: "0%" would say that it had begun.
+            T(waiting, Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("waiting-accept"), size = 20.sp, weight = FontWeight.Bold, lineHeight = 1.3f)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                T("$percent%", Modifier.testTag("progress"), size = 60.sp, weight = FontWeight.ExtraBold, lineHeight = 1f, letterSpacing = (-0.05).em)
+                Column(horizontalAlignment = Alignment.End) {
+                    if (speed != null) T(speed, lineHeight = 1.4f, align = TextAlign.End)
+                    if (left != null) T(left, color = Colors.Body, lineHeight = 1.4f, align = TextAlign.End)
+                }
             }
+            Blocks(percent, 20.dp, Modifier.padding(top = 16.dp, bottom = 22.dp), label = stringResource(R.string.progress_description))
         }
-        Blocks(percent, 20.dp, Modifier.padding(top = 16.dp, bottom = 22.dp), label = stringResource(R.string.progress_description))
         LogPanel(lines)
     }
 }
@@ -325,7 +334,8 @@ fun DoneScreen(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
         footer = {
             if (received && canOpen) {
-                PrimaryButton(stringResource(R.string.open_file), onOpen, Modifier.padding(bottom = 10.dp).testTag("open-file"))
+                // Several files are in one folder, and that is what opens.
+                PrimaryButton(stringResource(if (count > 1) R.string.open_folder else R.string.open_file), onOpen, Modifier.padding(bottom = 10.dp).testTag("open-file"))
             }
             if (text != null) OutlineButton(stringResource(R.string.copy_text), onCopyText, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             OutlineButton(stringResource(R.string.finish), onFinish, Modifier.fillMaxWidth().testTag("close"))

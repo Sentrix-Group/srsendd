@@ -1,6 +1,8 @@
 package id.sentrixgroup.srsendd
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +36,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +47,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlin.math.floor
 import androidx.compose.ui.graphics.SolidColor
@@ -202,7 +211,15 @@ fun Courier(modifier: Modifier = Modifier, moving: Boolean, drifting: Boolean = 
 // ---- Home, check, text -------------------------------------------------
 
 @Composable
-fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, onText: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}) {
+fun HomeScreen(
+    onFiles: () -> Unit,
+    onPhotos: () -> Unit,
+    onFolder: () -> Unit,
+    onText: () -> Unit,
+    onTab: (Tab) -> Unit,
+    onHistory: () -> Unit = {},
+    onCamera: () -> Unit = {},
+) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
         center = true,
@@ -211,6 +228,7 @@ fun HomeScreen(onFiles: () -> Unit, onPhotos: () -> Unit, onFolder: () -> Unit, 
             PrimaryButton(stringResource(R.string.pick_files), onFiles)
             Spacer(Modifier.height(12.dp))
             ChoiceRow(Icons.photo, stringResource(R.string.photos_videos), onPhotos)
+            ChoiceRow(Icons.camera, stringResource(R.string.camera), onCamera, Modifier.testTag("choice-camera"))
             ChoiceRow(Icons.folder, stringResource(R.string.folder), onFolder)
             ChoiceRow(Icons.text, stringResource(R.string.text), onText, Modifier.testTag("choice-text"))
         },
@@ -248,51 +266,128 @@ private fun Modifier.drawBottomLine(): Modifier = this.drawBehind {
 fun whatText(files: Long, text: Boolean): String =
     if (text) stringResource(R.string.one_text) else pluralStringResource(R.plurals.files, files.toInt().coerceAtLeast(1), files.toInt())
 
+/** The rows are made only while they are on the screen, so a list of hundreds stays light. */
 @Composable
-fun CheckScreen(picks: List<Pick>, reading: Boolean, onBack: () -> Unit, onRemove: (Int) -> Unit, onAdd: () -> Unit, onGo: () -> Unit) {
+fun CheckScreen(
+    picks: List<Pick>,
+    reading: Boolean,
+    onBack: () -> Unit,
+    onRemove: (Int) -> Unit,
+    onAdd: () -> Unit,
+    onGo: () -> Unit,
+    onOpen: (Pick) -> Unit = {},
+    onCamera: () -> Unit = {},
+) {
     val files = picks.sumOf { it.files }.toLong()
     val bytes = picks.sumOf { it.bytes }
-    Frame(
-        header = { SubHeader(stringResource(R.string.check_title), onBack) },
-        footer = {
-            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                T(stringResource(R.string.total), color = Colors.Body)
-                T(whatText(files, false) + ", " + Format.bytes(bytes), weight = FontWeight.Bold)
-            }
-            PrimaryButton(stringResource(R.string.make_link), onGo)
-        },
-    ) {
-        Panel {
-            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)) {
-                for ((i, pick) in picks.withIndex()) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 58.dp).drawBottomLine(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PixelIcon(if (pick.folder) Icons.folder else Icons.photo, Colors.Gold)
-                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                            T(Format.safe(pick.label), size = 14.sp)
+    FullWidth(Modifier.background(Colors.Bg)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            SubHeader(stringResource(R.string.check_title), onBack)
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Panel(Modifier.weight(1f, fill = false)) {
+                    LazyColumn(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp).testTag("check-list")) {
+                        itemsIndexed(picks) { i, pick -> CheckRow(pick, { onOpen(pick) }, { onRemove(i) }) }
+                        if (reading) {
+                            item { T(stringResource(R.string.loading), Modifier.padding(vertical = 14.dp), color = Colors.Body, size = 14.sp) }
+                        }
+                        item {
                             T(
-                                if (pick.folder) whatText(pick.files.toLong(), false) + ", " + Format.bytes(pick.bytes) else Format.bytes(pick.bytes),
-                                size = 13.sp,
-                                color = Colors.Body,
+                                stringResource(R.string.add_file),
+                                Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-add").focusRing().clickable(role = Role.Button, onClick = onAdd)
+                                    .padding(top = 15.dp),
+                                weight = FontWeight.Bold,
+                                color = Colors.Gold,
                             )
                         }
-                        val remove = stringResource(R.string.remove_item, Format.safe(pick.label))
-                        Box(
-                            Modifier.size(48.dp).focusRing().clickable(role = Role.Button) { onRemove(i) }.semantics { contentDescription = remove },
-                            contentAlignment = Alignment.Center,
-                        ) { Sprite(R.drawable.sprite_x_white, 16.dp, 16.dp) }
+                        item {
+                            T(
+                                stringResource(R.string.add_camera),
+                                Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-camera").focusRing().clickable(role = Role.Button, onClick = onCamera)
+                                    .padding(top = 15.dp),
+                                weight = FontWeight.Bold,
+                                color = Colors.Gold,
+                            )
+                        }
                     }
                 }
-                if (reading) T(stringResource(R.string.loading), Modifier.padding(vertical = 14.dp), color = Colors.Body, size = 14.sp)
-                T(
-                    stringResource(R.string.add_file),
-                    Modifier.fillMaxWidth().heightIn(min = 54.dp).focusRing().clickable(role = Role.Button, onClick = onAdd).padding(top = 15.dp),
-                    weight = FontWeight.Bold,
-                    color = Colors.Gold,
-                )
+            }
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    T(stringResource(R.string.total), color = Colors.Body)
+                    T(whatText(files, false) + ", " + Format.bytes(bytes), weight = FontWeight.Bold)
+                }
+                PrimaryButton(stringResource(R.string.make_link), onGo)
+            }
+        }
+    }
+}
+
+/** A file row opens the file on a tap; a folder row does nothing. The remove button is a target of its own. */
+@Composable
+private fun CheckRow(pick: Pick, onOpen: () -> Unit, onRemove: () -> Unit) {
+    val item = if (pick.folder) null else pick.items.singleOrNull()
+    val kind = item?.let { kindOf(it.mime, it.path) }
+    val open = if (item == null) {
+        Modifier
+    } else {
+        Modifier.focusRing().clickable(onClickLabel = stringResource(R.string.open_file), role = Role.Button, onClick = onOpen)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 58.dp).drawBottomLine().testTag("check-row").then(open),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Thumb(item?.uri, kind)
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            T(Format.safe(pick.label), size = 14.sp)
+            T(
+                if (pick.folder) whatText(pick.files.toLong(), false) + ", " + Format.bytes(pick.bytes) else Format.bytes(pick.bytes),
+                size = 13.sp,
+                color = Colors.Body,
+            )
+        }
+        val remove = stringResource(R.string.remove_item, Format.safe(pick.label))
+        Box(
+            Modifier.size(48.dp).testTag("check-remove").focusRing().clickable(role = Role.Button, onClick = onRemove).semantics { contentDescription = remove },
+            contentAlignment = Alignment.Center,
+        ) { Sprite(R.drawable.sprite_x_white, 16.dp, 16.dp) }
+    }
+}
+
+private fun iconOf(kind: Kind?): List<String> = when (kind) {
+    null -> Icons.folder
+    Kind.Photo -> Icons.photo
+    Kind.Video -> Icons.video
+    Kind.Audio -> Icons.audio
+    Kind.Pdf -> Icons.pdf
+    Kind.Document -> Icons.document
+    Kind.Archive -> Icons.archive
+    Kind.Other -> Icons.file
+}
+
+/**
+ * The small picture of a photo or a video, with a play mark on a video; the
+ * icon of the kind for everything else and until the picture is there. The
+ * load belongs to the row: when the row leaves the screen it is cancelled.
+ */
+@Composable
+private fun Thumb(uri: Uri?, kind: Kind?) {
+    var picture by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    if (uri != null && (kind == Kind.Photo || kind == Kind.Video)) {
+        val context = LocalContext.current
+        val px = with(LocalDensity.current) { 40.dp.roundToPx() }
+        LaunchedEffect(uri, px) { picture = Thumbs.load(context, uri, px)?.asImageBitmap() }
+    }
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        val shown = picture
+        if (shown == null) {
+            PixelIcon(iconOf(kind), Colors.Gold, modifier = Modifier.testTag("check-icon"))
+        } else {
+            Image(shown, null, Modifier.fillMaxSize().testTag("check-thumb"), contentScale = ContentScale.Crop)
+            if (kind == Kind.Video) {
+                Box(Modifier.size(20.dp).background(Colors.Bg.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
+                    PixelIcon(Icons.play, Colors.Text, 12.dp)
+                }
             }
         }
     }

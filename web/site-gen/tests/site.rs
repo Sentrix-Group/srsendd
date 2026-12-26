@@ -535,9 +535,25 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
 
 #[test]
 fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
-    for (lang, label, href) in [
-        (Lang::En, "Open the web app", "app/"),
-        (Lang::Id, "Buka aplikasi web", "app/"),
+    for (lang, label, href, download, note, get, faq) in [
+        (
+            Lang::En,
+            "Open the web app",
+            "app/",
+            "Download",
+            "The web app runs in your browser. It needs internet and is slower, up to 2 MB per second.",
+            "Download for Android",
+            "The web app is the exception: it always needs internet.",
+        ),
+        (
+            Lang::Id,
+            "Buka aplikasi web",
+            "app/",
+            "Unduh",
+            "Aplikasi web jalan di browser. Butuh internet dan lebih lambat, sampai 2 MB per detik.",
+            "Unduh untuk Android",
+            "Kecuali aplikasi web, yang selalu butuh internet.",
+        ),
     ] {
         let html = page(lang, &load(lang).unwrap());
         let links = html
@@ -555,10 +571,39 @@ fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
         );
         assert!(links[..second].contains(label), "{}", lang.code());
         assert!(links[second..].contains("#how"), "{}", lang.code());
-        // The nav button opens the app too, and the note and the command follow the buttons.
+        // The web app is offered once, in the hero. The nav button leads to
+        // the downloads, and the note and the command follow the hero buttons.
+        assert_eq!(
+            html.matches(&format!("{label} <span aria-hidden")).count()
+                + html.matches(&format!(">{label}</a>")).count(),
+            1,
+            "{}",
+            lang.code()
+        );
         assert!(
             html.contains(&format!(
-                "<a class=\"pill pill-solid\" href=\"{href}\">{label}</a>"
+                "<a class=\"pill pill-solid\" href=\"#cli\">{download}</a>"
+            )),
+            "{}",
+            lang.code()
+        );
+        assert!(html.contains("<section id=\"cli\""));
+        // The note says what the web app needs, and the question about internet too.
+        assert!(
+            html.contains(&format!("<p class=\"hero-note\">{note}")),
+            "{}",
+            lang.code()
+        );
+        assert!(html.contains(&format!("{faq}</p>")), "{}", lang.code());
+        // The Android section has a way to get the app: the page of the latest release.
+        let android = html
+            .split("<section id=\"android\"")
+            .nth(1)
+            .and_then(|rest| rest.split("</section>").next())
+            .expect("the Android section");
+        assert!(
+            android.contains(&format!(
+                "href=\"https://github.com/Sentrix-Group/srsendd/releases/latest\">{get}</a>"
             )),
             "{}",
             lang.code()
@@ -1010,7 +1055,41 @@ fn the_new_parts_are_on_the_page_in_both_languages() {
             assert_eq!(item.q, q);
         }
         let about = section(&html, "about");
-        assert_eq!(about.matches("<p>").count(), 4);
+        assert_eq!(about.matches("<p>").count(), 5);
+        // What it is comes before who makes it: every point of the short text is there.
+        let what = about.split("<p>").nth(1).unwrap();
+        let points: [&str; 6] = if l == Lang::Id {
+            [
+                "dari perangkat ke perangkat",
+                "dienkripsi",
+                "diperiksa",
+                "dilanjutkan",
+                "Gratis",
+                "tanpa iklan",
+            ]
+        } else {
+            [
+                "from device to device",
+                "encrypted",
+                "checked",
+                "continues where it stopped",
+                "free",
+                "no ads",
+            ]
+        };
+        for point in points {
+            assert!(what.contains(point), "{point}");
+        }
+        for word in [
+            " first",
+            " only",
+            " best",
+            "pertama",
+            "satu-satunya",
+            "terbaik",
+        ] {
+            assert!(!what.contains(word), "{word}");
+        }
         assert!(about.contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")));
         assert!(about.contains(
             "<a href=\"https://github.com/Sentrix-Group/srsendd/blob/main/SECURITY.md\">SECURITY.md</a>"

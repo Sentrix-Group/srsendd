@@ -631,3 +631,152 @@ fn ctrl_c_on_the_link_screen_with_no_receiver_stops_and_quits() {
     assert!(a.quit && !a.ask_stop);
     assert!(*stopped.borrow(), "the transfer was asked to stop");
 }
+
+/// A folder of its own for one test, empty.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("srsendd-look-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The Send screen with this line in the field, looked at as before a draw.
+fn sending(line: &str) -> App {
+    let mut a = app(true);
+    a.screen = Screen::Send;
+    a.input = line.to_string();
+    a.look();
+    a
+}
+
+/// Waits for the count of the folders on the Send screen.
+fn counted(a: &App) -> super::look::Tally {
+    for _ in 0..2000 {
+        if let Some(all) = a.look.as_ref().and_then(|l| l.counted()) {
+            return all;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the folder was not counted in 20 s");
+}
+
+/// Issue #120: nothing is drawn for a path that does not exist, and Enter is
+/// not offered for it.
+#[test]
+fn a_path_that_does_not_exist_shows_nothing_on_the_send_screen() {
+    let dir = scratch("missing");
+    let a = sending(&dir.join("not-here.zip").display().to_string());
+    let shown = text(&a, 80, 24);
+    assert_eq!(shown.matches("not-here.zip").count(), 1, "{shown}");
+    assert!(!shown.contains("Press Enter to make the link."), "{shown}");
+    assert!(!shown.contains(" · "), "{shown}");
+
+    std::fs::write(dir.join("here.zip"), [0; 1500]).unwrap();
+    let a = sending(&dir.join("here.zip").display().to_string());
+    let shown = text(&a, 80, 24);
+    assert!(shown.contains("Press Enter to make the link."), "{shown}");
+    assert!(shown.contains("1 file · 1.5 kB"), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Issue #120: a folder says "1 folder" at once and what is in it when that is
+/// counted, by the rules of a real send: hidden files count, links do not.
+#[test]
+fn a_folder_on_the_send_screen_is_counted_with_what_is_in_it() {
+    let dir = scratch("folder");
+    let folder = dir.join("trip");
+    std::fs::create_dir_all(folder.join("day one").join("raw")).unwrap();
+    std::fs::create_dir_all(folder.join("empty")).unwrap();
+    std::fs::write(folder.join("a.jpg"), [0; 1000]).unwrap();
+    std::fs::write(folder.join(".hidden"), [0; 500]).unwrap();
+    std::fs::write(folder.join("day one").join("b.jpg"), [0; 2000]).unwrap();
+    std::fs::write(folder.join("day one").join("raw").join("c.raw"), [0; 4000]).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(folder.join("a.jpg"), folder.join("link.jpg")).unwrap();
+
+    let a = sending(&folder.display().to_string());
+    assert_eq!(a.look.as_ref().unwrap().folders, 1);
+    let all = counted(&a);
+    assert_eq!((all.files, all.bytes), (4, 7500));
+    let shown = text(&a, 80, 24);
+    assert!(shown.contains("4 files · 7.5 kB"), "{shown}");
+    assert!(!shown.contains("1 folder"), "{shown}");
+
+    // Drawing reads no disk: with the folder gone the screen says the same.
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(text(&a, 80, 24), shown);
+}
+
+/// Until the count is there the screen says "1 folder", and a stopped count
+/// gives nothing.
+#[test]
+fn a_count_that_is_not_done_shows_the_folder_and_a_dropped_one_stops() {
+    use std::sync::atomic::AtomicBool;
+    let dir = scratch("stopped");
+    std::fs::write(dir.join("a.txt"), b"a").unwrap();
+    assert_eq!(
+        super::look::tally(std::slice::from_ref(&dir), &AtomicBool::new(true)),
+        None
+    );
+
+    // An empty folder has no files to name: the line stays.
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let a = sending(&empty.display().to_string());
+    assert_eq!(counted(&a).files, 0);
+    assert!(text(&a, 80, 24).contains("1 folder"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A new line drops the old look, and leaving the Send screen drops it too.
+#[test]
+fn a_new_line_on_the_send_screen_is_looked_at_again() {
+    let dir = scratch("again");
+    std::fs::write(dir.join("one.txt"), b"1").unwrap();
+    std::fs::write(dir.join("two.txt"), b"22").unwrap();
+    let mut a = sending(&dir.join("one.txt").display().to_string());
+    assert!(text(&a, 80, 24).contains("1 file · 1 B"));
+    a.input = dir.join("two.txt").display().to_string();
+    a.look();
+    assert!(text(&a, 80, 24).contains("1 file · 2 B"));
+    a.text_mode = true;
+    a.look();
+    assert!(a.look.is_none());
+    a.text_mode = false;
+    a.screen = Screen::Home;
+    a.look();
+    assert!(a.look.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A folder of 10,000 files is counted, and a folder that cannot be read does
+/// not stop the count of the rest.
+#[test]
+fn ten_thousand_files_and_a_folder_that_cannot_be_read() {
+    let dir = scratch("many").join("all");
+    let many = dir.join("many");
+    std::fs::create_dir_all(&many).unwrap();
+    for i in 0..10_000 {
+        std::fs::write(many.join(format!("{i}.txt")), b"x").unwrap();
+    }
+    let closed = dir.join("closed");
+    std::fs::create_dir_all(&closed).unwrap();
+    std::fs::write(closed.join("inside.txt"), b"x").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let a = sending(&dir.display().to_string());
+    assert_eq!(a.look.as_ref().unwrap().folders, 1);
+    let all = counted(&a);
+    // The administrator reads a closed folder too, and Windows has no such mode.
+    assert!(all.files == 10_000 || all.files == 10_001, "{}", all.files);
+    assert!(text(&a, 80, 24).contains(&format!("{} files · 10", all.files)));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}

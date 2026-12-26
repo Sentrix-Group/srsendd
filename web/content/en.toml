@@ -11,7 +11,7 @@ status = "Status"
 faq = "FAQ"
 language = "Bahasa Indonesia"
 star = "Star"
-github = "Open the web app"
+download = "Download"
 menu = "Menu"
 
 [hero]
@@ -20,7 +20,7 @@ title_after = "straight to another device."
 lead = "No cloud, no account. Same Wi-Fi with no internet at all, or across cities with a ticket you paste."
 soon = "soon"
 app = "Open the web app"
-note = "Nothing to install. Works on phones and computers."
+note = "The web app runs in your browser. It needs internet and is slower, up to 2 MB per second. The Android app and the command line connect directly when they can."
 how = "How it works"
 strip = "Pixel parcels on the ground, a few flying to the right"
 
@@ -79,6 +79,7 @@ tag = "browser"
 
 [android]
 title = "The Android app"
+download = "Download for Android"
 
 [[android.screens]]
 caption = "Choose what to send."
@@ -151,7 +152,7 @@ cells = ["Yes", "Yes", "Yes", "Up to 1 TB per transfer. No iPhone app and no des
 
 [cli]
 title = "Or do it from a terminal."
-lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1; on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
+lead = "One binary for Linux, Windows and Android in Termux. macOS comes in 0.1.1, with the same install line; until then, on a Mac, use the web app. No scp, no SSH keys, no upload to a drive and back."
 tabs_label = "Install method"
 cargo = "Cargo"
 download = "Download"
@@ -195,7 +196,7 @@ a = "Yes. Open the web app in a browser, or download the command line tool or th
 
 [[faq.items]]
 q = "Does it need internet?"
-a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Internet is only needed to send across networks."
+a = "Not on the same network. A shared Wi-Fi or a mobile hotspot is enough. Internet is only needed to send across networks. The web app is the exception: it always needs internet."
 
 [[faq.items]]
 q = "Is it free?"
@@ -248,6 +249,7 @@ a = "The Android app checks for a new version if you allow it. On a computer, ru
 [about]
 title = "Who makes it"
 text = [
+  "srsendd sends files from device to device: nothing is stored on a server on the way. Every transfer is encrypted, every file is checked when it arrives, and a transfer that stops continues where it stopped. It is free and has no ads.",
   "srsendd is made by Sentrix Group in Indonesia and maintained by Satya Kwik Pianto.",
   "It exists because we could not find one tool that works with no internet, works between two cities, needs no account and has an Android app. So we built one.",
   "The code is open under the MIT or Apache-2.0 license. What runs on your device is what you can read, and anyone can run their own relay.",

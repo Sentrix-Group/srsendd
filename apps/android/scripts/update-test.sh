@@ -2,7 +2,7 @@
 # The self update on a running emulator: builds A (installed), B (newer, same
 # key), C (newer, another key), a debug build (another package) and two nightly
 # builds NA and NB (the nightly package, their own key), all made by the
-# workflow with throwaway keys. A local server plays GitHub's releases.
+# workflow with throwaway keys. A local server plays GitHub's releases, and its errors.
 #
 #   update-test.sh A.apk B.apk C.apk DEBUG.apk NIGHTLY_A.apk NIGHTLY_B.apk
 #
@@ -10,7 +10,10 @@
 # refused and the installed version stays; B is installed without anyone
 # touching the screen. Then the nightly build, installed beside the normal app:
 # it refuses the normal APK and a nightly release that is not a pre-release,
-# and updates from NA to NB.
+# and updates from NA to NB. Before that, the reasons a check or a download
+# can fail for: the log names each and the Version row in Settings says it.
+# What the app says after the system installer answered is an ordinary device
+# test, InstallAnswerTest, run by install-answer-test.sh.
 set -euo pipefail
 A=$1; B=$2; C=$3; D=$4; NA=$5; NB=$6
 normal=id.sentrixgroup.srsendd
@@ -76,7 +79,7 @@ publish_nightly() { # versionCode file [prerelease]
 JSON
 }
 
-(cd "$serve" && python3 -m http.server "$port" --bind 0.0.0.0 > "$here/http.log" 2>&1) &
+python3 "$(dirname "$0")/update-server.py" "$port" "$serve" > "$here/http.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 
@@ -118,7 +121,40 @@ setup() { # file, the release information it reads
   echo "installed $pkg versionCode $start"
   adb shell "run-as $pkg sh -c 'mkdir -p files && echo http://10.0.2.2:$port/$2 > files/update-endpoint.txt'"
 }
-setup "$A" latest.json
+
+# How the local server answers: nothing for the files, "status 500" for an error
+# on every request, "fail 2 503" for an error on the next two.
+mode() { printf '%s\n' "$*" > "$serve/.mode"; }
+# Whether the app's update log has this line since the last check began.
+logged() { [ -n "$(adb logcat -d -s srsendd-update:V | grep "$1" || true)" ]; }
+wait_log() { # line, tries of 2 s
+  for _ in $(seq "$2"); do
+    logged "$1" && return 0
+    sleep 2
+  done
+  return 1
+}
+screen() { adb shell uiautomator dump /sdcard/srsendd-ui.xml > /dev/null 2>&1 || true; adb shell cat /sdcard/srsendd-ui.xml 2> /dev/null || true; }
+# Whether Settings shows this text: opens the Settings tab and looks down the page.
+shown() {
+  local at ui
+  for _ in $(seq 12); do
+    ui=$(screen)
+    case "$ui" in *"text=\"$1\""*) return 0 ;; esac
+    at=$(printf '%s' "$ui" | python3 -c '
+import re, sys
+m = re.search(r"text=\"Settings\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", sys.stdin.read())
+print("%d %d" % ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else "")')
+    # shellcheck disable=SC2086
+    if [ -n "$at" ]; then adb shell input tap $at; sleep 1; fi
+    adb shell input swipe 540 1700 540 500 300
+    sleep 2
+  done
+  echo "--- what the screen says"
+  printf '%s' "$ui" | grep -o 'text="[^"]\{1,\}"' | tr '\n' ' ' || true
+  echo
+  return 1
+}
 
 check() { # starts the app, which turns updates on and checks at once
   adb logcat -c
@@ -156,6 +192,48 @@ expect_refusal() { # label reason, after something was published
   [ "$(code_of)" = "$start" ] || fail "$1: the installed version changed"
   echo "ok   $1 was refused ($2), versionCode still $start"
 }
+
+setup "$A" latest.json
+
+# One reason: what the log names it, and what Settings says. Nothing is installed.
+reason() { # label, name in the log, text in Settings
+  check
+  wait_log "failed: $2" 60 || fail "$1: the log does not say $2"
+  [ "$(code_of)" = "$start" ] || fail "$1: the installed version changed"
+  shown "$3" || fail "$1: Settings does not say \"$3\""
+  echo "ok   $1: $2, and Settings says \"$3\""
+}
+publish 0.1.1 "$B"
+# No connection: nothing listens on the next port.
+adb shell "run-as $pkg sh -c 'echo http://10.0.2.2:$((port + 1))/latest.json > files/update-endpoint.txt'"
+reason "no connection" NoConnection "No connection. It will try again"
+logged "trying again (3 of 3)" || fail "no connection: it was not tried three more times"
+echo "ok   no connection was tried again three times first"
+adb shell "run-as $pkg sh -c 'echo http://10.0.2.2:$port/latest.json > files/update-endpoint.txt'"
+mode status 500
+reason "GitHub does not answer (HTTP 500)" NoAnswer "GitHub did not answer. It will try again"
+logged "trying again (3 of 3)" || fail "HTTP 500: it was not tried three more times"
+echo "ok   HTTP 500 was tried again three times first"
+for status in 403 429; do
+  mode status "$status"
+  reason "too many requests (HTTP $status)" TooMany "Too many requests to GitHub. Try again later"
+  if logged "trying again"; then fail "HTTP $status was tried again"; fi
+done
+# Two errors, then an answer: the check goes on and finds nothing newer.
+publish 0.1.0 "$A"
+mode fail 2 503
+check
+wait_log "nothing newer" 60 || fail "two errors and then an answer: the check did not go on"
+# Two errors make two more tries, whichever check met them.
+again=$(adb logcat -d -s srsendd-update:V | grep -c "trying again" || true)
+[ "$again" -ge 2 ] || fail "two errors and then an answer: tried again $again times, not twice"
+if logged "failed:"; then fail "two errors and then an answer: it said failed"; fi
+echo "ok   two errors of the server, then an answer: the check went on"
+mode ""
+# The download is not the file the checksum list names.
+publish 0.1.1 "$B"
+sed -i 's/^[0-9a-f]\{64\}/0000000000000000000000000000000000000000000000000000000000000000/' "$serve/SHA256SUMS"
+reason "a download that does not match" NoMatch "The file did not match. Nothing was installed"
 
 # Other signer: the right package and a newer code, signed with another key.
 refused "another signer" 0.1.1 "$C" OtherSigner
@@ -200,10 +278,10 @@ expect_refusal "the normal APK" OtherPackage
 publish_nightly 2 "$NB" false
 check
 for _ in $(seq 60); do
-  adb logcat -d -s srsendd-update:V | grep -q "failed: not a release for this app" && break
+  adb logcat -d -s srsendd-update:V | grep -q "failed: Other: .*not a release for this app" && break
   sleep 2
 done
-adb logcat -d -s srsendd-update:V | grep -q "failed: not a release for this app" || fail "a nightly release that is not a pre-release was not refused"
+adb logcat -d -s srsendd-update:V | grep -q "failed: Other: .*not a release for this app" || fail "a nightly release that is not a pre-release was not refused"
 [ "$(code_of)" = "$start" ] || fail "a nightly release that is not a pre-release was installed"
 echo "ok   a nightly release that is not a pre-release was refused, versionCode still $start"
 

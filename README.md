@@ -50,7 +50,7 @@ When no direct path exists, the data goes through a relay, encrypted, so the rel
 curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh
 ```
 
-**macOS:** there is no macOS program in 0.1.0. It comes in 0.1.1. On a Mac, use the web app above in Safari, Chrome or Firefox; it sends and receives with the programs and with other browsers.
+**macOS:** there is no macOS program in 0.1.0. From 0.1.1 the line above installs it on a Mac too, Apple silicon and Intel. Until 0.1.1 is out, use the web app above in Safari, Chrome or Firefox; it sends and receives with the programs and with other browsers.
 
 On Windows (PowerShell):
 
@@ -72,7 +72,7 @@ To build from source instead (Rust 1.91 or newer):
 cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
 ```
 
-What was tested, and on what, is in [docs/devices.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md). Short version: the command line in CI on Linux and Windows (the macOS tests exist, but no macOS program is released yet); the Android app on emulators with Android 10, 11 and 16; the web app in Chromium, Firefox and WebKit.
+What was tested, and on what, is in [docs/devices.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md). Short version: the command line in CI on Linux and Windows (macOS is built and tested on GitHub's Macs only, and no macOS program is released yet); the Android app on emulators with Android 10, 11 and 16; the web app in Chromium, Firefox and WebKit.
 
 ### The Windows Firewall question
 
@@ -131,7 +131,7 @@ Details and more screenshots:
 
 ## Known issues
 
-- No macOS program in 0.1.0: GitHub has had no macOS runners to build it on. It comes in 0.1.1. Mac users can use the web app now.
+- No macOS program in 0.1.0: GitHub has had no macOS runners to build it on. It comes in 0.1.1. Mac users can use the web app now. The macOS builds are made and tested on GitHub's Macs, not on a Mac of ours.
 - A transfer can rarely stall when the connection moves from a direct path to the relay in the middle of a transfer (we saw it once in about 250 test transfers on an emulator). The percentage stops and nothing moves. If nothing has moved for a minute, press Ctrl+C on the receiver (or close the transfer in the app) and run the same `srsendd recv <ticket>` again, or open the same link again: it continues from where it stopped. The cause is not found yet.
 - A browser cannot connect directly; it always uses a relay. A tab that is refreshed or closed during a transfer loses it, and the sender waits 5 minutes for a receiver to come back.
 - No Windows, macOS or Linux app with a window, and no iPhone app yet. The web app works in Safari, tested in WebKit only, not on a real iPhone.

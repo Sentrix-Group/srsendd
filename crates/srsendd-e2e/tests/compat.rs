@@ -1,6 +1,8 @@
-//! A build from before progress messages and version 2 tickets, against this
-//! one, in both directions. Set `SRSENDD_OLD_BIN` to that build's `srsendd`;
-//! without it these tests do nothing.
+//! An older build against this one, in both directions. Set `SRSENDD_OLD_BIN`
+//! to that build's `srsendd`; without it these tests do nothing, apart from
+//! the one about a ticket of a version that is not known yet. The oldest build
+//! still supported is the released 0.1.0, which reads version 1 and version 2
+//! tickets.
 
 mod common;
 
@@ -203,20 +205,43 @@ fn a_receiver_is_shown_once_it_greeted_between_an_old_and_a_new_build() {
     });
 }
 
-/// The reason for the next test: an old build cannot read the new ticket and
-/// says so, it does not fail some other way.
+/// 0.1.0, the oldest build still supported, reads version 2 tickets: given
+/// this sender's own ticket it receives the file.
 #[test]
-fn an_old_receiver_given_a_version_2_ticket_says_to_update() {
+fn an_old_receiver_given_a_version_2_ticket_receives_the_file() {
     let Some(old) = old() else { return };
     let s = Sandbox::new("compat-ticket");
-    let (send, ticket) = sender(common::bin(), &s, &s.file("src/a.bin", 1000));
+    let src = s.file("src/a.bin", 1000);
+    let (send, ticket) = sender(common::bin(), &s, &src);
     assert!(ticket.starts_with("srs2endpoint"));
     let (code, out) = receiver(&old, &s, &ticket, true).finish();
-    assert_eq!(code, 1, "{out}");
-    assert!(
-        out.contains("newer srsendd") && out.contains("update srsendd"),
-        "{out}"
-    );
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = send.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&src, &s.path("out/a.bin")));
+}
+
+/// A ticket of a version that a build does not know yet, here a made-up
+/// version 3: the build says to update, it does not fail some other way. This
+/// build is asked, and the old one too when it is given.
+#[test]
+fn a_receiver_given_a_ticket_of_a_version_it_does_not_know_says_to_update() {
+    let s = Sandbox::new("compat-ticket-3");
+    let (send, ticket) = sender(common::bin(), &s, &s.file("src/a.bin", 1000));
+    let made_up = format!("srs3{}", ticket.strip_prefix("srs2").unwrap());
+    for binary in [Some(common::bin().to_path_buf()), old()]
+        .into_iter()
+        .flatten()
+    {
+        let (code, out) = receiver(&binary, &s, &made_up, true).finish();
+        assert_eq!(code, 1, "{}: {out}", binary.display());
+        assert!(
+            out.contains("newer srsendd") && out.contains("update srsendd"),
+            "{}: {out}",
+            binary.display()
+        );
+        assert!(!s.path("out/a.bin").exists(), "{}", binary.display());
+    }
     drop(send);
 }
 

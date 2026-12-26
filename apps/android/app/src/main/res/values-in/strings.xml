@@ -16,6 +16,12 @@
 
     <string name="check_title">Cek dulu</string>
     <string name="add_file">+ Tambah file</string>
+    <string name="camera">Kamera</string>
+    <string name="camera_photo">Foto</string>
+    <string name="camera_video">Video</string>
+    <string name="add_camera">+ Kamera</string>
+    <string name="no_camera_app">Tidak ada aplikasi kamera di HP ini.</string>
+    <string name="camera_text_shot">Izinkan kamera untuk mengambil foto atau video.</string>
     <string name="total">Total</string>
     <string name="make_link">Buat QR dan link</string>
     <string name="remove_item">Hapus %1$s</string>
@@ -54,6 +60,7 @@
 
     <string name="receiving">Menerima</string>
     <string name="sending">Mengirim</string>
+    <string name="waiting_accept">Menunggu perangkat lain menerima</string>
     <string name="cancel">Batalkan</string>
     <string name="speed">%1$s/dtk</string>
     <string name="time_left_seconds">sisa %1$d detik</string>
@@ -101,6 +108,7 @@
     <string name="copy_text">Salin teks</string>
     <string name="text_received">Teks diterima</string>
     <string name="open_file">Buka file</string>
+    <string name="open_folder">Buka folder</string>
     <string name="finish">Selesai</string>
     <string name="no_app_for_file">Tidak ada aplikasi yang bisa membuka file ini.</string>
     <string name="publishing">Menyimpan ke Download…</string>
@@ -220,9 +228,8 @@
     <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
     <string name="updates_yes">Ya, perbarui</string>
     <string name="updates_no">Tidak, nanti saja</string>
-    <string name="updates_check_now">Cek sekarang</string>
     <string name="updates_allow">Izinkan memasang pembaruan</string>
-    <string name="updates_idle">Belum dicek</string>
+    <string name="updates_idle">Ketuk untuk cek versi baru</string>
     <string name="updates_checking">Memeriksa</string>
     <string name="updates_up_to_date">Ini versi terbaru</string>
     <string name="updates_downloading">Mengunduh %1$s</string>
@@ -230,6 +237,11 @@
     <string name="updates_needs_permission">%1$s siap. Izinkan aplikasi ini memasang pembaruan, sekali saja, untuk melanjutkan</string>
     <string name="updates_installing">Memasang %1$s</string>
     <string name="updates_failed">Pembaruan gagal. Akan dicoba lagi</string>
+    <string name="updates_failed_connection">Tidak ada koneksi. Akan dicoba lagi</string>
+    <string name="updates_failed_server">GitHub tidak menjawab. Akan dicoba lagi</string>
+    <string name="updates_failed_limit">Terlalu banyak permintaan ke GitHub. Coba lagi nanti</string>
+    <string name="updates_failed_mismatch">File tidak cocok. Tidak ada yang dipasang</string>
+    <string name="updates_failed_install">Pemasangan ditolak atau dibatalkan</string>
     <string name="updates_channel">Pembaruan</string>
     <string name="updates_ready_title">Pembaruan siap</string>
     <string name="updates_ready_text">Ketuk untuk memasang srsendd %1$s</string>

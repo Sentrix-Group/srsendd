@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use super::look::Look;
 use super::pixels::*;
 use super::sprites;
 use super::state::{App, Role, Screen, Trouble};
@@ -303,9 +304,11 @@ fn send(app: &App, s: &mut Surface, n: bool) {
         None,
     );
     field(s, app, 7);
+    // Nothing is said about a path that does not exist.
+    let look = app.look.as_ref().filter(|l| !l.found.is_empty());
     if let Some(note) = &app.notice {
         s.put(3, 10, note, RD, false, None);
-    } else if !app.input.trim().is_empty() {
+    } else if !app.input.trim().is_empty() && (app.text_mode || look.is_some()) {
         s.put(
             3,
             if n { 16 } else { 17 },
@@ -315,50 +318,46 @@ fn send(app: &App, s: &mut Surface, n: bool) {
             None,
         );
     }
-    if !app.text_mode && !app.input.trim().is_empty() && app.notice.is_none() {
-        let found = super::paths::parse(app.input.trim(), |p| p.exists());
-        if let Some(first) = found.first() {
-            s.spr(sprites::PARCEL, 3, if n { 20 } else { 21 });
-            let x = if s.color { 19 } else { 3 };
-            let name = first.file_name().map_or_else(
-                || first.display().to_string(),
-                |f| f.to_string_lossy().into_owned(),
-            );
-            let name = srsendd_proto::name::escape(&name, false);
-            let room = (s.w - x - 2).max(4) as usize;
-            let extra = if found.len() > 1 {
-                format!(" and {} more", found.len() - 1)
-            } else {
-                String::new()
-            };
-            s.put(
-                x,
-                if n { 11 } else { 12 },
-                &shorten(&format!("{name}{extra}"), room),
-                TX,
-                true,
-                None,
-            );
-            s.put(x, if n { 12 } else { 13 }, &sizes(&found), MU, false, None);
-        }
+    if !app.text_mode
+        && app.notice.is_none()
+        && let Some(look) = look
+        && let Some(first) = look.found.first()
+    {
+        let found = &look.found;
+        s.spr(sprites::PARCEL, 3, if n { 20 } else { 21 });
+        let x = if s.color { 19 } else { 3 };
+        let name = first.file_name().map_or_else(
+            || first.display().to_string(),
+            |f| f.to_string_lossy().into_owned(),
+        );
+        let name = srsendd_proto::name::escape(&name, false);
+        let room = (s.w - x - 2).max(4) as usize;
+        let extra = if found.len() > 1 {
+            format!(" and {} more", found.len() - 1)
+        } else {
+            String::new()
+        };
+        s.put(
+            x,
+            if n { 11 } else { 12 },
+            &shorten(&format!("{name}{extra}"), room),
+            TX,
+            true,
+            None,
+        );
+        s.put(x, if n { 12 } else { 13 }, &sizes(look), MU, false, None);
     }
 }
 
-/// "1 file · 60.0 MB" for what is about to be sent, without walking a big folder.
-fn sizes(paths: &[std::path::PathBuf]) -> String {
-    let mut files = 0u64;
-    let mut bytes = 0u64;
-    let mut folders = 0u64;
-    for p in paths {
-        match p.metadata() {
-            Ok(m) if m.is_file() => {
-                files += 1;
-                bytes += m.len();
-            }
-            Ok(_) => folders += 1,
-            Err(_) => {}
-        }
+/// "1 file · 60.0 MB" for what is about to be sent. With a folder it is
+/// "1 folder" until what is in it is counted, then "4 files · 994 MB".
+fn sizes(look: &Look) -> String {
+    if let Some(all) = look.counted()
+        && all.files > 0
+    {
+        return format!("{} · {}", count(all.files, "file"), size(all.bytes));
     }
+    let (files, bytes, folders) = (look.top.files, look.top.bytes, look.folders);
     let mut parts = Vec::new();
     if files > 0 {
         parts.push(count(files, "file"));

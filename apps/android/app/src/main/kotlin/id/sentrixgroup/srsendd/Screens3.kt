@@ -82,7 +82,11 @@ fun PixelSwitch(on: Boolean) {
     }
 }
 
-/** The self update row of Settings; only the GitHub build passes one. */
+/**
+ * The self update of Settings; only the GitHub build passes one. The switch
+ * is the daily check. The Version row checks when it is tapped, also with the
+ * switch off, and shows [status] under its name.
+ */
 class UpdatesRow(
     val enabled: Boolean,
     val status: String,
@@ -165,13 +169,6 @@ fun SettingsScreen(
                 T(on, color = Colors.Body, size = 14.sp)
                 PixelSwitch(updates.enabled)
             }
-            if (updates.enabled) {
-                T(updates.status, Modifier.padding(horizontal = 4.dp).testTag("updates-status"), color = Colors.Body, size = 14.sp)
-                OutlineButton(stringResource(R.string.updates_check_now), updates.onCheck, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-check"))
-                if (updates.needsPermission) {
-                    OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
-                }
-            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         T(stringResource(R.string.set_about), Modifier.padding(start = 4.dp, top = 22.dp, bottom = 6.dp).testTag("about-title"), size = 13.sp, color = Colors.Body, weight = FontWeight.Medium)
@@ -182,9 +179,19 @@ fun SettingsScreen(
         SettingRow(stringResource(R.string.set_problem), Modifier.testTag("set-problem"), onClick = onProblem)
         SettingRow(stringResource(R.string.set_privacy), Modifier.testTag("set-privacy"), onClick = onPrivacy)
         SettingRow(stringResource(R.string.set_licenses), Modifier.testTag("set-licenses"), onClick = onLicenses)
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
-            T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
+        // With an updater a tap on the row checks for a new version; the store build shows plain text.
+        val check = if (updates == null) Modifier else Modifier.focusRing().clickable(role = Role.Button, onClick = updates.onCheck)
+        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("set-version").then(check).padding(horizontal = 4.dp, vertical = 10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                T(stringResource(R.string.set_version), size = 16.sp, weight = FontWeight.Medium)
+                T(version, Modifier.weight(1f).testTag("version"), color = Colors.Body, size = 14.sp, align = TextAlign.End)
+            }
+            if (updates != null) {
+                T(updates.status, Modifier.padding(top = 2.dp).testTag("updates-status"), color = Colors.Body, size = 13.sp)
+            }
+        }
+        if (updates != null && updates.needsPermission) {
+            OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
         Row(
@@ -215,6 +222,20 @@ fun LanguageDialog(current: String, onPick: (String) -> Unit, onDismiss: () -> U
                 val mod = Modifier.padding(bottom = 10.dp).testTag("lang-" + tag.ifEmpty { "system" })
                 if (picked) PrimaryButton(label, { onPick(tag) }, mod) else OutlineButton(label, { onPick(tag) }, mod.fillMaxWidth())
             }
+        }
+    }
+}
+
+/** Asked after "Camera": a photo or a video? The phone's own camera app takes it. */
+@Composable
+fun CameraDialog(onPhoto: () -> Unit, onVideo: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 12.dp),
+        ) {
+            T(stringResource(R.string.camera), Modifier.padding(bottom = 16.dp), size = 22.sp, weight = FontWeight.ExtraBold)
+            PrimaryButton(stringResource(R.string.camera_photo), onPhoto, Modifier.padding(bottom = 10.dp).testTag("shot-photo"))
+            OutlineButton(stringResource(R.string.camera_video), onVideo, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("shot-video"))
         }
     }
 }
@@ -270,6 +291,8 @@ fun LicensesScreen(
                     },
                 )
             }
+            // A gap, so that a row is not cut right at the border of the box.
+            Box(Modifier.height(12.dp))
             if (packages != null && shown.isEmpty()) {
                 T(stringResource(R.string.licenses_none), Modifier.padding(20.dp).testTag("licence-none"), color = Colors.Body)
             }
@@ -297,9 +320,11 @@ private fun LicenceRow(p: LicencePackage, onOpen: (LicencePackage) -> Unit) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(Colors.Line))
 }
 
-/** The licence text of one package. [lines] is null until the text is read; only this one text is in memory. */
+/** The licence text of one package. [lines] are the lines of its file, null until it is read; only this one text is in memory. */
 @Composable
 fun LicenceTextScreen(p: LicencePackage, lines: List<String>?, onBack: () -> Unit) {
+    // The lines of a paragraph as one, so that the screen wraps them once, not twice.
+    val shown = remember(lines) { joinParagraphs(lines.orEmpty()) }
     FullWidth(Modifier.background(Colors.Bg)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             SubHeader(stringResource(R.string.licenses_title), onBack)
@@ -312,7 +337,7 @@ fun LicenceTextScreen(p: LicencePackage, lines: List<String>?, onBack: () -> Uni
                         if (p.text.isEmpty()) T(stringResource(R.string.licenses_no_file), Modifier.padding(top = 12.dp).testTag("licence-no-file"), color = Colors.Body)
                     }
                 }
-                items(lines.orEmpty()) { line ->
+                items(shown) { line ->
                     T(line.ifEmpty { " " }, Modifier.testTag("licence-line"), size = 11.sp, color = Colors.Body, lineHeight = 1.4f)
                 }
             }

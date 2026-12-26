@@ -18,6 +18,12 @@
     <!-- Check, text -->
     <string name="check_title">Check first</string>
     <string name="add_file">+ Add file</string>
+    <string name="camera">Camera</string>
+    <string name="camera_photo">Photo</string>
+    <string name="camera_video">Video</string>
+    <string name="add_camera">+ Camera</string>
+    <string name="no_camera_app">No camera app on this phone.</string>
+    <string name="camera_text_shot">Allow the camera to take a photo or a video.</string>
     <string name="total">Total</string>
     <string name="make_link">Create QR and link</string>
     <string name="remove_item">Remove %1$s</string>
@@ -61,6 +67,7 @@
     <!-- Moving -->
     <string name="receiving">Receiving</string>
     <string name="sending">Sending</string>
+    <string name="waiting_accept">Waiting for the other device to accept</string>
     <string name="cancel">Cancel</string>
     <string name="speed">%1$s/s</string>
     <string name="time_left_seconds">%1$d s left</string>
@@ -111,6 +118,7 @@
     <string name="copy_text">Copy text</string>
     <string name="text_received">Text received</string>
     <string name="open_file">Open file</string>
+    <string name="open_folder">Open folder</string>
     <string name="finish">Done</string>
     <string name="no_app_for_file">No app can open this file.</string>
     <string name="publishing">Saving to Download…</string>
@@ -233,9 +241,8 @@
     <string name="updates_question_text">Once a day srsendd looks on GitHub for a newer version of itself. It downloads it only on Wi-Fi, checks that it is signed by the same key as this app, and installs it only when no transfer is running. Nothing else is sent. You can turn this off in Settings.</string>
     <string name="updates_yes">Yes, update</string>
     <string name="updates_no">No, not now</string>
-    <string name="updates_check_now">Check now</string>
     <string name="updates_allow">Allow installing updates</string>
-    <string name="updates_idle">Not checked yet</string>
+    <string name="updates_idle">Tap to check for a new version</string>
     <string name="updates_checking">Checking</string>
     <string name="updates_up_to_date">This is the latest version</string>
     <string name="updates_downloading">Downloading %1$s</string>
@@ -243,6 +250,11 @@
     <string name="updates_needs_permission">%1$s is ready. Allow this app to install updates, once, to continue</string>
     <string name="updates_installing">Installing %1$s</string>
     <string name="updates_failed">The update did not work. It will try again</string>
+    <string name="updates_failed_connection">No connection. It will try again</string>
+    <string name="updates_failed_server">GitHub did not answer. It will try again</string>
+    <string name="updates_failed_limit">Too many requests to GitHub. Try again later</string>
+    <string name="updates_failed_mismatch">The file did not match. Nothing was installed</string>
+    <string name="updates_failed_install">The install was refused or cancelled</string>
     <string name="updates_channel">Updates</string>
     <string name="updates_ready_title">Update ready</string>
     <string name="updates_ready_text">Tap to install srsendd %1$s</string>

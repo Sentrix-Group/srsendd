@@ -150,6 +150,8 @@ private fun AppRoot(incoming: String) {
     }
     var prefill by rememberSaveable { mutableStateOf("") }
     var historyFrom by rememberSaveable { mutableStateOf(Page.Home) }
+    // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
+    var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
     // The licence text that is open, and what was typed in the search of the list.
     var licenceOpen by remember { mutableStateOf<LicencePackage?>(null) }
@@ -200,7 +202,10 @@ private fun AppRoot(incoming: String) {
     }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraAllowed = granted
-        if (!granted) page = Page.Camera
+        if (!granted) {
+            cameraFrom = Page.Scan
+            page = Page.Camera
+        }
     }
     LaunchedEffect(page) {
         if (page == Page.Scan && !cameraAllowed && !asked) {
@@ -233,6 +238,78 @@ private fun AppRoot(incoming: String) {
             page = Page.Check
         }
     }
+    // ---- A photo or a video from the phone's camera app ------------------
+    var shotDialog by rememberSaveable { mutableStateOf(false) }
+    // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
+    var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var shotVideo by rememberSaveable { mutableStateOf(false) }
+    // Once per start of the screen. The camera's answer may come before or after this: a shot that was taken is held by its pick by then.
+    LaunchedEffect(Unit) { Transfers.shotsAtStart(shotPath?.let { File(it).parentFile }) }
+
+    fun shotBack(taken: Boolean) {
+        val file = shotPath?.let { File(it) }
+        shotPath = null
+        val uri = if (taken && file != null && file.length() > 0) {
+            try {
+                Shots.uriOf(context, file)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        } else {
+            null
+        }
+        if (Transfers.shotDone(file, taken, shotVideo, uri)) page = Page.Check
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { shotBack(it) }
+    val takeVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { shotBack(it) }
+
+    fun shoot(video: Boolean) {
+        val file = Shots.newFile(context, video)
+        shotPath = file.path
+        shotVideo = video
+        Transfers.shotStarted(file)
+        try {
+            val uri = Shots.uriOf(context, file)
+            val fake = Shots.camera
+            if (fake != null) {
+                shotBack(fake(context, uri, video))
+            } else if (video) {
+                takeVideo.launch(uri)
+            } else {
+                takePhoto.launch(uri)
+            }
+        } catch (_: ActivityNotFoundException) {
+            shotBack(false)
+            Toast.makeText(context, R.string.no_camera_app, Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            shotBack(false)
+            Toast.makeText(context, R.string.no_camera_app, Toast.LENGTH_LONG).show()
+        }
+    }
+    // The manifest names CAMERA, so the camera app may only be asked once it is granted.
+    val askCameraForShot = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraAllowed = granted
+        if (granted) {
+            shoot(shotVideo)
+        } else {
+            cameraFrom = page
+            page = Page.Camera
+        }
+    }
+
+    fun shotChosen(video: Boolean) {
+        shotDialog = false
+        shotVideo = video
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            shoot(video)
+        } else {
+            askCameraForShot.launch(Manifest.permission.CAMERA)
+        }
+    }
+    if (shotDialog) {
+        CameraDialog(onPhoto = { shotChosen(false) }, onVideo = { shotChosen(true) }, onDismiss = { shotDialog = false })
+    }
+
     val files = { pickFiles.launch(arrayOf("*/*")) }
     val media = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val folder = { pickFolder.launch(null) }
@@ -306,6 +383,7 @@ private fun AppRoot(incoming: String) {
                 lines = logLines(session),
                 onBack = { asking = true },
                 onCancel = { asking = true },
+                waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
             )
             View.Contacting -> ContactingScreen(
                 onBack = { asking = true },
@@ -363,7 +441,7 @@ private fun AppRoot(incoming: String) {
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
-                    onOpen = { openPublished(context, session.published) },
+                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                 )
@@ -421,7 +499,7 @@ private fun AppRoot(incoming: String) {
 
     BackHandler(enabled = page != Page.Home) {
         page = when (page) {
-            Page.Camera -> Page.Scan
+            Page.Camera -> cameraFrom
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.Settings
@@ -468,7 +546,7 @@ private fun AppRoot(incoming: String) {
         )
     }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onHistory = ::openHistory)
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory)
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -487,6 +565,8 @@ private fun AppRoot(incoming: String) {
                 onRemove = { Transfers.remove(it) },
                 onAdd = files,
                 onGo = { Transfers.sendPicks() },
+                onOpen = { openPick(context, it) },
+                onCamera = { shotDialog = true },
             )
         }
         Page.Scan -> ScanScreen(
@@ -588,23 +668,23 @@ private fun AppRoot(incoming: String) {
             onClearAll = { clearAllDialog = true },
         )
         Page.Camera -> ProblemScreen(
-            barTitle = stringResource(R.string.receive_title),
+            barTitle = stringResource(if (cameraFrom == Page.Scan) R.string.receive_title else R.string.camera),
             view = ProblemView(
                 Icons.camera,
                 stringResource(R.string.camera_title),
-                stringResource(R.string.camera_text),
+                stringResource(if (cameraFrom == Page.Scan) R.string.camera_text else R.string.camera_text_shot),
                 stringResource(R.string.open_settings),
-                stringResource(R.string.paste_link),
+                stringResource(if (cameraFrom == Page.Scan) R.string.paste_link else R.string.back),
             ),
             detail = null,
-            onClose = { page = Page.Scan },
+            onClose = { page = cameraFrom },
             onMain = {
                 context.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             },
-            onOther = { page = Page.Scan },
+            onOther = { page = cameraFrom },
         )
     }
 }
@@ -685,18 +765,38 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
     }
 }
 
-/** One file opens in the app that handles it; several open the Download list. */
+/** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
 private fun openPublished(context: Context, uris: List<Uri>) {
-    val intent = if (uris.size == 1) {
-        Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    } else {
-        Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+    if (uris.size != 1) {
+        openFolder(context, "")
+        return
     }
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
+    }
+}
+
+/**
+ * A file on the check screen opens in the app that handles it, with the read
+ * permission this app was given for it passed on. When no app takes it, or
+ * the permission may not be passed on, a line says so.
+ */
+internal fun openPick(context: Context, pick: Pick) {
+    val item = if (pick.folder) null else pick.items.singleOrNull()
+    val uri = item?.uri ?: return
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, item.mime ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
         Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_LONG).show()
     }
 }
@@ -718,7 +818,7 @@ private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.stat
     UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
     UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
     UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
-    UpdateState.Failed -> context.getString(R.string.updates_failed)
+    UpdateState.Failed -> context.getString(updateFailureText(u.failure))
 }
 
 private fun versionText(context: Context): String {

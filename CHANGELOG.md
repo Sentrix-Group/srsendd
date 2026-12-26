@@ -9,12 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- macOS: `install.sh` installs the command line tool on a Mac, Apple silicon and Intel, from 0.1.1 on. 0.1.0 has no macOS build, and the script says so. An Intel shell under Rosetta gets the Apple silicon build. A new Mac has no `~/.zshrc`, and zsh does not read `~/.profile`: the script makes `~/.zshrc`, so a new terminal finds `srsendd`. The line about uninstalling names the files that carry the PATH lines. Built and tested on GitHub's Macs, not on a Mac of ours.
+- Android: "Camera" on the Send screen takes a photo or a video with the phone's own camera app and puts it on the check screen. The shot is kept only for the transfer, in the app's cache, and is deleted with it; nothing goes to the gallery.
+
 - Nightly builds: after every change to the programs on `develop`, a workflow builds Linux x86_64 and arm64, Windows, the Termux command line and the Android app and replaces the files of one pre-release, `nightly`. The Android app in it is "srsendd Nightly" (`id.sentrixgroup.srsendd.nightly`), signed with its own key: it installs beside the normal app and updates itself only from that pre-release. A nightly build shows its own version, `<version>-nightly.<build>+<commit>`, in `srsendd --version`, the full screen and the app.
 
 - Website and README: one measured transfer, four screens of the Android app, a comparison with other tools, who makes srsendd, ten more questions, and links to the nightly builds, the changelog and a contact address. The README explains the Windows Firewall question and how to uninstall. The repository has a code of conduct and a pull request template.
 
 ### Changed
 
+- Android, updates: when an update does not work, Settings says why: no connection, GitHub did not answer, too many requests, the file did not match, or the install was refused or cancelled. After a connection error or an error of GitHub's server (HTTP 5xx) the app tries again up to three times, a few seconds apart, before it says so.
+- Website: the text about srsendd starts with what it is: from device to device, encrypted, checked, continues where it stopped, free and without ads.
+- Android, the check screen before sending: a photo and a video show a small picture of themselves, other files an icon of their kind, and a tap on a file opens it in the phone's own app. The list stays light with hundreds of files.
+- Android, Settings: a tap on the Version row checks for a new version and shows the result under it. It works with "Update automatically" off too, which then only stops the daily check. The "Check now" button is gone, and "Allow installing updates" stands under the Version row when it is needed.
+- Android, a licence text: the lines of a paragraph are joined, so the screen wraps them once and no word stands alone on a line.
+- Android, the licence list: a gap between the search box and the first row.
+- Android, the scan screen: the hint stands under the gold corners with a gap, not on them.
+- Website: the button in the header is "Download" and leads to the downloads, the Android section has a download button, and the note under the main buttons and the question about internet say that the web app always needs internet and is slower.
 - Open source licences, website and Android app: the packages are a list with name, version and licence and a search, and a package opens its licence text. Before, both showed one text of about 25,000 lines. Every text is still included.
 - The sender no longer announces itself on the local network by default, and the receiver no longer looks for it there. `--mdns` turns local network discovery on. `--no-mdns` is still accepted and does nothing. The Android app no longer asks for the multicast permission.
 - The three packages (`srsendd`, `srsendd-core`, `srsendd-proto`) carry the licence files and a readme. The README links and images are full addresses, so they show on crates.io as well as on GitHub.
@@ -27,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A transfer that started through the relay because no direct path was there moves to a direct path when one opens, without showing a lost connection on either side. Until now it stayed on the relay to the end (#108).
+- Android, sending: until the other device accepts, the screen says "Waiting for the other device to accept" and shows no percent. It said "Sending 0%" before (#116).
+- Android, the Done screen after several files: the button is "Open folder" and opens Download/srsendd in the files app. It was "Open file" and opened the general list of downloads (#117).
+- Full screen, the Send screen: a path that does not exist shows no parcel and no "Press Enter", and a folder shows the files in it and their size, for example "4 files · 994 MB", counted in the background.
 - Full screen, the screen with the link: Esc and Ctrl+C stop at once while no device is connected. With a device connected they ask first, and the question and its keys are shown. `c` copies the link every time, also while the question is open.
 - Android, scanning: on a wide screen the camera picture ran out of its box and behind the field for a link. It stays inside now, and the hint under the frame has a dark background, so it reads on a bright picture.
 

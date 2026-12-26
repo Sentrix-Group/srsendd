@@ -11,7 +11,7 @@ status = "Status"
 faq = "Tanya jawab"
 language = "English"
 star = "Beri star"
-github = "Buka aplikasi web"
+download = "Unduh"
 menu = "Menu"
 
 [hero]
@@ -20,7 +20,7 @@ title_after = "langsung ke perangkat lain."
 lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan tiket yang ditempel."
 soon = "segera"
 app = "Buka aplikasi web"
-note = "Tanpa pasang. Jalan di HP dan laptop."
+note = "Aplikasi web jalan di browser. Butuh internet dan lebih lambat, sampai 2 MB per detik. Aplikasi Android dan command line terhubung langsung kalau bisa."
 how = "Cara kerja"
 strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 
@@ -79,6 +79,7 @@ tag = "browser"
 
 [android]
 title = "Aplikasi Android"
+download = "Unduh untuk Android"
 
 [[android.screens]]
 caption = "Pilih yang mau dikirim."
@@ -151,7 +152,7 @@ cells = ["Bisa", "Bisa", "Ya", "Sampai 1 TB sekali kirim. Belum ada aplikasi iPh
 
 [cli]
 title = "Bisa juga lewat terminal."
-lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
+lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1, dengan baris instal yang sama; sampai saat itu, di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
 tabs_label = "Cara pasang"
 cargo = "Cargo"
 download = "Unduh"
@@ -195,7 +196,7 @@ a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplik
 
 [[faq.items]]
 q = "Perlu internet?"
-a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain."
+a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain. Kecuali aplikasi web, yang selalu butuh internet."
 
 [[faq.items]]
 q = "Gratis?"
@@ -248,6 +249,7 @@ a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya. Di kompute
 [about]
 title = "Siapa pembuatnya"
 text = [
+  "srsendd mengirim file dari perangkat ke perangkat: tidak ada yang disimpan di server di tengah jalan. Setiap transfer dienkripsi, setiap file diperiksa saat tiba, dan transfer yang terhenti dilanjutkan dari tempat berhentinya. Gratis dan tanpa iklan.",
   "srsendd dibuat oleh Sentrix Group di Indonesia dan dirawat oleh Satya Kwik Pianto.",
   "Alasannya sederhana: kami tidak menemukan satu alat yang bisa dipakai tanpa internet, bisa mengirim antarkota, tidak butuh akun, dan punya aplikasi Android. Jadi kami membuatnya.",
   "Kodenya terbuka dengan lisensi MIT atau Apache-2.0. Yang berjalan di perangkat Anda adalah kode yang bisa Anda baca, dan siapa pun boleh menjalankan relay sendiri.",
