@@ -255,4 +255,13 @@
     <string name="updates_channel">Pembaruan</string>
     <string name="updates_ready_title">Pembaruan siap</string>
     <string name="updates_ready_text">Ketuk untuk memasang srsendd %1$s</string>
+    <string name="busy_title">Pengirim sedang sibuk</string>
+    <string name="busy_text">Pengirim sedang mengirim ke perangkat lain. Minta pengirim membebaskannya, atau tunggu sampai selesai.</string>
+    <string name="released_title">Diambil perangkat lain</string>
+    <string name="released_text">Pengirim memberikan kiriman ini ke perangkat lain. Minta kode atau tautan baru.</string>
+    <string name="other_tried">Perangkat lain mencoba kiriman ini dan ditolak.</string>
+    <string name="free_for_other">Biarkan perangkat lain menerima</string>
+    <string name="free_question">Biarkan perangkat lain menerima?</string>
+    <string name="free_text">Transfer yang sedang berjalan akan berhenti.</string>
+    <string name="free_cancel">Batal</string>
 </resources>

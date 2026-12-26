@@ -46,6 +46,8 @@ interface Engine {
     fun answer(handle: Long, accept: Boolean)
 
     fun stop(handle: Long)
+
+    fun release(handle: Long)
 }
 
 object NativeEngine : Engine {
@@ -58,6 +60,8 @@ object NativeEngine : Engine {
     override fun answer(handle: Long, accept: Boolean) = Native.answer(handle, accept)
 
     override fun stop(handle: Long) = Native.stop(handle)
+
+    override fun release(handle: Long) = Native.release(handle)
 }
 
 /** Files that could not be read when something was collected, and what was readable. */
@@ -550,6 +554,11 @@ object Transfers {
 
     fun stop() {
         current?.let { engine.stop(it.handle) }
+    }
+
+    /** Frees the transfer for another device: the one that holds it is let go at once. */
+    fun release() {
+        current?.takeIf { it.sending }?.let { engine.release(it.handle) }
     }
 
     /** Ends the screen of a transfer and forgets what "Kirim lagi" would send. */

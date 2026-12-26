@@ -1,7 +1,7 @@
 package id.sentrixgroup.srsendd
 
 /** The problem screens. */
-enum class Problem { Stopped, Expired, Full, Declined, Camera, NotFound, Cancelled, Damaged, Failed, BadLink }
+enum class Problem { Stopped, Expired, Full, Declined, Camera, NotFound, Cancelled, Damaged, Failed, BadLink, Busy, Released }
 
 /**
  * Maps what the core reported to a screen. The core's words are English and
@@ -14,6 +14,8 @@ fun problemFor(failure: Long, connected: Boolean, message: String?): Problem? {
     return when (failure) {
         Native.DECLINED -> Problem.Declined
         Native.CANCELLED -> Problem.Cancelled
+        Native.BUSY -> Problem.Busy
+        Native.RELEASED_FAILURE -> Problem.Released
         // The person stopped it: no screen, back to the start.
         Native.STOPPED -> null
         Native.VERIFY -> Problem.Damaged

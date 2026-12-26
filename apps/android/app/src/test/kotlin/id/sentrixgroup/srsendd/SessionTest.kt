@@ -102,6 +102,21 @@ class SessionTest {
     }
 
     @Test
+    fun aSenderCountsOtherDevicesAndWaitsAgainWhenFreed() {
+        val s = Session(sending = true)
+        s.apply(Native.ACCEPTED, null, null, 0, 0)
+        s.apply(Native.PROGRESS, null, null, 5, 10)
+        s.apply(Native.OTHER_DEVICE_TRIED, null, null, 0, 0)
+        s.apply(Native.OTHER_DEVICE_TRIED, null, null, 0, 0)
+        assertEquals(2, s.otherTried)
+        s.apply(Native.RELEASED, null, null, 0, 0)
+        assertEquals(0, s.otherTried)
+        assertEquals(Phase.Waiting, s.phase)
+        assertEquals(false, s.accepted)
+        assertEquals(0L, s.done)
+    }
+
+    @Test
     fun anOfferOfTheWrongShapeIsIgnoredNotFatal() {
         assertNull(Summary.parse("{"))
         assertNull(Summary.parse(null))

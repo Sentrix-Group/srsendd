@@ -198,6 +198,7 @@ fun MovingScreen(
     waiting: String? = null,
     /** A line under the progress, for two people who may sit next to each other on different networks. */
     hint: String? = null,
+    onFree: (() -> Unit)? = null,
 ) {
     Frame(
         header = { SubHeader(title, onBack) },
@@ -208,6 +209,9 @@ fun MovingScreen(
                 color = Colors.Body,
                 align = TextAlign.Center,
             )
+            if (onFree != null) {
+                OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("free"))
+            }
             OutlineButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth().testTag("stop"))
         },
     ) {
@@ -424,6 +428,24 @@ fun CancelDialog(percent: Int, onKeep: () -> Unit, onStop: () -> Unit) {
             T(stringResource(R.string.cancel_text, percent), Modifier.padding(top = 8.dp, bottom = 22.dp), color = Colors.Body)
             PrimaryButton(stringResource(R.string.keep_going), onKeep, Modifier.padding(bottom = 10.dp).testTag("keep-going"))
             OutlineButton(stringResource(R.string.yes_cancel), onStop, Modifier.fillMaxWidth().testTag("confirm-cancel"), color = Colors.Orange)
+        }
+    }
+}
+
+/**
+ * Asked before a running transfer is given up for another device: one tap
+ * must not end it. Staying is the main button.
+ */
+@Composable
+fun FreeDialog(onKeep: () -> Unit, onFree: () -> Unit) {
+    Dialog(onDismissRequest = onKeep, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(R.string.free_question), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.free_text), Modifier.padding(top = 8.dp, bottom = 22.dp).testTag("free-text"), color = Colors.Body)
+            PrimaryButton(stringResource(R.string.free_cancel), onKeep, Modifier.padding(bottom = 10.dp).testTag("free-keep"))
+            OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().testTag("free-confirm"), color = Colors.Orange)
         }
     }
 }
