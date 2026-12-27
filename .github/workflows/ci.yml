@@ -309,6 +309,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash .github/scripts/changes-test.sh
+      - run: bash .github/scripts/issues-test.sh
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
