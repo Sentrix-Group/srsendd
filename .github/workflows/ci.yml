@@ -30,6 +30,25 @@ jobs:
       - run: rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo fmt --manifest-path fuzz/Cargo.toml --check
+      - name: No hidden direction or zero width characters in text files
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          if git grep -nIP '[\x{202A}-\x{202E}\x{2066}-\x{2069}\x{200B}\x{2060}\x{FEFF}]'; then
+            echo "::error::hidden characters in the lines above"
+            exit 1
+          fi
+
+  # New or changed dependencies with a known vulnerability stop the pull request.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          comment-summary-in-pr: never
 
   clippy:
     runs-on: ubuntu-latest
@@ -99,7 +118,7 @@ jobs:
         shell: pwsh
         run: |
           cargo build -p srsendd --locked
-          python -m pip install --disable-pip-version-check pywinpty
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r tests/tui/requirements-windows.txt
           python tests/tui/transfer_windows.py target/debug/srsendd.exe
       - name: Write the build cache (pushes to develop only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'

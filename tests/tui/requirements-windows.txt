@@ -1,0 +1,5 @@
+# The Windows wheels for Python 3.12 to 3.14, as the runner may move on.
+pywinpty==3.1.2 \
+    --hash=sha256:220e30a8cccd7f0be3356d4e3e56fdcda2ae45edc1de526b440c4031fe9308da \
+    --hash=sha256:d968dc4300b497f048318387781ed9931dc0038815f25b4f642a1749448769cb \
+    --hash=sha256:980af688956fe78c87882682732e6eea45aa0b8d10a9628812e95878264d5204
