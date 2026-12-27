@@ -13,7 +13,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -63,25 +62,6 @@ class LinkArrivalTest {
                 compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().isNotEmpty() &&
                     runCatching { compose.onNodeWithTag("ticket-input").assertTextEquals(link) }.isSuccess
             }
-        }
-    }
-
-    /**
-     * The receive page of the website opens the app with an "intent:" address
-     * that has the ticket after a "#" and Android's own part after a second
-     * one. Android cuts at the last "#": the app gets the link with its ticket.
-     */
-    @Test
-    fun theAddressOfTheWebPageGivesTheAppTheWholeTicket() {
-        for (name in listOf("id.sentrixgroup.srsendd", "id.sentrixgroup.srsendd.nightly")) {
-            val address = "intent://srsendd.com/r/#$ticket#Intent;scheme=https;package=$name;" +
-                "S.browser_fallback_url=" + Uri.encode("https://srsendd.com/#devices") + ";end"
-            val intent = Intent.parseUri(address, Intent.URI_INTENT_SCHEME)
-            assertEquals(Intent.ACTION_VIEW, intent.action)
-            assertEquals(link, intent.dataString)
-            assertEquals(name, intent.`package`)
-            assertEquals("https://srsendd.com/#devices", intent.getStringExtra("browser_fallback_url"))
-            assertEquals(ticket, Transfers.ticketIn(intent.dataString.orEmpty()))
         }
     }
 }

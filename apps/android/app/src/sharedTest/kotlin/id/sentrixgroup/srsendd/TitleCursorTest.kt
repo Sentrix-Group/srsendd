@@ -16,8 +16,10 @@ import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The blinking block stands right after the last word of a title, on one line and on two. */
+@RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class TitleCursorTest {
     @get:Rule val compose = createComposeRule()
 
