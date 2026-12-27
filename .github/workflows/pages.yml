@@ -16,8 +16,30 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The site is built only when a changed file is part of it.
+  site-changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      site: ${{ steps.look.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: bash .github/scripts/changes.sh
+
   build:
     name: site build
+    needs: site-changes
+    if: needs.site-changes.outputs.site == 'true'
     runs-on: ubuntu-latest
     outputs:
       key: ${{ steps.key.outputs.key }}

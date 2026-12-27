@@ -51,6 +51,8 @@ jobs:
           comment-summary-in-pr: never
 
   clippy:
+    needs: changes
+    if: needs.changes.outputs.clippy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,14 +87,19 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    # Always starts, so that both required checks report; the steps are skipped.
+    needs: changes
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.test == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      - if: needs.changes.outputs.test == 'true'
+        run: rustup toolchain install
       - name: Read the build cache
         id: cargo
+        if: needs.changes.outputs.test == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -101,27 +108,28 @@ jobs:
             ~/.cargo/git/db
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-test-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --workspace --locked
+      - if: needs.changes.outputs.test == 'true'
+        run: cargo test --workspace --locked
       - name: The certificate comparison of the release workflow
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.test == 'true' && runner.os == 'Linux'
         run: bash tests/release/cert.sh
       - name: The monthly stop of the relay
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.test == 'true' && runner.os == 'Linux'
         run: sh tests/relay/budget.sh
       - name: A real transfer through the full screen (Linux)
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.test == 'true' && runner.os == 'Linux'
         run: |
           cargo build -p srsendd --locked
           python3 tests/tui/transfer.py target/debug/srsendd
       - name: A real transfer into the full screen (Windows, ConPTY)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.test == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           cargo build -p srsendd --locked
           python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r tests/tui/requirements-windows.txt
           python tests/tui/transfer_windows.py target/debug/srsendd.exe
       - name: Write the build cache (pushes to develop only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.test == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -154,6 +162,8 @@ jobs:
       - run: python3 apps/android/scripts/version.py test
 
   msrv:
+    needs: changes
+    if: needs.changes.outputs.msrv == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,6 +193,8 @@ jobs:
           key: cargo-${{ runner.os }}-1.91-msrv-${{ hashFiles('Cargo.lock') }}
 
   engine-wasm32:
+    needs: changes
+    if: needs.changes.outputs.crates == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -224,6 +236,8 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-engine-wasm32-${{ hashFiles('Cargo.lock') }}
 
   android-bridge:
+    needs: changes
+    if: needs.changes.outputs.crates == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -275,25 +289,33 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-bridge-${{ hashFiles('Cargo.lock') }}
 
-  # On a pull request the Android jobs run only when something they build changed.
+  # Which jobs the changed files need. A job that is not needed is skipped.
   changes:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: read
     outputs:
+      site: ${{ steps.look.outputs.site }}
+      browser: ${{ steps.look.outputs.browser }}
+      clippy: ${{ steps.look.outputs.clippy }}
+      test: ${{ steps.look.outputs.test }}
+      msrv: ${{ steps.look.outputs.msrv }}
       android: ${{ steps.look.outputs.android }}
+      fuzz: ${{ steps.look.outputs.fuzz }}
+      crates: ${{ steps.look.outputs.crates }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/changes-test.sh
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: |
-          android=true
-          if [ -n "$PR" ]; then
-            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty' >files
-            grep -qE '^(apps/android/|crates/|Cargo\.lock$|\.github/workflows/ci\.yml$)' files || android=false
-          fi
-          echo "android=$android" >>"$GITHUB_OUTPUT"
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: bash .github/scripts/changes.sh
 
   android-build:
     needs: changes
@@ -451,6 +473,8 @@ jobs:
           if-no-files-found: warn
 
   browser-interop:
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -521,6 +545,8 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-browser-interop-${{ hashFiles('Cargo.lock') }}
 
   proto-wasm32:
+    needs: changes
+    if: needs.changes.outputs.crates == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -538,6 +564,8 @@ jobs:
           fi
 
   fuzz-build:
+    needs: changes
+    if: needs.changes.outputs.fuzz == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
