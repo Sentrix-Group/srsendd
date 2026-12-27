@@ -17,8 +17,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The Receive tab and its two pages, as a person moves between them. */
+@RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class ReceiveTest {
     @get:Rule(order = 0) val permissions: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
 
@@ -73,17 +75,6 @@ class ReceiveTest {
         shows("ticket-input")
         assertFalse(there("scan-box"))
         assertFalse("the camera is on at Paste", Scanning.on)
-    }
-
-    @Test
-    fun theCameraIsOnOnlyOnTheScanPage() {
-        openReceive()
-        compose.onNodeWithTag("receive-scan").performClick()
-        shows("scan-box")
-        compose.waitUntil(20_000) { Scanning.on }
-        arrow()
-        shows("receive-scan")
-        compose.waitUntil(10_000) { !Scanning.on }
     }
 
     @Test

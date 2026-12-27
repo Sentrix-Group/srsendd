@@ -25,6 +25,7 @@ import org.junit.Test
  * the screen is one of the colours of the art or the background, never a blend
  * of the two (which is what a thin line between blocks is).
  */
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class PixelsTest {
     @get:Rule val compose = createComposeRule()
 

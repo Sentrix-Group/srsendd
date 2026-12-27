@@ -14,12 +14,14 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * The screen of a receiver that looks for its sender, in the real app: Cancel
  * and the arrow both leave it at once. They used to ask a question that was
  * never drawn there, so nothing happened.
  */
+@RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class ContactingTest {
     @get:Rule val compose = createEmptyComposeRule()
 
