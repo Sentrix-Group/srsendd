@@ -152,6 +152,8 @@ fn only_allowed_external_urls() {
                 "srsendd.com",
                 // The vocabulary of the data about the app: a name, not a request.
                 "schema.org",
+                // In that data only: where the program is published.
+                "crates.io/crates/srsendd",
                 // Named in the app pages' connect-src: the relays.
                 "relay-jkt.sentrixgroup.id",
                 "relay.sentrixgroup.id",
@@ -2097,7 +2099,23 @@ fn the_home_page_describes_the_app_for_search_engines() {
             about["operatingSystem"],
             "Android, Linux, macOS, Windows, Web"
         );
-        assert_eq!(about["sameAs"], "https://github.com/Sentrix-Group/srsendd");
+        assert_eq!(
+            about["sameAs"],
+            serde_json::json!([
+                "https://github.com/Sentrix-Group/srsendd",
+                "https://crates.io/crates/srsendd"
+            ])
+        );
+        assert_eq!(
+            about["publisher"],
+            serde_json::json!({
+                "@type": "Organization",
+                "name": "Sentrix Group",
+                "legalName": "PT Sentrix Teknologi Digital",
+                "url": "https://sentrixgroup.id/",
+                "email": "hello@sentrixgroup.id",
+            })
+        );
         assert_eq!(about["license"].as_array().unwrap().len(), 2);
         assert!(about.get("aggregateRating").is_none() && about.get("review").is_none());
         // Data is no script: the policy still allows no inline code.
