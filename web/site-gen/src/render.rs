@@ -1,6 +1,6 @@
 //! The page template, shared by every language.
 
-use crate::content::{Content, Footer, Licenses, Privacy};
+use crate::content::{Content, Footer, Guide, Licenses, Privacy};
 
 const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 /// The page of the latest release, where the downloads are.
@@ -141,6 +141,7 @@ fn head(lang: Lang, kind: Kind, root: &str, sub: &str, title: &str, description:
 <link rel="canonical" href="{url}">
 <link rel="icon" href="{root}favicon.ico" sizes="48x48">
 <link rel="icon" href="{root}assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="{root}assets/favicon-96.png" sizes="96x96" type="image/png">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
 {alternates}<link rel="alternate" hreflang="x-default" href="{SITE}{sub}">
@@ -701,6 +702,14 @@ fn footer(root: &str, lang: Lang, c: &Content) -> String {
             .concat(),
         ),
         column(
+            &f.guides,
+            c.guides
+                .pages
+                .iter()
+                .map(|g| link(format!("{root}{dir}guide/{}/", g.slug), &g.name))
+                .collect(),
+        ),
+        column(
             &f.project,
             [
                 link(REPO.to_string(), &f.github),
@@ -799,6 +808,106 @@ pub fn page(lang: Lang, c: &Content) -> String {
         form = form(lang, c),
         help = help(lang, c),
         footer = footer(lang.root(), lang, c),
+    )
+}
+
+/// One guide page, at `guide/<slug>/`. A button goes to the web app, the
+/// latest release or the Android file.
+pub fn guide(lang: Lang, c: &Content, g: &Guide) -> String {
+    let root = format!("../../{}", lang.root());
+    let dir = lang.dir();
+    let sub = format!("guide/{}/", g.slug);
+    let list = |tag: &str, items: &[String]| {
+        let items: String = items
+            .iter()
+            .map(|i| format!("<li>{}</li>\n", esc(i)))
+            .collect();
+        format!("<{tag}>\n{items}</{tag}>\n")
+    };
+    let mut body = String::new();
+    for b in &g.blocks {
+        if let Some(h) = &b.h {
+            body.push_str(&format!("<h2>{}</h2>\n", esc(h)));
+        }
+        if let Some(p) = &b.p {
+            body.push_str(&format!("<p>{}</p>\n", esc(p)));
+        }
+        if let Some(steps) = &b.steps {
+            body.push_str(&list("ol", steps));
+        }
+        if let Some(items) = &b.items {
+            body.push_str(&list("ul", items));
+        }
+        if let Some(rows) = &b.table {
+            body.push_str("<table>\n");
+            for (n, row) in rows.iter().enumerate() {
+                let cell = if n == 0 { "th" } else { "td" };
+                let cells: String = row
+                    .iter()
+                    .map(|t| format!("<{cell}>{}</{cell}>", esc(t)))
+                    .collect();
+                body.push_str(&format!("<tr>{cells}</tr>\n"));
+            }
+            body.push_str("</table>\n");
+        }
+    }
+    let buttons: String = g
+        .buttons
+        .iter()
+        .enumerate()
+        .map(|(n, b)| {
+            let href = match b.to.as_str() {
+                "app" => format!("{root}{dir}app/"),
+                "latest" => LATEST.to_string(),
+                "apk" => apk_url(),
+                other => panic!("guide {}: no button target {other}", g.slug),
+            };
+            let class = if n == 0 { "btn" } else { "btn line" };
+            format!("<a class=\"{class}\" href=\"{href}\">{}</a>", esc(&b.text))
+        })
+        .collect();
+    let more: String = c
+        .guides
+        .pages
+        .iter()
+        .filter(|o| o.slug != g.slug)
+        .map(|o| {
+            format!(
+                "<li><a href=\"{root}{dir}guide/{}/\">{}</a></li>\n",
+                o.slug,
+                esc(&o.heading)
+            )
+        })
+        .collect();
+    format!(
+        r##"<!doctype html>
+<html lang="{code}">
+{head}
+<body>
+<a class="skip" href="#main">{skip}</a>
+{header}<main id="main" class="w prose">
+<h1>{title}</h1>
+{body}<p class="go">{buttons}</p>
+<h2>{more_title}</h2>
+<ul>
+{more}</ul>
+</main>
+{footer}</body>
+</html>
+"##,
+        code = lang.code(),
+        head = head(lang, Kind::Text, &root, &sub, &g.title, &g.description),
+        skip = esc(&c.nav.skip),
+        header = header(
+            &root,
+            &format!("{root}{dir}"),
+            "",
+            &c.nav.label,
+            &lang_menu(lang, &format!("{root}{}{sub}", lang.other().dir()))
+        ),
+        title = esc(&g.heading),
+        more_title = esc(&c.guides.more),
+        footer = footer(&root, lang, c),
     )
 }
 

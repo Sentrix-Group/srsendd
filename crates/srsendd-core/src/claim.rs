@@ -47,9 +47,23 @@ pub(crate) fn load_or_new(data: &Path, out: &Path, sender: &[u8]) -> Token {
 /// never half a token. Called when the offer is accepted, before the sender is told.
 pub(crate) fn save(data: &Path, out: &Path, sender: &[u8], token: &Token) -> Result<(), Error> {
     let path = file(data, out, sender);
-    std::fs::create_dir_all(path.parent().unwrap_or(data)).map_err(|e| failed("claim", e))?;
+    let claims = path.parent().unwrap_or(data);
+    std::fs::create_dir_all(claims).map_err(|e| failed("claim", e))?;
     let partial = path.with_extension("tmp");
-    std::fs::write(&partial, token).map_err(|e| failed("claim", e))?;
+    // A file left by an older run would keep its old mode.
+    let _ = std::fs::remove_file(&partial);
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        // Only the owner may read the token or list the folder.
+        std::fs::set_permissions(claims, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| failed("claim", e))?;
+        open.mode(0o600);
+    }
+    let mut file = open.open(&partial).map_err(|e| failed("claim", e))?;
+    std::io::Write::write_all(&mut file, token).map_err(|e| failed("claim", e))?;
     std::fs::rename(&partial, &path).map_err(|e| failed("claim", e))?;
     Ok(())
 }
@@ -338,6 +352,21 @@ mod tests {
             "a new transfer, a new token"
         );
         assert!(!dir.exists(), "forgetting leaves no folder behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_owner_can_read_the_token_and_its_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("srsendd-claim-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let out = dir.join("out");
+        save(&dir, &out, b"sender", &[7; CLAIM_LEN]).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let token = file(&dir, &out, b"sender");
+        assert_eq!(mode(&token), 0o600);
+        assert_eq!(mode(token.parent().unwrap()), 0o700);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

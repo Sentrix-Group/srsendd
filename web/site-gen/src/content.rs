@@ -36,7 +36,7 @@ tables! {
     Content {
         meta: Meta, nav: Nav, hero: Hero, facts: Vec<Fact>, devices: Devices, film: Film,
         steps: Steps, paths: Paths, why: Why, faq: Faq, about: About, form: Form, help: Help,
-        footer: Footer,
+        footer: Footer, guides: Guides,
     }
     Meta { title: String, description: String }
     Nav { label: String, skip: String, devices: String, how: String, relay: String, faq: String }
@@ -86,6 +86,16 @@ tables! {
         light: String, dark: String,
         nightly: String, changelog: String, contact: String,
         product: String, project: String, legal: String, web_app: String, download: String,
-        relay: String, security: String, discussions: String,
+        relay: String, security: String, discussions: String, guides: String,
+    }
+    Guides { more: String, pages: Vec<Guide> }
+    Guide {
+        slug: String, name: String, title: String, description: String, heading: String,
+        buttons: Vec<Button>, blocks: Vec<Block>,
+    }
+    Button { text: String, to: String }
+    Block {
+        h: Option<String>, p: Option<String>, steps: Option<Vec<String>>,
+        items: Option<Vec<String>>, table: Option<Vec<Vec<String>>>,
     }
 }
