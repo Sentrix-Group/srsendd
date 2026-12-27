@@ -8,7 +8,7 @@
 #       file, then the app sends one to the command line. The hashes must match.
 #   release-transfer.sh <srsendd binary> --published APK receive
 #       installs the APK as people get it (arm64 only, not debuggable) first.
-#       Skipped with a note when the emulator runs no arm64 code.
+#       Ends with code 3 and a note when the emulator runs no arm64 code.
 #
 # The app is driven from outside, as a person would: a link that is tapped, a
 # file that is shared, taps on the screen. The ticket is never printed.
@@ -150,7 +150,7 @@ if [ "${1:-}" = --published ]; then
   abis=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
   case ",$abis," in
     *,arm64-v8a,*) ;;
-    *) echo "NOTE: this emulator runs no arm64 code (it has $abis). The APK as people get it was NOT tested."; exit 0 ;;
+    *) echo "NOTE: this emulator runs no arm64 code (it has $abis). The APK as people get it was NOT tested."; exit 3 ;;
   esac
   got=$(unzip -Z1 "$apk" 'lib/*' | cut -d/ -f2 | sort -u | tr '\n' ' ')
   [ "${got% }" = arm64-v8a ] || fail "the APK is for \"${got% }\", not for arm64-v8a alone"
