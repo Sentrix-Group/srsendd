@@ -81,8 +81,12 @@ fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
                     }
                 }
                 provider.unbindAll()
-                provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-                Scanning.on = true
+                try {
+                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    Scanning.on = true
+                } catch (_: IllegalArgumentException) {
+                    // No camera on the back: the box stays dark, and a link can still be pasted.
+                }
             },
             ContextCompat.getMainExecutor(context),
         )

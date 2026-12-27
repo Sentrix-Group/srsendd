@@ -1,6 +1,9 @@
 package id.sentrixgroup.srsendd
 
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,6 +43,12 @@ class ReceiveTest {
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             throw AssertionError("not there after 10 s: $tag", e)
         }
+    }
+
+    /** What is typed in the field, alone: an empty field shows a hint, which is text too. */
+    private fun fieldIs(typed: String) {
+        compose.onNodeWithTag("ticket-input")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(typed)))
     }
 
     private fun systemBack() {
@@ -120,7 +129,7 @@ class ReceiveTest {
         compose.onNodeWithTag("receive-paste").performClick()
         shows("ticket-input")
         assertFalse(there("bad-link"))
-        compose.onNodeWithTag("ticket-input").assertTextEquals("")
+        fieldIs("")
     }
 
     @Test
@@ -131,7 +140,7 @@ class ReceiveTest {
         compose.onNodeWithTag("ticket-input").performTextInput("half a link")
         compose.activityRule.scenario.recreate()
         shows("ticket-input")
-        compose.onNodeWithTag("ticket-input").assertTextEquals("half a link")
+        fieldIs("half a link")
         // The same on the Receive tab itself.
         arrow()
         shows("receive-scan")
