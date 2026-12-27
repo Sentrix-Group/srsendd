@@ -119,6 +119,15 @@ android {
     testOptions {
         // Handler and SystemClock stay empty in plain JVM tests.
         unitTests.isReturnDefaultValues = true
+        // The screen tests run on the JVM too (Robolectric) and need the resources.
+        unitTests.isIncludeAndroidResources = true
+    }
+
+    // Screen tests that need no real device: written once, run by the local unit
+    // tests of the store build (Robolectric) and by the emulators.
+    sourceSets {
+        getByName("testStore").kotlin.srcDir("src/sharedTest/kotlin")
+        getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
     }
 
     lint {
@@ -158,6 +167,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
+    "testStoreImplementation"("org.robolectric:robolectric:4.18.1")
+    "testStoreImplementation"(platform("androidx.compose:compose-bom:2026.12.00"))
+    "testStoreImplementation"("androidx.compose.ui:ui-test-junit4")
+    "testStoreImplementation"("androidx.test.ext:junit:1.3.0")
+    "testStoreImplementation"("androidx.test:rules:1.7.0")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

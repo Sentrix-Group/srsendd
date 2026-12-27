@@ -25,6 +25,11 @@ Debug builds only. There is no signing key in this repository.
 
 ## Tests
 
+`./gradlew testStoreDebugUnitTest` runs the unit tests and the screen tests in
+`app/src/sharedTest` on the JVM, with no device (Robolectric). The same screen
+tests also run on a device. Tests that need a real camera, a transfer, a
+notification or a file from the system are in `app/src/androidTest`.
+
 `./gradlew connectedStoreDebugAndroidTest` runs on a device or emulator. The interop
 tests need a Linux `srsendd` binary on the other side; `scripts/interop.sh`
 starts it and runs them in both directions.
