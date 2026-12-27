@@ -58,7 +58,7 @@ run() { # label
     rm -rf "$WORK"/*; head -c 3000000 /dev/urandom > "$WORK/src.bin"
     docker exec -d $N-a sh -c "/b/srsendd -v --relay $URL --no-port-mapping send /w/src.bin > /w/send.log 2>&1"
     local ticket=
-    for _ in $(seq 60); do ticket=$(grep -oE 'srs1endpoint[a-z2-7]+' "$WORK/send.log" 2>/dev/null | head -1); [ -n "$ticket" ] && break; sleep 0.5; done
+    for _ in $(seq 60); do ticket=$(grep -oE 'srs[0-9]endpoint[a-z0-9]+' "$WORK/send.log" 2>/dev/null | head -1); [ -n "$ticket" ] && break; sleep 0.5; done
     [ -n "$ticket" ] || { echo "FAIL  $label: no ticket"; fails=$((fails+1)); return; }
     local start=$(date +%s)
     docker exec -w /w $N-b timeout 120 /b/srsendd -v --relay $URL --no-port-mapping recv --yes --out /w/out "$ticket" > "$WORK/recv.log" 2>&1
@@ -67,7 +67,7 @@ run() { # label
     if [ $code -eq 0 ] && cmp -s "$WORK/src.bin" "$WORK/out/src.bin" && [ "$path" = "Path: relay" ]; then
         echo "ok    $1: received, verified, $path, $took s"
     else
-        echo "FAIL  $1: exit $code, ${path:-no path}, $took s"; tail -5 "$WORK/recv.log" | sed 's/^/      /'; fails=$((fails+1))
+        echo "FAIL  $1: exit $code, ${path:-no path}, $took s"; tail -5 "$WORK/recv.log" | sed -E 's/srs[0-9]endpoint[a-z0-9]+/<ticket>/g; s/^/      /'; fails=$((fails+1))
     fi
     docker exec $N-a sh -c 'pkill -f "srsendd.*send" || true' >/dev/null 2>&1
 }
