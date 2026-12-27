@@ -149,6 +149,8 @@ fn only_allowed_external_urls() {
                 // The contact form of the home page posts here.
                 "contact.srsendd.com",
                 "srsendd.com",
+                // The vocabulary of the data about the app: a name, not a request.
+                "schema.org",
                 // Named in the app pages' connect-src: the relays.
                 "relay-jkt.sentrixgroup.id",
                 "relay.sentrixgroup.id",
@@ -2068,4 +2070,44 @@ fn the_guides_are_whole_in_both_languages() {
     // The table is as wide as the page and may break its words.
     let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
     assert!(css.contains(".prose table{width:100%;border-collapse:collapse;table-layout:fixed;"));
+}
+
+/// The home page says what srsendd is in a form search engines read: true
+/// facts only, no ratings. The other pages carry none.
+#[test]
+fn the_home_page_describes_the_app_for_search_engines() {
+    for (url, html) in every_page() {
+        let blocks: Vec<&str> = html
+            .split("<script type=\"application/ld+json\">")
+            .skip(1)
+            .map(|b| b.split("</script>").next().unwrap())
+            .collect();
+        if url != "/" && url != "/id/" {
+            assert!(blocks.is_empty(), "{url}");
+            continue;
+        }
+        assert_eq!(blocks.len(), 1, "{url}");
+        let about: serde_json::Value = serde_json::from_str(blocks[0]).unwrap();
+        assert_eq!(about["@type"], "SoftwareApplication");
+        assert_eq!(about["name"], "srsendd");
+        assert_eq!(about["url"], format!("https://srsendd.com{url}"));
+        assert_eq!(about["offers"]["price"], "0");
+        assert_eq!(
+            about["operatingSystem"],
+            "Android, Linux, macOS, Windows, Web"
+        );
+        assert_eq!(about["sameAs"], "https://github.com/Sentrix-Group/srsendd");
+        assert_eq!(about["license"].as_array().unwrap().len(), 2);
+        assert!(about.get("aggregateRating").is_none() && about.get("review").is_none());
+        // Data is no script: the policy still allows no inline code.
+        assert!(!html.contains("unsafe-inline"), "{url}");
+    }
+    // Every public page is in the sitemap; a link to receive is not one.
+    let sitemap = site_gen::sitemap().unwrap();
+    for (url, html) in every_page() {
+        let listed = sitemap.contains(&format!("<loc>https://srsendd.com{url}</loc>"));
+        let hidden = html.contains("name=\"robots\" content=\"noindex\"");
+        assert_eq!(listed, !hidden, "{url}");
+        assert_eq!(hidden, url.ends_with("/r/"), "{url}");
+    }
 }

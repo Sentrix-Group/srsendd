@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Website: four guide pages in English and Indonesian, linked from the footer.
+- Website: the home page describes the app for search engines.
 
 ### Changed
 
