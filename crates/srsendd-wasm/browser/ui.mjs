@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import net from "node:net";
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -36,14 +37,56 @@ const relay = spawn(relayBin, ["3340"], { stdio: ["ignore", "pipe", "inherit"] }
 children.push(relay);
 await new Promise((resolve) => relay.stdout.on("data", (d) => String(d).includes("up") && resolve()));
 
+// A second way to the same relay, for the tests that cut or stall the
+// connection: `cut()` drops everyone and lets nobody in until `open()`,
+// `stall()` holds the bytes back until `go()`. `after(n, f)` calls `f` once
+// when n bytes have gone from the relay towards the two ends.
+const gate = { sockets: new Set(), closed: false, stalled: false, down: 0, limit: Infinity, then: null };
+gate.after = (bytes, then) => Object.assign(gate, { down: 0, limit: bytes, then });
+gate.cut = () => {
+  gate.closed = true;
+  for (const s of gate.sockets) s.destroy();
+};
+gate.open = () => (gate.closed = false);
+gate.stall = () => {
+  gate.stalled = true;
+  for (const s of gate.sockets) s.pause();
+};
+gate.go = () => {
+  gate.stalled = false;
+  for (const s of gate.sockets) s.resume();
+};
+net
+  .createServer((a) => {
+    if (gate.closed) return a.destroy();
+    const b = net.connect(3340, "127.0.0.1");
+    for (const [from, to] of [[a, b], [b, a]]) {
+      gate.sockets.add(from);
+      if (gate.stalled) from.pause();
+      from.on("error", () => {});
+      from.on("close", () => {
+        gate.sockets.delete(from);
+        to.destroy();
+      });
+      from.on("data", (d) => {
+        to.write(d);
+        if (from === b && (gate.down += d.length) >= gate.limit) {
+          gate.limit = Infinity;
+          gate.then();
+        }
+      });
+    }
+  })
+  .listen(3341, "127.0.0.1");
+
 let senders = 0;
 const sender = (list) => startSender(list.map((f) => f.path));
 
-async function startSender(args) {
+async function startSender(args, relayPort = 3340, stdin = "ignore") {
   const n = ++senders;
-  const child = spawn(srsendd, ["--relay", "http://127.0.0.1:3340", "send", ...args], {
+  const child = spawn(srsendd, ["--relay", `http://127.0.0.1:${relayPort}`, "send", ...args], {
     env: { ...process.env, SRSENDD_DATA_DIR: join(dir, `data${n}`), NO_COLOR: "1" },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [stdin, "pipe", "pipe"],
   });
   children.push(child);
   let output = "";
@@ -70,7 +113,7 @@ const server = createServer((req, res) => {
     // got from a script as public and block it from reaching a local relay.
     if (file.endsWith(".html")) {
       body = String(body)
-        .replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:3340 ws://127.0.0.1:3340")
+        .replace("connect-src 'self'", "connect-src 'self' http://127.0.0.1:3340 ws://127.0.0.1:3340 http://127.0.0.1:3341 ws://127.0.0.1:3341")
         .replace(/(<script type="application\/json" id="relays">).*?(<\/script>)/s, '$1["http://127.0.0.1:3340/"]$2');
     }
     res.end(body);
@@ -808,6 +851,86 @@ async function badTicket(type, label) {
   }
 }
 
+// The connection is cut in the middle of a file and stays away until the page
+// has noticed. The page dials again by itself and goes on from what it has:
+// the file is whole, and it was not received a second time from the start.
+async function lostAndBack(type, label) {
+  const where = `${label} lost and back`;
+  try {
+    const big = make(`cut-${label}.bin`, 24 * 1024 * 1024 + 5);
+    const s = await startSender([big.path], 3341);
+    const { context, page } = await open(type, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    gate.after(8 * 1024 * 1024, gate.cut);
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await page.waitForFunction(() => document.body.dataset.lost === "1", null, { timeout: 120_000 });
+    await page.getByText("Connection lost. Connecting again...").waitFor({ timeout: 5_000 });
+    const had = await page.evaluate(() => document.querySelector(".count span").textContent);
+    if (/^0 B/.test(had)) fail(where, `nothing was stored before the cut: ${had}`);
+    gate.open();
+    await page.getByText("VERIFIED").waitFor({ timeout: 180_000 });
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("a.download").click()]);
+    const got = readFileSync(await download.path());
+    if (got.length !== big.size || sha(got) !== big.sha) fail(where, "the file differs");
+    else if (!/resumed/i.test(s.output())) fail(where, `the sender did not go on from a part:\n${s.output()}`);
+    else console.log(`ok   ${where}: cut at ${had}, went on and the hash matches`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  } finally {
+    gate.open();
+  }
+}
+
+// The sender frees the transfer while a page receives. The page is told, and
+// another receiver gets the whole file.
+async function freedWhileReceiving(type, label) {
+  const where = `${label} freed while receiving`;
+  try {
+    const big = make(`free-${label}.bin`, 24 * 1024 * 1024 + 7);
+    const s = await startSender([big.path], 3341, "pipe");
+    const { context, page } = await open(type, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    const stalled = new Promise((resolve) => gate.after(8 * 1024 * 1024, () => resolve(gate.stall())));
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await stalled;
+    s.child.stdin.write("f\n");
+    for (let i = 0; i < 100 && !s.output().includes("Freed"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!s.output().includes("Freed")) fail(where, `the sender did not free it:\n${s.output()}`);
+    gate.go();
+    await page.getByText("the sender gave this transfer to another device").waitFor({ timeout: 120_000 });
+    const out = join(dir, `free-out-${label}`);
+    const other = spawnSync(srsendd, ["--relay", "http://127.0.0.1:3341", "recv", s.ticket, "--yes", "--out", out], {
+      env: { ...process.env, SRSENDD_DATA_DIR: join(dir, `free-data-${label}`), NO_COLOR: "1" },
+      timeout: 120_000,
+    });
+    const got = other.status === 0 ? readFileSync(join(out, big.name)) : null;
+    if (!got || sha(got) !== big.sha) fail(where, `the second receiver did not get it: ${other.stdout}${other.stderr}`);
+    else console.log(`ok   ${where}: the page was told and another receiver got the file`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  } finally {
+    gate.go();
+  }
+}
+
+if (process.env.ONLY_TEST === "lost") {
+  for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) {
+    await lostAndBack(type, label);
+    await freedWhileReceiving(type, label);
+  }
+  server.close();
+  console.log(failures ? `${failures} failed` : "all passed");
+  process.exit(failures ? 1 : 0);
+}
+
 if (process.env.ONLY_TEST === "lang") {
   for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) await receiveAcrossLanguages(type, label);
   server.close();
@@ -822,6 +945,8 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await tidy(type, label);
   if (type === chromium) await overTheLimit(type, label);
   await receiveThroughStorage(type, label);
+  await lostAndBack(type, label);
+  await freedWhileReceiving(type, label);
   await receiveAcrossLanguages(type, label);
   await noZipForOne(type, label);
   await downloadAll(type, label);

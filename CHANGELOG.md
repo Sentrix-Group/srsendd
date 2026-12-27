@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Website: the picture shown when a link is shared names srsendd.com.
 - The command line tool is on crates.io: `cargo install srsendd --locked`.
 - Website: `/llms.txt`, an Atom feed of the releases at `/feed.xml`, and the list of pages is sent to IndexNow after each deployment.
+- Web app: speed and time left are shown, and the screen stays on while it receives.
 
 ### Changed
 
@@ -21,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
+- "Let another device receive" now also works when a browser is receiving.
 - Website: `favicon.ico` holds 32 and 48 pixels, as the pages say, and there is a 96 pixel icon.
 
 ## [0.1.1] - 2026-12-27

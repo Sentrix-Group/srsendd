@@ -174,6 +174,39 @@ fn freeing_it_gives_it_to_another_device_and_the_old_one_is_told() {
     assert_eq!(code, 0, "{out}");
 }
 
+/// A receiver that sends no token, as a web page of 0.1.1 does.
+#[tokio::test(flavor = "multi_thread")]
+async fn freeing_it_also_ends_a_receiver_that_sent_no_token() {
+    let s = Sandbox::new("one-free-no-token");
+    let src = s.file("src/a.bin", SIZE);
+    let (mut send, ticket) = sender(&s, &[src.as_os_str()]);
+    let (_endpoint, mut old) = common::dial(&ticket, false).await;
+    let (_, mut stream) = old.accept_all().await;
+    let mut some = vec![0; 1024 * 1024];
+    stream.read_exact(&mut some).await.unwrap();
+    send.answer("f");
+    let send = tokio::task::spawn_blocking(move || {
+        send.wait_for("Freed");
+        send
+    })
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), old.conn.closed())
+        .await
+        .expect("the session without a token was not ended");
+    // Another device has it now.
+    let other = receiver_of(&s, "b", &ticket, &["--yes"]);
+    let (code, out) = tokio::task::spawn_blocking(move || other.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 0, "{out}");
+    assert!(same(&s, "b"));
+    let (code, out) = tokio::task::spawn_blocking(move || send.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 0, "{out}");
+}
+
 #[test]
 fn two_receivers_that_both_see_the_offer_do_not_both_get_it() {
     let s = Sandbox::new("one-both");
