@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Website: four guide pages in English and Indonesian, linked from the footer.
 - Website: the home page describes the app for search engines.
+- The command line tool is on crates.io: `cargo install srsendd --locked`.
 - Website: `/llms.txt`, an Atom feed of the releases at `/feed.xml`, and the list of pages is sent to IndexNow after each deployment.
 
 ### Changed

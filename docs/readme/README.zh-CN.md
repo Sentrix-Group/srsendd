@@ -35,6 +35,12 @@ curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/ins
 irm https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.ps1 | iex
 ```
 
+**使用 Rust：** 这种方式不会自动更新，需要新版本时请再运行一次。
+
+```sh
+cargo install srsendd --locked
+```
+
 只有这里和 srsendd.com 上的命令是官方命令。请不要运行评论、聊天或邮件中的命令。
 
 ## 使用方法

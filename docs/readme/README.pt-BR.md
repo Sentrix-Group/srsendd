@@ -35,6 +35,12 @@ curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/ins
 irm https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.ps1 | iex
 ```
 
+**Com Rust:** assim ele não se atualiza sozinho; execute de novo para uma versão mais nova.
+
+```sh
+cargo install srsendd --locked
+```
+
 Os únicos comandos oficiais são os daqui e os de srsendd.com. Não execute comandos de um comentário, chat ou e-mail.
 
 ## Como usar

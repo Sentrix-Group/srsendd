@@ -1,0 +1,57 @@
+# Publishes the three crates to crates.io when a release is published.
+# crates.io trusts this workflow and its environment (Trusted Publishing), so
+# no token is stored. Nothing here makes a tag or a release.
+name: crates
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Never for a pre-release, which the nightly build is.
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # crates.io gives a short-lived token for it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: The tag and the version in Cargo.toml agree
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "srsendd") | .version')
+          if ! echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' || [ "$TAG" != "v$version" ]; then
+            echo "::error::the tag is $TAG, Cargo.toml says $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish what is not there yet
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # In this order: each one needs the one before it.
+          for crate in srsendd-proto srsendd-core srsendd; do
+            # The index has one line per version of a crate.
+            if curl -fsS "https://index.crates.io/sr/se/$crate" | jq -e --arg v "$VERSION" 'select(.vers == $v)' > /dev/null; then
+              echo "$crate $VERSION is already on crates.io"
+            else
+              cargo publish --locked -p "$crate"
+            fi
+          done

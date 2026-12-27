@@ -24,6 +24,9 @@ else
         # The first line that fits decides.
         case "$file" in
             CHANGELOG.md | assets/* | deploy/contact/* | .github/workflows/pages.yml) add site ;;
+            # A test of the site reads these two.
+            .github/workflows/nightly.yml) add site ;;
+            apps/android/app/src/main/AndroidManifest.xml) add android site ;;
             .github/workflows/ci.yml | .github/scripts/*) add "$names" ;;
             docs/* | licenses/* | tests/install/* | .github/workflows/* | .github/ISSUE_TEMPLATE/*) ;;
             .github/PULL_REQUEST_TEMPLATE.md | .github/CODEOWNERS | .github/dependabot.yml) ;;
