@@ -61,6 +61,11 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, png::EncodingError> {
             "assets/brand/logo-mono.svg".into(),
             format!("{}\n", mono.svg_file(64)),
         ),
+        // The name in the letters of the footer, 1640 pixels wide.
+        (
+            "assets/brand/wordmark.svg".into(),
+            format!("{}\n", art::wordmark().svg_file(40)),
+        ),
         (format!("{DRAWABLE}/sprite_logo.xml"), sprite),
         (format!("{DRAWABLE}/ic_stat.xml"), stat),
         (format!("{DRAWABLE}/ic_launcher_foreground.xml"), launcher),
@@ -82,6 +87,10 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, png::EncodingError> {
     files.push((
         "assets/brand/logo-transparent.png".into(),
         art::logo().png(128, 192, None)?,
+    ));
+    files.push((
+        "assets/brand/wordmark.png".into(),
+        art::wordmark().png(40, 0, None)?,
     ));
     Ok(files)
 }
