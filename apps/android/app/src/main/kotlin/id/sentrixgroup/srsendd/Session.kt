@@ -174,6 +174,13 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     private val main = Handler(Looper.getMainLooper())
     private var sampleAt = 0L
+
+    /** When a byte last moved. */
+    private var movedAt = 0L
+
+    /** Running, and no byte for ten seconds: a speed would be a wrong number. */
+    fun stalled(now: Long = SystemClock.elapsedRealtime()): Boolean =
+        phase == Phase.Running && reconnecting == 0 && !away && now - movedAt >= STALL_MS
     private var sampleDone = 0L
     private var routeLogged: Route? = null
 
@@ -240,6 +247,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                     sampleAt = now
                     sampleDone = a
                 }
+                if (a != done || movedAt == 0L) movedAt = now
                 done = a
                 total = b
             }
@@ -308,5 +316,6 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     companion object {
         /** How long a sender waits for its receiver to come back. */
         const val CONTINUE_WINDOW_MS = 5 * 60 * 1000L
+        const val STALL_MS = 10_000L
     }
 }
