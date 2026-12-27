@@ -42,7 +42,7 @@ Details and more screenshots:
 
 - The macOS programs are built and tested on GitHub's Macs, not on a Mac of ours.
 - A transfer can rarely stall when the connection moves from a direct path to the relay in the middle of a transfer (we saw it once in about 250 test transfers on an emulator). The percentage stops and nothing moves. If nothing has moved for a minute, press Ctrl+C on the receiver (or close the transfer in the app) and run the same `srsendd recv <ticket>` again, or open the same link again: it continues from where it stopped. The cause is not found yet.
-- A browser cannot connect directly; it always uses a relay. A tab that is refreshed or closed during a transfer loses it, and the sender waits 5 minutes for a receiver to come back.
+- A browser cannot connect directly; it always uses a relay. When the connection is lost while it receives, the page keeps what arrived, connects again by itself and goes on, also when the tab is seen again or the network comes back. A tab that is refreshed or closed during a transfer loses it, and the sender waits 5 minutes for a receiver to come back.
 - No Windows, macOS or Linux app with a window, and no iPhone app yet. The web app works in Safari, tested in WebKit only, not on a real iPhone.
 
 ## Run your own relay

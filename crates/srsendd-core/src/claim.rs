@@ -107,6 +107,8 @@ struct State {
     owner: Option<Owner>,
     /// Tokens the sender took the transfer back from.
     released: Vec<Token>,
+    /// Accepted sessions of receivers that sent no token, such as an old page.
+    nameless: u32,
     /// Counts up whenever a running session must end.
     kick: watch::Sender<u64>,
 }
@@ -123,6 +125,7 @@ impl Claims {
             state: Mutex::new(State {
                 owner: None,
                 released: Vec::new(),
+                nameless: 0,
                 kick: watch::channel(0).0,
             }),
             wait,
@@ -166,10 +169,12 @@ impl Claims {
         token: Option<Token>,
         own: bool,
     ) -> Result<Option<watch::Receiver<u64>>, ()> {
-        let Some(token) = token else {
-            return Ok(None);
-        };
         let mut s = self.state();
+        let Some(token) = token else {
+            // Nobody to remember, but the sender can still end this session.
+            s.nameless += 1;
+            return Ok(Some(s.kick.subscribe()));
+        };
         match &s.owner {
             None => {
                 s.owner = Some(Owner {
@@ -205,6 +210,12 @@ impl Claims {
         }
     }
 
+    /// An accepted session of a receiver without a token ended.
+    pub(crate) fn nameless_left(&self) {
+        let mut s = self.state();
+        s.nameless = s.nameless.saturating_sub(1);
+    }
+
     /// The holder declined or finished: nobody holds the transfer any more.
     pub(crate) fn end(&self) {
         self.state().owner = None;
@@ -214,10 +225,13 @@ impl Claims {
     /// holder ends, and the holder is told so if it dials again.
     pub(crate) fn release(&self) -> bool {
         let mut s = self.state();
-        let Some(owner) = s.owner.take() else {
+        let owner = s.owner.take();
+        if owner.is_none() && s.nameless == 0 {
             return false;
-        };
-        s.released.push(owner.token);
+        }
+        if let Some(owner) = owner {
+            s.released.push(owner.token);
+        }
         s.kick.send_modify(|n| *n += 1);
         true
     }
@@ -320,9 +334,19 @@ mod tests {
     #[test]
     fn a_receiver_without_a_token_never_holds_anything() {
         let c = claims();
-        assert!(c.bind(None, false).unwrap().is_none());
+        assert!(c.bind(None, false).unwrap().is_some());
         assert!(!c.held());
         assert!(matches!(c.check(None), Check::Free));
+    }
+
+    #[test]
+    fn releasing_also_ends_a_session_without_a_token() {
+        let c = claims();
+        let running = c.bind(None, false).unwrap().unwrap();
+        assert!(c.release());
+        assert!(running.has_changed().unwrap());
+        c.nameless_left();
+        assert!(!c.release(), "nobody is left to release");
     }
 
     #[test]

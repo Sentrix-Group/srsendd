@@ -148,7 +148,7 @@ title = "A relay only passes data on"
 text = "The files are already encrypted, so a relay cannot read them and does not store them."
 
 [[paths.notes]]
-title = "In Jakarta and Singapore"
+title = "Free relay included"
 text = "The one nearest to you is used."
 
 [[paths.notes]]

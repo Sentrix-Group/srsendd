@@ -423,27 +423,40 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onAccept = { Transfers.answer(context, true) },
                 from = session.peer,
             )
-            View.Moving -> MovingScreen(
-                title = stringResource(if (session.sending) R.string.sending else R.string.receiving),
-                percent = session.percent,
-                speed = if (session.speed > 0) stringResource(R.string.speed, Format.bytes(session.speed.toLong())) else null,
-                left = timeLeft(session),
-                lines = logLines(session),
-                onBack = { asking = true },
-                onCancel = { asking = true },
-                waiting = when {
-                    session.away -> stringResource(R.string.waiting_back)
-                    !session.awaitingAccept -> null
-                    session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
-                    else -> stringResource(R.string.waiting_accept)
-                },
-                hint = when (Link.hint(session.farApart)) {
-                    Hint.Vpn -> stringResource(R.string.vpn_hint)
-                    Hint.Nearby -> stringResource(R.string.nearby_hint)
-                    Hint.None -> null
-                },
-                onFree = if (session.sending) ({ freeing = true }) else null,
-            )
+            View.Moving -> {
+                // Looked at once a second: no event comes while nothing moves.
+                val stalled by produceState(false, session) {
+                    while (true) {
+                        value = session.stalled()
+                        delay(1000)
+                    }
+                }
+                MovingScreen(
+                    title = stringResource(if (session.sending) R.string.sending else R.string.receiving),
+                    percent = session.percent,
+                    speed = when {
+                        stalled -> stringResource(R.string.waiting_other)
+                        session.speed > 0 -> stringResource(R.string.speed, Format.bytes(session.speed.toLong()))
+                        else -> null
+                    },
+                    left = if (stalled) null else timeLeft(session),
+                    lines = logLines(session),
+                    onBack = { asking = true },
+                    onCancel = { asking = true },
+                    waiting = when {
+                        session.away -> stringResource(R.string.waiting_back)
+                        !session.awaitingAccept -> null
+                        session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
+                        else -> stringResource(R.string.waiting_accept)
+                    },
+                    hint = when (Link.hint(session.farApart)) {
+                        Hint.Vpn -> stringResource(R.string.vpn_hint)
+                        Hint.Nearby -> stringResource(R.string.nearby_hint)
+                        Hint.None -> null
+                    },
+                    onFree = if (session.sending) ({ freeing = true }) else null,
+                )
+            }
             // Nothing has moved yet, so there is nothing to ask about: both close at
             // once, as the system's back does.
             View.Contacting -> ContactingScreen(

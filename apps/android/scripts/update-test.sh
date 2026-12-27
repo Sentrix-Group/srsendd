@@ -162,8 +162,10 @@ print("%d %d" % ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if 
 }
 
 check() { # starts the app, which turns updates on and checks at once
-  adb logcat -c
+  # Stop it first: the run before may still be trying again, and its line
+  # would land in the log after it was emptied.
   adb shell am force-stop "$pkg"
+  adb logcat -c
   local out pid=""
   out=$(adb shell am start -W -n "$pkg/$normal.MainActivity" --ez srsendd.update_test true 2>&1 | tr -d '\r') || fail "am start failed: $out"
   case "$out" in

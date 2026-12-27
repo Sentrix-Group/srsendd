@@ -116,6 +116,16 @@ class SessionTest {
     }
 
     @Test
+    fun tenSecondsWithoutAByteIsWaitingNotASpeed() {
+        val s = Session(sending = false)
+        s.apply(Native.PROGRESS, null, null, 5, 10)
+        assertEquals(false, s.stalled(now = Session.STALL_MS - 1))
+        assertEquals(true, s.stalled(now = Session.STALL_MS))
+        s.apply(Native.RECONNECTING, null, null, 1, 0)
+        assertEquals(false, s.stalled(now = Session.STALL_MS))
+    }
+
+    @Test
     fun reconnectingShowsAndClears() {
         val s = Session(sending = false)
         s.apply(Native.PROGRESS, null, null, 5, 10)

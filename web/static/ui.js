@@ -59,6 +59,55 @@ export function size(bytes) {
 }
 
 export const base = (path) => path.split("/").pop();
+
+function span(seconds) {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} ${T("unit_s")}`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} ${T("unit_min")}`;
+  return `${Math.floor(seconds / 3600)} ${T("unit_h")} ${Math.round((seconds % 3600) / 60)} ${T("unit_min")}`;
+}
+
+// Speed and time left, from the bytes of the last five seconds. After ten
+// seconds without a byte it says that it waits, not a speed.
+export function meter(total) {
+  const marks = [];
+  let moved = performance.now();
+  let most = 0;
+  return {
+    add(bytes, now = performance.now()) {
+      if (bytes > most) [most, moved] = [bytes, now];
+      marks.push([now, bytes]);
+      while (marks.length > 2 && now - marks[0][0] > 5000) marks.shift();
+    },
+    text(now = performance.now()) {
+      if (now - moved >= 10000) return T("waiting_other");
+      if (marks.length < 2) return "";
+      const [[t0, b0], [t1, b1]] = [marks[0], marks.at(-1)];
+      const rate = (b1 - b0) / ((t1 - t0) / 1000);
+      if (!(rate > 0)) return "";
+      return `${size(Math.round(rate))}/s, ${T("left", { time: span((total - b1) / rate) })}`;
+    },
+  };
+}
+
+// Keeps the screen on, and takes the lock again when the tab is seen again:
+// the browser drops it whenever the tab is hidden. Returns what lets go.
+export function keepAwake() {
+  let lock = null;
+  let over = false;
+  const take = async () => {
+    if (over || document.visibilityState !== "visible") return;
+    try {
+      lock = await navigator.wakeLock?.request("screen");
+    } catch {}
+  };
+  document.addEventListener("visibilitychange", take);
+  take();
+  return () => {
+    over = true;
+    document.removeEventListener("visibilitychange", take);
+    lock?.release().catch(() => {});
+  };
+}
 // How many screens were shown. The first one is the page as it opens.
 let shown = 0;
 export const show = (...nodes) => {

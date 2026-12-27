@@ -48,8 +48,8 @@ cargo build --release
 cargo test --workspace
 ```
 
-Or install it straight from the repository:
+Or install the published version from crates.io. This way does not update itself: run the command again for a newer version.
 
 ```sh
-cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
+cargo install srsendd --locked
 ```

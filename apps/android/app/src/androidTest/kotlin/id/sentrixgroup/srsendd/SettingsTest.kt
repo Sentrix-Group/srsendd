@@ -86,7 +86,8 @@ class SettingsTest {
 
     private fun openSettings() {
         compose.onNodeWithTag("tab-settings").performClick()
-        compose.onNodeWithTag("set-history").assertIsDisplayed()
+        // The test before may have left the keyboard up, and then this row is below the fold.
+        compose.onNodeWithTag("set-history").performScrollTo().assertIsDisplayed()
     }
 
     private fun openAbout() {

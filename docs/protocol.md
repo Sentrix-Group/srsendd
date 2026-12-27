@@ -136,6 +136,10 @@ transfer, or be shown what is offered, while the first one is still there.
 - The holder coming back with the same token, from a new identity, takes over:
   the older connection of that token is closed. This is how a receiver that was
   killed before its first checkpoint, or that lost its network, resumes.
+- The web app makes its token when the page connects and keeps it in memory, with
+  the chunks it has stored, for as long as the tab is open. After a lost
+  connection it dials again with the same token and sends `Resume`. A refresh
+  makes a new token and starts again.
 - The holder is away when no connection of it is running. After the sender's
   wait (5 minutes) it no longer holds the transfer, and any device may have it.
   The transfer also ends for the holder at once when it finishes, declines, or
@@ -144,8 +148,9 @@ transfer, or be shown what is offered, while the first one is still there.
   and the page: a button). The running connection of the holder is closed and
   the holder's token is refused afterwards with `Cancel` reason 4 (released).
   Cancelling the whole send is always possible, held or not.
-- A receiver without a token is an older build. It is served as before while
-  nothing is held, and turned away like any other device while something is.
+- A receiver without a token is an older build or an older page. It is served
+  as before while nothing is held, and turned away like any other device while
+  something is. Freeing the transfer also closes its running connection.
   Its first message after `Hello` is then a `Cancel`, which it reports as a
   failed offer.
 - A sender that is older than this never sends reason 3 or 4 and ignores the

@@ -11,14 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Website: four guide pages in English and Indonesian, linked from the footer.
 - Website: the home page describes the app for search engines.
+- Website: the picture shown when a link is shared names srsendd.com.
+- The command line tool is on crates.io: `cargo install srsendd --locked`.
 - Website: `/llms.txt`, an Atom feed of the releases at `/feed.xml`, and the list of pages is sent to IndexNow after each deployment.
+- Web app: speed and time left are shown, and the screen stays on while it receives.
 
 ### Changed
 
+- Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
+- The relay example answers 410 to a name that is not its own.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 
 ### Fixed
 
+- Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
+- "Let another device receive" now also works when a browser is receiving.
+- Android: after ten seconds without data the app says that it waits for the other device, not a speed and a time left.
+- Android and the full screen: the line about the same Wi-Fi now says to use the app on both devices.
 - Website: `favicon.ico` holds 32 and 48 pixels, as the pages say, and there is a 96 pixel icon.
 
 ## [0.1.1] - 2026-12-27

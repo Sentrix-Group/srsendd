@@ -9,8 +9,10 @@
 
 <p align="center">
   <a href="https://github.com/Sentrix-Group/srsendd/releases/latest"><img src="https://img.shields.io/github/v/release/Sentrix-Group/srsendd?style=flat" alt="Latest release"></a>
+  <a href="https://crates.io/crates/srsendd"><img src="https://img.shields.io/crates/v/srsendd?style=flat" alt="crates.io version"></a>
   <a href="https://github.com/Sentrix-Group/srsendd/actions/workflows/ci.yml"><img src="https://github.com/Sentrix-Group/srsendd/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat" alt="License: MIT OR Apache-2.0"></a>
+  <a href="https://rustyard.store/apps/srsendd/"><img src="https://rustyard.store/badge.svg" alt="Listed on Rustyard"></a>
 </p>
 
 <p align="center">
@@ -55,6 +57,12 @@ curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/ins
 irm https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.ps1 | iex
 ```
 
+**With Rust:** this way does not update itself, run it again for a newer version.
+
+```sh
+cargo install srsendd --locked
+```
+
 Only use the commands on this page and on srsendd.com. Checksums, the Windows Firewall question, nightly builds and uninstall: [docs/install.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/install.md).
 
 ## Use
@@ -84,7 +92,7 @@ All options and exit codes: [docs/usage.md](https://github.com/Sentrix-Group/srs
   <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/how-it-works-en-light.svg" alt="Two ways a file travels: directly between the two devices, or through a relay that only carries encrypted bytes and cannot read them" width="880">
 </picture>
 
-Our relays are in Jakarta and Singapore, and you can [run your own](https://github.com/Sentrix-Group/srsendd/blob/main/deploy/relay/README.md). More detail: [protocol](https://github.com/Sentrix-Group/srsendd/blob/main/docs/protocol.md), [threat model](https://github.com/Sentrix-Group/srsendd/blob/main/docs/threat-model.md), [tested devices](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md).
+Free relay included, or [run your own](https://github.com/Sentrix-Group/srsendd/blob/main/deploy/relay/README.md). More detail: [protocol](https://github.com/Sentrix-Group/srsendd/blob/main/docs/protocol.md), [threat model](https://github.com/Sentrix-Group/srsendd/blob/main/docs/threat-model.md), [tested devices](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md).
 
 ## Good to know
 

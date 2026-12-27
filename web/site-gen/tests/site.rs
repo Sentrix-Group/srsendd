@@ -498,11 +498,11 @@ fn the_logo_files_match_the_logo_in_art_rs() {
         logo.iter()
             .all(|&(x, y, _)| (0..5).contains(&x) && (0..5).contains(&y))
     );
-    for (path, expected) in site_gen::brand::files() {
-        let actual = fs::read_to_string(root.join(&path))
+    for (path, expected) in site_gen::brand::files().unwrap() {
+        let actual = fs::read(root.join(&path))
             .unwrap_or_else(|_| panic!("{path} is missing: run `cargo run -p site-gen -- brand`"));
-        assert_eq!(
-            actual, expected,
+        assert!(
+            actual == expected,
             "{path} differs from LOGO: run `cargo run -p site-gen -- brand`"
         );
     }
@@ -2158,6 +2158,13 @@ fn the_site_has_its_page_list_its_feed_and_its_key() {
         key
     );
     assert!(out.join("llms.txt").exists() && out.join("feed.xml").exists());
+    // The social picture has a new address; the old ones still give the same file.
+    for old in ["assets/social.png", "assets/og.png"] {
+        assert_eq!(
+            fs::read(out.join(old)).unwrap(),
+            fs::read(out.join(site_gen::render::SOCIAL_IMAGE)).unwrap()
+        );
+    }
     // The home pages name the feed.
     for l in Lang::ALL {
         let home = fs::read_to_string(out.join(l.dir()).join("index.html")).unwrap();

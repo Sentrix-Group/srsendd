@@ -149,7 +149,8 @@ class TransferService : Service() {
                         )
                     } else if (session.phase == Phase.Running) {
                         percent = session.percent
-                        text = Notices.detail(ctx, session.speed, session.total - session.done)
+                        text = if (session.stalled()) ctx.getString(R.string.waiting_other)
+                        else Notices.detail(ctx, session.speed, session.total - session.done)
                     }
                 }
             }

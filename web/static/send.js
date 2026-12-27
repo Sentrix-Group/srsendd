@@ -1,7 +1,7 @@
 // The send screen of the web app: choose files or a text, get a link, and keep
 // the tab open while the other device takes it. The files stay on this device
 // and are read one chunk at a time as they are sent.
-import { SEGMENTS, T, deviceName, el, focusFirst, loadEngine, row, screen, show, size } from "./ui.js";
+import { SEGMENTS, T, deviceName, el, focusFirst, keepAwake, loadEngine, meter, row, screen, show, size } from "./ui.js";
 
 // What one transfer may hold. The tab is the sender, so it must stay open until
 // the last byte is out: a bigger offer is better sent with the program.
@@ -186,7 +186,12 @@ async function begin(items, files) {
     const on = Math.floor(share * SEGMENTS);
     [...bar.children].forEach((node, i) => node.classList.toggle("on", i < on));
     count.replaceChildren(el("span", {}, `${size(sent)} / ${size(total)}`), el("span", {}, `${Math.floor(share * 100)}%`));
+    speed.add(sent);
   };
+  const speed = meter(total);
+  const rate = el("p", { class: "muted", "data-rate": true });
+  count.after(rate);
+  const tick = setInterval(() => (rate.textContent = count.hidden ? "" : speed.text()), 1000);
   const events = {
     event(kind, bytes, note) {
       if (kind === "connected") {
@@ -216,19 +221,19 @@ async function begin(items, files) {
     event.returnValue = "";
   };
   window.addEventListener("beforeunload", warn);
-  let wake = null;
-  try {
-    wake = await navigator.wakeLock?.request("screen");
-  } catch {}
+  const sleep = keepAwake();
+  const over = () => {
+    window.removeEventListener("beforeunload", warn);
+    clearInterval(tick);
+    sleep();
+  };
   try {
     await sender.serve(source, events);
   } catch (error) {
-    window.removeEventListener("beforeunload", warn);
-    wake?.release().catch(() => {});
+    over();
     return failed(error);
   }
-  window.removeEventListener("beforeunload", warn);
-  wake?.release().catch(() => {});
+  over();
   // What was sent is done with. What was not, the files or the text, stays.
   if (files.length) chosen = [];
   else typed = "";

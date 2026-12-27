@@ -17,6 +17,8 @@ IMAGE=${IMAGE:-ubuntu:24.04}
 N=srsendd-cgnat
 names="$N-relay $N-gwa $N-gwb $N-a $N-b"
 clean() {
+    # What a container wrote belongs to root where docker runs as root.
+    docker exec $N-b rm -rf /w/out >/dev/null 2>&1
     docker rm -f $names >/dev/null 2>&1
     docker network rm $N-pub $N-lana $N-lanb >/dev/null 2>&1
     rm -rf "$WORK"
@@ -55,7 +57,7 @@ URL=http://$RELAY_IP:3340/
 
 fails=0
 run() { # label
-    rm -rf "$WORK"/*; head -c 3000000 /dev/urandom > "$WORK/src.bin"
+    docker exec $N-b rm -rf /w/out; rm -rf "$WORK"/*; head -c 3000000 /dev/urandom > "$WORK/src.bin"
     docker exec -d $N-a sh -c "/b/srsendd -v --relay $URL --no-port-mapping send /w/src.bin > /w/send.log 2>&1"
     local ticket=
     for _ in $(seq 60); do ticket=$(grep -oE 'srs[0-9]endpoint[a-z0-9]+' "$WORK/send.log" 2>/dev/null | head -1); [ -n "$ticket" ] && break; sleep 0.5; done

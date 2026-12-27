@@ -57,6 +57,10 @@ sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 ```
 
+The example answers only to your relay's name. A request for another name or
+for the bare address gets 410 on port 80 and no connection on 443, so nobody
+can show your relay under a domain of theirs.
+
 The relay needs the same certificate for 7842/udp. `sync-cert.sh` copies it from
 Caddy's storage, and a timer keeps the copy current. The script expects the
 storage of the Caddy package (`/var/lib/caddy`).

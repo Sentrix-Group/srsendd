@@ -7,6 +7,21 @@ name: macos
 on:
   push:
     branches: [main]
+    # What the tests read. The site tests are part of the workspace.
+    paths:
+      - "crates/**"
+      - "web/**"
+      - "xtask/**"
+      - "assets/**"
+      - "apps/android/app/src/main/res/drawable/**"
+      - "apps/android/app/src/main/AndroidManifest.xml"
+      - ".github/workflows/nightly.yml"
+      - "CHANGELOG.md"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - ".github/workflows/macos.yml"
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:

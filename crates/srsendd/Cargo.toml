@@ -7,6 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "../../README.md"
+keywords = ["file-transfer", "p2p", "airdrop", "cli", "iroh"]
+categories = ["command-line-utilities", "network-programming"]
 
 [lints]
 workspace = true

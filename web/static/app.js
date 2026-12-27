@@ -3,7 +3,7 @@
 // The ticket is read from the URL fragment and removed from the address bar at
 // once. It is never sent anywhere except to the engine, which dials the sender
 // through a relay. Nothing is stored before the person presses Accept.
-import { SEGMENTS, T, base, deviceName, el, findTicket, focusFirst, loadEngine, mark, row, screen, show, size } from "./ui.js";
+import { SEGMENTS, T, base, deviceName, el, findTicket, focusFirst, keepAwake, loadEngine, mark, meter, row, screen, show, size } from "./ui.js";
 import { sendScreen } from "./send.js";
 
 // ---------------------------------------------------------------- the form
@@ -73,15 +73,18 @@ function choose(ticket) {
 async function connect(ticket) {
   show(el("div", { class: "lines", role: "status" }, el("div", {}, T("connecting"))));
   let receiver;
+  let kept;
   try {
-    const { Receiver } = await loadEngine();
-    receiver = await Receiver.connect(ticket, deviceName());
+    const { Receiver, Kept } = await loadEngine();
+    // Names this tab to the sender for the whole transfer, also when it dials again.
+    kept = new Kept();
+    receiver = await Receiver.connect(ticket, deviceName(), kept.share());
     // For tests and for support: what the two ends agreed for encryption.
     document.body.dataset.negotiated = receiver.negotiated();
   } catch (error) {
     return failed(error);
   }
-  offer(receiver);
+  offer(receiver, ticket, kept);
 }
 
 function failed(error) {
@@ -107,7 +110,7 @@ async function room(total) {
   return { free: null, enough: true };
 }
 
-function offer(receiver) {
+function offer(receiver, ticket, kept) {
   const items = [...receiver.offer()];
   const files = items.filter((i) => i.kind === "file");
   const total = receiver.total_bytes();
@@ -182,7 +185,7 @@ function offer(receiver) {
       }
     }
     stopKeys();
-    transfer(receiver, items, total, sink);
+    transfer(receiver, items, total, sink, ticket, kept);
   };
   const keys = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.("input, textarea")) return;
@@ -417,26 +420,35 @@ function zipAll(sink) {
 
 // ---------------------------------------------------------------- transfer
 
-async function transfer(receiver, items, total, sink) {
+async function transfer(receiver, items, total, sink, ticket, kept) {
   const bar = el("div", { class: "bar", "aria-hidden": "true" });
   for (let i = 0; i < SEGMENTS; i++) bar.append(el("i"));
   const count = el("p", { class: "count", role: "status" });
   const percent = el("span", {});
   const label = el("span", {}, `0 B / ${size(total)}`);
   count.append(label, percent);
+  const state = el("div", { class: "strong", role: "status" }, T("receiving"));
+  const rate = el("p", { class: "muted", "data-rate": true });
+  const stop = el("button", { type: "button", class: "button", hidden: true }, T("stop_trying"));
+  // A phone puts a tab to sleep when it is left, and a large file takes long.
+  const phone = /Android/.test(navigator.userAgent) && /Mobile/.test(navigator.userAgent);
   show(
-    el("div", { class: "lines" }, el("div", {}, T("path")), el("div", { class: "strong" }, T("receiving"))),
+    el("div", { class: "lines" }, el("div", {}, T("path")), state),
     bar,
     count,
-    el("p", { class: "muted" }, T("keep_open")),
+    rate,
+    el("p", { class: "muted" }, phone ? T("stay_phone") : T("keep_open")),
+    stop,
   );
   const warn = (event) => {
     event.preventDefault();
     event.returnValue = "";
   };
   window.addEventListener("beforeunload", warn);
+  const sleep = keepAwake();
 
   let seen = 0;
+  const speed = meter(total);
   const filled = bar.children;
   const draw = () => {
     const share = total ? seen / total : 1;
@@ -444,11 +456,11 @@ async function transfer(receiver, items, total, sink) {
     for (let i = 0; i < SEGMENTS; i++) filled[i].classList.toggle("on", i < on);
     label.textContent = `${size(seen)} / ${size(total)}`;
     percent.textContent = `${Math.floor(share * 100)}%`;
+    speed.add(seen);
   };
-  let started = 0;
+  const tick = setInterval(() => (rate.textContent = speed.text()), 1000);
   const wrapped = {
     async begin(index, path, bytes) {
-      started = performance.now();
       return sink.begin(index, path, bytes);
     },
     async chunk(index, data) {
@@ -460,14 +472,64 @@ async function transfer(receiver, items, total, sink) {
       return sink.end(index, root);
     },
   };
-  try {
-    await receiver.receive(wrapped);
-  } catch (error) {
+
+  // Between two tries. Seeing the tab again or the network coming back ends
+  // the wait at once.
+  let wake = null;
+  let gaveUp = false;
+  const hurry = () => {
+    if (document.visibilityState === "visible") wake?.();
+  };
+  document.addEventListener("visibilitychange", hurry);
+  window.addEventListener("online", hurry);
+  stop.onclick = () => {
+    gaveUp = true;
+    wake?.();
+  };
+  const over = () => {
     window.removeEventListener("beforeunload", warn);
+    document.removeEventListener("visibilitychange", hurry);
+    window.removeEventListener("online", hurry);
+    clearInterval(tick);
+    sleep();
+  };
+  const fail = async (error) => {
+    over();
     await sink.discard();
     return failed(error);
+  };
+
+  for (;;) {
+    try {
+      await receiver.receive(wrapped);
+      break;
+    } catch (error) {
+      // Anything but a lost connection ends it. What arrived is checked and
+      // stored, so after a lost connection this tab dials again and goes on.
+      if (!kept.lost()) return fail(error);
+      const { Receiver } = await loadEngine();
+      state.textContent = T("lost_trying");
+      document.body.dataset.lost = String(Number(document.body.dataset.lost ?? 0) + 1);
+      stop.hidden = false;
+      receiver = null;
+      for (let pause = 1000; !receiver; pause = Math.min(pause * 2, 10000)) {
+        await new Promise((resolve) => {
+          wake = resolve;
+          setTimeout(resolve, pause);
+        });
+        wake = null;
+        if (gaveUp) return fail(error);
+        try {
+          receiver = await Receiver.connect(ticket, deviceName(), kept.share());
+        } catch (again) {
+          if (!kept.lost()) return fail(again);
+        }
+      }
+      stop.hidden = true;
+      state.textContent = T("receiving");
+    }
   }
-  window.removeEventListener("beforeunload", warn);
+  over();
   seen = total;
   draw();
   finished(items, await sink.done(), sink);

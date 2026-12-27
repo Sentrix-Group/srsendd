@@ -27,7 +27,7 @@ pub const SCREENS: [&str; 4] = [
 pub const SITE: &str = "https://srsendd.com/";
 
 /// The picture shown when a page is shared, 1200 by 630.
-pub const SOCIAL_IMAGE: &str = "assets/og.png";
+pub const SOCIAL_IMAGE: &str = "assets/social-2.png";
 
 /// A language the site is published in.
 #[derive(Clone, Copy, PartialEq, Eq)]

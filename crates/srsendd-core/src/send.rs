@@ -573,6 +573,9 @@ async fn serve_inner(
     if kick_or_bound(claims, token, &result) {
         claims.left(token);
     }
+    if token.is_none() && reached.accepted {
+        claims.nameless_left();
+    }
     result
 }
 
