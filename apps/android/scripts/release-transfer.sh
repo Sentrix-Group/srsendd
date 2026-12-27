@@ -107,17 +107,20 @@ receive() {
 
 # The app sends, the command line receives.
 send() {
-  local name="r8-send-$$.bin" want got id="" link ticket zxing
+  local name="r8-send-$$.bin" want got id="" listed="" link ticket zxing
   head -c 300000 /dev/urandom > "$work/$name"
   want=$(sha256sum "$work/$name" | cut -d' ' -f1)
   # A file of the system's download collection, shared the way a file manager shares it.
   adb push "$work/$name" "/sdcard/Download/$name" > /dev/null
+  # A file pushed by adb is not listed until the system has scanned it.
+  adb shell "content call --uri content://media --method scan_file --arg /storage/emulated/0/Download/$name" > /dev/null 2>&1 || true
   for _ in $(seq 30); do
-    id=$(adb shell "content query --uri content://media/external/downloads --projection _id --where \"_display_name='$name'\"" 2> /dev/null \
-      | tr -d '\r' | sed -n 's/.*_id=\([0-9][0-9]*\).*/\1/p' | head -n1 || true)
+    listed=$(adb shell "content query --uri content://media/external/downloads --projection _id:_display_name" 2>&1 | tr -d '\r' || true)
+    id=$(printf '%s\n' "$listed" | grep -F "_display_name=$name" | sed -n 's/.*_id=\([0-9][0-9]*\).*/\1/p' | head -n1 || true)
     [ -n "$id" ] && break
     sleep 1
   done
+  [ -n "$id" ] || printf '%s\n' "--- what the system lists" "$listed" | tail -n 20
   [ -n "$id" ] || fail "send: the system does not list the file to share"
   start "-a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/$id --grant-read-uri-permission"
   wait_for "Waiting for the receiver" 30 || fail "send: the app did not offer the file"
