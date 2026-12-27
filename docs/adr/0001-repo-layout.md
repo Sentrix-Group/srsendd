@@ -57,7 +57,7 @@ Added beyond the plan:
 
 Not adopted:
 
-- `CODE_OF_CONDUCT.md`: only 3 of 8 have one.
+- `CODE_OF_CONDUCT.md`: only 3 of 8 have one. (2026-12-27: `CODE_OF_CONDUCT.md` was added later.)
 - git-cliff: the changelog is written by hand in Keep a Changelog format.
 - Dropping CODEOWNERS: none of the eight has one, but we
   keep it because the `main` ruleset requires code owner review.

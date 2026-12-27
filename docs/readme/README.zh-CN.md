@@ -23,7 +23,7 @@
 
 **Android：** 从[发布页面](https://github.com/Sentrix-Group/srsendd/releases/latest)下载 `.apk` 文件并打开。系统询问时，请允许浏览器安装应用。
 
-**Linux 和 macOS**（macOS 需要 0.1.1 或更高版本）：
+**Linux 和 macOS**：
 
 ```sh
 curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh

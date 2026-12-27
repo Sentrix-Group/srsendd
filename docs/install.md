@@ -20,12 +20,6 @@ These commands, and the ones on srsendd.com, are the only official ones. We neve
 
 **Nightly.** A build of `develop` after every change, for testing, which may be broken: the [nightly pre-release](https://github.com/Sentrix-Group/srsendd/releases/tag/nightly). Its Android app installs beside the normal one.
 
-To build from source instead (Rust 1.91 or newer):
-
-```sh
-cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
-```
-
 ## The Windows Firewall question
 
 The first time srsendd runs, Windows asks whether it may accept connections from the network. Windows asks this for any program that does so. It lets the other device reach yours directly.
@@ -36,11 +30,11 @@ The publisher shows as "Unknown" because the Windows program is not code signed 
 
 ## Uninstall
 
-- **Linux:** `rm ~/.local/bin/srsendd`. If that folder was not in your `PATH`, the installer added two lines for it to `~/.profile`, and to `~/.bashrc` or `~/.zshrc` if you use them. Remove them if you like.
+- **Linux and macOS:** `rm ~/.local/bin/srsendd`. If that folder was not in your `PATH`, the installer added two lines for it to `~/.profile`, and to `~/.bashrc` or `~/.zshrc` if you use them. Remove them if you like.
 - **Windows:** delete the folder `%LOCALAPPDATA%\Programs\srsendd` and remove it from your user `PATH`.
 - **Android:** uninstall the app. Received files stay in `Download/srsendd`.
 
-Resume data for unfinished transfers is kept in `~/.local/share/srsendd` on Linux (or `$XDG_DATA_HOME/srsendd`) and `%LOCALAPPDATA%\srsendd` on Windows. Delete that folder too.
+Resume data for unfinished transfers is kept in `~/.local/share/srsendd` on Linux (or `$XDG_DATA_HOME/srsendd`), `~/Library/Application Support/srsendd` on macOS and `%LOCALAPPDATA%\srsendd` on Windows. Delete that folder too.
 
 ## Build from source
 
@@ -52,4 +46,10 @@ git clone https://github.com/Sentrix-Group/srsendd
 cd srsendd
 cargo build --release
 cargo test --workspace
+```
+
+Or install it straight from the repository:
+
+```sh
+cargo install --locked --git https://github.com/Sentrix-Group/srsendd srsendd
 ```

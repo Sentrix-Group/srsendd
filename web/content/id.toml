@@ -179,7 +179,7 @@ title = "Pertanyaan"
 
 [[faq.items]]
 q = "Sudah bisa dipakai?"
-a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplikasi Android dari halaman rilis. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web."
+a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplikasi Android dari halaman rilis. Alat command line juga berjalan di macOS."
 
 [[faq.items]]
 q = "Perlu internet?"

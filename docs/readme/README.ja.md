@@ -23,7 +23,7 @@
 
 **Android:** [リリースページ](https://github.com/Sentrix-Group/srsendd/releases/latest)から `.apk` ファイルをダウンロードして開きます。確認画面が出たら、ブラウザからのインストールを許可してください。
 
-**Linux と macOS**（macOS は 0.1.1 以降）:
+**Linux と macOS**:
 
 ```sh
 curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh

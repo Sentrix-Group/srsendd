@@ -179,7 +179,7 @@ title = "Questions"
 
 [[faq.items]]
 q = "Can I use it today?"
-a = "Yes. Open the web app in a browser, or download the command line tool or the Android app from the releases page. macOS comes in 0.1.1; on a Mac, use the web app."
+a = "Yes. Open the web app in a browser, or download the command line tool or the Android app from the releases page. The command line tool also runs on macOS."
 
 [[faq.items]]
 q = "Does it need internet?"

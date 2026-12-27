@@ -47,8 +47,7 @@ receiver (not on Windows, where the test cannot send Ctrl+C).
   that gives every destination its own port, with a relay outside, once with UDP
   allowed and once dropped. Both must end on the relay, verified. Needs docker
   and sudo; `slow` runs it every Sunday.
-- `more_than_ten_thousand_files_arrive`: 10,500 small files. On Windows CI it
-  once reached 98% at its 120 second limit.
+- `more_than_ten_thousand_files_arrive`: 10,500 small files.
 
 ## Fuzzing
 
@@ -63,8 +62,7 @@ crashing input is kept as a workflow artifact for 30 days).
 ## Not covered by tests
 
 Two physical devices, real Wi-Fi, `--mdns` between machines (the end-to-end
-tests only watch the multicast packets on one machine), transfers through a
-relay, and Termux.
+tests only watch the multicast packets on one machine), and Termux.
 
 ## Known limits of the tests
 

@@ -17,6 +17,10 @@
 # test, InstallAnswerTest, run by install-answer-test.sh.
 set -euo pipefail
 A=$1; B=$2; C=$3; D=$4; NA=$5; NB=$6
+# The version of the builds, and the two after it for the releases made up here.
+cur=$(python3 "$(dirname "$0")/version.py" name)
+next=${cur%.*}.$((${cur##*.} + 1))
+after=${cur%.*}.$((${cur##*.} + 2))
 normal=id.sentrixgroup.srsendd
 nightly=id.sentrixgroup.srsendd.nightly
 # The app under test: the normal one first, the nightly build later.
@@ -70,7 +74,7 @@ JSON
 publish_nightly() { # versionCode file [prerelease]
   local code=$1 file=$2 pre=${3:-true} name=srsendd-nightly-android.apk
   cp "$file" "$serve/$name"
-  printf '{"versionCode": %s, "versionName": "0.1.0-nightly.%s+abc1234", "commit": "abc1234"}\n' "$code" "$code" > "$serve/nightly.json"
+  printf '{"versionCode": %s, "versionName": "'"$cur"'-nightly.%s+abc1234", "commit": "abc1234"}\n' "$code" "$code" > "$serve/nightly.json"
   (cd "$serve" && sha256sum "$name" nightly.json > SHA256SUMS)
   cat > "$serve/nightly-release.json" <<JSON
 {"tag_name":"nightly","draft":false,"prerelease":$pre,"assets":[
@@ -204,7 +208,7 @@ reason() { # label, name in the log, text in Settings
   shown "$3" || fail "$1: Settings does not say \"$3\""
   echo "ok   $1: $2, and Settings says \"$3\""
 }
-publish 0.1.1 "$B"
+publish "$next" "$B"
 # No connection: nothing listens on the next port.
 adb shell "run-as $pkg sh -c 'echo http://10.0.2.2:$((port + 1))/latest.json > files/update-endpoint.txt'"
 reason "no connection" NoConnection "No connection. It will try again"
@@ -221,7 +225,7 @@ for status in 403 429; do
   if logged "trying again"; then fail "HTTP $status was tried again"; fi
 done
 # Two errors, then an answer: the check goes on and finds nothing newer.
-publish 0.1.0 "$A"
+publish "$cur" "$A"
 mode fail 2 503
 check
 wait_log "nothing newer" 60 || fail "two errors and then an answer: the check did not go on"
@@ -232,24 +236,24 @@ if logged "failed:"; then fail "two errors and then an answer: it said failed"; 
 echo "ok   two errors of the server, then an answer: the check went on"
 mode ""
 # The download is not the file the checksum list names.
-publish 0.1.1 "$B"
+publish "$next" "$B"
 sed -i 's/^[0-9a-f]\{64\}/0000000000000000000000000000000000000000000000000000000000000000/' "$serve/SHA256SUMS"
 reason "a download that does not match" NoMatch "The file did not match. Nothing was installed"
 
 # Other signer: the right package and a newer code, signed with another key.
-refused "another signer" 0.1.1 "$C" OtherSigner
+refused "another signer" "$next" "$C" OtherSigner
 # Another package: the debug build is a different application.
-refused "another package" 0.1.2 "$D" OtherPackage
-# Not what the release says: version 0.1.2 announced, an older APK delivered.
-refused "an older build" 0.1.2 "$A" 'Not\|Wrong'
+refused "another package" "$after" "$D" OtherPackage
+# Not what the release says: a later version announced, an older APK delivered.
+refused "an older build" "$after" "$A" 'Not\|Wrong'
 
 # The nightly build is another application, with another key: not for the normal app.
-refused "the nightly build" 0.1.1 "$NB" OtherPackage
+refused "the nightly build" "$next" "$NB" OtherPackage
 
 # The real update: same package, same key, newer. Its download is cut short
 # once, after 300000 bytes: the next try asks for the rest only, and the whole
 # file still has to match its hash to be installed.
-publish 0.1.1 "$B"
+publish "$next" "$B"
 [ "$(stat -c %s "$B")" -gt 600000 ] || fail "the APK is too small to cut its download"
 mode cut 1 300000
 check
