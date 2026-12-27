@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Website: four guide pages in English and Indonesian, linked from the footer.
 
+### Changed
+
+- On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
+
 ### Fixed
 
 - Website: `favicon.ico` holds 32 and 48 pixels, as the pages say, and there is a 96 pixel icon.
