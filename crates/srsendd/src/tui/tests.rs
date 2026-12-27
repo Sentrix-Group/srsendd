@@ -491,7 +491,7 @@ fn lost_connection_and_relay_routes_are_shown() {
 /// that there is a faster way. On one network they are not.
 #[test]
 fn a_path_that_leaves_the_network_suggests_the_same_wifi() {
-    const HINT: &str = "Use the same Wi-Fi";
+    const HINT: &str = "the same Wi-Fi";
     let moving = || {
         let mut a = at(Screen::Move);
         a.direct = false;
@@ -505,7 +505,7 @@ fn a_path_that_leaves_the_network_suggests_the_same_wifi() {
     a.on_event(Event::Path(Path::Relay));
     let shown = text(&a, 80, 24);
     assert!(
-        shown.contains("or a hotspot, it is much faster.")
+        shown.contains("and the same Wi-Fi, much faster.")
             && shown.contains("The relay cannot read files"),
         "{shown}"
     );
@@ -523,7 +523,7 @@ fn a_path_that_leaves_the_network_suggests_the_same_wifi() {
     a.on_event(Event::PeerNetwork { local: false });
     let shown = text(&a, 80, 24);
     assert!(
-        shown.contains("or a hotspot, it is much faster."),
+        shown.contains("and the same Wi-Fi, much faster."),
         "{shown}"
     );
     let small = text(&a, 40, 20);
