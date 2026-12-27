@@ -52,6 +52,8 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
+          # A changed Gradle file starts from the last cache and downloads only what is new.
+          restore-keys: gradle-${{ runner.os }}-
       - name: Make two throwaway keys (they exist only in this job)
         run: |
           for n in 1 2; do
