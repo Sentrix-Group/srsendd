@@ -15,14 +15,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  # Builds what would be published. It has no way to publish.
+  verify:
     # Never for a pre-release, which the nightly build is.
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
-    environment: crates-io
-    permissions:
-      contents: read
-      id-token: write # crates.io gives a short-lived token for it
+    outputs:
+      crates: ${{ steps.missing.outputs.crates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,19 +38,53 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-        id: auth
-      - name: Publish what is not there yet
+      - name: What is not on crates.io yet
+        id: missing
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           # In this order: each one needs the one before it.
+          crates=
           for crate in srsendd-proto srsendd-core srsendd; do
             # The index has one line per version of a crate.
-            if curl -fsS "https://index.crates.io/sr/se/$crate" | jq -e --arg v "$VERSION" 'select(.vers == $v)' > /dev/null; then
+            curl -fsS "https://index.crates.io/sr/se/$crate" > index
+            if jq -e --arg v "$VERSION" 'select(.vers == $v)' index > /dev/null; then
               echo "$crate $VERSION is already on crates.io"
             else
-              cargo publish --locked -p "$crate"
+              crates="$crates $crate"
             fi
+          done
+          echo "crates=${crates# }" >> "$GITHUB_OUTPUT"
+      - name: Dry run
+        if: steps.missing.outputs.crates != ''
+        env:
+          CRATES: ${{ steps.missing.outputs.crates }}
+        run: |
+          args=()
+          for crate in $CRATES; do args+=(-p "$crate"); done
+          cargo publish --dry-run --locked "${args[@]}"
+
+  publish:
+    needs: verify
+    if: needs.verify.outputs.crates != ''
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # crates.io gives a short-lived token for it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          CRATES: ${{ needs.verify.outputs.crates }}
+        run: |
+          # The verify job built them already.
+          for crate in $CRATES; do
+            cargo publish --locked --no-verify -p "$crate"
           done
