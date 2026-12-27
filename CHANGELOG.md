@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The relay example answers 410 to a name that is not its own.
 - Android: the APK is much smaller. It carries only the code for 64-bit ARM phones (arm64), and the code and resources nothing uses are left out.
 - Android: Receive starts with a choice, "Scan QR code" or "Paste a link". The camera is on only while scanning.
+- Android: the Scan page reads a code from a picture in the gallery, zooms with two fingers and says when a code is not from srsendd. The Paste page has a "Paste" button.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 
 ### Fixed
