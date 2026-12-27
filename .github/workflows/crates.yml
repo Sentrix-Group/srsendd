@@ -60,8 +60,9 @@ jobs:
         env:
           CRATES: ${{ steps.missing.outputs.crates }}
         run: |
-          # shellcheck disable=SC2046 # one -p for each name
-          cargo publish --dry-run --locked $(printf -- '-p %s ' $CRATES)
+          args=()
+          for crate in $CRATES; do args+=(-p "$crate"); done
+          cargo publish --dry-run --locked "${args[@]}"
 
   publish:
     needs: verify
