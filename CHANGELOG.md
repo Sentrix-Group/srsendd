@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
+- The relay example answers 410 to a name that is not its own.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 
 ### Fixed

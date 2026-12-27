@@ -30,6 +30,7 @@ pub const ASSETS: &[(&str, &str)] = &[
     ("static/og.png", "assets/og.png"),
     // The same picture under a new address: some sites keep a picture by its address.
     ("static/og.png", "assets/social.png"),
+    ("static/og.png", "assets/social-2.png"),
     // The recording is the one of the README: one file, no second copy.
     ("../assets/readme/demo.gif", "assets/demo.gif"),
     ("static/theme-init.js", "assets/theme-init.js"),
