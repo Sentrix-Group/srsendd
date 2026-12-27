@@ -170,6 +170,9 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
     fs::copy(out.join("assets/favicon.ico"), out.join("favicon.ico"))?;
     fs::write(out.join("robots.txt"), robots())?;
     fs::write(out.join("sitemap.xml"), sitemap()?)?;
+    fs::write(out.join("llms.txt"), llms()?)?;
+    fs::write(out.join("feed.xml"), feed()?)?;
+    fs::write(out.join(format!("{INDEXNOW_KEY}.txt")), INDEXNOW_KEY)?;
     // Android asks for this file before it lets the app open a link by itself.
     fs::create_dir_all(out.join(".well-known"))?;
     fs::write(out.join(".well-known/assetlinks.json"), asset_links())?;
@@ -313,4 +316,77 @@ pub fn sitemap() -> Result<String, Box<dyn Error>> {
     }
     xml.push_str("</urlset>\n");
     Ok(xml)
+}
+
+/// The IndexNow key, public by design: search engines read `/<key>.txt` to
+/// see that the site itself sent the list of its pages.
+pub const INDEXNOW_KEY: &str = "e51f1d616b9ffad6e431d1597e96ee0d";
+
+/// What the site holds, as plain text for programs that read `/llms.txt`.
+pub fn llms() -> Result<String, Box<dyn Error>> {
+    let (en, site, repo) = (Lang::En, render::SITE, render::REPO);
+    let c = load(en)?;
+    let f = &c.footer;
+    let mut text = format!("# srsendd\n\n> {}\n\n## Pages\n\n", c.meta.description);
+    for (name, sub, note) in [
+        (&c.hero.title, "", &c.hero.lead),
+        (&f.web_app, "app/", &load_app(en)?.meta.description),
+        (&f.privacy, "privacy/", &load_privacy(en)?.description),
+        (&f.licenses, "licenses/", &load_licenses(en)?.description),
+    ] {
+        text.push_str(&format!("- [{name}]({site}{sub}): {note}\n"));
+    }
+    text.push_str(&format!("\n## {}\n\n", f.guides));
+    for g in &c.guides.pages {
+        let (name, slug, note) = (&g.heading, &g.slug, &g.description);
+        text.push_str(&format!("- [{name}]({site}guide/{slug}/): {note}\n"));
+    }
+    text.push_str(&format!("\n## {}\n\n", f.project));
+    for (name, url) in [
+        (&f.github, repo.to_string()),
+        (&f.download, render::LATEST.to_string()),
+        (&f.changelog, format!("{repo}/blob/main/CHANGELOG.md")),
+        (&f.relay, format!("{repo}/blob/main/deploy/relay/README.md")),
+        (&f.security, format!("{repo}/blob/main/SECURITY.md")),
+    ] {
+        text.push_str(&format!("- [{name}]({url})\n"));
+    }
+    Ok(text)
+}
+
+fn xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// An Atom feed of the releases, read from `CHANGELOG.md`: one entry for each
+/// `## [version] - date`, with its first three lines as the text.
+pub fn feed() -> Result<String, Box<dyn Error>> {
+    let (site, repo) = (render::SITE, render::REPO);
+    let log = fs::read_to_string(web_dir().join("../CHANGELOG.md"))?;
+    let mut entries = String::new();
+    let mut newest = String::new();
+    for part in log.split("\n## [").skip(1) {
+        let (head, body) = part.split_once('\n').unwrap_or((part, ""));
+        let Some((version, date)) = head.split_once("] - ") else {
+            continue; // Unreleased has no date.
+        };
+        if newest.is_empty() {
+            newest = date.to_string();
+        }
+        let lines: Vec<&str> = body
+            .lines()
+            .filter_map(|l| l.strip_prefix("- "))
+            .take(3)
+            .collect();
+        entries.push_str(&format!(
+            "<entry>\n<title>srsendd {v}</title>\n<id>{repo}/releases/tag/v{v}</id>\n<link href=\"{repo}/releases/tag/v{v}\"/>\n<updated>{date}T00:00:00Z</updated>\n<summary>{}</summary>\n</entry>\n",
+            xml(&lines.join(" ")),
+            v = xml(version),
+        ));
+    }
+    Ok(format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n<title>srsendd</title>\n<id>{site}feed.xml</id>\n<link rel=\"self\" href=\"{site}feed.xml\"/>\n<link href=\"{site}\"/>\n<updated>{newest}T00:00:00Z</updated>\n<author><name>Sentrix Group</name></author>\n{entries}</feed>\n"
+    ))
 }

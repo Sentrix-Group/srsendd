@@ -2,9 +2,9 @@
 
 use crate::content::{Content, Footer, Guide, Licenses, Privacy};
 
-const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
+pub(crate) const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 /// The page of the latest release, where the downloads are.
-const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
+pub(crate) const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
 
 /// Where questions go. Shown as text and as a `mailto:` link.
 pub const EMAIL: &str = "hello@sentrixgroup.id";
@@ -124,7 +124,7 @@ fn head(lang: Lang, kind: Kind, root: &str, sub: &str, title: &str, description:
     let other_locale = lang.other().locale();
     let script = match kind {
         Kind::Home { .. } => format!(
-            "<script src=\"{root}assets/site.js\" defer></script>\n{}",
+            "<link rel=\"alternate\" type=\"application/atom+xml\" href=\"{SITE}feed.xml\">\n<script src=\"{root}assets/site.js\" defer></script>\n{}",
             about_json(&url, description)
         ),
         Kind::Text => String::new(),

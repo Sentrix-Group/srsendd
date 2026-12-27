@@ -129,7 +129,8 @@ fn only_allowed_external_urls() {
             }
             let url = &text[at + 2..];
             // The XML namespace of a standalone SVG file is a name, not a request.
-            if url.starts_with("www.w3.org/2000/svg\"") {
+            if url.starts_with("www.w3.org/2000/svg\"") || url.starts_with("www.w3.org/2005/Atom\"")
+            {
                 continue;
             }
             let allowed = [
@@ -2109,5 +2110,59 @@ fn the_home_page_describes_the_app_for_search_engines() {
         let hidden = html.contains("name=\"robots\" content=\"noindex\"");
         assert_eq!(listed, !hidden, "{url}");
         assert_eq!(hidden, url.ends_with("/r/"), "{url}");
+    }
+}
+
+/// The files for programs: the list of pages, the feed of releases and the key.
+#[test]
+fn the_site_has_its_page_list_its_feed_and_its_key() {
+    let llms = site_gen::llms().unwrap();
+    let c = load(Lang::En).unwrap();
+    assert!(llms.starts_with(&format!("# srsendd\n\n> {}\n", c.meta.description)));
+    for g in &c.guides.pages {
+        let line = format!("- [{}](https://srsendd.com/guide/{}/): ", g.heading, g.slug);
+        assert!(llms.contains(&line), "{}", g.slug);
+    }
+    assert!(!llms.contains("/r/"));
+    for head in ["## Pages", "## Guides", "## Project"] {
+        assert!(llms.contains(head), "{head}");
+    }
+
+    let feed = site_gen::feed().unwrap();
+    for version in ["0.1.0", "0.1.1"] {
+        assert!(feed.contains(&format!("<title>srsendd {version}</title>")));
+        assert!(feed.contains(&format!("/releases/tag/v{version}\"/>")));
+    }
+    assert!(!feed.contains("Unreleased"));
+    assert!(feed.contains("<updated>2026-12-24T00:00:00Z</updated>"));
+    // Well formed: every tag closes in order, and no text holds a bare "&" or "<".
+    let mut open = Vec::new();
+    for piece in feed.split('<').skip(2) {
+        let (tag, text) = piece.split_once('>').unwrap();
+        assert!(!text.contains('&') || text.contains("&amp;") || text.contains("&lt;"));
+        if let Some(name) = tag.strip_prefix('/') {
+            assert_eq!(open.pop(), Some(name.to_string()), "{tag}");
+        } else if !tag.ends_with('/') {
+            open.push(tag.split(' ').next().unwrap().to_string());
+        }
+    }
+    assert!(open.is_empty(), "{open:?}");
+
+    let key = site_gen::INDEXNOW_KEY;
+    assert!(key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()));
+    let out = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("build-key");
+    let _ = fs::remove_dir_all(&out);
+    generate(&out).unwrap();
+    assert_eq!(
+        fs::read_to_string(out.join(format!("{key}.txt"))).unwrap(),
+        key
+    );
+    assert!(out.join("llms.txt").exists() && out.join("feed.xml").exists());
+    // The home pages name the feed.
+    for l in Lang::ALL {
+        let home = fs::read_to_string(out.join(l.dir()).join("index.html")).unwrap();
+        assert!(home.contains(
+            "<link rel=\"alternate\" type=\"application/atom+xml\" href=\"https://srsendd.com/feed.xml\">"
+        ));
     }
 }
