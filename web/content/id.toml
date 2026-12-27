@@ -303,3 +303,120 @@ download = "Unduh"
 relay = "Relay sendiri"
 security = "Keamanan"
 discussions = "Forum diskusi"
+guides = "Panduan"
+
+# Halaman panduan, di /id/guide/<slug>/. Tombol menuju "app", "latest", atau "apk".
+[guides]
+more = "Panduan lain"
+
+[[guides.pages]]
+slug = "phone-to-laptop"
+name = "HP ke laptop"
+title = "Kirim file dari HP ke laptop tanpa kabel · srsendd"
+description = "Pilih file di HP, buka tautannya di laptop, selesai. Tanpa kabel, tanpa akun, tanpa memasang apa pun."
+heading = "Kirim file dari HP ke laptop tanpa kabel"
+buttons = [{ text = "Buka aplikasi web", to = "app" }]
+blocks = [
+  { p = "Anda hanya perlu browser di kedua perangkat. Tidak ada yang dipasang dan tidak perlu akun." },
+  { h = "Caranya" },
+  { steps = [
+    "Di HP, buka srsendd.com/app, pilih filenya, lalu tekan Buat tautan.",
+    "Kirim tautan itu ke laptop Anda, misalnya lewat chat atau email ke diri sendiri. Setelah itu kembali ke halaman srsendd di HP.",
+    "Di laptop, buka tautan itu, periksa daftar filenya, lalu tekan Terima. Kalau muncul tombol Unduh, tekan untuk menyimpan filenya.",
+    "Biarkan kedua tab terbuka sampai selesai.",
+  ] },
+  { h = "Dari laptop ke HP lebih mudah lagi" },
+  { p = "Pilih file di laptop, tekan Buat tautan, lalu pindai kode QR di layar dengan kamera HP." },
+  { h = "Mau lebih cepat?" },
+  { p = "Browser selalu lewat relay. Kalau kedua perangkat ada di Wi-Fi yang sama, pakai aplikasi Android di HP dan srsendd di terminal laptop. Keduanya bisa tersambung langsung. Dalam satu tes kami, folder 994 MB pindah dari laptop ke HP dalam 48 detik." },
+  { h = "Perlu tahu" },
+  { items = [
+    "Lewat browser, batasnya 5 GiB dan 1.000 file sekali kirim.",
+    "Tautannya seperti kata sandi. Siapa pun yang membukanya lebih dulu bisa menerima filenya.",
+    "Di iPhone, buka lewat Safari. Kami belum mengujinya di iPhone asli.",
+  ] },
+]
+
+[[guides.pages]]
+slug = "large-files"
+name = "File besar"
+title = "Kirim file besar tanpa upload ke cloud · srsendd"
+description = "Kirim video atau folder besar dari perangkat ke perangkat. Tidak disimpan di server, dan lanjut dari tempat berhenti kalau koneksi putus."
+heading = "Kirim file besar tanpa upload ke cloud"
+buttons = [{ text = "Unduh srsendd", to = "latest" }]
+blocks = [
+  { p = "Dengan penyimpanan cloud, file besar bergerak dua kali: Anda mengunggah, lalu penerima mengunduh. Dengan srsendd, file langsung menuju perangkat penerima dan tidak disimpan di server." },
+  { h = "Caranya" },
+  { steps = [
+    "Pasang srsendd di kedua perangkat: aplikasi Android, atau program terminal untuk Windows, macOS, dan Linux.",
+    "Pilih file atau foldernya.",
+    "Penerima memindai kode QR atau membuka tautannya, lalu menerima.",
+  ] },
+  { h = "Batasnya" },
+  { table = [
+    ["Cara", "Sekali kirim"],
+    ["Aplikasi Android atau terminal", "1 TB dan 100.000 file dan folder"],
+    ["Browser", "5 GiB dan 1.000 file"],
+  ] },
+  { p = "Kalau kedua perangkat tidak bisa tersambung langsung, data lewat relay. Relay punya jatah harian. Di atas itu kiriman tetap jalan, tetapi lebih pelan." },
+  { h = "Kalau koneksi putus" },
+  { p = "Kiriman lanjut dari bagian terakhir yang sudah sampai. Pengirim menunggu penerima selama 5 menit. Setiap file diperiksa saat tiba." },
+  { h = "Perlu tahu" },
+  { items = [
+    "Kedua perangkat harus menyala bersamaan, karena file tidak dititipkan di mana pun.",
+    "Kalau penerima baru bisa mengunduh besok, penyimpanan cloud lebih cocok.",
+  ] },
+]
+
+[[guides.pages]]
+slug = "airdrop-alternative"
+name = "Pengganti AirDrop"
+title = "Pengganti AirDrop untuk Android dan Windows · srsendd"
+description = "Kirim file antara Android, Windows, Mac, dan Linux, di ruangan yang sama atau beda kota. Kapan memakai srsendd, dan kapan Quick Share sudah cukup."
+heading = "Pengganti AirDrop untuk Android dan Windows"
+buttons = [{ text = "Unduh untuk Android", to = "apk" }, { text = "Buka aplikasi web", to = "app" }]
+blocks = [
+  { p = "AirDrop adalah fitur Apple untuk perangkat Apple. Di Android dan Windows, ada dua pilihan yang gratis." },
+  { table = [
+    ["", "Quick Share", "srsendd"],
+    ["Perangkat", "Android, Windows, dan iPhone dengan HP Android tertentu", "Android, Windows, macOS, Linux, dan browser"],
+    ["Jarak", "Berdekatan, Google menyarankan maksimal 5 meter", "Satu ruangan atau beda kota"],
+    ["Bluetooth", "Harus menyala", "Tidak perlu"],
+    ["Cara memilih penerima", "Dari daftar perangkat di sekitar", "Kode QR atau tautan"],
+    ["Di Windows", "Aplikasi dengan jendela", "Terminal atau browser"],
+  ] },
+  { p = "Pakai Quick Share kalau kedua perangkat berdekatan dan sama-sama mendukungnya. Di Android, Quick Share sudah terpasang." },
+  { p = "Pakai srsendd kalau penerimanya jauh, memakai Mac atau Linux, atau Anda mengirim folder besar dan koneksinya sering putus." },
+  { h = "Caranya dengan srsendd" },
+  { steps = [
+    "Pilih file di perangkat pertama.",
+    "Pindai kode QR dengan perangkat kedua, atau kirim tautannya.",
+    "Penerima melihat daftar filenya dulu, lalu menerima.",
+  ] },
+]
+
+[[guides.pages]]
+slug = "without-internet"
+name = "Tanpa internet"
+title = "Kirim file tanpa internet lewat Wi-Fi atau hotspot · srsendd"
+description = "Tidak ada internet dan kuota habis? Kirim file antar HP atau dari laptop ke HP lewat Wi-Fi yang sama atau hotspot."
+heading = "Kirim file tanpa internet"
+buttons = [{ text = "Unduh srsendd", to = "latest" }]
+blocks = [
+  { p = "File bisa pindah lewat Wi-Fi yang sama walaupun internetnya mati. Kalau tidak ada Wi-Fi, hotspot dari salah satu HP sudah cukup." },
+  { h = "Siapkan dulu" },
+  { p = "Pasang srsendd di kedua perangkat selagi ada internet. Aplikasi web tidak bisa dipakai di sini, karena selalu butuh internet." },
+  { h = "Caranya" },
+  { steps = [
+    "Hubungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu HP dan sambungkan perangkat lainnya.",
+    "Di perangkat pengirim, buka srsendd dan pilih filenya.",
+    "Di HP penerima, buka aplikasi srsendd, pilih Terima, pindai kode QR itu, lalu terima filenya. Jangan pakai kamera biasa, karena bisa membuka browser yang butuh internet.",
+  ] },
+  { p = "Ini berlaku untuk HP ke HP dan laptop ke HP. Dari HP ke laptop, tiketnya harus disalin ke laptop dulu, karena program di laptop tidak memindai kode." },
+  { h = "Kalau tidak tersambung" },
+  { items = [
+    "Matikan VPN di kedua perangkat.",
+    "Di Windows, izinkan srsendd di jaringan privat saat firewall bertanya.",
+    "Wi-Fi hotel, kantor, atau kafe kadang melarang perangkat saling terhubung. Pakai hotspot HP.",
+  ] },
+]

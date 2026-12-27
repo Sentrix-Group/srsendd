@@ -48,6 +48,11 @@ fn output() -> Vec<(String, String)> {
     for l in Lang::ALL {
         let html = privacy(l, &load(l).unwrap(), &load_privacy(l).unwrap());
         files.push((format!("{}privacy/index.html", l.dir()), html));
+        let c = load(l).unwrap();
+        for g in &c.guides.pages {
+            let name = format!("{}guide/{}/index.html", l.dir(), g.slug);
+            files.push((name, site_gen::render::guide(l, &c, g)));
+        }
     }
     for l in Lang::ALL {
         for route in app::ROUTES {
@@ -326,7 +331,7 @@ fn the_social_image_is_1200_by_630() {
 
 #[test]
 fn the_sitemap_lists_every_page_and_robots_points_to_it() {
-    let sitemap = site_gen::sitemap();
+    let sitemap = site_gen::sitemap().unwrap();
     for page in [
         "https://srsendd.com/",
         "https://srsendd.com/id/",
@@ -336,10 +341,14 @@ fn the_sitemap_lists_every_page_and_robots_points_to_it() {
         "https://srsendd.com/id/app/",
         "https://srsendd.com/licenses/",
         "https://srsendd.com/id/licenses/",
+        "https://srsendd.com/guide/phone-to-laptop/",
+        "https://srsendd.com/id/guide/large-files/",
+        "https://srsendd.com/guide/airdrop-alternative/",
+        "https://srsendd.com/id/guide/without-internet/",
     ] {
         assert!(sitemap.contains(&format!("<loc>{page}</loc>")), "{page}");
     }
-    assert_eq!(sitemap.matches("<url>").count(), 8);
+    assert_eq!(sitemap.matches("<url>").count(), 16);
     assert!(sitemap.contains("hreflang=\"x-default\""));
     let robots = site_gen::robots();
     assert!(robots.contains("Sitemap: https://srsendd.com/sitemap.xml"));
@@ -356,12 +365,34 @@ fn the_favicon_is_a_valid_ico() {
     assert_eq!(&ico[..4], [0, 0, 1, 0]);
     let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
     assert_eq!(count, 2);
-    for i in 0..count {
+    // Width and height of a PNG, from its header.
+    let side = |png: &[u8]| {
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let n = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+        (n(16), n(20))
+    };
+    for (i, want) in [32, 48].into_iter().enumerate() {
         let entry = &ico[6 + 16 * i..22 + 16 * i];
         let size = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize;
         let at = u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize;
-        assert_eq!(&ico[at..at + 8], b"\x89PNG\r\n\x1a\n");
         assert!(at + size <= ico.len());
+        assert_eq!((entry[0] as u32, entry[1] as u32), (want, want));
+        assert_eq!(side(&ico[at..]), (want, want));
+    }
+    let files = art::files().unwrap();
+    for (name, want) in [("favicon-32.png", 32), ("favicon-96.png", 96)] {
+        let (_, png) = files.iter().find(|(n, _)| *n == name).unwrap();
+        assert_eq!(side(png), (want, want), "{name}");
+    }
+    // What the pages say is what the files hold.
+    for (url, html) in every_page() {
+        if !url.contains("/app/") && !url.contains("/r/") {
+            assert!(html.contains("favicon.ico\" sizes=\"48x48\">"), "{url}");
+        }
+        assert!(
+            html.contains("assets/favicon-96.png\" sizes=\"96x96\" type=\"image/png\">"),
+            "{url}"
+        );
     }
 }
 
@@ -577,7 +608,7 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
     for sub in ["licenses/index.html", "id/licenses/index.html"] {
         assert!(dir.join(sub).exists(), "{sub}");
     }
-    let sitemap = site_gen::sitemap();
+    let sitemap = site_gen::sitemap().unwrap();
     assert!(sitemap.contains("/licenses/") && sitemap.contains("/id/licenses/"));
 }
 
@@ -761,6 +792,10 @@ fn every_page() -> Vec<(String, String)> {
             format!("/{}licenses/", l.dir()),
             licenses(l, &c, &load_licenses(l).unwrap(), &licence_list().unwrap()),
         ));
+        for g in &c.guides.pages {
+            let url = format!("/{}guide/{}/", l.dir(), g.slug);
+            pages.push((url, site_gen::render::guide(l, &c, g)));
+        }
         let copy = load_app(l).unwrap();
         for route in app::ROUTES {
             pages.push((
@@ -1283,7 +1318,7 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
             .collect();
         let texts = if id {
             (
-                ["Produk", "Proyek", "Legal", "Kontak"],
+                ["Produk", "Panduan", "Proyek", "Legal", "Kontak"],
                 [
                     "Aplikasi web",
                     "Unduh",
@@ -1296,14 +1331,14 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
             )
         } else {
             (
-                ["Product", "Project", "Legal", "Contact"],
+                ["Product", "Guides", "Project", "Legal", "Contact"],
                 ["Web app", "Download", "Nightly builds", "Changelog"],
                 ["GitHub", "Discussions", "Run your own relay", "Security"],
                 ["Privacy", "Open source licences"],
                 "MIT or Apache-2.0",
             )
         };
-        assert_eq!(columns.len(), 4, "{url}");
+        assert_eq!(columns.len(), 5, "{url}");
         let items = |column: &str| -> Vec<String> {
             let body = column.split("</b>").nth(1).unwrap();
             let body = body.split("</div>").next().unwrap();
@@ -1313,6 +1348,18 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
                 .filter(|piece| !piece.is_empty())
                 .collect()
         };
+        // The guides: four links, each to its page in the language of this one.
+        let guides = items(columns[1]);
+        assert_eq!(guides.len(), 4, "{url}");
+        let dir = if id { "id/" } else { "" };
+        for (link, slug) in guides.iter().zip([
+            "phone-to-laptop",
+            "large-files",
+            "airdrop-alternative",
+            "without-internet",
+        ]) {
+            assert!(link.contains(&format!("{dir}guide/{slug}/\">")), "{url}");
+        }
         for (column, head) in columns.iter().zip(texts.0) {
             assert!(column.starts_with(&format!("{head}</b>")), "{url}: {head}");
         }
@@ -1336,7 +1383,7 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
             "{url}"
         );
         assert_eq!(
-            items(columns[1]),
+            items(columns[2]),
             [
                 format!("<a href=\"{repo}\">{}</a>", texts.2[0]),
                 format!("<a href=\"{repo}/discussions\">{}</a>", texts.2[1]),
@@ -1351,7 +1398,7 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
             ],
             "{url}"
         );
-        let legal = items(columns[2]);
+        let legal = items(columns[3]);
         assert_eq!(legal.len(), 3, "{url}");
         assert!(
             legal[0].ends_with(&format!("privacy/\">{}</a>", texts.3[0])),
@@ -1363,7 +1410,7 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
         );
         assert_eq!(legal[2], format!("<span>{}</span>", texts.4), "{url}");
         assert_eq!(
-            items(columns[3]),
+            items(columns[4]),
             [format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")],
             "{url}"
         );
@@ -1398,10 +1445,10 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
             );
         }
     }
-    assert_eq!(seen, 10);
+    assert_eq!(seen, 18);
     let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
-    // Four columns on a wide screen, two on a phone, and each link a block.
-    assert!(css.contains(".cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"));
+    // Five columns on a wide screen, two on a phone, and each link a block.
+    assert!(css.contains(".cols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));"));
     assert!(css.contains("  .cols{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:40px}"));
     assert!(css.contains(".cols a,.cols span{display:block;padding-block:7px;"));
 }
@@ -1964,4 +2011,61 @@ fn the_receive_page_can_hand_a_link_to_the_android_app() {
             assert!(msg.get(key).is_some_and(|v| !v.is_empty()), "{key}");
         }
     }
+}
+
+/// Each guide: its own title, description and heading, real lists, a button
+/// at the end, links to the other three, and the same page in the other language.
+#[test]
+fn the_guides_are_whole_in_both_languages() {
+    let slugs = [
+        "phone-to-laptop",
+        "large-files",
+        "airdrop-alternative",
+        "without-internet",
+    ];
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let found: Vec<&str> = c.guides.pages.iter().map(|g| g.slug.as_str()).collect();
+        assert_eq!(found, slugs);
+        for g in &c.guides.pages {
+            let html = site_gen::render::guide(l, &c, g);
+            let url = format!("https://srsendd.com/{}guide/{}/", l.dir(), g.slug);
+            assert!(
+                html.contains(&format!("<title>{}</title>", g.title)),
+                "{url}"
+            );
+            assert!(html.contains(&format!("<link rel=\"canonical\" href=\"{url}\">")));
+            assert!(html.contains(&format!("<h1>{}</h1>", g.heading)), "{url}");
+            assert_eq!(html.matches("<h1>").count(), 1, "{url}");
+            assert!(html.contains("<ol>\n<li>"), "{url}: no numbered list");
+            assert!(!html.contains('•'), "{url}: a list as text");
+            let main = html.split("<main").nth(1).unwrap();
+            let main = main.split("</main>").next().unwrap();
+            let go = main.split("<p class=\"go\">").nth(1).unwrap();
+            let go = go.split("</p>").next().unwrap();
+            assert_eq!(
+                go.matches("<a class=\"btn").count(),
+                g.buttons.len(),
+                "{url}"
+            );
+            for href in values(go, "href") {
+                assert!(
+                    href.ends_with("app/")
+                        || href.ends_with("/releases/latest")
+                        || href == site_gen::render::apk_url(),
+                    "{url}: {href}"
+                );
+            }
+            for other in slugs.iter().filter(|s| **s != g.slug) {
+                assert!(
+                    main.contains(&format!("guide/{other}/\">")),
+                    "{url}: {other}"
+                );
+            }
+            assert!(!main.contains(&format!("guide/{}/\">", g.slug)), "{url}");
+        }
+    }
+    // The table is as wide as the page and may break its words.
+    let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
+    assert!(css.contains(".prose table{width:100%;border-collapse:collapse;table-layout:fixed;"));
 }

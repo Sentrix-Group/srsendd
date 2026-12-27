@@ -303,3 +303,120 @@ download = "Download"
 relay = "Run your own relay"
 security = "Security"
 discussions = "Discussions"
+guides = "Guides"
+
+# The guide pages, at /guide/<slug>/. A button goes to "app", "latest" or "apk".
+[guides]
+more = "More guides"
+
+[[guides.pages]]
+slug = "phone-to-laptop"
+name = "Phone to laptop"
+title = "Send files from phone to laptop without a cable · srsendd"
+description = "Choose files on your phone, open the link on your laptop, done. No cable, no account, nothing to install."
+heading = "Send files from your phone to a laptop without a cable"
+buttons = [{ text = "Open the web app", to = "app" }]
+blocks = [
+  { p = "You only need a browser on both devices. There is nothing to install and no account." },
+  { h = "How to do it" },
+  { steps = [
+    "On the phone, open srsendd.com/app, choose your files and press Make a link.",
+    "Send the link to your laptop, for example in a chat or an email to yourself. Then go back to the srsendd page on the phone.",
+    "On the laptop, open the link, look at the list of files and press Accept. If a Download button appears, press it to save the files.",
+    "Keep both tabs open until it is done.",
+  ] },
+  { h = "From laptop to phone is even easier" },
+  { p = "Choose the files on the laptop, press Make a link and scan the QR code on the screen with your phone’s camera." },
+  { h = "Want it faster?" },
+  { p = "A browser always goes through a relay. If both devices are on the same Wi-Fi, use the Android app on the phone and srsendd in the laptop’s terminal. They can connect directly. In one of our tests, a 994 MB folder went from laptop to phone in 48 seconds." },
+  { h = "Good to know" },
+  { items = [
+    "In a browser, one transfer can hold 5 GiB and 1,000 files.",
+    "Treat the link like a password. Whoever opens it first can receive the files.",
+    "On an iPhone, use Safari. We have not tested it on a real iPhone yet.",
+  ] },
+]
+
+[[guides.pages]]
+slug = "large-files"
+name = "Large files"
+title = "Send large files without uploading to a cloud · srsendd"
+description = "Send big videos or folders from device to device. Nothing is stored on a server, and a broken transfer continues where it stopped."
+heading = "Send large files without uploading to a cloud"
+buttons = [{ text = "Download srsendd", to = "latest" }]
+blocks = [
+  { p = "With cloud storage, a large file moves twice: you upload it, then the other person downloads it. With srsendd it goes to the other device and is not stored on a server." },
+  { h = "How to do it" },
+  { steps = [
+    "Install srsendd on both devices: the Android app, or the terminal program for Windows, macOS and Linux.",
+    "Choose the file or folder.",
+    "The other person scans the QR code or opens the link, and accepts.",
+  ] },
+  { h = "Limits" },
+  { table = [
+    ["Way", "One transfer"],
+    ["Android app or terminal", "1 TB and 100,000 files and folders"],
+    ["Browser", "5 GiB and 1,000 files"],
+  ] },
+  { p = "If the two devices cannot connect directly, the data goes through a relay. A relay has a daily allowance. Above it the transfer still runs, but slower." },
+  { h = "If the connection drops" },
+  { p = "The transfer continues from the last part that arrived. The sender waits 5 minutes for the receiver. Every file is checked when it arrives." },
+  { h = "Good to know" },
+  { items = [
+    "Both devices must be on at the same time, because the file is not kept anywhere in between.",
+    "If the other person can only download it tomorrow, cloud storage is the better choice.",
+  ] },
+]
+
+[[guides.pages]]
+slug = "airdrop-alternative"
+name = "AirDrop alternative"
+title = "AirDrop alternative for Android and Windows · srsendd"
+description = "Send files between Android, Windows, Mac and Linux, in one room or between cities. When to use srsendd, and when Quick Share is enough."
+heading = "An AirDrop alternative for Android and Windows"
+buttons = [{ text = "Download for Android", to = "apk" }, { text = "Open the web app", to = "app" }]
+blocks = [
+  { p = "AirDrop is Apple’s feature for Apple devices. On Android and Windows there are two free choices." },
+  { table = [
+    ["", "Quick Share", "srsendd"],
+    ["Devices", "Android, Windows, and iPhone with some Android phones", "Android, Windows, macOS, Linux and browsers"],
+    ["Distance", "Close by, Google suggests 5 meters at most", "One room or two cities"],
+    ["Bluetooth", "Must be on", "Not needed"],
+    ["How you pick the receiver", "From a list of devices nearby", "A QR code or a link"],
+    ["On Windows", "An app with a window", "Terminal or browser"],
+  ] },
+  { p = "Use Quick Share if both devices are close together and both support it. On Android it is already installed." },
+  { p = "Use srsendd if the other person is far away, uses a Mac or Linux, or you send a large folder over a connection that drops." },
+  { h = "How to do it with srsendd" },
+  { steps = [
+    "Choose the files on the first device.",
+    "Scan the QR code with the second device, or send the link.",
+    "The receiver sees the list of files first, then accepts.",
+  ] },
+]
+
+[[guides.pages]]
+slug = "without-internet"
+name = "Without internet"
+title = "Send files without internet over Wi-Fi or a hotspot · srsendd"
+description = "No internet and no data left? Send files between phones, or from a laptop to a phone, over the same Wi-Fi or a hotspot."
+heading = "Send files without internet"
+buttons = [{ text = "Download srsendd", to = "latest" }]
+blocks = [
+  { p = "Files can move over the same Wi-Fi even when the internet is down. If there is no Wi-Fi, a hotspot from one of the phones is enough." },
+  { h = "Before you start" },
+  { p = "Install srsendd on both devices while you have internet. The web app does not work here, because it always needs internet." },
+  { h = "How to do it" },
+  { steps = [
+    "Connect both devices to the same Wi-Fi, or turn on the hotspot on one phone and connect the other device to it.",
+    "On the sending device, open srsendd and choose the files.",
+    "On the receiving phone, open the srsendd app, choose Receive, scan the QR code and accept. Do not use the normal camera, because it may open a browser, which needs internet.",
+  ] },
+  { p = "This works from phone to phone and from laptop to phone. From phone to laptop you have to copy the ticket to the laptop first, because the program on the laptop does not scan codes." },
+  { h = "If it does not connect" },
+  { items = [
+    "Turn off a VPN on both devices.",
+    "On Windows, allow srsendd on private networks when the firewall asks.",
+    "Wi-Fi in hotels, offices and cafes sometimes stops devices from reaching each other. Use a phone’s hotspot.",
+  ] },
+]
