@@ -2158,6 +2158,11 @@ fn the_site_has_its_page_list_its_feed_and_its_key() {
         key
     );
     assert!(out.join("llms.txt").exists() && out.join("feed.xml").exists());
+    // The social picture has a new address; the old one still gives the same file.
+    assert_eq!(
+        fs::read(out.join("assets/social.png")).unwrap(),
+        fs::read(out.join("assets/og.png")).unwrap()
+    );
     // The home pages name the feed.
     for l in Lang::ALL {
         let home = fs::read_to_string(out.join(l.dir()).join("index.html")).unwrap();

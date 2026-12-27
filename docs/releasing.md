@@ -94,7 +94,9 @@ drafts and pre-releases are ignored.
 When a release `vX.Y.Z` is published, the **crates** workflow publishes
 `srsendd-proto`, `srsendd-core` and `srsendd` to crates.io, in that order. It
 never runs for a pre-release. It stops when the tag and the version in
-`Cargo.toml` differ, and it skips a crate whose version is already there.
+`Cargo.toml` differ, and it skips a crate whose version is already there. A
+first job builds them in a dry run and cannot publish; only the second job,
+in the environment, gets the token.
 
 No token is stored: crates.io trusts the workflow `crates.yml` in the
 environment `crates-io` (Trusted Publishing) and gives it a token for 30

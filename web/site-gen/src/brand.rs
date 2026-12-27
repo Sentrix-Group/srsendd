@@ -78,6 +78,11 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, png::EncodingError> {
         "assets/brand/logo.png".into(),
         art::logo().png(64, 96, Some("#141414"))?,
     ));
+    // The same at 1024 by 1024 with no background.
+    files.push((
+        "assets/brand/logo-transparent.png".into(),
+        art::logo().png(128, 192, None)?,
+    ));
     Ok(files)
 }
 
