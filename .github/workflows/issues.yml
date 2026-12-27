@@ -1,0 +1,27 @@
+# Labels the issues a merged pull request closes when it reaches develop,
+# and closes them when it reaches main.
+name: issues
+
+on:
+  push:
+    branches: [develop, main]
+
+permissions: {}
+
+jobs:
+  mark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: bash .github/scripts/issues.sh
