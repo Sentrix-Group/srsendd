@@ -76,7 +76,8 @@
     <string name="mobile_question_text">%1$s left. This phone is no longer on Wi-Fi, so the transfer is stopped. What already arrived is kept. It goes on by itself if Wi-Fi comes back within 5 minutes.</string>
     <string name="mobile_continue">Continue on mobile data</string>
     <string name="mobile_stop">Stop</string>
-    <string name="nearby_hint">Next to each other? Use the same Wi-Fi or a hotspot, it is much faster.</string>
+    <string name="nearby_hint">Next to each other? Use the app on both devices and the same Wi-Fi, it is much faster.</string>
+    <string name="waiting_other">Waiting for the other device</string>
     <string name="vpn_hint">VPN is on. Next to each other? Turn it off and use the same Wi-Fi, it is much faster.</string>
     <string name="cancel">Cancel</string>
     <string name="speed">%1$s/s</string>

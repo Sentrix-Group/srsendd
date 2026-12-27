@@ -692,7 +692,8 @@ fn far_apart(app: &App) -> bool {
 }
 
 /// What to tell two people who may sit next to each other (issue #112).
-const NEARBY: &str = "Next to each other? Use the same Wi-Fi or a hotspot, it is much faster.";
+/// It must fit in the 71 cells of a screen 80 wide.
+const NEARBY: &str = "Close by? Use the app on both devices and the same Wi-Fi, much faster.";
 /// A narrow screen has one row for the route and this, 36 cells wide.
 const NEARBY_RELAY: &str = "Relay. Close by? Use the same Wi-Fi.";
 const NEARBY_DIRECT: &str = "Close by? Use the same Wi-Fi.";
