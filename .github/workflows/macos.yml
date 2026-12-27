@@ -14,6 +14,8 @@ on:
       - "xtask/**"
       - "assets/**"
       - "apps/android/app/src/main/res/drawable/**"
+      - "apps/android/app/src/main/AndroidManifest.xml"
+      - ".github/workflows/nightly.yml"
       - "CHANGELOG.md"
       - "Cargo.toml"
       - "Cargo.lock"

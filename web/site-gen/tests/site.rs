@@ -498,11 +498,11 @@ fn the_logo_files_match_the_logo_in_art_rs() {
         logo.iter()
             .all(|&(x, y, _)| (0..5).contains(&x) && (0..5).contains(&y))
     );
-    for (path, expected) in site_gen::brand::files() {
-        let actual = fs::read_to_string(root.join(&path))
+    for (path, expected) in site_gen::brand::files().unwrap() {
+        let actual = fs::read(root.join(&path))
             .unwrap_or_else(|_| panic!("{path} is missing: run `cargo run -p site-gen -- brand`"));
-        assert_eq!(
-            actual, expected,
+        assert!(
+            actual == expected,
             "{path} differs from LOGO: run `cargo run -p site-gen -- brand`"
         );
     }

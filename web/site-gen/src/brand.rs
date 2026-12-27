@@ -1,4 +1,4 @@
-//! The logo as files for the repository: SVGs for the brand folder and the
+//! The logo as files for the repository: SVGs and a PNG for the brand folder and the
 //! vector drawables of the Android app. Everything comes from [`art::LOGO`],
 //! the single source of the shape and the colours. `site-gen brand` writes the
 //! files; a test fails when the committed ones differ from what this makes.
@@ -39,7 +39,7 @@ fn vector(size: i32, viewport: i32, body: &str) -> String {
 }
 
 /// `(path from the repository root, contents)` of every generated file.
-pub fn files() -> Vec<(String, String)> {
+pub fn files() -> Result<Vec<(String, Vec<u8>)>, png::EncodingError> {
     let mut mono = Canvas::new(5, 5);
     for (x, y, _) in LOGO {
         mono.set(x, y, "currentColor");
@@ -52,7 +52,7 @@ pub fn files() -> Vec<(String, String)> {
     // the middle, inside the 66 dp safe zone.
     let launcher = vector(108, 108, &paths(10, 29, None));
     let launcher_mono = vector(108, 108, &paths(10, 29, Some("#ffffff")));
-    vec![
+    let texts = vec![
         (
             "assets/brand/logo.svg".into(),
             format!("{}\n", art::logo().svg_file(64)),
@@ -68,12 +68,22 @@ pub fn files() -> Vec<(String, String)> {
             format!("{DRAWABLE}/ic_launcher_monochrome.xml"),
             launcher_mono,
         ),
-    ]
+    ];
+    let mut files: Vec<(String, Vec<u8>)> = texts
+        .into_iter()
+        .map(|(path, text)| (path, text.into_bytes()))
+        .collect();
+    // 512 by 512 on the dark background, for places that want a square picture.
+    files.push((
+        "assets/brand/logo.png".into(),
+        art::logo().png(64, 96, Some("#141414"))?,
+    ));
+    Ok(files)
 }
 
 /// Writes the files under `root`, the repository root.
 pub fn write(root: &std::path::Path) -> std::io::Result<()> {
-    for (path, text) in files() {
+    for (path, text) in files().map_err(std::io::Error::other)? {
         let target = root.join(path);
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;

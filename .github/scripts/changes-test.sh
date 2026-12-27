@@ -23,6 +23,8 @@ check "site texts" "site browser" web/content/en.toml web/static/site.css
 check "site code" "site browser clippy test msrv" web/site-gen/src/lib.rs xtask/src/main.rs
 check "android" "android" apps/android/app/build.gradle.kts
 check "android logo" "site android" apps/android/app/src/main/res/drawable/logo.xml
+check "nightly workflow" "site" .github/workflows/nightly.yml
+check "android manifest" "site android" apps/android/app/src/main/AndroidManifest.xml
 check "android scripts" "test android" apps/android/scripts/cert-of.sh
 check "fuzz" "fuzz" fuzz/Cargo.lock
 check "tests" "test" tests/tui/transfer.py deploy/relay/budget.sh
