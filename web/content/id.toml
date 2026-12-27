@@ -148,11 +148,11 @@ title = "Relay hanya meneruskan"
 text = "File sudah terenkripsi, jadi relay tidak bisa membacanya dan tidak menyimpannya."
 
 [[paths.notes]]
-title = "Di Jakarta dan Singapura"
+title = "Relay gratis sudah tersedia"
 text = "Yang terdekat dengan Anda dipakai otomatis."
 
 [[paths.notes]]
-title = "Bisa pakai milik sendiri"
+title = "Atau jalankan sendiri"
 text = "Jalankan relay di server Anda."
 
 [why]

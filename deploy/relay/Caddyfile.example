@@ -15,3 +15,8 @@ http://relay.example.com {
 		redir https://relay.example.com{uri} 308
 	}
 }
+# Any other name, and the bare address: nothing here. On 443 Caddy has no
+# certificate for another name, so that connection fails before any page.
+http:// {
+	respond 410
+}

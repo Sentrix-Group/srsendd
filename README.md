@@ -92,7 +92,7 @@ All options and exit codes: [docs/usage.md](https://github.com/Sentrix-Group/srs
   <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/readme/how-it-works-en-light.svg" alt="Two ways a file travels: directly between the two devices, or through a relay that only carries encrypted bytes and cannot read them" width="880">
 </picture>
 
-Our relays are in Jakarta and Singapore, and you can [run your own](https://github.com/Sentrix-Group/srsendd/blob/main/deploy/relay/README.md). More detail: [protocol](https://github.com/Sentrix-Group/srsendd/blob/main/docs/protocol.md), [threat model](https://github.com/Sentrix-Group/srsendd/blob/main/docs/threat-model.md), [tested devices](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md).
+Free relay included, or [run your own](https://github.com/Sentrix-Group/srsendd/blob/main/deploy/relay/README.md). More detail: [protocol](https://github.com/Sentrix-Group/srsendd/blob/main/docs/protocol.md), [threat model](https://github.com/Sentrix-Group/srsendd/blob/main/docs/threat-model.md), [tested devices](https://github.com/Sentrix-Group/srsendd/blob/main/docs/devices.md).
 
 ## Good to know
 
