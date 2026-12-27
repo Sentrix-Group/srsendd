@@ -19,6 +19,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Whether the camera is on for a scan. The tests read it. */
+object Scanning {
+    @Volatile var on = false
+
+    /** A test's answer to the camera question, in place of the system's. */
+    var answer: Boolean? = null
+
+    fun allowed(context: android.content.Context): Boolean =
+        answer ?: (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+}
+
 /** The camera preview, looking for a QR code. Calls [onText] once, with its text. */
 @Composable
 fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
@@ -37,8 +48,11 @@ fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
         val executor = Executors.newSingleThreadExecutor()
         val found = AtomicBoolean(false)
         val future = ProcessCameraProvider.getInstance(context)
+        // The page was left before the camera was ready: it must not come on.
+        var left = false
         future.addListener(
             {
+                if (left) return@addListener
                 val provider = future.get()
                 val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                 val analysis = ImageAnalysis.Builder()
@@ -68,14 +82,17 @@ fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
                 }
                 provider.unbindAll()
                 provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                Scanning.on = true
             },
             ContextCompat.getMainExecutor(context),
         )
         onDispose {
+            left = true
             try {
                 future.get().unbindAll()
             } catch (_: Exception) {
             }
+            Scanning.on = false
             executor.shutdown()
         }
     }

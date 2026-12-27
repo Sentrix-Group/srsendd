@@ -171,7 +171,7 @@ class ScreensTest {
         shot("waiting-link-out", then = {
             compose.onNodeWithTag("keep-open", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.come_back))
         }) { WaitingScreen(files(3), size, link, true, {}, {}, {}, linkOut = true) }
-        shot("scan") { ScanScreen("", false, false, {}, {}) {} }
+        shot("scan") { ScanScreen(false, {}) {} }
         shot("offer", then = {
             centred("offer-parcel", "offer")
             centred("offer-parcel", "offer-note")
@@ -295,7 +295,7 @@ class ScreensTest {
             val gap = (hint.top - frame.bottom) / real.density
             assertTrue("the hint is $gap dp under the frame", gap >= 8f)
         }) {
-            ScanScreen("", false, true, {}, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
+            ScanScreen(true, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
         }
         // The licence list while searching, and one text.
         shot("licenses-search") { LicensesScreen(packages, "iroh", {}, {}, {}) }
@@ -461,6 +461,13 @@ class ScreensTest {
         }) {
             DoneScreen(false, 1, listOf(localized.getString(R.string.fact_contents) to files(1)), null, false, {}, {}, {}, onOpened = { opened++ })
         }
+        // The Receive tab and the page with the field. After the others, so that they keep their numbers.
+        shot("receive", then = {
+            compose.onNodeWithTag("receive-scan").assertIsDisplayed()
+            compose.onNodeWithTag("receive-paste").assertIsDisplayed()
+        }) { ReceiveScreen({}, {}, {}) }
+        shot("paste") { PasteScreen("", false, {}, {}) }
+        shot("paste-bad-link", then = { compose.onNodeWithTag("bad-link").assertIsDisplayed() }) { PasteScreen("not a link", true, {}, {}) }
     }
 
     private val sampleHistory: List<HistoryEntry>

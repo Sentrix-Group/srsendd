@@ -1,6 +1,8 @@
 package id.sentrixgroup.srsendd
 
 import android.provider.Settings
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.offset
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
@@ -115,10 +117,12 @@ fun T(
     align: TextAlign? = null,
     maxLines: Int = Int.MAX_VALUE,
     letterSpacing: TextUnit = TextUnit.Unspecified,
+    onTextLayout: ((androidx.compose.ui.text.TextLayoutResult) -> Unit)? = null,
 ) {
     BasicText(
         text,
         modifier,
+        onTextLayout = onTextLayout,
         style = TextStyle(
             fontFamily = Mono,
             fontSize = size,
@@ -135,7 +139,13 @@ fun T(
 
 /** A heading: 27 sp, extra bold, as in the design. */
 @Composable
-fun H1(text: String, modifier: Modifier = Modifier, size: TextUnit = 27.sp, align: TextAlign? = null) {
+fun H1(
+    text: String,
+    modifier: Modifier = Modifier,
+    size: TextUnit = 27.sp,
+    align: TextAlign? = null,
+    onTextLayout: ((androidx.compose.ui.text.TextLayoutResult) -> Unit)? = null,
+) {
     T(
         text,
         modifier.semantics { heading() },
@@ -144,7 +154,50 @@ fun H1(text: String, modifier: Modifier = Modifier, size: TextUnit = 27.sp, alig
         lineHeight = 1.2f,
         align = align,
         letterSpacing = (-0.02).em,
+        onTextLayout = onTextLayout,
     )
+}
+
+/** Where the cursor stands, from the top left of the title: after the end of the last line, in the middle of its height. */
+fun cursorPlace(lineRight: Float, lineTop: Float, lineBottom: Float, gap: Float, height: Float): Offset =
+    Offset(lineRight + gap, lineTop + (lineBottom - lineTop - height) / 2f)
+
+/**
+ * A heading with the blinking block right after its last word, on whatever line
+ * that word ends. The block grows with the text, and the title leaves room for it.
+ */
+@Composable
+fun TitleWithCursor(
+    text: String,
+    modifier: Modifier = Modifier,
+    size: TextUnit = 27.sp,
+    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
+) {
+    val density = LocalDensity.current
+    val width = with(density) { (size * 0.52f).toDp() }
+    val height = with(density) { (size * 0.93f).toDp() }
+    val gap = with(density) { (size * 0.3f).toDp() }
+    var place by remember { mutableStateOf(Offset.Zero) }
+    Box(modifier) {
+        H1(
+            text,
+            Modifier.padding(end = gap + width),
+            size = size,
+            onTextLayout = { layout ->
+                onTextLayout(layout)
+                val last = layout.lineCount - 1
+                place = with(density) {
+                    cursorPlace(layout.getLineRight(last), layout.getLineTop(last), layout.getLineBottom(last), gap.toPx(), height.toPx())
+                }
+            },
+        )
+        Cursor(
+            width,
+            height,
+            Modifier.offset { androidx.compose.ui.unit.IntOffset(place.x.roundToInt(), place.y.roundToInt()) }
+                .testTag("title-cursor"),
+        )
+    }
 }
 
 /**

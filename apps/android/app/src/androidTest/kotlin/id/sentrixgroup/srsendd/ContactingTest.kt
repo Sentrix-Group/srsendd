@@ -69,7 +69,7 @@ class ContactingTest {
     }
 
     @Test
-    fun cancelAndTheArrowBothGoBackToScan() {
+    fun cancelAndTheArrowBothGoBackToReceive() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val leave = listOf<() -> Unit>(
                 { compose.onNodeWithTag("stop").performClick() },
@@ -81,8 +81,8 @@ class ContactingTest {
                 }
                 shows("contacting-title")
                 tap()
-                // The Scan screen, and nothing left of the transfer.
-                shows("ticket-input")
+                // The Receive screen, and nothing left of the transfer.
+                shows("receive-scan")
                 assertEquals(0, compose.onAllNodes(hasTestTag("contacting-title")).fetchSemanticsNodes().size)
                 assertNull(Transfers.current)
                 assertEquals("the engine was told to stop", n + 1, engine.stopped.size)

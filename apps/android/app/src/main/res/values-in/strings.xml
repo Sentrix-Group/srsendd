@@ -42,8 +42,11 @@
     <string name="preparing">Menyiapkan…</string>
 
     <string name="receive_title">Terima</string>
+    <string name="receive_files">Terima file</string>
+    <string name="receive_text">Scan kode QR dari pengirim, atau tempel linknya.</string>
+    <string name="scan_qr">Scan kode QR</string>
     <string name="scan_hint">Arahkan ke QR pengirim</string>
-    <string name="paste_label">Atau tempel link</string>
+    <string name="paste_label">Link dari pengirim</string>
     <string name="open">Buka</string>
     <string name="link_hint">https://…</string>
     <string name="camera_view">Kamera. Arahkan ke kode QR pengirim.</string>

@@ -46,8 +46,11 @@
 
     <!-- Receive -->
     <string name="receive_title">Receive</string>
+    <string name="receive_files">Receive files</string>
+    <string name="receive_text">Scan the sender\'s QR code, or paste the link.</string>
+    <string name="scan_qr">Scan QR code</string>
     <string name="scan_hint">Point at the sender\'s QR</string>
-    <string name="paste_label">Or paste a link</string>
+    <string name="paste_label">Link from the sender</string>
     <string name="open">Open</string>
     <string name="link_hint">https://…</string>
     <string name="camera_view">Camera. Points at the sender\'s QR code.</string>
@@ -153,7 +156,7 @@
     <string name="camera_title">Camera not allowed</string>
     <string name="camera_text">Allow the camera to scan a QR. You can also paste a link without the camera.</string>
     <string name="open_settings">Open settings</string>
-    <string name="paste_link">Paste link</string>
+    <string name="paste_link">Paste a link</string>
     <string name="notfound_title">Device not found</string>
     <string name="notfound_text">The other device may already be done or closed. If so, ask for a new code or link. If it is still sending and there is no internet, connect both devices to the same Wi-Fi, or turn on a hotspot on one and connect the other to it.</string>
     <string name="cancelled_title">Cancelled</string>

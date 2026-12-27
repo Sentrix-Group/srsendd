@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -234,13 +235,58 @@ fun HomeScreen(
         },
     ) {
         Box(Modifier.padding(bottom = 28.dp)) { Courier(moving = false, drifting = true) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            H1(stringResource(R.string.home_title), Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(8.dp))
-            Cursor(14.dp, 25.dp)
-        }
+        TitleWithCursor(stringResource(R.string.home_title))
         Spacer(Modifier.height(10.dp))
         T(stringResource(R.string.home_text), color = Colors.Body)
+    }
+}
+
+/** Where the left edge of the parcel is, in dp, on a picture [width] dp wide: from the left edge until it is behind the phone. */
+fun arriveLeft(width: Float, lap: Float): Float = (((width - 63f) / 2f).coerceAtLeast(0f) + 6f) * lap
+
+/** One phone with a dotted path from the left, and a parcel that goes along it into the phone. */
+@Composable
+fun Arrival(modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(117.dp)) {
+        val w = maxWidth
+        val phoneLeft = ((w - 63.dp) / 2).coerceAtLeast(0.dp)
+        DottedLine(Modifier.width((phoneLeft - 8.dp).coerceAtLeast(0.dp)).offset(y = 55.dp))
+        // Cut a little inside the phone: the parcel slides in and is gone.
+        Box(Modifier.width(phoneLeft + 6.dp).height(117.dp).clipToBounds()) {
+            if (reducedMotion()) {
+                Sprite(R.drawable.sprite_parcel, 70.dp, 50.dp, Modifier.offset(x = arriveLeft(w.value, 0.35f).dp, y = 34.dp))
+            } else {
+                // Read where the layout is placed, not where it is composed: the screen is not built again for every frame.
+                val trip = driftPosition()
+                Sprite(
+                    R.drawable.sprite_parcel,
+                    70.dp,
+                    50.dp,
+                    Modifier.offset { IntOffset(arriveLeft(w.value, trip.value).dp.roundToPx(), 34.dp.roundToPx()) },
+                )
+            }
+        }
+        Sprite(R.drawable.sprite_phone, 63.dp, 117.dp, Modifier.align(Alignment.TopCenter))
+    }
+}
+
+/** The Receive tab: nothing is on yet, the person chooses to scan or to paste. */
+@Composable
+fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}) {
+    Frame(
+        header = { RootHeader(onHistory = onHistory) },
+        center = true,
+        tabs = { Tabs(Tab.Receive, onTab) },
+        footer = {
+            PrimaryButton(stringResource(R.string.scan_qr), onScan, Modifier.testTag("receive-scan"))
+            Spacer(Modifier.height(12.dp))
+            ChoiceRow(Icons.text, stringResource(R.string.paste_link), onPaste, Modifier.testTag("receive-paste"))
+        },
+    ) {
+        Box(Modifier.padding(bottom = 28.dp)) { Arrival() }
+        TitleWithCursor(stringResource(R.string.receive_files))
+        Spacer(Modifier.height(10.dp))
+        T(stringResource(R.string.receive_text), color = Colors.Body)
     }
 }
 
@@ -469,11 +515,7 @@ fun WaitingScreen(
         Box(Modifier.align(Alignment.CenterHorizontally).padding(end = 6.dp, bottom = 6.dp)) {
             if (link != null) QrBox(link) else T(stringResource(R.string.preparing), Modifier.padding(60.dp), color = Colors.Body)
         }
-        Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            H1(stringResource(R.string.waiting), size = 19.sp)
-            Spacer(Modifier.width(6.dp))
-            Cursor(10.dp, 18.dp)
-        }
+        TitleWithCursor(stringResource(R.string.waiting), Modifier.align(Alignment.CenterHorizontally).padding(top = 22.dp), size = 19.sp)
         Spacer(Modifier.height(6.dp))
         T(stringResource(R.string.waiting_hint), Modifier.fillMaxWidth(), color = Colors.Body, align = TextAlign.Center)
         Row(
@@ -502,7 +544,8 @@ fun QrBox(link: String) {
             Canvas(Modifier.size(side).semantics { contentDescription = description }) {
                 val n = modules.size
                 val cell = floor(size.width / n)
-                val offset = (size.width - cell * n) / 2f
+                // A whole pixel: half a pixel would give every module a soft edge.
+                val offset = floor((size.width - cell * n) / 2f)
                 for (y in 0 until n) for (x in 0 until n) {
                     if (modules[y][x]) drawRect(Colors.Bg, Offset(offset + x * cell, offset + y * cell), Size(cell, cell))
                 }
