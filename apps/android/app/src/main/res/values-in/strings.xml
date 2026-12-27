@@ -50,7 +50,7 @@
 
     <string name="offer_title">Kiriman masuk</string>
     <string name="offer_question">Terima %1$s?</string>
-    <string name="offer_note">Masuk ke %1$s. Terima hanya dari orang yang kamu kenal.</string>
+    <string name="offer_note">Masuk ke %1$s. Terima hanya dari orang yang Anda kenal.</string>
     <string name="offer_from">Dari %1$s</string>
     <string name="decline">Tolak</string>
     <string name="accept">Terima</string>
@@ -160,7 +160,7 @@
     <string name="yes_cancel">Ya, batalkan</string>
 
     <string name="channel_name">Transfer</string>
-    <string name="channel_description">Kemajuan file yang kamu kirim atau terima</string>
+    <string name="channel_description">Kemajuan file yang Anda kirim atau terima</string>
     <string name="notification_receiving">Menerima %1$s</string>
     <string name="notification_sending">Mengirim %1$s</string>
     <string name="notification_waiting">Menunggu penerima</string>
