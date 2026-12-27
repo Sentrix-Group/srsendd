@@ -48,7 +48,7 @@ class CameraBoxTest {
         val dir = File(context.filesDir, "out/screens/camera").apply { mkdirs() }
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
-            scenario.onActivity { it.setContent { ScanScreen("", false, true, {}, {}) { m -> CameraScanner(m) {} } } }
+            scenario.onActivity { it.setContent { ScanScreen(true, {}) { m -> CameraScanner(m) {} } } }
             compose.waitForIdle()
             // The camera needs a moment to open and to send its first pictures.
             Thread.sleep(6000)

@@ -56,23 +56,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 
-// ---- Receive: scan or paste --------------------------------------------
+// ---- Receive: scan, or paste ------------------------------------------
 
+/** The camera, looking for the sender's code. Only this page turns the camera on. */
 @Composable
-fun ScanScreen(
-    initial: String,
-    badLink: Boolean,
-    cameraAllowed: Boolean,
-    onOpen: (String) -> Unit,
-    onTab: (Tab) -> Unit,
-    onHistory: () -> Unit = {},
-    camera: @Composable (Modifier) -> Unit,
-) {
-    var link by remember(initial) { mutableStateOf(initial) }
-    Frame(
-        header = { RootHeader(onHistory = onHistory) },
-        tabs = { Tabs(Tab.Receive, onTab) },
-    ) {
+fun ScanScreen(cameraAllowed: Boolean, onBack: () -> Unit, camera: @Composable (Modifier) -> Unit) {
+    Frame(header = { SubHeader(stringResource(R.string.scan_qr), onBack) }) {
         Box(
             Modifier.fillMaxWidth().heightIn(min = 320.dp).background(Colors.Camera).border(1.dp, Colors.Dash).clipToBounds().testTag("scan-box"),
             contentAlignment = Alignment.Center,
@@ -90,28 +79,38 @@ fun ScanScreen(
                 )
             }
         }
-        T(stringResource(R.string.paste_label), Modifier.padding(top = 18.dp, bottom = 8.dp), weight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.weight(1f).heightIn(min = 54.dp).background(Colors.Panel).border(1.dp, Colors.Gray).padding(horizontal = 14.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                BasicTextField(
-                    link,
-                    { link = it },
-                    Modifier.fillMaxWidth().testTag("ticket-input"),
-                    textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
-                    cursorBrush = SolidColor(Colors.Gold),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { onOpen(link) }),
-                    decorationBox = { inner ->
-                        if (link.isEmpty()) T(stringResource(R.string.link_hint), color = Colors.Gray)
-                        inner()
-                    },
-                )
-            }
-            OutlineButton(stringResource(R.string.open), { onOpen(link) }, Modifier.testTag("receive"), size = 15.sp)
+    }
+}
+
+/** A field for the link. [initial] is a link that arrived from outside. */
+@Composable
+fun PasteScreen(initial: String, badLink: Boolean, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    // Kept when the screen turns, under a name of its own: the place in the tree changes with every link that arrives.
+    var link by rememberSaveable(initial, key = "paste-link") { mutableStateOf(initial) }
+    Frame(
+        header = { SubHeader(stringResource(R.string.paste_link), onBack) },
+        // The frame ends above the keyboard, so the button stays in reach.
+        footer = { PrimaryButton(stringResource(R.string.open), { onOpen(link) }, Modifier.testTag("receive")) },
+    ) {
+        T(stringResource(R.string.paste_label), Modifier.padding(top = 10.dp, bottom = 8.dp), weight = FontWeight.Bold)
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Colors.Panel).border(1.dp, Colors.Gray).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                link,
+                { link = it },
+                Modifier.fillMaxWidth().testTag("ticket-input"),
+                textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
+                cursorBrush = SolidColor(Colors.Gold),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onOpen(link) }),
+                decorationBox = { inner ->
+                    if (link.isEmpty()) T(stringResource(R.string.link_hint), color = Colors.Gray)
+                    inner()
+                },
+            )
         }
         if (badLink) {
             T(

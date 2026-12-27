@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -21,7 +22,7 @@ import org.junit.Test
 class LinkArrivalTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    /** The camera question would cover the Receive screen. */
+    /** A link opens the page with the field, which has no camera. */
     @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -49,6 +50,7 @@ class LinkArrivalTest {
             fieldIs(link)
             // The person goes elsewhere in the app, then taps the same link again:
             // the app is open, so the link comes in as a new intent.
+            compose.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
             compose.onNodeWithTag("tab-send").performClick()
             compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().isEmpty() }
             context.startActivity(view().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

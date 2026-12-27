@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Scan, Camera, Settings, About, History, Licenses }
+private enum class Page { Home, Text, Check, Receive, Scan, Paste, Camera, Settings, About, History, Licenses }
 
 private sealed interface View {
     data object Waiting : View
@@ -155,14 +155,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     var copied by rememberSaveable { mutableStateOf(false) }
     // The link of this transfer was copied or handed to another app: the person is about to leave.
     var linkOut by rememberSaveable { mutableStateOf(false) }
-    var asked by rememberSaveable { mutableStateOf(false) }
-    var cameraAllowed by rememberSaveable {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-    }
+    // The camera question is on the screen. Saved: a turned screen must not ask a second time.
+    var askingCamera by rememberSaveable { mutableStateOf(false) }
+    var cameraAllowed by rememberSaveable { mutableStateOf(Scanning.allowed(context)) }
     var prefill by rememberSaveable { mutableStateOf("") }
     var historyFrom by rememberSaveable { mutableStateOf(Page.Home) }
-    // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
-    var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
+    // Where the "camera not allowed" screen goes back to: Receive after a scan, or where a shot was asked for.
+    var cameraFrom by rememberSaveable { mutableStateOf(Page.Receive) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
     var nameDialog by rememberSaveable { mutableStateOf(false) }
     // "Send feedback": the two choices, and the address when the phone has no mail app.
@@ -195,7 +194,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     LaunchedEffect(incoming, arrivals) {
         if (incoming.isNotEmpty()) {
             prefill = incoming
-            page = Page.Scan
+            Transfers.badLink = false
+            page = Page.Paste
         }
     }
     LaunchedEffect(copied) {
@@ -209,24 +209,30 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                cameraAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            }
+            if (event == Lifecycle.Event.ON_RESUME) cameraAllowed = Scanning.allowed(context)
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    fun cameraAnswered(granted: Boolean) {
+        askingCamera = false
         cameraAllowed = granted
-        if (!granted) {
-            cameraFrom = Page.Scan
+        if (!granted && page == Page.Scan) {
+            cameraFrom = Page.Receive
             page = Page.Camera
         }
     }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { cameraAnswered(it) }
+    // Asked each time the scan page is opened without the permission.
     LaunchedEffect(page) {
-        if (page == Page.Scan && !cameraAllowed && !asked) {
-            asked = true
-            askCamera.launch(Manifest.permission.CAMERA)
+        if (page == Page.Scan && !cameraAllowed && !askingCamera) {
+            val answer = Scanning.answer
+            if (answer != null) {
+                cameraAnswered(answer)
+            } else {
+                askingCamera = true
+                askCamera.launch(Manifest.permission.CAMERA)
+            }
         }
     }
     // Asked once, at the first transfer. If refused, everything still works.
@@ -358,13 +364,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     fun goTab(tab: Tab) {
         page = when (tab) {
             Tab.Send -> Page.Home
-            Tab.Receive -> Page.Scan
+            Tab.Receive -> Page.Receive
             Tab.Settings -> Page.Settings
         }
     }
 
     fun openHistory() {
-        historyFrom = if (page == Page.Scan) Page.Scan else Page.Home
+        historyFrom = if (page == Page.Receive) Page.Receive else Page.Home
         page = Page.History
     }
 
@@ -377,7 +383,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
 
     if (session != null) {
         val view = viewOf(session)
-        val home = if (session.sending) Page.Home else Page.Scan
+        val home = if (session.sending) Page.Home else Page.Receive
         BackHandler {
             when (view) {
                 View.Offer -> Transfers.answer(context, false)
@@ -528,13 +534,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     if (session.sending) {
                         Transfers.sendAgain()
                     } else if (!Transfers.retryReceive(context)) {
-                        closeSession(Page.Scan)
+                        closeSession(Page.Receive)
                     }
                 }
                 when (kind) {
                     Problem.BadLink -> LaunchedEffect(Unit) {
                         Transfers.badLink = true
-                        closeSession(Page.Scan)
+                        closeSession(Page.Paste)
                     }
                     else -> ProblemScreen(
                         barTitle = bar,
@@ -543,8 +549,9 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         onClose = { closeSession(home) },
                         onMain = {
                             when (kind) {
+                                // "Scan again".
                                 Problem.Expired -> closeSession(Page.Scan)
-                                Problem.Full -> closeSession(Page.Scan)
+                                Problem.Full -> closeSession(Page.Receive)
                                 Problem.Declined -> Transfers.sendAgain()
                                 else -> retry()
                             }
@@ -592,7 +599,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         }
         page = when (page) {
             Page.Camera -> cameraFrom
-            Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
+            Page.Scan, Page.Paste -> Page.Receive
+            Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.About -> Page.Settings
             Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.About
@@ -685,16 +693,33 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onCamera = { shotDialog = true },
             )
         }
+        Page.Receive -> ReceiveScreen(
+            onScan = { page = Page.Scan },
+            onPaste = {
+                // A new visit: no link and no message from before.
+                prefill = ""
+                Transfers.badLink = false
+                page = Page.Paste
+            },
+            onTab = ::goTab,
+            onHistory = ::openHistory,
+        )
+        Page.Scan -> ScanScreen(
+            cameraAllowed = cameraAllowed,
+            onBack = { page = Page.Receive },
+            camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
+        )
         // A link that arrives starts the screen anew: the field holds that link, also when it is the one from before.
-        Page.Scan -> key(arrivals) {
-            ScanScreen(
+        Page.Paste -> key(arrivals) {
+            PasteScreen(
                 initial = prefill,
                 badLink = Transfers.badLink,
-                cameraAllowed = cameraAllowed,
-                onOpen = { Transfers.receive(context, it) },
-                onTab = ::goTab,
-                onHistory = ::openHistory,
-                camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
+                onBack = { page = Page.Receive },
+                onOpen = {
+                    // Still in the field when the sender's side says the link is bad.
+                    prefill = it
+                    Transfers.receive(context, it)
+                },
             )
         }
         Page.Settings -> {
@@ -795,13 +820,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             onClearAll = { clearAllDialog = true },
         )
         Page.Camera -> ProblemScreen(
-            barTitle = stringResource(if (cameraFrom == Page.Scan) R.string.receive_title else R.string.camera),
+            barTitle = stringResource(if (cameraFrom == Page.Receive) R.string.receive_title else R.string.camera),
             view = ProblemView(
                 Icons.camera,
                 stringResource(R.string.camera_title),
-                stringResource(if (cameraFrom == Page.Scan) R.string.camera_text else R.string.camera_text_shot),
+                stringResource(if (cameraFrom == Page.Receive) R.string.camera_text else R.string.camera_text_shot),
                 stringResource(R.string.open_settings),
-                stringResource(if (cameraFrom == Page.Scan) R.string.paste_link else R.string.back),
+                stringResource(if (cameraFrom == Page.Receive) R.string.paste_link else R.string.back),
             ),
             detail = null,
             onClose = { page = cameraFrom },
@@ -811,7 +836,15 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             },
-            onOther = { page = cameraFrom },
+            onOther = {
+                if (cameraFrom == Page.Receive) {
+                    prefill = ""
+                    Transfers.badLink = false
+                    page = Page.Paste
+                } else {
+                    page = cameraFrom
+                }
+            },
         )
     }
 }

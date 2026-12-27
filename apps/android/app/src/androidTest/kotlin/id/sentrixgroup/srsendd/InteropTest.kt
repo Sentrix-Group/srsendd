@@ -240,6 +240,7 @@ class InteropTest {
     private fun startReceiving() {
         val ticket = File(shared, "srsendd-ticket").readText().trim()
         compose.onNodeWithTag("tab-receive").performClick()
+        compose.onNodeWithTag("receive-paste").performClick()
         compose.onNodeWithTag("ticket-input").performTextInput(ticket)
         // Typing opens the keyboard, which moves the page while it slides in. A tap
         // is made at the place the button was when the test looked, so it waits

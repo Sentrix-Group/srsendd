@@ -20,10 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
 - The relay example answers 410 to a name that is not its own.
+- Android: Receive starts with a choice, "Scan QR code" or "Paste a link". The camera is on only while scanning.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 
 ### Fixed
 
+- Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.
 - Android: after ten seconds without data the app says that it waits for the other device, not a speed and a time left.
