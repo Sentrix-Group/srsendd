@@ -58,18 +58,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <intent-filter>
+            <!-- Android checks https://srsendd.com/.well-known/assetlinks.json and then opens
+                 these links in the app by itself. One host only: a host that redirects
+                 cannot be checked, and on Android 10 and 11 it would fail the check for both. -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
                     android:host="srsendd.com"
-                    android:pathPrefix="/r" />
-                <!-- Links made before the move still open the app. -->
-                <data
-                    android:scheme="https"
-                    android:host="srsendd.sentrixgroup.id"
                     android:pathPrefix="/r" />
             </intent-filter>
         </activity>

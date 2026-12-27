@@ -12,7 +12,8 @@ enum class Outcome { Done, Cancelled, Failed }
 /**
  * One line of the history. It says what moved and how it ended, nothing that
  * could be used to repeat or follow it: no ticket, no link, no address, no
- * device id, and never the content of a text (only that it was a text).
+ * device id, and never the content of a text (only that it was a text). The
+ * name the other device gave itself is kept: it is what the person saw.
  */
 class HistoryEntry(
     val id: Long,
@@ -26,6 +27,8 @@ class HistoryEntry(
     val text: Boolean,
     /** Received only: where the files are, as names below Download/srsendd (top level). */
     val paths: List<String>,
+    /** What the other device called itself, if it said so. */
+    val peer: String? = null,
 )
 
 /** The history kept in a file in the app's private storage (excluded from backup). */
@@ -34,7 +37,10 @@ object History {
     const val NAMES = 5
     private const val NAME_LENGTH = 200
     private const val PATHS = 50
-    private const val VERSION = 1
+    private const val VERSION = 2
+
+    /** Files of this version have no name of the other device. */
+    private const val VERSION_NO_PEER = 1
 
     var entries by mutableStateOf<List<HistoryEntry>>(emptyList())
         private set
@@ -86,6 +92,7 @@ object History {
             outcome = outcome,
             text = text,
             paths = if (s.sending) emptyList() else top.take(PATHS),
+            peer = s.peer,
         )
     }
 
@@ -125,6 +132,7 @@ object History {
                     e.names.forEach { out.writeUTF(it) }
                     out.writeInt(e.paths.size)
                     e.paths.forEach { out.writeUTF(it) }
+                    out.writeUTF(e.peer.orEmpty())
                 }
             }
             if (!temp.renameTo(target)) {
@@ -140,7 +148,8 @@ object History {
         if (!source.exists()) return emptyList()
         return try {
             DataInputStream(source.inputStream().buffered()).use { input ->
-                if (input.readInt() != VERSION) return emptyList()
+                val version = input.readInt()
+                if (version != VERSION && version != VERSION_NO_PEER) return emptyList()
                 val count = input.readInt()
                 List(count.coerceIn(0, LIMIT)) {
                     val id = input.readLong()
@@ -152,7 +161,8 @@ object History {
                     val text = input.readBoolean()
                     val names = List(input.readInt().coerceIn(0, NAMES)) { input.readUTF() }
                     val paths = List(input.readInt().coerceIn(0, PATHS)) { input.readUTF() }
-                    HistoryEntry(id, sent, names, files, bytes, at, outcome, text, paths)
+                    val peer = if (version == VERSION) DeviceName.clean(input.readUTF()) else null
+                    HistoryEntry(id, sent, names, files, bytes, at, outcome, text, paths, peer)
                 }
             }
         } catch (_: Exception) {

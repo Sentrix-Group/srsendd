@@ -38,9 +38,9 @@ extern "C" {
     /// What happens, for the screen.
     pub type Events;
 
-    /// `kind` is `connected`, `accepted`, `progress` (with the bytes sent so
-    /// far) or `retry` (the receiver went away and may come back; `note` says
-    /// why).
+    /// `kind` is `connected`, `peer` (`note` is what the receiver calls
+    /// itself), `accepted`, `progress` (with the bytes sent so far) or `retry`
+    /// (the receiver went away and may come back; `note` says why).
     #[wasm_bindgen(method)]
     fn event(this: &Events, kind: &str, bytes: f64, note: &str);
 }
@@ -55,6 +55,8 @@ pub struct Sender {
     endpoint: Endpoint,
     items: Vec<Item>,
     ticket: String,
+    /// What this browser calls itself to the receiver.
+    name: Option<String>,
 }
 
 #[wasm_bindgen]
@@ -67,7 +69,14 @@ impl Sender {
     ///
     /// When a relay address or an item is not valid, or no relay takes the
     /// endpoint in.
-    pub async fn start(relays: Array, items: Array) -> Result<Sender, JsError> {
+    ///
+    /// `name` is what this browser calls itself to the receiver, like "Chrome
+    /// on Windows"; without one no name is sent.
+    pub async fn start(
+        relays: Array,
+        items: Array,
+        name: Option<String>,
+    ) -> Result<Sender, JsError> {
         let mut urls = Vec::new();
         for relay in relays.iter() {
             let text = relay
@@ -113,7 +122,7 @@ impl Sender {
             .relay_mode(RelayMode::Custom(urls.iter().cloned().collect()))
             .alpns(vec![ALPN.to_vec()])
             .crypto_provider(tls::provider())
-            .transport_config(tls::transport(1, 0, true))
+            .transport_config(tls::transport(1, 0))
             .bind()
             .await
             .map_err(|e| fail(format!("cannot start: {e}")))?;
@@ -134,6 +143,7 @@ impl Sender {
             endpoint,
             items: offer,
             ticket,
+            name: name.as_deref().and_then(srsendd_proto::name::device),
         })
     }
 
@@ -194,6 +204,13 @@ impl Sender {
             .map_err(|e| Stop::Retry(fail(format!("connection lost: {e}"))))?;
         let reports = match read(&mut rx).await.map_err(retry)?.0 {
             Control::Hello { version, ext } if version == VERSION => {
+                // What the receiver calls itself, for the screen.
+                if let Some(name) = ext
+                    .get(&msg::hello::NAME)
+                    .and_then(|n| srsendd_proto::name::device_from(n))
+                {
+                    events.event("peer", 0.0, &name);
+                }
                 ext.contains_key(&msg::hello::PROGRESS)
             }
             Control::Hello { version, .. } => {
@@ -203,11 +220,15 @@ impl Sender {
             }
             _ => return Err(Stop::Retry(fail("the receiver did not greet us"))),
         };
+        let mut ext = Ext::from([(msg::hello::PROGRESS, vec![1])]);
+        if let Some(name) = &self.name {
+            ext.insert(msg::hello::NAME, name.as_bytes().to_vec());
+        }
         write(
             &mut tx,
             &Control::Hello {
                 version: VERSION,
-                ext: Ext::from([(msg::hello::PROGRESS, vec![1])]),
+                ext,
             },
         )
         .await

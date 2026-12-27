@@ -101,6 +101,12 @@ pub mod hello {
     /// sends none is an older build: it is served as before while nobody holds
     /// the transfer.
     pub const CLAIM: u32 = 2;
+    /// What the device calls itself, as UTF-8: "Pixel 8", "Linux computer",
+    /// "Chrome on Windows". Anybody can claim any name, so it says nothing
+    /// about who the other side is. The reader cleans it with
+    /// [`crate::name::device`] before it is shown; a side that sends none, or
+    /// one that is empty after cleaning, has no name.
+    pub const NAME: u32 = 3;
 }
 
 /// Length of the token in [`hello::CLAIM`].

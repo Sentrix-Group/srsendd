@@ -23,6 +23,7 @@ fn app(color: bool) -> App {
             dir: "/home/me/Downloads".into(),
             same_network: false,
             color,
+            name: None,
         },
         !color,
     );
@@ -316,11 +317,93 @@ fn keys_walk_through_the_home_screen_and_the_settings() {
     a.on_key(key(KeyCode::Char('3')));
     assert_eq!(a.screen, Screen::Settings);
     a.on_key(key(KeyCode::Down));
+    a.on_key(key(KeyCode::Down));
     a.on_key(key(KeyCode::Enter));
     assert!(a.settings.same_network);
     a.on_key(key(KeyCode::Esc));
     a.on_key(key(KeyCode::Char('q')));
     assert!(a.quit);
+}
+
+/// The name the other side sees: the kind of computer until one is typed,
+/// at most 32 characters on one line, and the default again when emptied.
+#[test]
+fn the_device_name_is_set_in_the_settings() {
+    let mut a = app(true);
+    a.on_key(key(KeyCode::Char('3')));
+    assert!(text(&a, 80, 24).contains(srsendd_core::device_name()));
+    a.on_key(key(KeyCode::Down));
+    a.on_key(key(KeyCode::Enter));
+    assert!(a.editing_name);
+    for c in "The  desk".chars().chain("x".repeat(40).chars()) {
+        a.on_key(key(KeyCode::Char(c)));
+    }
+    assert_eq!(a.input.chars().count(), 32);
+    a.on_key(key(KeyCode::Enter));
+    assert!(!a.editing_name);
+    let kept = format!("The desk{}", "x".repeat(23));
+    assert_eq!(a.settings.name.as_deref(), Some(kept.as_str()));
+    assert_eq!(a.settings.device_name(), kept);
+    assert!(text(&a, 80, 24).contains(&kept));
+    // Esc leaves the name as it was.
+    a.on_key(key(KeyCode::Enter));
+    a.on_key(key(KeyCode::Backspace));
+    a.on_key(key(KeyCode::Esc));
+    assert_eq!(a.screen, Screen::Settings);
+    assert_eq!(a.settings.name.as_deref(), Some(kept.as_str()));
+    // Emptied: the kind of computer again.
+    a.on_key(key(KeyCode::Enter));
+    for _ in 0..40 {
+        a.on_key(key(KeyCode::Backspace));
+    }
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.settings.name, None);
+    assert_eq!(a.settings.device_name(), srsendd_core::device_name());
+}
+
+/// The name of the other device is on the question and under its picture,
+/// whole when it is the longest there can be, and it cannot act on the terminal.
+#[test]
+fn the_other_device_is_named_on_the_offer_and_while_it_moves() {
+    let longest = "W".repeat(32);
+    for (w, h, shown) in [
+        (80, 24, format!("From {longest}")),
+        (60, 20, longest.clone()),
+    ] {
+        let mut a = at(Screen::Offer);
+        assert!(!text(&a, w, h).contains("From "), "{w}x{h}");
+        a.on_event(Event::Peer {
+            name: longest.clone(),
+        });
+        assert!(
+            text(&a, w, h).contains(&shown),
+            "{w}x{h}: {}",
+            text(&a, w, h)
+        );
+        a.on_event(Event::Peer { name: "Mac".into() });
+        assert!(text(&a, w, h).contains("From Mac"), "{w}x{h}");
+    }
+    let mut a = at(Screen::Move);
+    assert!(text(&a, 80, 24).contains("Other device"));
+    a.on_event(Event::Peer {
+        name: "Google Pixel 8".into(),
+    });
+    let t = text(&a, 80, 24);
+    assert!(
+        t.contains("Google Pixel 8") && !t.contains("Other device"),
+        "{t}"
+    );
+    let mut a = at(Screen::Offer);
+    a.on_event(Event::Peer {
+        name: "evil\x1b[2J\u{202e}\r\nname".into(),
+    });
+    assert_eq!(a.peer.as_deref(), Some("evil[2J name"));
+    for row in rows(&draw(&a, 80, 24)) {
+        assert!(
+            !row.chars().any(|c| c.is_control() || c == '\u{202e}'),
+            "{row:?}"
+        );
+    }
 }
 
 #[test]
@@ -387,9 +470,21 @@ fn lost_connection_and_relay_routes_are_shown() {
     a.via_relay = true;
     let shown = text(&a, 80, 24);
     assert!(
-        shown.contains("Through a relay") && shown.contains("The relay cannot read files"),
+        shown.contains("  ·  relay") && shown.contains("The relay cannot read files"),
         "{shown}"
     );
+    a.via_relay = false;
+    a.direct = true;
+    for (local, name) in [
+        (true, "direct · same network"),
+        (false, "direct · internet"),
+    ] {
+        a.peer_local = local;
+        for (w, h) in [(80, 24), (40, 24)] {
+            let shown = text(&a, w, h);
+            assert!(shown.contains(name), "{shown}");
+        }
+    }
 }
 
 /// Issue #112: two people next to each other on different networks are told
@@ -667,6 +762,26 @@ fn esc_on_the_link_screen_with_a_receiver_asks_and_shows_the_question() {
     assert!(!a.ask_stop && *stopped.borrow());
     a.finished(Err(srsendd_core::Error::Cancelled));
     assert_eq!(a.screen, Screen::Home);
+}
+
+#[test]
+fn esc_on_the_link_screen_after_the_receiver_left_stops_at_once() {
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_event(srsendd_core::Event::Left);
+    a.on_key(key(KeyCode::Esc));
+    assert!(!a.ask_stop, "nobody is connected any more: no question");
+    assert!(*stopped.borrow(), "the transfer was asked to stop");
+    assert!(!text(&a, 80, 24).contains("Stop this transfer?"));
+    // A device that comes back is asked about again.
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_event(srsendd_core::Event::Left);
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.ask_stop && !*stopped.borrow());
 }
 
 #[test]

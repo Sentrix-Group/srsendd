@@ -7,6 +7,30 @@ export const T = (key, values = {}) =>
 
 export const SEGMENTS = 32;
 
+// What this browser calls itself to the other device: the browser and the
+// system, like "Chrome on Windows". Nothing of the person, and the same in
+// every language, because the other side reads it.
+export function deviceName(agent = navigator.userAgent) {
+  const browser = [
+    [/Edg(e|A|iOS)?\//, "Edge"],
+    [/OPR\/|Opera/, "Opera"],
+    [/SamsungBrowser\//, "Samsung Internet"],
+    [/Firefox\/|FxiOS\//, "Firefox"],
+    [/Chrome\/|CriOS\//, "Chrome"],
+    [/Safari\//, "Safari"],
+  ].find(([pattern]) => pattern.test(agent))?.[1] ?? "Browser";
+  const system = [
+    [/Android/, "Android"],
+    [/iPhone|iPod/, "iPhone"],
+    [/iPad/, "iPad"],
+    [/Windows/, "Windows"],
+    [/CrOS/, "ChromeOS"],
+    [/Macintosh|Mac OS X/, "Mac"],
+    [/Linux|X11/, "Linux"],
+  ].find(([pattern]) => pattern.test(agent))?.[1];
+  return system ? `${browser} on ${system}` : browser;
+}
+
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {

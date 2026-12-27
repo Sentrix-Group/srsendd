@@ -40,16 +40,7 @@ a:hover { color: var(--gold-light); }
 .skip { position: absolute; left: -999px; top: 0; background: var(--gold); color: #141414; padding: 8px 12px; }
 .skip:focus { left: 8px; top: 8px; z-index: 2; }
 
-.app { width: 100%; max-width: 720px; margin: 0 auto; padding: 20px 16px 32px; display: flex; flex-direction: column; gap: 18px; flex: 1 0 auto; }
-/* The footer lines up with the app: the same width and the same edges. */
-.footer .footer-inner { max-width: 720px; padding-inline: 16px; }
-/* The mail address: the whole width on a phone, and a break after the "@" or
-   not at all, so that it is never cut before ".id". */
-.footer .mail { overflow-wrap: normal; word-break: normal; }
-@media (max-width: 44.99em) { .footer .footer-group:last-child { grid-column: 1 / -1; } }
-/* On a wide screen the footer is as narrow as the app, so Contact is as wide as the address. */
-@media (min-width: 45em) { .footer .footer-groups { grid-template-columns: repeat(3, minmax(0, 1fr)) max-content; } }
-
+.app { width: 100%; max-width: 860px; margin: 0 auto; padding: 20px 16px 32px; display: flex; flex-direction: column; gap: 18px; flex: 1 0 auto; }
 .top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .brand { display: flex; align-items: center; min-height: 44px; gap: 8px; color: var(--text); text-decoration: none; font-weight: 800; font-size: 1.1875rem; white-space: nowrap; flex: 0 1 auto; }
 .brand svg { image-rendering: pixelated; width: 27px; height: 20px; }
@@ -57,30 +48,34 @@ a:hover { color: var(--gold-light); }
 .top nav { display: flex; align-items: center; gap: 12px; }
 .about { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding-inline: 2px; color: var(--text); font-size: 1rem; white-space: nowrap; }
 @media (max-width: 400px) {
-  .app, .footer .footer-inner { padding-inline: 12px; }
+  .app { padding-inline: 12px; }
   .top, .top nav { gap: 12px; }
   .brand { font-size: 1rem; gap: 6px; }
   .brand svg { width: 22px; height: 16px; }
   .about { font-size: 0.9375rem; padding-inline: 0; }
-  .lang-switch { font-size: 0.875rem; }
-  .lang-switch .lang-now, .lang-switch .lang-go { padding-inline: 0; }
 }
 @media (max-width: 340px) {
-  .app, .footer .footer-inner { padding-inline: 8px; }
+  .app { padding-inline: 8px; }
   .brand { font-size: 0.9375rem; gap: 4px; }
   .brand svg { width: 18px; height: 13px; }
   .about { font-size: 0.875rem; }
 }
-/* The language switch, "ID | EN": the current language is bold text, the other one the link. */
-.lang-switch { display: inline-flex; align-items: center; font-size: 0.9375rem; }
-.lang-switch .lang-now, .lang-switch .lang-go { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding-inline: 4px; }
-.lang-switch .lang-now { font-weight: 800; color: var(--text); }
-.lang-switch .lang-go { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.lang-switch .lang-go:hover { color: var(--gold-light); }
-.lang-switch .lang-sep { color: var(--muted); }
+/* The language menu: a pill with the current language that opens a list of both. */
+.lang-menu { position: relative; font-weight: 600; font-size: 14px; }
+/* The pill is 38 px high as in the design; what is tapped is 44 px. */
+.lang-menu summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; }
+.lang-menu summary::-webkit-details-marker { display: none; }
+.lang-pill { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 13px; background: var(--panel); border: 1px solid #2c2c2e; border-radius: 999px; color: var(--text); white-space: nowrap; }
+.lang-menu summary:hover .lang-pill { border-color: var(--muted); }
+.lang-menu[open] .lang-pill svg { transform: rotate(180deg); }
+.lang-menu ul { position: absolute; right: 0; top: 49px; z-index: 5; width: 180px; margin: 0; padding: 6px; list-style: none; background: var(--panel); border: 1px solid #2c2c2e; border-radius: 12px; }
+.lang-menu .lang-now, .lang-menu .lang-go { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.lang-menu .lang-go:hover { background: #1a1a1a; }
 
-h1 { margin: 0; font-weight: 800; font-size: 26px; line-height: 1.15; letter-spacing: -0.02em; }
-@media (min-width: 720px) { h1 { font-size: 40px; } }
+/* The words of a heading in this font stand far apart: closer, as in the design. */
+h1 { margin: 0; font-weight: 800; font-size: 26px; line-height: 1.15; letter-spacing: -0.02em; word-spacing: -0.22em; }
+.card h2 { word-spacing: -0.15em; }
+@media (min-width: 720px) { h1 { font-size: 34px; } }
 
 .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 720px) { .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -110,6 +105,10 @@ h1 { margin: 0; font-weight: 800; font-size: 26px; line-height: 1.15; letter-spa
 .gap { height: 1.6em; }
 .strong { font-weight: 700; }
 .muted { color: var(--muted); margin: 0; font-size: 12px; }
+/* The link to the nightly app: small, and still a target of 44 px. */
+.other { align-self: center; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; color: var(--muted); font-size: 12px; text-decoration: underline; }
+.other:hover { color: var(--gold-light); }
+a.button { text-decoration: none; text-align: center; }
 .ok { color: var(--green); }
 .bad, .problem { color: var(--red); }
 .problem { margin: 0; }
@@ -155,13 +154,41 @@ textarea {
 }
 textarea::placeholder { color: var(--muted); }
 input[type="text"][readonly] { color: var(--gold-light); }
-/* Shown with a mouse only: nothing can be dropped with a finger. A drop on the
-   screen works everywhere all the same. */
-.drop { display: none; border: 1px dashed var(--muted); padding: 18px 12px; text-align: center; color: var(--muted); }
-@media (hover: hover) and (pointer: fine) { .drop { display: block; } }
+/* Choose files: one large button that also takes a drop. The words about
+   dropping are shown with a mouse only: nothing can be dropped with a finger. */
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 128px; padding: 16px; border: 2px dashed var(--gold-dark); background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; cursor: pointer; }
+.drop:hover { background: #17140f; }
+.drop-or { display: none; color: var(--muted); font-size: 0.8125rem; }
+@media (hover: hover) and (pointer: fine) { .drop-or { display: block; } }
 .drop.over { border-color: var(--gold); color: var(--gold); }
 .link { background: none; border: 0; padding: 8px 0 8px 8px; color: var(--gold); font: inherit; cursor: pointer; text-decoration: underline; min-height: 36px; }
 .qr { width: 200px; height: 200px; align-self: center; border: 4px solid #f5f5f5; background: #f5f5f5; }
 .qr svg { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 [hidden] { display: none !important; }
 nav a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* Files or text. */
+.modes { display: flex; gap: 20px; }
+.mode { min-height: 44px; padding: 0; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: 700 1.125rem "JetBrains Mono", ui-monospace, monospace; cursor: pointer; }
+.mode[aria-pressed="true"] { color: var(--text); border-color: var(--gold); }
+.under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; color: var(--muted); font-size: 0.8125rem; }
+
+/* Below the tool: where to get the app, and what people ask. */
+.cards { display: grid; gap: 16px; }
+@media (min-width: 720px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.card { padding: 18px; border: 1px solid #3a3a3c; background: var(--panel); }
+.card h2 { margin: 0; font-size: 1rem; font-weight: 800; line-height: 1.3; }
+.card p { margin: 8px 0 0; color: var(--muted); font-size: 0.8125rem; }
+.card .card-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 14px; }
+.card .button { padding: 0 12px; font-size: 0.8125rem; text-decoration: none; }
+.card ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.card li + li { border-top: 1px solid #26262a; }
+.card a:not(.button) { display: flex; align-items: center; min-height: 44px; font-size: 0.8125rem; }
+
+.app-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; width: 100%; max-width: 860px; margin: 0 auto; padding: 8px 16px 20px; color: var(--muted); font-size: 0.8125rem; }
+.app-footer p { display: flex; align-items: center; gap: 0; margin: 0; min-height: 44px; }
+.app-footer .group { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0 -4.5px 0 -12.5px; }
+.app-footer ul { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 0; list-style: none; }
+.app-footer li a { display: flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
+.app-footer li a:hover { color: var(--text); text-decoration: underline; }
+@media (min-width: 1000px) { #screen { min-height: 0; padding: 18px 20px; } }

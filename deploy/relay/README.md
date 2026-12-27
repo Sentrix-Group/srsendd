@@ -89,11 +89,21 @@ systemctl status iroh-relay
 The relay is open: anyone who knows its address can use it.
 
 - **Speed:** `bytes_per_second` in `relay.toml` limits each client connection
-  (2 MB/s here). iroh-relay 1.7.0 has no limit per address or in total.
+  (2 MB/s here). iroh-relay 1.7.0 itself has no limit per address or in total.
 - **Monthly traffic:** `budget.sh` stops the relay after 500 GB sent in a
   calendar month and starts it in the next one. Set `LIMIT_BYTES` in
-  `iroh-relay-budget.service` to change it. It samples once a minute, so it can
-  overshoot by a minute of traffic.
+  `iroh-relay-budget.service` to change it; `LIMIT_BYTES=0` only counts and
+  never stops. It samples once a minute, so it can overshoot by a minute of
+  traffic. Its state file also holds the total since the count began (`all`
+  and `since`), for the whole server.
+- **Per address (optional):** `limit.nft` allows each address 50 connections
+  on 443/tcp and 100 GB a day; above that the address is slowed to 200 kB/s
+  until a day has passed. It keeps the addresses in memory only. To use it:
+
+  ```sh
+  sudo install -m 644 limit.nft /etc/iroh-relay/limit.nft
+  sudo systemctl enable --now iroh-relay-limit.service
+  ```
 - **Connections:** `LimitNOFILE` in the service file caps them, `MemoryMax` and
   `CPUQuota` cap the rest.
 

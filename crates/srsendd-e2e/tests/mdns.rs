@@ -63,6 +63,26 @@ fn settle(socket: &UdpSocket) {
     }
 }
 
+/// What to print when nothing was heard: what the program wrote, without its
+/// ticket, and what this machine answers to a packet sent to the group. Where
+/// the system does not let a program reach the local network, the send fails
+/// and its error says so.
+fn why(program: &Running) -> String {
+    let wrote: Vec<String> = program
+        .output()
+        .lines()
+        .filter(|line| !line.contains("srs2endpoint") && !line.contains("srsendpoint"))
+        .map(str::to_owned)
+        .collect();
+    let sent = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .and_then(|socket| socket.send_to(b"probe", (GROUP, 5353)))
+        .map_or_else(|e| format!("fails: {e}"), |_| "works".to_owned());
+    format!(
+        "a send from this test to the mDNS group {sent}\nthe program wrote:\n{}",
+        wrote.join("\n")
+    )
+}
+
 /// Announcements come about every second; this is long enough for several.
 const LISTEN: Duration = Duration::from_secs(6);
 
@@ -77,7 +97,8 @@ fn a_default_sender_is_silent_and_one_with_mdns_is_heard() {
     let (loud, _ticket) = sender(&s, &["--mdns".as_ref(), src.as_os_str()]);
     assert!(
         hears_srsendd(&ear, LISTEN),
-        "the listener heard nothing from a sender started with --mdns"
+        "the listener heard nothing from a sender started with --mdns\n{}",
+        why(&loud)
     );
     drop(loud);
 
@@ -112,7 +133,8 @@ fn a_default_receiver_does_not_look_and_one_with_mdns_does() {
     let loud = receiver(&s, &ticket, &["--mdns"]);
     assert!(
         hears_srsendd(&ear, LISTEN),
-        "a receiver started with --mdns did not look on the local network"
+        "a receiver started with --mdns did not look on the local network\n{}",
+        why(&loud)
     );
     drop(loud);
 }

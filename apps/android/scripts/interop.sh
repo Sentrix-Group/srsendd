@@ -15,13 +15,23 @@ runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
 cls=id.sentrixgroup.srsendd.InteropTest
 work=$(mktemp -d)
 pids=()
+via=
+# How the emulator reaches the host: "wlan0" while its Wi-Fi is up.
+route() { adb shell ip route get 10.0.2.2 2>/dev/null | tr -d '\r' | head -n1 || true; }
 cleanup() {
+  code=$?
+  if [ "$code" != 0 ] && [ "$(route | cut -d' ' -f3)" != "$via" ]; then
+    echo "NOTE: the emulator changed its network during the tests (was $via, now: $(route)). That is the emulator, not srsendd."
+  fi
   for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
   adb shell rm -f /data/local/tmp/srsendd-ticket /data/local/tmp/srsendd-expect \
     /data/local/tmp/srsendd-send /data/local/tmp/srsendd-send-text >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
+
+echo "== the emulator's network before the tests: $(route)"
+via=$(route | cut -d' ' -f3)
 
 # What went wrong on the phone, when it did. The app never logs a ticket.
 phone_log() { adb logcat -d 2>/dev/null | grep -v 'GC freed' | grep -iE 'srsendd|FATAL|ANR in|ActivityTaskManager|AndroidRuntime|MediaProvider.*(denied|Denied)|SecurityException' | tail -n 80 || true; }

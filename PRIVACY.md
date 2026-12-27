@@ -19,6 +19,10 @@ PT Sentrix Teknologi Digital ("we") is the controller for srsendd, its relays an
 
 The receiver gets the names, sizes and modification times of what you offer, and
 the content once they accept. Both sides can learn each other's IP addresses.
+From 0.1.1 each side also sees the name the other device gives itself. By
+default that is the kind of device, such as the maker and model of a phone,
+"Chrome on Windows" or "Linux computer", never your own name or the name you
+gave the device. You can set another name; 0.1.0 sends none.
 
 A ticket holds a random ID made for that run, the relay addresses and your IP
 addresses, including your public and local network addresses. Anyone who has the
@@ -56,7 +60,7 @@ transfer is running. On Android 12 and later it installs without a tap when this
 app installed the previous version, and Android asks you once to allow the app to
 install updates. On Android 10 and 11 Android asks for a tap each time.
 
-From version 0.1.1, a tap on the version in Settings asks GitHub in the same
+From version 0.1.1, "Check for updates" in Settings asks GitHub in the same
 way, at once, also on mobile data and also when updates are off.
 
 Builds made for an app store have no update code and no permission to install
@@ -80,6 +84,8 @@ What we keep:
 - Server firewall logs can hold IP addresses of blocked connections and of
   addresses that exceed our limits.
 - Byte totals for the whole server, not per person.
+- To prevent abuse, the relay keeps addresses and their amount of data in
+  memory for up to one day.
 - The system journal is kept for 30 days, and text log files for about five
   weeks.
 

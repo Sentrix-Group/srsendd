@@ -27,8 +27,8 @@ pub const VERSION_TEXT: &str = match option_env!("SRSENDD_VERSION") {
     _ => env!("CARGO_PKG_VERSION"),
 };
 
-pub use endpoint::{Network, NetworkChanges, Relay, data_dir};
+pub use endpoint::{Network, NetworkChanges, Relay, data_dir, device_name};
 pub use error::Error;
 pub use event::{Done, Event, LIST_MAX, Path, Summary, TopEntry};
 pub use recv::{ReceiveConfig, receive};
-pub use send::{Content, ContentItem, Opener, Release, SendConfig, send};
+pub use send::{Content, ContentItem, Hold, Opener, Release, SendConfig, send};

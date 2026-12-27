@@ -20,6 +20,30 @@ class SessionTest {
     }
 
     @Test
+    fun aSenderSaysThatItsReceiverIsGoneUntilItIsBack() {
+        val s = Session(sending = true)
+        s.apply(Native.CONNECTED, null, null, 0, 0)
+        s.apply(Native.LEFT, null, null, 0, 0)
+        assertEquals("it had not accepted", false, s.away)
+        s.apply(Native.CONNECTED, null, null, 0, 0)
+        s.apply(Native.ACCEPTED, null, null, 0, 0)
+        s.apply(Native.LEFT, null, null, 0, 0)
+        assertEquals(true, s.away)
+        s.apply(Native.CONNECTED, null, null, 0, 0)
+        assertEquals(false, s.away)
+    }
+
+    @Test
+    fun theNameOfTheOtherDeviceIsKeptClean() {
+        val s = Session(sending = false)
+        assertNull(s.peer)
+        s.apply(Native.PEER, "Google\u202e Pixel 8\n", null, 0, 0)
+        assertEquals("Google Pixel 8", s.peer)
+        s.apply(Native.PEER, "x".repeat(50), null, 0, 0)
+        assertEquals("x".repeat(32), s.peer)
+    }
+
+    @Test
     fun aReceiverNeverWaitsForTheOtherDeviceToAccept() {
         val s = Session(sending = false)
         s.apply(Native.CONNECTED, null, null, 0, 0)

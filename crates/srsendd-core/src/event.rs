@@ -108,6 +108,17 @@ pub enum Event {
     },
     /// A connection to the peer is up.
     Connected,
+    /// What the other device calls itself, cleaned and at most 32 characters.
+    /// It comes before [`Event::Offer`] on a receiver and after
+    /// [`Event::Connected`] on a sender, once per connection, and not at all
+    /// from a device that sends no name (0.1.0). Anybody can claim any name.
+    Peer {
+        /// The name.
+        name: String,
+    },
+    /// Sender: the last device that was connected went away and the transfer
+    /// goes on waiting. An [`Event::Connected`] follows when one comes.
+    Left,
     /// Sender: another device found this transfer and was turned away before
     /// it saw what is offered, because a device already holds it.
     OtherDeviceTried,

@@ -56,6 +56,15 @@ fn is_direction(c: char) -> bool {
     matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// Characters that take no room on the screen: a name made of them would
+/// look like no name at all.
+fn is_unseen(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
+    )
+}
+
 fn is_reserved(component: &str) -> bool {
     let stem = component
         .split('.')
@@ -128,6 +137,47 @@ pub fn path(raw: &str) -> Result<String, NameError> {
     Ok(name)
 }
 
+/// The name of a device as it may be sent and shown: without control and
+/// direction characters, on one line, with single spaces, and at most
+/// [`MAX_DEVICE_NAME`](crate::limits::MAX_DEVICE_NAME) characters. `None`
+/// when nothing is left. Both sides use it: for the name they send and for
+/// the name they were sent.
+pub fn device(text: &str) -> Option<String> {
+    let mut name = String::new();
+    let mut count = 0;
+    // A space is written only before the next thing that stays.
+    let mut space = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            space = count > 0;
+        } else if !c.is_control() && !is_direction(c) && !is_unseen(c) {
+            if space {
+                if count + 1 >= crate::limits::MAX_DEVICE_NAME {
+                    break;
+                }
+                name.push(' ');
+                count += 1;
+                space = false;
+            }
+            if count >= crate::limits::MAX_DEVICE_NAME {
+                break;
+            }
+            name.push(c);
+            count += 1;
+        }
+    }
+    (!name.is_empty()).then_some(name)
+}
+
+/// [`device`] for the bytes of a greeting. Bytes that are not UTF-8, or far
+/// more of them than a name can have, are no name.
+pub fn device_from(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > crate::limits::MAX_DEVICE_NAME * 16 {
+        return None;
+    }
+    device(core::str::from_utf8(bytes).ok()?)
+}
+
 /// Makes peer text safe to print: control and direction characters become
 /// visible escapes. With `multiline`, newlines and tabs are kept.
 pub fn escape(text: &str, multiline: bool) -> String {
@@ -147,6 +197,52 @@ pub fn escape(text: &str, multiline: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_name_is_cleaned_and_cut() {
+        use alloc::{format, vec};
+        assert_eq!(device("Pixel 8").as_deref(), Some("Pixel 8"));
+        assert_eq!(
+            device("  Linux\tcomputer \n").as_deref(),
+            Some("Linux computer")
+        );
+        // Control and direction characters go, also the ones that would turn
+        // the text after the name around.
+        assert_eq!(
+            device("a\u{1b}[31mb\u{202e}c\u{2066}d\u{0}").as_deref(),
+            Some("a[31mbcd")
+        );
+        assert_eq!(
+            device("line one\u{2028}line two").as_deref(),
+            Some("line one line two")
+        );
+        // Characters are counted, not bytes.
+        let long = "\u{e9}".repeat(40);
+        assert_eq!(device(&long).unwrap().chars().count(), 32);
+        assert_eq!(
+            device(&format!("{}  b", "a".repeat(31))).as_deref(),
+            Some("a".repeat(31).as_str())
+        );
+        // Characters without a width go too: a name of only those is no name.
+        assert_eq!(
+            device("a\u{200b}b\u{200c}c\u{200d}d\u{2060}e\u{feff}f\u{ad}g").as_deref(),
+            Some("abcdefg")
+        );
+        for nothing in [
+            "",
+            "   ",
+            "\u{202e}\u{200f}",
+            "\n",
+            "\u{200b}",
+            "\u{200b}\u{200c}\u{200d}\u{2060}\u{feff}\u{ad}",
+            " \u{feff} \u{200d} ",
+        ] {
+            assert_eq!(device(nothing), None);
+        }
+        assert_eq!(device_from(b"Mac").as_deref(), Some("Mac"));
+        assert_eq!(device_from(&[0xff, 0xfe]), None);
+        assert_eq!(device_from(&vec![b'a'; 4096]), None);
+    }
 
     #[test]
     fn accepts_ordinary_names() {

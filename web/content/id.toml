@@ -5,194 +5,181 @@ description = "Transfer file P2P di jaringan yang sama, tanpa internet, atau ant
 [nav]
 label = "Utama"
 skip = "Langsung ke isi"
-how = "Cara kerja"
-security = "Keamanan"
-status = "Status"
+devices = "Perangkat"
+how = "Cara pakai"
+relay = "Relay"
 faq = "Tanya jawab"
-language = "English"
-star = "Beri star"
-download = "Unduh"
-menu = "Menu"
 
 [hero]
-title_before = "Kirim file"
-title_after = "langsung ke perangkat lain."
-lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet sama sekali, atau antarkota dengan tiket yang ditempel."
-soon = "segera"
+banner = "srsendd: paket terbang dari laptop langsung ke HP"
+title = "Kirim file langsung ke perangkat lain."
+lead = "Tanpa cloud, tanpa akun. Bisa di Wi-Fi yang sama tanpa internet, atau antarkota."
+choose = "Pilih perangkat Anda"
 app = "Buka aplikasi web"
-note = "Aplikasi web jalan di browser. Butuh internet dan lebih lambat, sampai 2 MB per detik. Aplikasi Android dan command line terhubung langsung kalau bisa."
-how = "Cara kerja"
-strip = "Paket-paket piksel di tanah, beberapa terbang ke kanan"
 
-[card]
-label = "Contoh pengiriman di perangkat penerima"
-incoming = "Kiriman masuk"
-receiving = "Menerima"
-received = "Diterima"
-path = "langsung · Wi-Fi yang sama"
-folder = "photos, 3 file"
-folder_size = "412 MB"
-file = "report.pdf"
-file_size = "2,1 MB"
-pattern = "Pola keamanan"
-compare = "Kedua perangkat menampilkan pola ini. Kalau berbeda, tolak."
-nothing = "Belum ada yang disimpan sebelum Anda terima."
-decline = "Tolak"
-accept = "Terima"
-saved = "Sudah diperiksa, disimpan di Downloads"
-preview = "Gambaran aplikasinya"
+[[facts]]
+value = "994 MB"
+text = "dalam 48 detik, laptop ke HP di Wi-Fi yang sama"
 
-[[stats]]
+[[facts]]
 value = "0"
 text = "akun, iklan, atau pelacak"
 
-[[stats]]
-value = "1"
-text = "program, tidak perlu pasang yang lain"
+[[facts]]
+value = "Gratis"
+text = "semua kodenya terbuka"
 
-[[stats]]
-value = "MIT / Apache"
-text = "lisensinya, semua kode bisa dibaca"
+[devices]
+title = "Pakai di perangkat apa?"
+lead = "Klik salah satu kotak untuk melihat tampilannya."
+label = "Perangkat"
+soon = "segera"
 
-[proof]
-value = "994 MB dalam 48 detik"
-text = "Dari laptop Windows ke HP Android di Wi-Fi yang sama, sambungan langsung, diukur satu kali pada 25 Desember 2026."
-
-[how]
-title = "Tiga cara mengirim"
-lead = "srsendd memilih sendiri antara jalur langsung dan relay."
-
-[[how.cards]]
-title = "Tidak perlu internet"
-text = "Cukup Wi-Fi yang sama, atau hotspot dengan data seluler dimatikan. Berikan tiket dari pengirim ke penerima, lalu kedua perangkat terhubung langsung."
-tag = "berdekatan"
-
-[[how.cards]]
-title = "Sejauh apa pun"
-text = "Beda kota, beda jaringan. Bagikan tiketnya dan file dikirim langsung. Relay hanya dipakai kalau memang perlu. Nanti kode pendek menggantikan tiket yang panjang."
-tag = "kode pendek segera: 7-apple-river-stone"
-
-[[how.cards]]
-title = "Tanpa pasang apa pun"
-text = "Buka aplikasi web di browser, pilih file atau tempel tiket, lalu kirim atau terima. Di browser, file lewat relay yang hanya meneruskan byte terenkripsi dan tidak menyimpan apa pun."
-tag = "browser"
-
-[android]
+[devices.android]
+name = "Android"
+note = "aplikasi"
 title = "Aplikasi Android"
-download = "Unduh untuk Android"
+text = "Kirim foto, video, folder, atau teks. Pindai kode QR di HP lain, lalu file langsung berjalan."
+items = [
+  "Langsung di Wi-Fi yang sama tanpa internet, lewat relay kalau tidak ada jalur",
+  "Anda melihat isinya dulu sebelum menerima",
+  "File tersimpan di Download/srsendd",
+]
+download = "Unduh APK"
+qr_alt = "Kode QR untuk mengunduh APK"
+scan = "Atau pindai"
+scan_note = "APK langsung terunduh"
 
-[[android.screens]]
-caption = "Pilih yang mau dikirim."
+[[devices.android.screens]]
+caption = "Pilih yang mau dikirim"
 alt = "Layar pertama aplikasi Android srsendd, dengan tombol untuk memilih file dan baris untuk foto dan video, folder, dan teks."
 
-[[android.screens]]
-caption = "Lihat dulu isinya. Tidak ada yang disimpan sebelum Anda setuju."
+[[devices.android.screens]]
+caption = "Lihat isinya dulu"
 alt = "Aplikasi bertanya apakah mau menerima 4 file, satu folder berukuran 994,4 MB, dengan tombol Tolak dan Terima."
 
-[[android.screens]]
-caption = "Kecepatan dan sisa waktu terlihat selama file masuk."
+[[devices.android.screens]]
+caption = "Kecepatan dan sisa waktu"
 alt = "Aplikasi di 56 persen, menerima dengan kecepatan 30 MB per detik, sisa 15 detik."
 
-[[android.screens]]
-caption = "Selesai: lengkap, sudah diperiksa, tersimpan di Download/srsendd."
+[[devices.android.screens]]
+caption = "Lengkap dan sudah diperiksa"
 alt = "Aplikasi menyatakan file sudah diterima: 4 file, 994,4 MB, 48 detik, rata-rata 20,8 MB per detik."
 
+[devices.web]
+name = "Web"
+note = "tanpa pasang"
+title = "Aplikasi web"
+text = "Buka di browser, pilih file, lalu kirim tautannya. Tidak ada yang perlu dipasang, di HP maupun komputer."
+items = [
+  "Bisa di iPhone, Mac, dan komputer kantor",
+  "Maksimal 5 GiB sekali kirim",
+  "Selalu lewat relay terenkripsi, jadi bisa lebih pelan daripada sambungan langsung",
+]
+open = "Buka aplikasi web"
+caption = "Aplikasi web di browser"
+alt = "Halaman kirim di aplikasi web, dengan tombol besar untuk memilih file."
+
+[devices.terminal]
+name = "Terminal"
+note = "Windows, macOS, Linux"
+title = "Terminal"
+text = "Ketik srsendd, pilih folder, lalu pindai kodenya dari HP. Cocok untuk server dan file besar."
+items = [
+  "Satu program untuk Windows, macOS, Linux, dan Termux",
+  "Langsung kalau bisa, lewat relay kalau tidak ada jalur",
+  "Transfer yang terputus dilanjutkan dari titik terakhir",
+]
+download = "Unduh"
+unix = "macOS dan Linux"
+windows = "Windows, di PowerShell"
+
+[[devices.terminal.shots]]
+caption = "Mengirim folder 994 MB ke HP"
+alt = "Terminal mengirim folder 994 MB, dengan kode QR dan batang kemajuan."
+
+[[devices.terminal.shots]]
+caption = "Selesai, semua file utuh"
+alt = "Terminal menampilkan Sent: semua file sampai dan sudah diperiksa."
+
+[devices.ios]
+name = "iOS"
+title = "iOS, segera"
+text = "Aplikasi iPhone belum ada. Sambil menunggu, aplikasi web sudah bisa dipakai di iPhone lewat Safari."
+open = "Buka aplikasi web"
+
+[devices.windows]
+name = "Aplikasi Windows"
+title = "Aplikasi Windows, segera"
+text = "Aplikasi berjendela untuk Windows belum ada. srsendd sudah berjalan di Windows lewat terminal."
+see = "Lihat versi terminal"
+
+[film]
+title = "Lihat langsung"
+lead = "Rekaman asli: folder 994 MB dari laptop Windows ke HP Android. Bagian transfernya dipercepat 6 kali."
+alt = "Terminal Windows mengirim folder 994 MB ke HP Android"
+
+[steps]
+title = "Tiga langkah"
+
+[[steps.items]]
+title = "Pilih file"
+text = "Foto, video, folder, atau teks. Tidak perlu diunggah ke mana pun."
+alt = "File masuk ke dalam kotak"
+
+[[steps.items]]
+title = "Tunjukkan kodenya"
+text = "Penerima memindai kode QR, atau membuka tautan yang Anda kirim."
+alt = "HP memindai kode QR"
+
+[[steps.items]]
+title = "Penerima setuju"
+text = "Isinya terlihat dulu. Setelah diterima, file langsung berjalan."
+alt = "Paket terbang ke HP penerima, lalu centang hijau muncul"
+
+[paths]
+title = "Dua jalur, dipilih otomatis"
+lead = "srsendd selalu mencoba jalur langsung dulu. Relay hanya membantu kalau kedua perangkat tidak bisa saling terhubung."
+alt = "Dua jalur file: langsung, atau lewat relay yang tidak bisa membacanya"
+how = "Lihat caranya"
+
+[[paths.notes]]
+title = "Relay hanya meneruskan"
+text = "File sudah terenkripsi, jadi relay tidak bisa membacanya dan tidak menyimpannya."
+
+[[paths.notes]]
+title = "Di Jakarta dan Singapura"
+text = "Yang terdekat dengan Anda dipakai otomatis."
+
+[[paths.notes]]
+title = "Bisa pakai milik sendiri"
+text = "Jalankan relay di server Anda."
+
 [why]
-title = "Kenapa srsendd"
-lead = "Dibuat untuk file yang penting, dan untuk jaringan yang sering putus."
+title = "Aman dari awal"
 
 [[why.items]]
 title = "Terenkripsi dari ujung ke ujung"
-text = "Memakai QUIC dengan TLS 1.3. Relay hanya meneruskan data yang tidak bisa dibacanya, dan tidak menyimpan file."
-
-[[why.items]]
-title = "Kode pendek yang tetap aman"
-text = "Rencana: kode akan diproses lewat PAKE, supaya orang asing hanya punya satu kali tebakan, bukan jutaan."
-soon = true
+text = "Hanya kedua perangkat yang bisa membaca filenya. Relay tidak bisa membaca dan tidak menyimpan."
 
 [[why.items]]
 title = "Anda setuju dulu"
-text = "Tidak ada satu byte pun yang ditulis ke penyimpanan sebelum Anda melihat apa yang dikirim dan mengiyakan."
+text = "Tidak ada yang ditulis ke penyimpanan sebelum Anda mengiyakan."
 
 [[why.items]]
 title = "Lanjut dari titik terakhir"
-text = "File dikirim per potongan dan tiap potongan diperiksa dengan BLAKE3. Kalau koneksi putus, pengiriman lanjut dari potongan terakhir yang benar."
+text = "Koneksi terputus tidak berarti mulai dari awal. Setiap potongan diperiksa."
 
 [[why.items]]
-title = "Nama file yang aman"
-text = "Trik path, karakter kontrol, dan teks terbalik yang menyamarkan jenis file ditolak sebelum apa pun disimpan."
-
-[[why.items]]
-title = "Bisa pakai relay sendiri"
-text = "Jalankan relay di server Anda sendiri kalau tidak ingin ada pihak ketiga di jalur pengiriman."
-doc = "deploy/relay/README.md"
-
-[compare]
-title = "Alat mana untuk keperluan apa"
-lead = "Masing-masing punya keunggulan. Ini bedanya."
-columns = ["Tanpa internet", "Perangkat berjauhan", "Tanpa akun", "Perlu diketahui"]
-after = "Pakai LocalSend kalau semua perangkat ada di satu Wi-Fi dan Anda ingin aplikasi di setiap sistem. Pakai Quick Share kalau sudah terpasang di kedua perangkat. Pakai srsendd kalau perangkat tujuan ada di jaringan lain, kalau filenya besar, atau kalau Anda tidak mau membuat akun."
-small = "Dicek ke halaman bantuan resmi tiap produk pada 25 Desember 2026. Kalau ada yang sudah berubah, beri tahu kami dan akan kami perbaiki."
-
-[[compare.rows]]
-name = "WhatsApp"
-cells = ["Tidak", "Bisa", "Tidak", "Dokumen sampai 2 GB"]
-
-[[compare.rows]]
-name = "Quick Share"
-cells = ["Bisa", "Tidak", "Ya", "Perangkat harus berdekatan, sekitar 5 m"]
-
-[[compare.rows]]
-name = "LocalSend"
-cells = ["Bisa", "Tidak", "Ya", "Kedua perangkat di jaringan lokal yang sama. Ada aplikasi untuk Windows, macOS, Linux, Android, dan iPhone"]
-
-[[compare.rows]]
-name = "srsendd"
-cells = ["Bisa", "Bisa", "Ya", "Sampai 1 TB sekali kirim. Belum ada aplikasi iPhone dan belum ada aplikasi berjendela di komputer"]
-
-[cli]
-title = "Bisa juga lewat terminal."
-lead = "Satu program untuk Linux, Windows, dan Android lewat Termux. macOS menyusul di 0.1.1, dengan baris instal yang sama; sampai saat itu, di Mac, pakai aplikasi web. Tanpa scp, tanpa kunci SSH, tanpa unggah ke drive lalu unduh lagi."
-tabs_label = "Cara pasang"
-cargo = "Cargo"
-download = "Unduh"
-termux = "Termux"
-download_platforms = "# Linux, perbarui dengan menjalankannya lagi"
-download_from = "$ curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh\n# Windows, di PowerShell\n$ irm https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.ps1 | iex"
-termux_comment = "# Android, di Termux"
-note = "Setiap file di halaman rilis punya checksum di SHA256SUMS."
-dl_label = "Unduh 0.1.0"
-dl_windows = "Windows (.zip)"
-dl_linux = "Linux (.tar.gz)"
-dl_linux_arm = "Linux arm64 (.tar.gz)"
-dl_android = "Android (.apk)"
-dl_all = "Semua file dan checksum"
-terminal_label = "Contoh pemakaian"
-sender = "# pengirim"
-receiver = "# penerima, di jaringan lain"
-
-[status]
-title = "Sampai mana sekarang"
-lead = "Makin penuh garis pikselnya, makin jauh perkembangannya."
-
-[[status.cards]]
-label = "Sudah diuji"
-text = "Antara server dan ponsel: koneksi langsung maupun lewat relay, dan bisa dilanjutkan setelah Ctrl+C."
-
-[[status.cards]]
-label = "Sudah dirilis: 0.1.0"
-text = "Aplikasi web, yang bisa Anda buka sekarang, alat command line untuk Linux, Windows, dan Android lewat Termux, dan aplikasi Android: kirim dan terima file, folder, dan teks, serta bisa dilanjutkan. Relay kami sendiri sudah berjalan, di Singapura dan Jakarta. macOS menyusul di 0.1.1."
-
-[[status.cards]]
-label = "Rencana"
-text = "Program baris perintah untuk macOS (0.1.1), kode pendek dalam bahasa Inggris dan Indonesia, aplikasi Windows, macOS, dan Linux, lalu iOS."
+title = "Kode bisa dibaca siapa saja"
+text = "Semua kodenya terbuka di GitHub, dengan lisensi MIT atau Apache-2.0."
 
 [faq]
 title = "Pertanyaan"
 
 [[faq.items]]
 q = "Sudah bisa dipakai?"
-a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplikasi Android dari halaman rilis. macOS menyusul di 0.1.1; di Mac, pakai aplikasi web."
+a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplikasi Android dari halaman rilis. Alat command line juga berjalan di macOS."
 
 [[faq.items]]
 q = "Perlu internet?"
@@ -212,18 +199,18 @@ a = "Windows menanyakan ini untuk setiap program yang menerima sambungan dari ja
 
 [[faq.items]]
 q = "Kenapa lebih lambat di browser?"
-a = "Sambungan langsung memakai kecepatan penuh jaringan Anda. Browser tidak bisa tersambung langsung, jadi lewat relay, dan relay kami membawa 2 MB per detik untuk tiap sambungan. Untuk file besar, pakai aplikasi atau command line di kedua perangkat."
+a = "Sambungan langsung memakai kecepatan penuh jaringan Anda. Browser tidak bisa tersambung langsung, jadi selalu lewat relay, dan itu bisa lebih pelan. Untuk file besar, pakai aplikasi atau command line di kedua perangkat."
 
 [[faq.items]]
 q = "Seberapa besar yang bisa dikirim?"
-a = "1 TB dan 100.000 file dan folder dalam satu kali kirim. Di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
+a = "Dengan aplikasi Android atau command line: 1 TB dan 100.000 file dan folder dalam satu kali kirim. Dari aplikasi web: 5 GiB dan 1.000 file. Sambungan langsung tidak dijatah. Lewat relay ada jatah harian supaya adil untuk semua orang; di atas itu kiriman tetap jalan, tetapi lebih pelan. Saat menerima di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
 
 [[faq.items]]
 q = "Aman tidak membagikan link atau kode QR-nya?"
 a = "Perlakukan seperti kata sandi, dan berikan hanya kepada orang yang memang harus menerima filenya. Siapa pun yang menerimanya lebih dulu akan mendapat file itu, dan perangkat kedua ditolak. Link itu juga memuat alamat jaringan Anda, jadi jangan dipasang di tempat umum."
 
 [[faq.items]]
-q = "Bagaimana kalau sambungannya putus?"
+q = "Bagaimana kalau sambungannya terputus?"
 a = "Pengiriman dilanjutkan dari potongan terakhir yang sampai dengan utuh begitu penerima kembali. Pengirim menunggu 5 menit."
 
 [[faq.items]]
@@ -247,7 +234,7 @@ q = "Bagaimana cara memperbarui?"
 a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya. Di komputer, jalankan lagi perintah pasangnya."
 
 [about]
-title = "Siapa pembuatnya"
+title = "Tentang srsendd"
 text = [
   "srsendd mengirim file dari perangkat ke perangkat: tidak ada yang disimpan di server di tengah jalan. Setiap transfer dienkripsi, setiap file diperiksa saat tiba, dan transfer yang terhenti dilanjutkan dari tempat berhentinya. Gratis dan tanpa iklan.",
   "srsendd dibuat oleh Sentrix Group di Indonesia dan dirawat oleh Satya Kwik Pianto.",
@@ -256,6 +243,42 @@ text = [
   "Pertanyaan: hello@sentrixgroup.id. Laporan keamanan dikirim secara tertutup lewat GitHub, caranya ada di SECURITY.md di repositori.",
 ]
 
+[form]
+# The message form needs the Worker of web/contact. While this is false the
+# mail address stands in its place. PRIVACY.md needs its part on the form back
+# when this turns true.
+on = false
+title = "Kirim pesan ke kami"
+lead = "Ada pertanyaan, ide, masalah, atau mau ikut membantu? Tulis di sini, langsung masuk ke email kami."
+topic = "Tentang apa"
+question = "Pertanyaan"
+idea = "Ide"
+problem = "Masalah"
+help = "Mau membantu"
+message = "Pesan Anda"
+email = "Email Anda"
+email_note = "(boleh kosong, isi kalau mau dibalas)"
+note = "Pesan masuk ke email kami. Alamat email Anda hanya dipakai untuk membalas."
+privacy = "Privasi"
+send = "Kirim pesan"
+empty = "Tulis pesannya dulu."
+bad = "Alamat emailnya belum benar."
+wait = "Mengirim..."
+ok = "Pesan terkirim. Terima kasih."
+failed = "Belum terkirim. Coba lagi, atau tulis ke hello@sentrixgroup.id."
+busy = "Terlalu banyak pesan. Tunggu satu menit, lalu coba lagi."
+mail = "Tulis ke kami di hello@sentrixgroup.id."
+
+[help]
+title = "Bantu srsendd terus berkembang"
+text = "srsendd gratis dan tanpa iklan. Bagikan ke semua orang yang membutuhkan, atau beri star di GitHub."
+share = "Kirim file langsung ke perangkat lain, gratis dan tanpa akun"
+copy = "Salin tautan"
+copied = "Tautan tersalin"
+paste = "Tautan tersalin, tinggal tempel"
+more = "Aplikasi lain"
+star = "Beri star di GitHub"
+
 [footer]
 privacy = "Privasi"
 licenses = "Lisensi open source"
@@ -263,7 +286,6 @@ line = "© 2026 Sentrix Group"
 group = "Sentrix Group, dioperasikan oleh PT Sentrix Teknologi Digital"
 github = "GitHub"
 built_with = "Dibangun dengan"
-built_and = "dan"
 reliakit_url = "https://reliakit.satyakwok.dev/id/"
 license = "MIT atau Apache-2.0"
 theme = "Tema"
@@ -271,7 +293,6 @@ system = "Ikuti sistem"
 light = "Terang"
 dark = "Gelap"
 nightly = "Build nightly"
-nightly_note = "untuk uji coba, bisa rusak"
 changelog = "Catatan perubahan"
 contact = "Kontak"
 product = "Produk"
@@ -281,3 +302,4 @@ web_app = "Aplikasi web"
 download = "Unduh"
 relay = "Relay sendiri"
 security = "Keamanan"
+discussions = "Forum diskusi"

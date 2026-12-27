@@ -24,4 +24,20 @@ class LinkTest {
         Link.online = true
         assertEquals(Lost.Reconnecting, Link.lost(attempt = 1))
     }
+
+    @Test
+    fun theHintNamesTheVpnOnlyWhenTheDevicesAreNotOnOneNetwork() {
+        assertEquals(Hint.None, Link.hint(farApart = false, vpn = false))
+        assertEquals("one network through a VPN: nothing to say", Hint.None, Link.hint(farApart = false, vpn = true))
+        assertEquals(Hint.Nearby, Link.hint(farApart = true, vpn = false))
+        assertEquals(Hint.Vpn, Link.hint(farApart = true, vpn = true))
+    }
+
+    @Test
+    fun theHintReadsTheLiveVpnState() {
+        Link.vpn = true
+        assertEquals(Hint.Vpn, Link.hint(farApart = true))
+        Link.vpn = false
+        assertEquals(Hint.Nearby, Link.hint(farApart = true))
+    }
 }

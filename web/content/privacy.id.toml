@@ -18,7 +18,7 @@ items = [
 [[sections]]
 title = "Alat baris perintah"
 text = [
-  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing.",
+  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing. Mulai 0.1.1, tiap pihak juga melihat nama yang diberikan perangkat lain untuk dirinya. Bawaannya adalah jenis perangkat, misalnya merek dan tipe ponsel, \"Chrome on Windows\", atau \"Linux computer\", bukan nama Anda dan bukan nama yang Anda berikan ke perangkat itu. Anda bisa mengatur nama lain; 0.1.0 tidak mengirim nama.",
   "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
   "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. Ini berlaku mulai versi 0.1.1. Versi 0.1.0 mengumumkan diri di jaringan lokal saat mengirim, dan mencari pengirim di sana saat menerima; di command line, --no-mdns mematikannya. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
@@ -32,7 +32,7 @@ title = "Aplikasi Android"
 text = [
   "Aplikasi memakai mesin yang sama dengan alat baris perintah, jadi bagian di atas dan di bawah berlaku juga untuknya.",
   "Build yang dipublikasikan di GitHub dapat memperbarui dirinya sendiri. Ia bertanya sekali, dan tidak melakukan apa pun sebelum Anda mengiyakan. Anda bisa mematikannya kapan saja di Pengaturan. Saat aktif, sekali sehari dan hanya lewat jaringan tanpa batas kuota (Wi-Fi), aplikasi menanyakan rilis srsendd terbaru ke GitHub (api.github.com) dan, jika ada yang lebih baru, mengunduh APK beserta checksum-nya dari GitHub. GitHub melihat alamat IP Anda dan nama aplikasi pada permintaan itu, seperti pada unduhan biasa; aplikasi tidak mengirim ID perangkat, akun, atau daftar file Anda. APK dicocokkan dengan hash SHA-256 yang diterbitkan dan baru dipasang jika itu aplikasi ini, ditandatangani kunci yang sama dengan yang terpasang, dan nomor versinya lebih tinggi. Pemasangan hanya terjadi saat tidak ada transfer. Di Android 12 ke atas pemasangan tanpa ketukan bila aplikasi ini yang memasang versi sebelumnya, dan Android meminta Anda mengizinkan aplikasi memasang pembaruan sekali saja. Di Android 10 dan 11 Android meminta ketukan setiap kali.",
-  "Mulai versi 0.1.1, ketukan pada versi di Pengaturan bertanya ke GitHub dengan cara yang sama, saat itu juga, juga lewat data seluler dan juga saat pembaruan dimatikan.",
+  "Mulai versi 0.1.1, \"Cek pembaruan\" di Pengaturan bertanya ke GitHub dengan cara yang sama, saat itu juga, juga lewat data seluler dan juga saat pembaruan dimatikan.",
   "Build untuk toko aplikasi tidak punya kode pembaruan dan tidak punya izin memasang aplikasi.",
 ]
 items = [
@@ -50,6 +50,7 @@ items = [
   "Perangkat lunak relay mencatat peringatan dan kesalahan, tanpa alamat IP atau ID.",
   "Log firewall server dapat memuat alamat IP dari koneksi yang diblokir dan dari alamat yang melampaui batas kami.",
   "Total byte untuk seluruh server, bukan per orang.",
+  "Untuk mencegah penyalahgunaan, relay menyimpan alamat dan jumlah datanya di memori paling lama satu hari.",
   "Jurnal sistem disimpan 30 hari, dan berkas log teks sekitar lima minggu.",
 ]
 
@@ -74,6 +75,17 @@ items = [
 title = "Aplikasi web"
 text = [
   "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk alat baris perintah: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan ia membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan memakai local storage hanya untuk mengingat bahasa yang Anda pilih lewat tautan bahasa (halaman /app/, bukan /r/). File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
+]
+items = [
+]
+
+[[sections]]
+title = "Formulir pesan"
+form = true
+text = [
+  "Situs ini punya formulir untuk menulis ke kami. Kami menerima topik yang Anda pilih, isi pesan, dan alamat email jika Anda mengisinya. Alamat itu hanya dipakai untuk membalas Anda. Tidak ada yang terkirim sebelum Anda menekan tombolnya.",
+  "Formulir dikirim lewat Cloudflare ke akun Gmail kami. Cloudflare melihat alamat IP Anda. Kami memakainya hanya untuk membatasi jumlah pesan dari satu alamat, dan tidak memasukkannya ke email. Pesan disimpan seperti email lain (lihat Email).",
+  "Isi formulir pesan kami proses berdasarkan persetujuan Anda.",
 ]
 items = [
 ]

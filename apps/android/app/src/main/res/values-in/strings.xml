@@ -36,7 +36,8 @@
     <string name="copied">Tersalin</string>
     <string name="share">Bagikan</string>
     <string name="share_chooser">Bagikan link</string>
-    <string name="keep_open">Aplikasi tetap jalan di background.</string>
+    <string name="keep_open">Biarkan srsendd terbuka supaya lancar.</string>
+    <string name="come_back">Setelah mengirim link, kembali ke sini. Beberapa HP menjeda aplikasi di latar belakang.</string>
     <string name="qr_description">Kode QR berisi link transfer ini</string>
     <string name="preparing">Menyiapkan…</string>
 
@@ -50,6 +51,7 @@
     <string name="offer_title">Kiriman masuk</string>
     <string name="offer_question">Terima %1$s?</string>
     <string name="offer_note">Masuk ke %1$s. Terima hanya dari orang yang kamu kenal.</string>
+    <string name="offer_from">Dari %1$s</string>
     <string name="decline">Tolak</string>
     <string name="accept">Terima</string>
     <string name="more_items">dan %1$d lagi</string>
@@ -61,7 +63,14 @@
     <string name="receiving">Menerima</string>
     <string name="sending">Mengirim</string>
     <string name="waiting_accept">Menunggu perangkat lain menerima</string>
+    <string name="waiting_back">Perangkat lain hilang. Menunggu sampai tersambung lagi.</string>
+    <string name="waiting_accept_named">Menunggu %1$s menerima</string>
+    <string name="mobile_question_title">Lanjut pakai data seluler?</string>
+    <string name="mobile_question_text">Sisa %1$s. Ponsel ini tidak lagi di Wi-Fi, jadi transfer dihentikan. Yang sudah sampai tetap tersimpan. Transfer lanjut sendiri kalau Wi-Fi kembali dalam 5 menit.</string>
+    <string name="mobile_continue">Lanjut pakai data seluler</string>
+    <string name="mobile_stop">Berhenti</string>
     <string name="nearby_hint">Sedang bersebelahan? Pakai Wi-Fi yang sama atau hotspot, jauh lebih cepat.</string>
+    <string name="vpn_hint">VPN sedang aktif. Bersebelahan? Matikan dan pakai Wi-Fi yang sama, jauh lebih cepat.</string>
     <string name="cancel">Batalkan</string>
     <string name="speed">%1$s/dtk</string>
     <string name="time_left_seconds">sisa %1$d detik</string>
@@ -73,8 +82,8 @@
     <string name="log_via">lewat</string>
     <string name="log_resumed">lanjut dari %1$s</string>
     <string name="log_text">teks</string>
-    <string name="route_wifi">WiFi</string>
-    <string name="route_internet">internet</string>
+    <string name="route_wifi">langsung · satu jaringan</string>
+    <string name="route_internet">langsung · internet</string>
     <string name="route_relay">relay</string>
 
     <string name="lost_bar">Terputus</string>
@@ -109,6 +118,8 @@
     <string name="copy_text">Salin teks</string>
     <string name="text_received">Teks diterima</string>
     <string name="open_file">Buka file</string>
+    <string name="open_preview">Buka pratinjau</string>
+    <string name="preview_remove">Hapus dari daftar</string>
     <string name="open_folder">Buka folder</string>
     <string name="finish">Selesai</string>
     <string name="no_app_for_file">Tidak ada aplikasi yang bisa membuka file ini.</string>
@@ -159,6 +170,8 @@
     <string name="notification_open">Buka</string>
     <string name="notification_cancel">Batalkan</string>
     <string name="notification_timeout">Dihentikan Android setelah transfer panjang. Yang sudah masuk tetap tersimpan.</string>
+    <string name="alerts_channel_name">Kiriman masuk dan selesai</string>
+    <string name="alert_failed">Kiriman tidak selesai. Buka srsendd untuk melihat sebabnya.</string>
     <string name="busy_toast">Masih ada transfer yang berjalan. Selesaikan atau batalkan dulu.</string>
     <string name="unreadable_title">Sebagian file tidak bisa dibaca</string>
     <string name="unreadable_text">File ini tidak ikut dikirim:</string>
@@ -171,11 +184,15 @@
     <string name="tab_settings">Pengaturan</string>
     <string name="settings_title">Pengaturan</string>
     <string name="set_language">Bahasa</string>
+    <string name="set_device_name">Nama perangkat</string>
+    <string name="device_name_text">Perangkat lain melihat nama ini. Kosongkan untuk memakai merek dan tipe ponsel ini.</string>
+    <string name="save">Simpan</string>
     <string name="lang_system">Ikut sistem</string>
     <string name="lang_id">Indonesia</string>
     <string name="lang_en">English</string>
     <string name="set_notifications">Notifikasi</string>
-    <string name="set_notifications_hint">Buka pengaturan sistem</string>
+    <string name="set_sounds">Suara</string>
+    <string name="set_sounds_hint">Diam kalau HP dalam mode senyap</string>
     <string name="set_location">Lokasi file</string>
     <string name="set_history">Simpan riwayat</string>
     <string name="set_privacy">Privasi</string>
@@ -192,6 +209,8 @@
     <string name="history_delete">Hapus</string>
     <string name="history_sent">Dikirim</string>
     <string name="history_received">Diterima</string>
+    <string name="history_from">Dari %1$s</string>
+    <string name="history_to">Ke %1$s</string>
     <string name="outcome_done">selesai</string>
     <string name="outcome_cancelled">dibatalkan</string>
     <string name="outcome_failed">gagal</string>
@@ -206,7 +225,12 @@
     <string name="licenses_search">Cari paket</string>
     <string name="licenses_none">Tidak ada paket yang cocok.</string>
     <string name="licenses_no_file">Paket ini tidak menyertakan berkas lisensi. Lisensinya disebut di atas.</string>
-    <string name="set_about">Tentang</string>
+    <string name="set_group_general">Umum</string>
+    <string name="set_group_files">File</string>
+    <string name="set_group_updates">Pembaruan</string>
+    <string name="set_group_more">Lainnya</string>
+    <string name="set_check">Cek pembaruan</string>
+    <string name="set_about_app">Tentang srsendd</string>
     <string name="about_text">Kirim file langsung ke perangkat lain, di sebelah Anda atau di kota lain.</string>
     <string name="set_website">Situs web</string>
     <string name="set_source">Kode sumber</string>
@@ -228,11 +252,11 @@
     <string name="contacting_title">Menghubungi pengirim</string>
     <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
     <string name="contacting_slow_title">Belum ada jawaban</string>
-    <string name="contacting_slow_text">Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
+    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
 
     <!-- Pembaruan (hanya build GitHub) -->
     <string name="set_updates">Perbarui otomatis</string>
-    <string name="set_updates_hint">Cek sekali sehari, unduh lewat Wi-Fi, pasang saat tidak ada transfer</string>
+    <string name="set_updates_hint">Sekali sehari, lewat Wi-Fi</string>
     <string name="updates_question_title">Perbarui srsendd otomatis?</string>
     <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
     <string name="updates_yes">Ya, perbarui</string>

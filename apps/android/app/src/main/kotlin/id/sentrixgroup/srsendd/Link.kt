@@ -16,10 +16,38 @@ enum class Lost {
     NoAnswer,
 }
 
+/** The line under a running transfer that says how it could be faster. */
+enum class Hint {
+    None,
+
+    /** Not on one network: the same Wi-Fi or a hotspot would be faster. */
+    Nearby,
+
+    /** Not on one network and a VPN is on: the VPN is the likely cause. */
+    Vpn,
+}
+
 /** What the phone knows about its own network, kept by [SrsenddApp]. */
 object Link {
     /** Whether the phone has a default network (Wi-Fi, mobile data, a hotspot), validated or not. */
     var online by mutableStateOf(true)
+
+    /** Whether the default network is mobile data: what a transfer would use, and pay for. */
+    var cellular by mutableStateOf(false)
+
+    /**
+     * Whether the default network runs through a VPN. Two phones on one Wi-Fi
+     * then often do not find each other. Only read for the hint on the screen:
+     * never sent, logged or saved.
+     */
+    var vpn by mutableStateOf(false)
+
+    /** Which hint a transfer shows: none while the two devices are on one network. */
+    fun hint(farApart: Boolean, vpn: Boolean = this.vpn): Hint = when {
+        !farApart -> Hint.None
+        vpn -> Hint.Vpn
+        else -> Hint.Nearby
+    }
 
     /** Attempts without an answer after which the other side is the likelier cause. */
     const val ATTEMPTS_BEFORE_NO_ANSWER = 3

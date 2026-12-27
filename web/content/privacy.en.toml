@@ -18,7 +18,7 @@ items = [
 [[sections]]
 title = "The command line tool"
 text = [
-  "The receiver gets the names, sizes and modification times of what you offer, and the content once they accept. Both sides can learn each other's IP addresses.",
+  "The receiver gets the names, sizes and modification times of what you offer, and the content once they accept. Both sides can learn each other's IP addresses. From 0.1.1 each side also sees the name the other device gives itself. By default that is the kind of device, such as the maker and model of a phone, \"Chrome on Windows\" or \"Linux computer\", never your own name or the name you gave the device. You can set another name; 0.1.0 sends none.",
   "A ticket holds a random ID made for that run, the relay addresses and your IP addresses, including your public and local network addresses. Anyone who has the ticket can receive what it offers. Share it like a password.",
   "srsendd does not announce itself on the local network (mDNS), and does not look for senders there, unless you start the command line with --mdns. This is so from version 0.1.1. Version 0.1.0 announces itself on the local network while sending, and looks for the sender there while receiving; --no-mdns turns that off on the command line. It may ask your router to open a port (UPnP, NAT-PMP, PCP); --no-port-mapping turns that off. --relay off changes neither.",
   "srsendd uses your system's DNS servers. If they all fail, it can ask the public DNS services of Cloudflare, Google or Quad9.",
@@ -32,7 +32,7 @@ title = "The Android app"
 text = [
   "The app uses the same engine as the command line tool, so the sections above and below apply to it too.",
   "The build published on GitHub can update itself. It asks once, and it does nothing until you say yes. You can turn it off in Settings at any time. When it is on, once a day and only on an unmetered network (Wi-Fi), the app asks GitHub for the latest release of srsendd (api.github.com) and, when there is a newer one, downloads the APK and its checksums from GitHub. GitHub sees your IP address and an app name in the request, as for any download; the app sends no device id, no account and no list of your files. The APK is checked against the published SHA-256 hash and installed only if it is this app, signed with the same key as the installed one, and has a higher version number. It installs only when no transfer is running. On Android 12 and later it installs without a tap when this app installed the previous version, and Android asks you once to allow the app to install updates. On Android 10 and 11 Android asks for a tap each time.",
-  "From version 0.1.1, a tap on the version in Settings asks GitHub in the same way, at once, also on mobile data and also when updates are off.",
+  "From version 0.1.1, \"Check for updates\" in Settings asks GitHub in the same way, at once, also on mobile data and also when updates are off.",
   "Builds made for an app store have no update code and no permission to install apps.",
 ]
 items = [
@@ -50,6 +50,7 @@ items = [
   "The relay software records warnings and errors, without IP addresses or IDs.",
   "Server firewall logs can hold IP addresses of blocked connections and of addresses that exceed our limits.",
   "Byte totals for the whole server, not per person.",
+  "To prevent abuse, the relay keeps addresses and their amount of data in memory for up to one day.",
   "The system journal is kept for 30 days, and text log files for about five weeks.",
 ]
 
@@ -74,6 +75,17 @@ items = [
 title = "The web app"
 text = [
   "The web app (the pages /app/ and /r/) runs in your browser. A transfer in the browser always goes through a relay, so the relay sees what it sees for the command line tool: both endpoint ids, IP addresses, times and the amount of data, and it carries data it cannot read. A link carries the ticket after the # sign, which a browser never sends to a server, and the page removes it from the address bar at once. The page sends nothing else anywhere, sets no cookies and uses local storage only to remember the language you picked with the language link (the page /app/, not /r/). Files you accept go to the place you choose. In a browser that cannot write to your disk they are held in the browser's private storage until you press Delete or close the tab; if the tab is closed in the middle, what was already written can stay in the site's data until you clear it. When you send from the page, the files you choose stay on your device and are read piece by piece as the other side takes them; nothing is uploaded to us. The link the page shows is made on your device and is the only way to reach that transfer, so share it only with the person you mean to.",
+]
+items = [
+]
+
+[[sections]]
+title = "Contact form"
+form = true
+text = [
+  "The website has a form to write to us. We get the topic you pick, your message and, if you fill it in, your email address. The address is only used to answer you. Nothing is sent until you press the button.",
+  "The form is sent through Cloudflare to our Gmail account. Cloudflare sees your IP address. We use it only to limit how many messages one address can send, and we do not put it in the mail. We keep the message as we keep email (see Email).",
+  "We use what you send in the contact form on the basis of your consent.",
 ]
 items = [
 ]

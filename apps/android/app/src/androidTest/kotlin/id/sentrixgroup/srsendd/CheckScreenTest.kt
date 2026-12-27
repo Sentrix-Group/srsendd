@@ -112,11 +112,21 @@ class CheckScreenTest {
         val uri = TestMedia.picture(context, "thread.jpg")
         var found = false
         var thread: Thread? = null
-        runBlocking(Dispatchers.Unconfined) {
-            found = Thumbs.load(context, uri, 64) != null
-            thread = Thread.currentThread()
+        var why: Throwable? = null
+        // The system makes the picture in another process: one try without one is no proof.
+        val until = System.currentTimeMillis() + 30_000
+        while (!found && System.currentTimeMillis() < until) {
+            runBlocking(Dispatchers.Unconfined) {
+                found = Thumbs.load(context, uri, 64) != null
+                thread = Thread.currentThread()
+            }
+            if (!found) {
+                // Thumbs keeps the reason to itself: ask once more to name it.
+                why = runCatching { Thumbs.make(context, uri, 64, null) }.exceptionOrNull()
+                Thread.sleep(500)
+            }
         }
-        assertTrue("no picture", found)
+        assertTrue("no picture: $why", found)
         assertEquals(android.os.Looper.getMainLooper().thread, thread)
     }
 

@@ -23,7 +23,7 @@ Untuk mengirim, buka https://srsendd.com/app/. Untuk menerima, buka link dari pe
 
 **Android:** unduh file `.apk` dari [halaman rilis](https://github.com/Sentrix-Group/srsendd/releases/latest), lalu buka. Izinkan pemasangan dari browser saat Android bertanya.
 
-**Linux dan macOS** (macOS mulai versi 0.1.1):
+**Linux dan macOS**:
 
 ```sh
 curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh

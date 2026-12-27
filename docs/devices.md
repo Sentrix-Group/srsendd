@@ -9,7 +9,7 @@ says what checks it, so a row never claims more than that.
 | --- | --- | --- | --- |
 | Linux x86_64 | yes | CI on every pull request, end to end, and a real transfer through the full screen in a pseudo terminal | The main development system. |
 | Linux aarch64 | yes (release workflow) | built only | Static musl binary. |
-| macOS (Apple silicon, Intel) | not in 0.1.0; in 0.1.1, from the release workflow | Only on GitHub's Macs (macos-15, Apple silicon), never on a Mac of ours. The tests run on each push to `main` when GitHub has a runner. A pull request that changes the installer builds both, checks their signatures after stripping, starts the Apple silicon build, starts the Intel build under Rosetta, and runs `install.sh` with an empty home folder and a new zsh | No real Intel Mac was tried, and no transfer was made by hand on a Mac. Until 0.1.1 is out, use the web app. |
+| macOS (Apple silicon, Intel) | yes (release workflow), from 0.1.1 | Only on GitHub's Macs (macos-15, Apple silicon), never on a Mac of ours. The tests run on each push to `main` when GitHub has a runner. A pull request that changes the installer builds both, checks their signatures after stripping, starts the Apple silicon build, starts the Intel build under Rosetta, and runs `install.sh` with an empty home folder and a new zsh | No real Intel Mac was tried, and no transfer was made by hand on a Mac. |
 | Windows x86_64 | yes | CI on every pull request, end to end, and a transfer into the full screen in a ConPTY | Reserved names (`CON`, `NUL`), trailing dots and long paths are covered by `names.rs`. |
 | Android app (`apps/android`) | yes, a debug APK in CI (a GitHub build that updates itself and a store build) | CI on emulators with Android 10 (API 29), 11 (API 30) and 16 (API 36), against the command line; the update on API 36; by hand on a phone, not in CI | Minimum Android 10. Sends and receives files, folders and text. |
 | Android with Termux | yes (aarch64 build in the release workflow) | by hand on a phone, not in CI | Narrow terminals get a shorter progress bar. |
@@ -54,5 +54,5 @@ to Chromium, Firefox and WebKit.
 The ticket names srsendd's own relays. n0's public relays are used only with
 `--relay n0`.
 
-Direct speed on one machine (loopback, 1 GB) is in the README. Speed through a
+Direct speed on one machine (loopback, 1 GB) is in [usage.md](usage.md#measurement). Speed through a
 relay depends on the relay's link and has not been published here yet.

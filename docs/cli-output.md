@@ -89,6 +89,15 @@ By default both sides may ask the router to open a port (UPnP, NAT-PMP, PCP);
 ticket carries the sender's addresses, so a transfer on one network works
 without discovery. `--relay off` does not turn either of them on or off.
 
+### Name
+
+Each side tells the other what it calls itself: `Linux computer`, `Windows
+computer` or `Mac` for this program, never the host name or the account.
+`--name <text>` sets another one, at most 32 characters; control and text
+direction characters are removed. A receiver shows it as `From` in the offer,
+a sender prints `Connected to <name>.` Anybody can claim any name, so it says
+nothing about who the other side is. 0.1.0 sends no name and ignores this one.
+
 ### Port
 
 `send --port <udp>` listens on that port for IPv4 and IPv6, and fails if it is
@@ -110,14 +119,17 @@ Warnings go to stderr as plain text.
 | Event | Fields |
 |---|---|
 | `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` |
+| `peer` | `name`: what the other device calls itself, cleaned, at most 32 characters. Before `offer` on a receiver. Not sent for a device without a name (0.1.0) |
 | `waiting` | `attempt`: the sender has not answered yet |
 | `via_relay` | none: a second dial over the relay alone has started |
 | `accepted` | `resumed_bytes` |
+| `other_device_tried` | none: a sender turned another device away |
+| `released` | none: a sender freed the transfer and waits for any device again |
 | `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
 | `file_done` | `path`, `size` |
 | `verified` | `files`, `bytes` |
 | `done` | `status` (`sent`, `received`), `files`, `bytes`, `moved_bytes`, `elapsed_ms`, and for a received text `text` |
-| `error` | `status` (`cancelled`, `failed`), `exit_code`, `message` |
+| `error` | `status` (`cancelled`, `failed`, `refused` with exit code 5), `exit_code`, `message` |
 
 `progress` comes at most twice a second.
 

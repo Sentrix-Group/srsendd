@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use iroh::endpoint::{AckFrequencyConfig, Connection, QuicTransportConfig, VarInt};
+use iroh::endpoint::{Connection, QuicTransportConfig, VarInt};
 use noq::crypto::rustls::HandshakeData;
 use rustls::CipherSuite;
 use rustls::crypto::CryptoProvider;
@@ -16,11 +16,6 @@ use rustls::crypto::CryptoProvider;
 /// The window of one stream, as in the program (`srsendd-core`): a relay path
 /// has a long round trip, and a small window caps the speed at window / RTT.
 const STREAM_WINDOW: u32 = 8_000_000;
-
-/// How many packets the receiving end of a transfer may take in before it
-/// answers. Each answer is a call into the browser (a WebSocket message) when
-/// the browser is the receiver, and those calls cost more than the work itself.
-const ACK_EVERY: u32 = 8;
 
 /// The provider iroh would use, with ChaCha20-Poly1305 moved to the front of
 /// the TLS 1.3 suites. The key exchange order is left alone: X25519MLKEM768
@@ -38,11 +33,16 @@ pub(crate) fn provider() -> Arc<CryptoProvider> {
 /// The transport settings of the program, so that both ends of a transfer
 /// grant the same window. `bidi` and `uni` are how many streams the peer may
 /// open.
-pub(crate) fn transport(bidi: u32, uni: u32, sends_data: bool) -> QuicTransportConfig {
-    let mut ack = AckFrequencyConfig::default();
-    ack.ack_eliciting_threshold(VarInt::from_u32(ACK_EVERY - 1));
+///
+/// Nobody asks the other side to answer less often: noq 1.7.0 writes that
+/// request into a packet without looking at the room left, and the program
+/// on the other side then ends by itself now and then (n0-computer/noq#957).
+/// It made a browser that receives faster, so turn it on again, here and in
+/// the program, when noq has a fix and the two tests that cut the direct path
+/// run 150 times with it, six at a time, without one abort.
+pub(crate) fn transport(bidi: u32, uni: u32) -> QuicTransportConfig {
     QuicTransportConfig::builder()
-        .ack_frequency_config(sends_data.then_some(ack))
+        .ack_frequency_config(None)
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(bidi))
         .max_concurrent_uni_streams(VarInt::from_u32(uni))

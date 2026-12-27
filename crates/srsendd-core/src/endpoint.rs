@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 
 use iroh::endpoint::PortmapperConfig;
 use iroh::endpoint::{
-    AckFrequencyConfig, BindOpts, Connection, LocalTransportAddr, PathEvent, QuicTransportConfig,
-    VarInt, presets,
+    BindOpts, Connection, LocalTransportAddr, PathEvent, QuicTransportConfig, VarInt, presets,
 };
 use iroh::{Endpoint, EndpointAddr, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr};
 use iroh_mdns_address_lookup::MdnsAddressLookup;
@@ -136,9 +135,6 @@ pub(crate) fn on_same_link(local: Option<std::net::IpAddr>, remote: &std::net::I
 /// round trip is long.
 const STREAM_WINDOW: u32 = 8_000_000;
 
-/// How many packets a sender lets the receiver take in before it answers.
-const ACK_EVERY: u32 = 8;
-
 /// The provider iroh would use, with ChaCha20-Poly1305 first among the TLS 1.3
 /// cipher suites. AES-128 stays in the list: QUIC protects its first packets
 /// with it. The key exchange order is untouched.
@@ -177,6 +173,11 @@ pub(crate) struct Relays {
     /// are dialled.
     #[cfg(test)]
     pub(crate) no_lookup: bool,
+    /// Tests bind to this address alone. With the sender on IPv4 and the
+    /// receiver on IPv6 the two cannot reach each other but through what the
+    /// test puts between them.
+    #[cfg(test)]
+    pub(crate) only: Option<std::net::IpAddr>,
 }
 
 impl Relays {
@@ -206,6 +207,8 @@ impl Relays {
             relay_only: false,
             #[cfg(test)]
             no_lookup: false,
+            #[cfg(test)]
+            only: None,
         })
     }
 
@@ -234,12 +237,14 @@ pub(crate) async fn bind(
 ) -> Result<Endpoint, Error> {
     // A sender accepts one control stream and no data; a receiver the reverse.
     let (bidi, uni): (u32, u32) = if sender { (1, 0) } else { (0, 1) };
-    // A sender asks the receiver to answer every few packets, not every other
-    // one: each answer costs a browser a WebSocket message.
-    let mut ack = AckFrequencyConfig::default();
-    ack.ack_eliciting_threshold(VarInt::from_u32(ACK_EVERY - 1));
+    // Nobody asks the other side to answer less often: noq 1.7.0 writes that
+    // request into a packet without looking at the room left, and the program
+    // then ends by itself now and then (n0-computer/noq#957). It made a
+    // browser that receives faster, so turn it on again, here and in the
+    // browser engine, when noq has a fix and the two tests that cut the
+    // direct path run 150 times with it, six at a time, without one abort.
     let transport = QuicTransportConfig::builder()
-        .ack_frequency_config(sender.then_some(ack))
+        .ack_frequency_config(None)
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(bidi))
         .max_concurrent_uni_streams(VarInt::from_u32(uni))
@@ -272,6 +277,18 @@ pub(crate) async fn bind(
     if relays.relay_only {
         builder = builder.clear_ip_transports();
     }
+    #[cfg(test)]
+    let port = match relays.only {
+        Some(ip) => {
+            let addr = std::net::SocketAddr::new(ip, port.unwrap_or(0));
+            builder = builder
+                .clear_ip_transports()
+                .bind_addr(addr.to_string())
+                .map_err(|e| failed("bad address", e))?;
+            None
+        }
+        None => port,
+    };
     if let Some(port) = port {
         let bad = |e| failed("bad port", e);
         // Without IPv6 on this machine only the IPv4 socket has to work.
@@ -366,6 +383,8 @@ pub(crate) async fn listen(
                 relay_only: relays.relay_only,
                 #[cfg(test)]
                 no_lookup: relays.no_lookup,
+                #[cfg(test)]
+                only: relays.only,
             };
             ep = bind(&others, true, port).await?;
             online_within(&ep, RELAY_WAIT).await;
@@ -486,6 +505,28 @@ pub fn data_dir() -> Result<PathBuf, Error> {
         Error::Failed("no home directory: set SRSENDD_DATA_DIR for the resume state".to_string())
     })
 }
+
+/// What a computer calls itself when nobody chose a name: what kind of
+/// computer it is. Not the host name and not the account: those often hold
+/// the owner's name.
+pub fn device_name() -> &'static str {
+    if cfg!(windows) {
+        "Windows computer"
+    } else if cfg!(target_os = "macos") {
+        "Mac"
+    } else if cfg!(target_os = "linux") {
+        "Linux computer"
+    } else {
+        "Computer"
+    }
+}
+
+/// How long the end of a complete transfer waits for its endpoints to close.
+/// A closed connection is kept for three timeouts of its slowest path, which
+/// is half a minute after a relay with a queue. Both sides have said all they
+/// had to say by then, so nothing is lost when the wait is cut. After a
+/// stop, a cancel or an error the close is not cut: it may still carry the word.
+pub(crate) const END_CLOSE: Duration = Duration::from_secs(2);
 
 #[cfg(test)]
 mod tests {
@@ -667,6 +708,7 @@ mod tests {
             network: Network::default(),
             changes: None,
             at_ready,
+            name: Some("A receiver".to_string()),
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -696,11 +738,13 @@ mod tests {
     async fn sending_on(relays: Relays, port: Option<u16>) -> Sending {
         let config = SendConfig {
             release: Default::default(),
+            hold: Default::default(),
             content: Content::Text("hello".to_string()),
             relay: Relay::Default,
             port,
             network: Network::default(),
             changes: None,
+            name: Some("A sender".to_string()),
         };
         let (sink, mut events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -826,11 +870,13 @@ mod tests {
         let changes = NetworkChanges::new();
         let config = SendConfig {
             release: Default::default(),
+            hold: Default::default(),
             content: Content::Items(items),
             relay: Relay::Default,
             port: None,
             network: Network::default(),
             changes: Some(changes.clone()),
+            name: Some("A sender".to_string()),
         };
         let (sink, mut sent) = mpsc::unbounded_channel();
         let (_stop, stopped) = watch::channel(false);
@@ -1095,6 +1141,116 @@ mod tests {
         format!("http://{address}")
     }
 
+    /// Issue #109. A sender that is held ends the session without ending the
+    /// transfer and takes nobody in. The receiver sees a lost connection,
+    /// keeps what it has, and gets the rest once the sender is let go.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_sender_sends_nothing_and_goes_on_when_it_is_let_go() {
+        use std::io::Write;
+        let dir = empty_folder(&format!("srsendd-hold-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body: Vec<u8> = (0..16 * 1024 * 1024)
+            .map(|i| (i % 251) as u8 ^ (i >> 16) as u8)
+            .collect();
+        let file = dir.join("big.bin");
+        std::fs::File::create(&file)
+            .unwrap()
+            .write_all(&body)
+            .unwrap();
+
+        // Through a relay with little room, so that the transfer lasts.
+        let (_up, url) = relay_server().await;
+        let speed = Arc::new(std::sync::atomic::AtomicU64::new(1024 * 1024));
+        let url = narrow(&url, speed.clone()).await;
+        let hold = crate::send::Hold::new();
+        let config = SendConfig {
+            release: Default::default(),
+            hold: hold.clone(),
+            content: Content::Paths(vec![file.clone()]),
+            name: None,
+            relay: Relay::Default,
+            port: None,
+            network: Network::default(),
+            changes: None,
+        };
+        let (sink, mut sent) = mpsc::unbounded_channel();
+        let (_stop, stopped) = watch::channel(false);
+        let sender = tokio::spawn(send_on(relay_only(&[&url]), config, sink, stopped));
+        let ticket = loop {
+            if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
+                break ticket;
+            }
+        };
+        let mut receiver = receiving(relay_only(&[&url]), ticket);
+        // Until the receiver holds more than one whole chunk: whole chunks
+        // are what it keeps after a loss. Not a time: a slow machine starts late.
+        let chunk = srsendd_proto::limits::CHUNK as u64;
+        let before = loop {
+            match receiver.events.recv().await.unwrap() {
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                Event::Progress { done, .. } if done >= chunk + chunk / 2 => break done,
+                _ => {}
+            }
+        };
+        assert!(before < body.len() as u64, "it was over before the hold");
+
+        hold.set(true);
+        let lost = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Event::Reconnecting { .. } = receiver.events.recv().await.unwrap() {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(lost.is_ok(), "the receiver did not see the hold as a loss");
+        while sent.try_recv().is_ok() {}
+        // Held: the receiver dials, nobody takes it in, and nothing moves.
+        let got_in = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Event::Accepted { .. } | Event::Progress { .. } =
+                    receiver.events.recv().await.unwrap()
+                {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(got_in.is_err(), "data moved while the sender was held");
+        while let Ok(event) = sent.try_recv() {
+            assert!(
+                !matches!(event, Event::Connected | Event::Accepted { .. }),
+                "the held sender took a receiver in"
+            );
+        }
+
+        // Let go: the same receiver comes back by itself and gets the rest.
+        speed.store(1 << 40, std::sync::atomic::Ordering::Relaxed);
+        hold.set(false);
+        let mut resumed = None;
+        let done = tokio::time::timeout(Duration::from_secs(120), async {
+            loop {
+                match receiver.events.recv().await {
+                    Some(Event::Accepted { resumed: r }) => resumed = Some(r),
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            receiver.done.await.unwrap()
+        })
+        .await
+        .expect("the transfer did not go on after the hold");
+        done.unwrap();
+        sender.await.unwrap().unwrap();
+        // What had arrived was kept, not sent again.
+        assert!(
+            resumed.is_some_and(|r| r >= chunk),
+            "resumed at {resumed:?}"
+        );
+        assert!(std::fs::read(receiver.out.join("big.bin")).unwrap() == body);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What a transfer that started on the relay showed while a direct path came up.
     struct Moved {
         /// Each path the receiver showed, and whether the direct path was open by then.
@@ -1163,22 +1319,31 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        let relays = || {
+        // The sender has IPv4 alone and the receiver IPv6 alone, so the
+        // forwarder below is the only direct way between them. On one machine
+        // the receiver otherwise reaches the sender's own address as soon as
+        // it hears of it, and a path that the test cut went on working.
+        let relays = |only: std::net::IpAddr| {
             let mut relays = Relays::choose(&Relay::Default, &[&url], RelayMap::empty()).unwrap();
             relays.no_lookup = true;
+            relays.only = Some(only);
             relays
         };
+        let v4 = std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST);
+        let v6 = std::net::IpAddr::from(std::net::Ipv6Addr::LOCALHOST);
         let config = SendConfig {
             release: Default::default(),
+            hold: Default::default(),
             content: Content::Paths(vec![file.clone()]),
             relay: Relay::Default,
             port: Some(port),
             network: Network::default(),
             changes: None,
+            name: Some("A sender".to_string()),
         };
         let (sink, mut sent) = mpsc::unbounded_channel();
         let (_stop, stopped) = watch::channel(false);
-        let sender = tokio::spawn(send_on(relays(), config, sink, stopped));
+        let sender = tokio::spawn(send_on(relays(v4), config, sink, stopped));
         let ticket = loop {
             if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
                 break ticket;
@@ -1189,24 +1354,32 @@ mod tests {
         // to the sender and drops the answers, as in the test above. Cut, it
         // carries nothing.
         let state = Arc::new(AtomicU8::new(SHUT));
-        let inward = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        // One socket towards the receiver and one towards the sender.
+        let inward = tokio::net::UdpSocket::bind((v6, 0)).await.unwrap();
+        let outward = tokio::net::UdpSocket::bind((v4, 0)).await.unwrap();
         let forwarder = inward.local_addr().unwrap();
         let gate = state.clone();
         let forward = tokio::spawn(async move {
-            let mut packet = vec![0u8; 65536];
+            let (mut coming, mut going) = (vec![0u8; 65536], vec![0u8; 65536]);
             let mut receiver = None;
             loop {
-                let Ok((n, from)) = inward.recv_from(&mut packet).await else {
-                    continue;
-                };
-                let now = gate.load(SeqCst);
-                if from.port() != port {
-                    receiver = Some(from);
-                    if now != CUT {
-                        let _ = inward.send_to(&packet[..n], ("127.0.0.1", port)).await;
+                tokio::select! {
+                    got = inward.recv_from(&mut coming) => {
+                        let Ok((n, from)) = got else { continue };
+                        receiver = Some(from);
+                        if gate.load(SeqCst) != CUT {
+                            let _ = outward.send_to(&coming[..n], (v4, port)).await;
+                        }
                     }
-                } else if let (OPEN, Some(to)) = (now, receiver) {
-                    let _ = inward.send_to(&packet[..n], to).await;
+                    got = outward.recv_from(&mut going) => {
+                        let Ok((n, from)) = got else { continue };
+                        if from.port() != port {
+                            continue;
+                        }
+                        if let (OPEN, Some(to)) = (gate.load(SeqCst), receiver) {
+                            let _ = inward.send_to(&going[..n], to).await;
+                        }
+                    }
                 }
             }
         });
@@ -1233,7 +1406,7 @@ mod tests {
                 }
             }))
         };
-        let mut receiver = receiving_with(relays(), crate::ticket::encode(addr), Some(at_ready));
+        let mut receiver = receiving_with(relays(v6), crate::ticket::encode(addr), Some(at_ready));
         let out = receiver.out.clone();
 
         let mut moved = Moved {
@@ -1452,6 +1625,164 @@ mod tests {
         ep.close().await;
         sender.stop.send(true).unwrap();
         let _ = sender.done.await;
+    }
+
+    /// A device connects, sees the offer and goes away without an answer: the
+    /// sender is told that nobody is there, once, and again that somebody is
+    /// when the next device comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sender_learns_that_the_connected_device_left() {
+        let off = || Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
+        let mut sender = sending(off()).await;
+        let mut first = receiving(off(), sender.ticket.clone());
+        let _unanswered = loop {
+            if let Event::Offer { reply, .. } = first.events.recv().await.unwrap() {
+                break reply;
+            }
+        };
+        first.stop.send(true).unwrap();
+        let _ = first.done.await;
+        let mut seen = Vec::new();
+        let left = tokio::time::timeout(Duration::from_secs(20), async {
+            while let Some(event) = sender._events.recv().await {
+                match event {
+                    Event::Connected => seen.push("connected"),
+                    Event::Left => {
+                        seen.push("left");
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        assert!(left.is_ok(), "the sender was not told: {seen:?}");
+        assert_eq!(seen, ["connected", "left"]);
+
+        let mut second = receiving(off(), sender.ticket.clone());
+        while let Some(event) = second.events.recv().await {
+            if let Event::Offer { reply, .. } = event {
+                reply.send(true).unwrap();
+            }
+        }
+        second.done.await.unwrap().unwrap();
+        sender.done.await.unwrap().unwrap();
+        while let Ok(event) = sender._events.try_recv() {
+            match event {
+                Event::Connected => seen.push("connected"),
+                Event::Left => seen.push("left"),
+                _ => {}
+            }
+        }
+        assert_eq!(seen, ["connected", "left", "connected"]);
+    }
+
+    /// A way to the relay at `url` on which everything takes `each_way` longer.
+    /// Once `deaf` is set, nothing more comes back to those who connected
+    /// after `late` was set.
+    async fn far(
+        url: &str,
+        each_way: Duration,
+        late: Arc<std::sync::atomic::AtomicBool>,
+        deaf: Arc<std::sync::atomic::AtomicBool>,
+    ) -> String {
+        use std::sync::atomic::Ordering::SeqCst;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let target = url
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (client, _) = listener.accept().await.unwrap();
+                let came_late = late.load(SeqCst);
+                let server = tokio::net::TcpStream::connect(&target).await.unwrap();
+                let (client, server) = (client.into_split(), server.into_split());
+                let ways = [(client.0, server.1, false), (server.0, client.1, came_late)];
+                for (mut from, mut to, back_to_late) in ways {
+                    let (queue, mut due) = mpsc::unbounded_channel();
+                    tokio::spawn(async move {
+                        let mut bytes = vec![0u8; 16 * 1024];
+                        while let Ok(n @ 1..) = from.read(&mut bytes).await {
+                            let at = tokio::time::Instant::now() + each_way;
+                            if queue.send((at, bytes[..n].to_vec())).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    let deaf = deaf.clone();
+                    tokio::spawn(async move {
+                        while let Some((at, bytes)) = due.recv().await {
+                            tokio::time::sleep_until(at).await;
+                            if back_to_late && deaf.load(SeqCst) {
+                                continue;
+                            }
+                            if to.write_all(&bytes).await.is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        format!("http://{address}")
+    }
+
+    /// A complete transfer ends soon when the goodbye is not answered. The
+    /// only way between the two is a relay two seconds away, there and back,
+    /// and from the moment the text has arrived nothing comes back to the
+    /// receiver. A closed connection that hears nothing is kept for three
+    /// timeouts of its path.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_complete_transfer_ends_soon_when_the_goodbye_is_not_answered() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        const EACH_WAY: Duration = Duration::from_millis(500);
+        let (late, deaf) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (_up, url) = relay_server().await;
+        let url = far(&url, EACH_WAY, late.clone(), deaf.clone()).await;
+        let sender = sending(relay_only(&[&url])).await;
+        late.store(true, SeqCst);
+        let mut receiver = receiving(relay_only(&[&url]), sender.ticket.clone());
+        let sender_done = tokio::spawn(async move {
+            let result = sender.done.await.unwrap();
+            (result, std::time::Instant::now())
+        });
+
+        // From the text on the receiver's side to each side's result.
+        let mut shown = None;
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                Event::Text(text) => {
+                    assert_eq!(text, "hello");
+                    deaf.store(true, SeqCst);
+                    shown = Some(std::time::Instant::now());
+                }
+                _ => {}
+            }
+        }
+        let shown = shown.expect("the text did not arrive");
+        let received = receiver.done.await.unwrap().map(|_| shown.elapsed());
+        let (sent, at) = sender_done.await.unwrap();
+        let sent = sent.map(|_| at.duration_since(shown));
+        println!("ENDS received {received:?} sent {sent:?}");
+        let (received, sent) = (received.unwrap(), sent.unwrap());
+        // The sender hears that all arrived after one trip, and closes. The
+        // receiver waits five seconds for the sender's goodbye, and closes.
+        let slack = Duration::from_millis(1500);
+        assert!(
+            sent < EACH_WAY * 2 + END_CLOSE + slack,
+            "the sender ended after {sent:?}"
+        );
+        assert!(
+            received < Duration::from_secs(5) + END_CLOSE + slack,
+            "the receiver ended after {received:?}"
+        );
     }
 
     /// The ticket names one identity and another answers at its address.

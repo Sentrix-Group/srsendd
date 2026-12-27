@@ -86,6 +86,9 @@ jobs:
       - name: The certificate comparison of the release workflow
         if: runner.os == 'Linux'
         run: bash tests/release/cert.sh
+      - name: The monthly stop of the relay
+        if: runner.os == 'Linux'
+        run: sh tests/relay/budget.sh
       - name: A real transfer through the full screen (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -253,7 +256,29 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-android-bridge-${{ hashFiles('Cargo.lock') }}
 
+  # On a pull request the Android jobs run only when something they build changed.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      android: ${{ steps.look.outputs.android }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          android=true
+          if [ -n "$PR" ]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty' >files
+            grep -qE '^(apps/android/|crates/|Cargo\.lock$|\.github/workflows/ci\.yml$)' files || android=false
+          fi
+          echo "android=$android" >>"$GITHUB_OUTPUT"
+
   android-build:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -366,7 +391,8 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
 
   android-emulator:
-    needs: android-build
+    needs: [changes, android-build]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -387,6 +413,9 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
+          # The system process of API 29 ran out of memory twice with the defaults.
+          ram-size: 4096M
+          heap-size: 512M
           profile: pixel_5
           disable-animations: true
           script: |

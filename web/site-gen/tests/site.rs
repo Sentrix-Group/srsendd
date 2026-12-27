@@ -56,7 +56,11 @@ fn output() -> Vec<(String, String)> {
         }
     }
     for (from, to) in ASSETS {
-        if !to.ends_with(".woff2") && !to.ends_with(".txt") && !to.ends_with(".png") {
+        if !to.ends_with(".woff2")
+            && !to.ends_with(".txt")
+            && !to.ends_with(".png")
+            && !to.ends_with(".gif")
+        {
             files.push((
                 to.to_string(),
                 fs::read_to_string(web_dir().join(from)).unwrap(),
@@ -66,6 +70,13 @@ fn output() -> Vec<(String, String)> {
     for (name, bytes) in art::files().unwrap() {
         if name.ends_with(".svg") {
             files.push((name.to_string(), String::from_utf8(bytes).unwrap()));
+        }
+    }
+    // The pictures of the site that are text.
+    for name in site_gen::pictures().unwrap() {
+        if name.ends_with(".svg") {
+            let text = fs::read_to_string(web_dir().join("../assets/web").join(&name)).unwrap();
+            files.push((format!("assets/web/{name}"), text));
         }
     }
     files
@@ -122,6 +133,16 @@ fn only_allowed_external_urls() {
                 // The footer credits the two projects srsendd is built with.
                 "github.com/n0-computer/iroh",
                 "reliakit.satyakwok.dev",
+                "iroh.computer",
+                // The maintainer, named in the about text.
+                "satyakwok.dev",
+                // Where the share buttons lead, and nowhere else.
+                "wa.me/?text=",
+                "www.instagram.com",
+                "www.tiktok.com",
+                "x.com/intent/post",
+                // The contact form of the home page posts here.
+                "contact.srsendd.com",
                 "srsendd.com",
                 // Named in the app pages' connect-src: the relays.
                 "relay-jkt.sentrixgroup.id",
@@ -130,7 +151,9 @@ fn only_allowed_external_urls() {
             .iter()
             .any(|ok| {
                 url.strip_prefix(ok).is_some_and(|rest| {
-                    rest.starts_with(['/', '"', '\'', ' ', ')', '<']) || rest.is_empty()
+                    rest.starts_with(['/', '"', '\'', ' ', ')', '<', '?', ';'])
+                        || rest.is_empty()
+                        || ok.ends_with('=')
                 })
             });
             assert!(
@@ -162,7 +185,25 @@ fn the_footer_credits_iroh_and_reliakit_in_each_language() {
         } else {
             ("Built with", "https://reliakit.satyakwok.dev/\"")
         };
-        assert!(text.contains(&format!("<p class=\"built\">{} <a href=\"https://github.com/n0-computer/iroh\">iroh</a> {} <a href=\"{}>reliakit</a></p>", want.0, if id { "dan" } else { "and" }, want.1)), "{name}");
+        // The words, then the two projects, each a link with its own mark.
+        let built = text
+            .split("<div class=\"built\">")
+            .nth(1)
+            .and_then(|rest| rest.split("</div>").next())
+            .unwrap_or_else(|| panic!("{name}: no credits"));
+        assert!(
+            built.starts_with(&format!(
+                "<span>{}</span><a href=\"https://iroh.computer/\"><svg ",
+                want.0
+            )),
+            "{name}: {built:.80}"
+        );
+        assert!(built.contains("aria-label=\"iroh\""), "{name}");
+        assert!(
+            built.contains(&format!("<a href=\"{}><svg ", want.1))
+                && built.ends_with("</svg>reliakit</a>"),
+            "{name}"
+        );
     }
     assert_eq!(seen, 4);
 }
@@ -204,7 +245,11 @@ fn two_builds_are_byte_identical() {
             ]
             .map(String::from),
         )
-        .chain(SCREENS.map(|s| format!("assets/screens/{s}.png")));
+        .chain(SCREENS.map(|s| format!("assets/web/screens/{s}.png")))
+        .chain([
+            "assets/qr-apk.svg".to_string(),
+            "assets/site.css".to_string(),
+        ]);
     for name in names {
         assert_eq!(
             fs::read(one.join(&name)).unwrap(),
@@ -536,87 +581,81 @@ fn the_licence_page_lists_the_crates_in_both_languages_and_is_linked() {
     assert!(sitemap.contains("/licenses/") && sitemap.contains("/id/licenses/"));
 }
 
+/// The hero offers the devices first and the web app second. The Android
+/// panel has the file of this version, and the question about internet still
+/// says what the web app needs.
 #[test]
-fn the_main_hero_button_opens_the_web_app_and_how_it_works_is_second() {
-    for (lang, label, href, download, note, get, faq) in [
+fn the_hero_leads_to_the_devices_and_to_the_web_app() {
+    let version = env!("CARGO_PKG_VERSION");
+    for (lang, choose, open, get, faq) in [
         (
             Lang::En,
+            "Choose your device",
             "Open the web app",
-            "app/",
-            "Download",
-            "The web app runs in your browser. It needs internet and is slower, up to 2 MB per second.",
-            "Download for Android",
+            "Download the APK",
             "The web app is the exception: it always needs internet.",
         ),
         (
             Lang::Id,
+            "Pilih perangkat Anda",
             "Buka aplikasi web",
-            "app/",
-            "Unduh",
-            "Aplikasi web jalan di browser. Butuh internet dan lebih lambat, sampai 2 MB per detik.",
-            "Unduh untuk Android",
+            "Unduh APK",
             "Kecuali aplikasi web, yang selalu butuh internet.",
         ),
     ] {
         let html = page(lang, &load(lang).unwrap());
         let links = html
-            .split("<p class=\"hero-links\">")
+            .split("<div class=\"acts\">")
             .nth(1)
-            .and_then(|rest| rest.split("</p>").next())
-            .expect("hero links");
-        let first = links.find("href=\"").expect("first link");
-        let second = links[first + 1..].find("href=\"").expect("second link") + first + 1;
-        assert!(
-            links[first..].starts_with(&format!("href=\"{href}\"")),
-            "{}: {}",
-            lang.code(),
-            &links[first..first + 30]
-        );
-        assert!(links[..second].contains(label), "{}", lang.code());
-        assert!(links[second..].contains("#how"), "{}", lang.code());
-        // The web app is offered once, in the hero. The nav button leads to
-        // the downloads, and the note and the command follow the hero buttons.
+            .and_then(|rest| rest.split("</div>").next())
+            .expect("hero buttons");
+        let app = if lang == Lang::Id {
+            "../id/app/"
+        } else {
+            "./app/"
+        };
         assert_eq!(
-            html.matches(&format!("{label} <span aria-hidden")).count()
-                + html.matches(&format!(">{label}</a>")).count(),
-            1,
+            links,
+            format!(
+                "<a class=\"btn\" href=\"#devices\">{choose}</a><a class=\"btn line\" href=\"{app}\">{open}</a>"
+            ),
             "{}",
             lang.code()
         );
-        assert!(
-            html.contains(&format!(
-                "<a class=\"pill pill-solid\" href=\"#cli\">{download}</a>"
-            )),
-            "{}",
-            lang.code()
-        );
-        assert!(html.contains("<section id=\"cli\""));
-        // The note says what the web app needs, and the question about internet too.
-        assert!(
-            html.contains(&format!("<p class=\"hero-note\">{note}")),
-            "{}",
-            lang.code()
-        );
+        assert!(html.contains("<section id=\"devices\">"));
+        // One title, and it is the hero's.
+        assert_eq!(html.matches("<h1>").count(), 1);
+        assert!(html.find("<h1>").unwrap() < html.find("class=\"acts\"").unwrap());
         assert!(html.contains(&format!("{faq}</p>")), "{}", lang.code());
-        // The Android section has a way to get the app: the page of the latest release.
-        let android = html
-            .split("<section id=\"android\"")
-            .nth(1)
-            .and_then(|rest| rest.split("</section>").next())
-            .expect("the Android section");
+        // The Android panel: the file of this version, as a button and as a code to scan.
+        let android = panel(&html, "android");
         assert!(
             android.contains(&format!(
-                "href=\"https://github.com/Sentrix-Group/srsendd/releases/latest\">{get}</a>"
+                "<a class=\"btn\" href=\"https://github.com/Sentrix-Group/srsendd/releases/download/v{version}/srsendd-{version}-android.apk\">{get}</a>"
             )),
             "{}",
             lang.code()
         );
-        let at = |needle: &str| html.find(needle).expect(needle);
-        assert!(
-            at("class=\"hero-links\"") < at("class=\"hero-note\"")
-                && at("class=\"hero-note\"") < at("class=\"command\"")
-        );
+        assert!(android.contains("assets/qr-apk.svg\" width=\"132\" height=\"132\" alt=\""));
     }
+    // The code is made here from the same address, and is the same each time.
+    let code = site_gen::qr(&site_gen::render::apk_url()).unwrap();
+    assert_eq!(code, site_gen::qr(&site_gen::render::apk_url()).unwrap());
+    assert!(code.starts_with("<svg ") && code.matches("<rect ").count() > 100);
+    assert_ne!(code, site_gen::qr("https://srsendd.com/").unwrap());
+}
+
+/// One panel of the device boxes, by the name of its device.
+fn panel<'a>(html: &'a str, device: &str) -> &'a str {
+    let start = html
+        .find(&format!("<div class=\"panel\" id=\"p-{device}\">"))
+        .unwrap_or_else(|| panic!("no panel for {device}"));
+    let rest = &html[start + 10..];
+    let end = rest
+        .find("<div class=\"panel\"")
+        .or_else(|| rest.find("</section>"))
+        .unwrap();
+    &html[start..start + 10 + end]
 }
 
 #[test]
@@ -734,41 +773,71 @@ fn every_page() -> Vec<(String, String)> {
 }
 
 #[test]
-fn the_language_switch_is_id_then_en_on_every_page_with_one_link() {
+fn the_language_menu_is_the_same_on_every_page_with_one_link() {
     for (url, html) in every_page() {
         assert_eq!(
             html.matches("data-lang=").count(),
             1,
             "{url}: one a[data-lang]"
         );
-        let switch = html
-            .split("<span class=\"lang-switch\">")
-            .nth(1)
-            .and_then(|rest| rest.split("</span></span>").next())
-            .unwrap_or_else(|| panic!("{url}: no switch"));
-        let id = switch
-            .find(">ID<")
-            .unwrap_or_else(|| panic!("{url}: no ID"));
-        let en = switch
-            .find(">EN<")
-            .unwrap_or_else(|| panic!("{url}: no EN"));
-        assert!(id < en, "{url}: ID comes first in both languages");
         let here = if url.starts_with("/id/") { "id" } else { "en" };
-        let (now, go, name) = if here == "id" {
-            ("ID", "EN", "English")
-        } else {
-            ("EN", "ID", "Bahasa Indonesia")
-        };
-        assert!(
-            switch.contains(&format!("lang=\"{here}\" aria-current=\"true\">{now}</b>")),
-            "{url}: the current language is bold text with aria-current"
-        );
-        assert!(
-            switch.contains(&format!("aria-label=\"{name}\">{go}</a>"))
-                && switch.contains(&format!("hreflang=\"{}\"", go.to_lowercase())),
-            "{url}: the link names the other language"
-        );
-        assert!(!html.contains("Bahasa Indonesia</a>") && !html.contains(">English</a>"));
+        // The menu: a pill with the code of the language, and both languages by
+        // name, English first. It is the same on every page.
+        {
+            assert!(!html.contains("lang-switch"), "{url}");
+            let menu = html
+                .split("<details class=\"lang-menu\">")
+                .nth(1)
+                .and_then(|rest| rest.split("</details>").next())
+                .unwrap_or_else(|| panic!("{url}: no menu"));
+            let (now, other) = if here == "id" {
+                ("Bahasa Indonesia", "en")
+            } else {
+                ("English", "id")
+            };
+            assert!(
+                menu.starts_with(&format!(
+                    "<summary aria-label=\"{now}\"><span class=\"lang-pill\">{}<svg ",
+                    here.to_uppercase()
+                )),
+                "{url}: the pill shows the code of this language"
+            );
+            let list = menu.split("</summary>").nth(1).unwrap();
+            let entries: Vec<&str> = list
+                .split("<li>")
+                .skip(1)
+                .map(|e| e.split("</li>").next().unwrap())
+                .collect();
+            assert_eq!(entries.len(), 2, "{url}");
+            assert!(
+                entries[0].ends_with(">English</a>") || entries[0].ends_with(">English</span>"),
+                "{url}: English comes first in both languages"
+            );
+            let (current, link) = if here == "en" {
+                (entries[0], entries[1])
+            } else {
+                (entries[1], entries[0])
+            };
+            assert_eq!(
+                current,
+                format!(
+                    "<span class=\"lang-now\" lang=\"{here}\" aria-current=\"true\">{now}</span>"
+                ),
+                "{url}: the current language is text with aria-current"
+            );
+            let name = if other == "en" {
+                "English"
+            } else {
+                "Bahasa Indonesia"
+            };
+            assert!(
+                link.starts_with("<a class=\"lang-go\" href=\"")
+                    && link.ends_with(&format!(
+                        "\" hreflang=\"{other}\" lang=\"{other}\" data-lang=\"{other}\">{name}</a>"
+                    )),
+                "{url}: the link names the other language: {link}"
+            );
+        }
     }
 }
 
@@ -860,40 +929,37 @@ fn every_internal_link_and_source_of_every_page_reaches_a_file_that_exists() {
     assert!(checked > 200, "only {checked} references were looked at");
 }
 
-/// The landing page offers the files of the latest release, in both languages, and no
-/// text still says that nothing is released.
+/// The home page offers what is released, in both languages: the install
+/// commands and the page of the latest release, and no text still says that
+/// nothing is released.
 #[test]
-fn the_landing_page_has_the_download_buttons_and_no_text_says_not_released() {
+fn the_home_page_has_the_downloads_and_no_text_says_not_released() {
     let latest = "https://github.com/Sentrix-Group/srsendd/releases/latest";
     for l in Lang::ALL {
         let html = page(l, &load(l).unwrap());
-        for file in [
-            "srsendd-x86_64-pc-windows-msvc.zip",
-            "srsendd-x86_64-unknown-linux-musl.tar.gz",
-            "srsendd-aarch64-unknown-linux-musl.tar.gz",
-        ] {
-            let link = format!(r#"href="{latest}/download/{file}" rel="noopener""#);
-            assert!(html.contains(&link), "{}: no link to {file}", l.code());
-        }
-        // The app's file name carries the version, so its button goes to the release page.
+        let terminal = panel(&html, "terminal");
         assert!(
-            html.contains(&format!(
-                r#"class="cta cta-line" href="{latest}" rel="noopener""#
-            )),
+            terminal.contains(&format!("<a class=\"btn\" href=\"{latest}\">")),
             "{}: no link to the release page",
             l.code()
         );
         assert!(
-            html.contains(&format!("{latest}/download/install.sh")),
+            terminal.contains(&format!(
+                "<code>curl -fsSL {latest}/download/install.sh | sh</code>"
+            )),
             "{}",
             l.code()
         );
         assert!(
-            html.contains(&format!("{latest}/download/install.ps1")),
+            terminal.contains(&format!(
+                "<code>irm {latest}/download/install.ps1 | iex</code>"
+            )),
             "{}",
             l.code()
         );
-        // No claim that there is no release, and no install command that does not exist.
+        // The footer has the release page and the nightly builds.
+        assert!(html.contains(&format!("<a href=\"{latest}\">")));
+        assert!(html.contains("/releases/tag/nightly\">"));
         for stale in [
             "Not released",
             "not released",
@@ -905,7 +971,6 @@ fn the_landing_page_has_the_download_buttons_and_no_text_says_not_released() {
         ] {
             assert!(!html.contains(stale), "{}: still says {stale:?}", l.code());
         }
-        // Mac users are sent to the web app.
         assert!(html.contains("macOS"), "{}", l.code());
     }
 }
@@ -956,89 +1021,127 @@ fn every_image_comes_from_the_site_and_has_its_size_and_alt_text() {
     assert!(seen >= 8, "only {seen} images");
 }
 
+/// Every screenshot is a file in `assets/web/screens`, shown with its real
+/// size, a caption and an alt text that says what is on it.
 #[test]
-fn the_four_screens_are_shown_with_their_real_size_a_caption_and_alt_text() {
+fn the_screens_are_shown_with_their_real_size_a_caption_and_alt_text() {
     for l in Lang::ALL {
         let c = load(l).unwrap();
-        assert_eq!(c.android.screens.len(), SCREENS.len());
+        assert_eq!(c.devices.android.screens.len(), SCREENS.len());
+        assert_eq!(c.devices.terminal.shots.len(), 2);
         let html = page(l, &c);
-        let part = section(&html, "android");
-        let tags = images(part);
-        assert_eq!(tags.len(), SCREENS.len(), "{}", l.code());
-        assert_eq!(part.matches("<figcaption").count(), SCREENS.len());
-        for ((tag, name), screen) in tags.iter().zip(SCREENS).zip(&c.android.screens) {
-            let tag = format!(" {tag}");
-            assert!(values(&tag, "src")[0].ends_with(&format!("assets/screens/{name}.png")));
-            assert!(
-                values(&tag, "alt")[0].len() > 20,
-                "{name}: the alt text says what is shown"
-            );
-            assert!(!screen.caption.is_empty());
-            // The PNG header: width and height are the two numbers after "IHDR".
-            let bytes = fs::read(web_dir().join(format!("static/screens/{name}.png"))).unwrap();
-            assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{name}");
-            let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
-            assert_eq!(values(&tag, "width")[0], number(16).to_string(), "{name}");
-            assert_eq!(values(&tag, "height")[0], number(20).to_string(), "{name}");
-        }
-    }
-}
-
-#[test]
-fn the_comparison_scrolls_inside_its_own_box_and_links_to_no_other_product() {
-    let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
-    assert!(css.contains(".table-box { overflow-x: auto; }"));
-    for l in Lang::ALL {
-        let c = load(l).unwrap();
-        let html = page(l, &c);
-        let part = section(&html, "compare");
-        // One table, and it is inside the box that scrolls.
-        assert_eq!(html.matches("<table").count(), 1, "{}", l.code());
-        let boxed = part.split("<div class=\"table-box\"").nth(1).unwrap();
-        assert!(boxed.contains("<table>") && boxed.contains("tabindex=\"0\""));
-        assert!(boxed.find("</table>").unwrap() < boxed.find("</div>").unwrap());
-        assert!(
-            !part.contains("<a "),
-            "{}: a link in the comparison",
-            l.code()
-        );
-        assert_eq!(c.compare.rows.len(), 4);
-        assert_eq!(c.compare.rows[3].name, "srsendd");
-        for row in &c.compare.rows {
-            assert_eq!(row.cells.len(), c.compare.columns.len(), "{}", row.name);
-        }
-    }
-    // No address of another product anywhere on the site.
-    for (name, text) in output() {
-        let text = text.to_lowercase();
-        for host in [
-            "localsend.org",
-            "whatsapp.com",
-            "android.com",
-            "google.com",
-            "schollz",
+        let mut seen = 0;
+        for (device, files) in [
+            ("android", SCREENS.to_vec()),
+            ("web", vec!["web-send"]),
+            ("terminal", vec!["terminal-sending", "terminal-sent"]),
         ] {
-            assert!(!text.contains(host), "{name}: {host}");
+            let part = panel(&html, device);
+            let tags: Vec<&str> = images(part)
+                .into_iter()
+                .filter(|t| t.contains("/screens/"))
+                .collect();
+            assert_eq!(tags.len(), files.len(), "{}: {device}", l.code());
+            assert_eq!(part.matches("<figcaption>").count(), files.len());
+            assert!(!part.contains("<figcaption></figcaption>"));
+            for (tag, name) in tags.iter().zip(files) {
+                seen += 1;
+                let tag = format!(" {tag}");
+                assert!(
+                    values(&tag, "src")[0].ends_with(&format!("assets/web/screens/{name}.png"))
+                );
+                assert!(
+                    values(&tag, "alt")[0].len() > 20,
+                    "{name}: the alt text says what is shown"
+                );
+                assert_eq!(values(&tag, "loading"), ["lazy"], "{name}");
+                // The PNG header: width and height are the two numbers after "IHDR".
+                let bytes =
+                    fs::read(web_dir().join(format!("../assets/web/screens/{name}.png"))).unwrap();
+                assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{name}");
+                let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+                assert_eq!(values(&tag, "width")[0], number(16).to_string(), "{name}");
+                assert_eq!(values(&tag, "height")[0], number(20).to_string(), "{name}");
+            }
         }
+        assert_eq!(seen, 7);
+        // The old place of the screenshots is gone.
+        assert!(!web_dir().join("static/screens").exists());
     }
 }
 
+/// The parts of the home page, top to bottom, in both languages. The
+/// comparison with other tools and the status part are gone.
 #[test]
-fn the_new_parts_are_on_the_page_in_both_languages() {
+fn the_parts_of_the_home_page_are_there_in_order() {
     for l in Lang::ALL {
         let c = load(l).unwrap();
         let html = page(l, &c);
-        assert!(html.contains(&format!(
-            "<p class=\"proof wide\"><strong>{}</strong>",
-            c.proof.value
-        )));
-        let proof = html.find("class=\"proof wide\"").unwrap();
+        let at = |needle: &str| {
+            html.find(needle)
+                .unwrap_or_else(|| panic!("{}: no {needle}", l.code()))
+        };
+        let order = [
+            "<header class=\"w\" id=\"top\">",
+            "<main id=\"main\">",
+            "<div class=\"w hero\">",
+            "<div class=\"facts\">",
+            "<section id=\"devices\">",
+            "<section class=\"film\">",
+            "<section id=\"how\">",
+            "<section class=\"path\" id=\"relay\">",
+            "<section class=\"tight\" id=\"why\">",
+            "<section id=\"faq\" class=\"tight\">",
+            "<section class=\"tight\" id=\"about\">",
+            "<section id=\"contact\">",
+            "<section class=\"help\" id=\"help\">",
+            "</main>",
+            "<footer>",
+        ];
+        for pair in order.windows(2) {
+            assert!(
+                at(pair[0]) < at(pair[1]),
+                "{}: {} is not before {}",
+                l.code(),
+                pair[0],
+                pair[1]
+            );
+        }
+        for gone in [
+            "<table",
+            "id=\"compare\"",
+            "id=\"status\"",
+            "class=\"terminal\"",
+            "data-card",
+        ] {
+            assert!(!html.contains(gone), "{}: {gone} is still there", l.code());
+        }
+        // Three facts, three steps, three notes on the paths, four reasons.
+        assert_eq!(c.facts.len(), 3);
+        for f in &c.facts {
+            assert!(html.contains(&format!(
+                "<div><b>{}</b><span>{}</span></div>",
+                f.value, f.text
+            )));
+        }
+        assert_eq!(c.steps.items.len(), 3);
+        assert_eq!(section(&html, "how").matches("<li><svg ").count(), 3);
+        assert_eq!(c.paths.notes.len(), 3);
+        assert_eq!(c.why.items.len(), 4);
+        // The recording is the file of the README, with its size, loaded late.
         assert!(
-            html.find("id=\"top\"").unwrap() < proof && proof < html.find("id=\"how\"").unwrap()
+            html.contains("assets/demo.gif\" width=\"960\" height=\"615\" loading=\"lazy\" alt=\"")
         );
+        let gif = fs::read(web_dir().join("../assets/readme/demo.gif")).unwrap();
+        assert_eq!(&gif[..6], b"GIF89a");
+        assert_eq!(u16::from_le_bytes([gif[6], gif[7]]), 960);
+        assert_eq!(u16::from_le_bytes([gif[8], gif[9]]), 615);
         // The four questions that were there stay first, in their order.
         assert_eq!(c.faq.items.len(), 14, "{}", l.code());
-        assert_eq!(html.matches("<details>").count(), 14);
+        assert_eq!(
+            section(&html, "faq").matches("<details><summary>").count(),
+            14
+        );
         let first = if l == Lang::En {
             [
                 "Can I use it today?",
@@ -1057,7 +1160,8 @@ fn the_new_parts_are_on_the_page_in_both_languages() {
         for (item, q) in c.faq.items.iter().zip(first) {
             assert_eq!(item.q, q);
         }
-        let about = section(&html, "about");
+        let start = at("<section class=\"tight\" id=\"about\">");
+        let about = &html[start..start + html[start..].find("</section>").unwrap()];
         assert_eq!(about.matches("<p>").count(), 5);
         // What it is comes before who makes it: every point of the short text is there.
         let what = about.split("<p>").nth(1).unwrap();
@@ -1093,6 +1197,8 @@ fn the_new_parts_are_on_the_page_in_both_languages() {
         ] {
             assert!(!what.contains(word), "{word}");
         }
+        assert!(about.contains("<a href=\"https://sentrixgroup.id/\">Sentrix Group</a>"));
+        assert!(about.contains("<a href=\"https://satyakwok.dev/\">Satya Kwik Pianto</a>"));
         assert!(about.contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")));
         assert!(about.contains(
             "<a href=\"https://github.com/Sentrix-Group/srsendd/blob/main/SECURITY.md\">SECURITY.md</a>"
@@ -1109,97 +1215,143 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
     for (url, html) in every_page() {
         seen += 1;
         assert_eq!(html.matches("<footer").count(), 1, "{url}: one footer");
-        assert!(
-            html.contains("assets/footer.css\">"),
-            "{url}: no footer.css"
-        );
+        assert!(!html.contains("footer.css"), "{url}: the old footer sheet");
         let footer = html.split("<footer").nth(1).unwrap();
         let footer = footer.split("</footer>").next().unwrap();
         let id = url.starts_with("/id/");
-        let heads = if id {
-            ["Produk", "Proyek", "Legal", "Kontak"]
-        } else {
-            ["Product", "Project", "Legal", "Contact"]
-        };
-        let found: Vec<&str> = footer
-            .split("<p class=\"footer-head\">")
-            .skip(1)
-            .map(|rest| rest.split("</p>").next().unwrap())
-            .collect();
-        assert_eq!(found, heads, "{url}");
-        let groups: Vec<&str> = footer
-            .split("<div class=\"footer-group\">")
-            .skip(1)
-            .collect();
-        let items = |group: &str| -> Vec<String> {
-            let list = group.split("</ul>").next().unwrap();
-            list.split("<li>")
+        // The app pages: one row, so that the tool stays the page. The mark of
+        // the group and its line, then four links, one in each item.
+        if url.contains("/app/") || url.contains("/r/") {
+            assert!(footer.starts_with(" class=\"app-footer\">"), "{url}");
+            assert!(!footer.contains("footer-group"), "{url}");
+            let mark = footer.find("sentrix-group-dark.svg").unwrap();
+            let list = footer.find("<ul>").unwrap();
+            let line = footer[..list].split("</a>").nth(1).unwrap();
+            assert!(
+                mark < list && line.contains("Sentrix Group"),
+                "{url}: {line}"
+            );
+            let links: Vec<&str> = footer[list..]
+                .split("<li>")
                 .skip(1)
-                .map(|i| i.split("</li>").next().unwrap().to_string())
-                .collect()
-        };
+                .map(|i| i.split("</li>").next().unwrap())
+                .collect();
+            let (privacy, licences) = if id {
+                ("Privasi", "Lisensi open source")
+            } else {
+                ("Privacy", "Open source licences")
+            };
+            assert_eq!(links.len(), 4, "{url}");
+            assert_eq!(links[0], format!("<a href=\"{repo}\">GitHub</a>"), "{url}");
+            assert!(
+                links[1].starts_with("<a href=\"")
+                    && links[1].ends_with(&format!("privacy/\">{privacy}</a>")),
+                "{url}: {}",
+                links[1]
+            );
+            assert!(
+                links[2].starts_with("<a href=\"")
+                    && links[2].ends_with(&format!("licenses/\">{licences}</a>")),
+                "{url}: {}",
+                links[2]
+            );
+            assert_eq!(
+                links[3],
+                format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"),
+                "{url}"
+            );
+            for link in &links {
+                assert_eq!(link.matches("<a ").count(), 1, "{url}: {link}");
+            }
+            continue;
+        }
+        // Every other page: the large name, four columns with one link a line,
+        // and one last row with the mark, the credits and the theme switch.
+        assert!(
+            footer.contains(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"giant\" aria-hidden=\"true\""
+            ),
+            "{url}"
+        );
+        let columns: Vec<&str> = footer
+            .split("<div class=\"cols\">")
+            .nth(1)
+            .and_then(|rest| rest.split("<div class=\"end\">").next())
+            .unwrap_or_else(|| panic!("{url}: no columns"))
+            .split("<div><b>")
+            .skip(1)
+            .collect();
         let texts = if id {
             (
+                ["Produk", "Proyek", "Legal", "Kontak"],
                 [
                     "Aplikasi web",
                     "Unduh",
                     "Build nightly",
                     "Catatan perubahan",
                 ],
-                "untuk uji coba, bisa rusak",
-                ["GitHub", "Relay sendiri", "Keamanan"],
+                ["GitHub", "Forum diskusi", "Relay sendiri", "Keamanan"],
                 ["Privasi", "Lisensi open source"],
                 "MIT atau Apache-2.0",
             )
         } else {
             (
+                ["Product", "Project", "Legal", "Contact"],
                 ["Web app", "Download", "Nightly builds", "Changelog"],
-                "for testing, may be broken",
-                ["GitHub", "Run your own relay", "Security"],
+                ["GitHub", "Discussions", "Run your own relay", "Security"],
                 ["Privacy", "Open source licences"],
                 "MIT or Apache-2.0",
             )
         };
-        let product = items(groups[0]);
+        assert_eq!(columns.len(), 4, "{url}");
+        let items = |column: &str| -> Vec<String> {
+            let body = column.split("</b>").nth(1).unwrap();
+            let body = body.split("</div>").next().unwrap();
+            body.split_inclusive("</a>")
+                .flat_map(|piece| piece.split_inclusive("</span>"))
+                .map(str::to_string)
+                .filter(|piece| !piece.is_empty())
+                .collect()
+        };
+        for (column, head) in columns.iter().zip(texts.0) {
+            assert!(column.starts_with(&format!("{head}</b>")), "{url}: {head}");
+        }
+        let product = items(columns[0]);
         assert_eq!(product.len(), 4, "{url}");
         assert!(
-            product[0].contains(&format!("app/\">{}</a>", texts.0[0])),
+            product[0].starts_with("<a href=\"")
+                && product[0].ends_with(&format!("app/\">{}</a>", texts.1[0])),
             "{url}"
         );
         assert_eq!(
-            product[1],
-            format!("<a href=\"{repo}/releases/latest\">{}</a>", texts.0[1])
-        );
-        assert_eq!(
-            product[2],
-            format!(
-                "<a href=\"{repo}/releases/tag/nightly\">{}</a> ({})",
-                texts.0[2], texts.1
-            )
-        );
-        assert_eq!(
-            product[3],
-            format!(
-                "<a href=\"{repo}/blob/main/CHANGELOG.md\">{}</a>",
-                texts.0[3]
-            )
-        );
-        assert_eq!(
-            items(groups[1]),
+            product[1..],
             [
-                format!("<a href=\"{repo}\">{}</a>", texts.2[0]),
+                format!("<a href=\"{repo}/releases/latest\">{}</a>", texts.1[1]),
+                format!("<a href=\"{repo}/releases/tag/nightly\">{}</a>", texts.1[2]),
                 format!(
-                    "<a href=\"{repo}/blob/main/deploy/relay/README.md\">{}</a>",
-                    texts.2[1]
-                ),
-                format!(
-                    "<a href=\"{repo}/blob/main/SECURITY.md\">{}</a>",
-                    texts.2[2]
+                    "<a href=\"{repo}/blob/main/CHANGELOG.md\">{}</a>",
+                    texts.1[3]
                 ),
             ],
             "{url}"
         );
-        let legal = items(groups[2]);
+        assert_eq!(
+            items(columns[1]),
+            [
+                format!("<a href=\"{repo}\">{}</a>", texts.2[0]),
+                format!("<a href=\"{repo}/discussions\">{}</a>", texts.2[1]),
+                format!(
+                    "<a href=\"{repo}/blob/main/deploy/relay/README.md\">{}</a>",
+                    texts.2[2]
+                ),
+                format!(
+                    "<a href=\"{repo}/blob/main/SECURITY.md\">{}</a>",
+                    texts.2[3]
+                ),
+            ],
+            "{url}"
+        );
+        let legal = items(columns[2]);
         assert_eq!(legal.len(), 3, "{url}");
         assert!(
             legal[0].ends_with(&format!("privacy/\">{}</a>", texts.3[0])),
@@ -1209,52 +1361,49 @@ fn every_page_has_the_grouped_footer_with_one_link_a_line() {
             legal[1].ends_with(&format!("licenses/\">{}</a>", texts.3[1])),
             "{url}"
         );
-        assert_eq!(legal[2], texts.4, "{url}");
+        assert_eq!(legal[2], format!("<span>{}</span>", texts.4), "{url}");
         assert_eq!(
-            items(groups[3]),
-            // On the app pages the address breaks after the "@" or not at all.
-            [if url.contains("/app/") || url.contains("/r/") {
-                format!(
-                    "<a href=\"mailto:{EMAIL}\"><span class=\"mail\">{}</span></a>",
-                    EMAIL.replacen('@', "@<wbr>", 1)
-                )
-            } else {
-                format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")
-            }],
+            items(columns[3]),
+            [format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")],
             "{url}"
         );
-        // One link a line: no list item holds two links.
-        for group in &groups {
-            for item in items(group) {
+        // One link a line: every link of a column is its own block.
+        for column in &columns {
+            for item in items(column) {
                 assert!(item.matches("<a ").count() <= 1, "{url}: {item}");
             }
         }
-        // The bottom row: the mark and the year, the credits under it, the switch last.
-        let bottom = footer
-            .split("<div class=\"footer-bottom\">")
-            .nth(1)
-            .unwrap();
-        let mark = bottom.find("sentrix-group-dark.svg").unwrap();
-        let line = bottom.find("© 2026 Sentrix Group").unwrap();
-        let built = bottom.find("<p class=\"built\">").unwrap();
-        assert!(mark < line && line < built, "{url}");
-        assert!(
-            bottom.contains("https://github.com/n0-computer/iroh")
-                && bottom.contains(">reliakit</a>")
-        );
-        // The app has one theme; every other page has the switch, after the credits.
-        let app = url.contains("/app/") || url.contains("/r/");
-        match bottom.find("data-theme-switch") {
-            Some(at) => assert!(!app && at > built, "{url}"),
-            None => assert!(app, "{url}: no theme switch"),
+        // The last row: the mark and the year, the credits, the switch last.
+        let end = footer.split("<div class=\"end\">").nth(1).unwrap();
+        let mark = end.find("assets/web/icons/sentrix-group.svg").unwrap();
+        let line = end.find("© 2026 Sentrix Group").unwrap();
+        let built = end.find("<div class=\"built\">").unwrap();
+        let switch = end
+            .find("data-theme-switch hidden>")
+            .unwrap_or_else(|| panic!("{url}: no theme switch"));
+        assert!(mark < line && line < built && built < switch, "{url}");
+        // Three themes, each a button with its name and its picture from a file.
+        let buttons = &end[switch..];
+        for (value, name) in [
+            ("system", if id { "Ikuti sistem" } else { "System" }),
+            ("light", if id { "Terang" } else { "Light" }),
+            ("dark", if id { "Gelap" } else { "Dark" }),
+        ] {
+            assert!(
+                buttons.contains(&format!(
+                    "<button type=\"button\" data-theme-value=\"{value}\" aria-label=\"{name}\" title=\"{name}\" aria-pressed=\"{}\"><svg ",
+                    value == "system"
+                )),
+                "{url}: {value}"
+            );
         }
     }
     assert_eq!(seen, 10);
-    let css = fs::read_to_string(web_dir().join("static/footer.css")).unwrap();
-    assert!(css.contains(
-        ".footer-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));"
-    ));
-    assert!(css.contains("  .footer-groups { grid-template-columns: repeat(4, minmax(0, 1fr)); }"));
+    let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
+    // Four columns on a wide screen, two on a phone, and each link a block.
+    assert!(css.contains(".cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"));
+    assert!(css.contains("  .cols{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:40px}"));
+    assert!(css.contains(".cols a,.cols span{display:block;padding-block:7px;"));
 }
 
 /// What is released carries no "soon"; what is not built keeps it.
@@ -1263,20 +1412,45 @@ fn soon_is_only_on_what_is_not_built_yet() {
     for l in Lang::ALL {
         let c = load(l).unwrap();
         let html = page(l, &c);
-        let chip = format!("<span class=\"soon\">{}</span>", c.hero.soon);
-        // The command line and the app are released.
-        assert!(
-            html.contains("<code>srsendd send ./photos</code></div>"),
-            "{}",
-            l.code()
-        );
-        assert!(html.contains(&format!("<figcaption>{}</figcaption>", c.card.preview)));
-        // Comparing the security pattern, and short codes, are not built.
-        assert!(html.contains(&format!("{} {chip}</span></div>", c.card.compare)));
-        let short_codes = &c.why.items[1];
-        assert_eq!(short_codes.soon, Some(true));
-        assert!(html.contains(&format!("{} {chip}</h3>", short_codes.title)));
-        assert_eq!(html.matches("class=\"soon\"").count(), 2, "{}", l.code());
+        let soon = &c.devices.soon;
+        // The iPhone app and the Windows app with a window are not built: their
+        // boxes say so, and so do the titles of their panels.
+        let boxes = html
+            .split("role=\"tablist\"")
+            .nth(1)
+            .and_then(|rest| rest.split("<div class=\"panel\"").next())
+            .unwrap();
+        let said: Vec<&str> = boxes
+            .split("<button ")
+            .skip(1)
+            .filter(|b| b.contains(&format!("<small>{soon}</small>")))
+            .map(|b| {
+                b.split("id=\"t-")
+                    .nth(1)
+                    .unwrap()
+                    .split('"')
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(said, ["ios", "windows"], "{}", l.code());
+        assert_eq!(boxes.matches("class=\"box soon\"").count(), 2);
+        assert_eq!(boxes.matches("class=\"box\"").count(), 3);
+        for device in ["ios", "windows"] {
+            let title = panel(&html, device).split("<h3>").nth(1).unwrap();
+            assert!(
+                title
+                    .split("</h3>")
+                    .next()
+                    .unwrap()
+                    .ends_with(soon.as_str())
+            );
+        }
+        // What is released carries no "soon": Android, the web app, the terminal.
+        for device in ["android", "web", "terminal"] {
+            let part = panel(&html, device).to_lowercase();
+            assert!(!part.contains(soon.as_str()), "{}: {device}", l.code());
+        }
         // In the app, storing files and SSH are not built.
         let copy = load_app(l).unwrap();
         let app_page = app::page(l, &copy, &c.footer, "app");
@@ -1287,30 +1461,6 @@ fn soon_is_only_on_what_is_not_built_yet() {
                 .count(),
             2
         );
-    }
-}
-
-/// On a narrow screen each row of the comparison is a card, so every cell names its column.
-#[test]
-fn the_comparison_cells_name_their_column_for_the_narrow_cards() {
-    let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
-    assert!(css.contains("@media (max-width: 37.5em) {\n  .table-box table { min-width: 0; }"));
-    assert!(css.contains(".table-box td::before { content: attr(data-label);"));
-    for l in Lang::ALL {
-        let c = load(l).unwrap();
-        let html = page(l, &c);
-        let part = section(&html, "compare");
-        for row in &c.compare.rows {
-            for (cell, column) in row.cells.iter().zip(&c.compare.columns) {
-                assert!(
-                    part.contains(&format!("<td data-label=\"{column}\">{cell}</td>")),
-                    "{}: {} / {column}",
-                    l.code(),
-                    row.name
-                );
-            }
-        }
-        assert_eq!(part.matches("<td data-label=").count(), 16);
     }
 }
 
@@ -1375,6 +1525,31 @@ fn the_app_page_is_tidy() {
                 "{route}"
             );
             assert!(html.contains(&format!("<p class=\"foot\">{}</p>", p.note)));
+            // Under the tool: the app, and what people ask, each a card with its heading.
+            let cards = html.split("<div class=\"cards\">").nth(1).unwrap();
+            let cards = cards.split("<footer").next().unwrap();
+            assert_eq!(
+                cards.matches("<section class=\"card\">").count(),
+                2,
+                "{route}"
+            );
+            let fast = at(&format!("<h2>{}</h2>", p.fast_title));
+            let help = at(&format!("<h2>{}</h2>", p.help_title));
+            assert!(at("<p class=\"foot\">") < fast && fast < help, "{route}");
+            for text in [
+                &p.fast_android,
+                &p.fast_other,
+                &p.help_slow,
+                &p.help_safe,
+                &p.help_relay,
+            ] {
+                assert!(cards.contains(&format!(">{text}</a>")), "{route}: {text}");
+            }
+            assert_eq!(
+                html.matches("<footer class=\"app-footer\">").count(),
+                1,
+                "{route}"
+            );
             assert!(!html.contains("foot made"), "{route}");
             assert_eq!(html.matches("sentrix-group-dark.svg").count(), 1, "{route}");
         }
@@ -1394,17 +1569,399 @@ fn the_app_page_is_tidy() {
     assert!(send.contains("T(\"too_many\", { max: MAX_ITEMS_TEXT })"));
     assert!(!send.contains("\"5 GiB\""));
     let css = fs::read_to_string(web_dir().join("static/app.css")).unwrap();
-    assert!(css.contains("\n.drop { display: none;"));
+    // Choosing files is one large button that is there on a phone too. Only
+    // its words about dropping wait for a mouse.
+    assert!(css.contains("\n.drop { display: flex;"));
+    assert!(css.contains("min-height: 128px;"));
+    assert!(css.contains("\n.drop-or { display: none;"));
     assert!(
-        css.contains("@media (hover: hover) and (pointer: fine) { .drop { display: block; } }")
+        css.contains("@media (hover: hover) and (pointer: fine) { .drop-or { display: block; } }")
     );
-    assert!(css.contains(".footer .footer-inner { max-width: 720px; padding-inline: 16px; }"));
-    assert!(css.contains(".footer .mail { overflow-wrap: normal; word-break: normal; }"));
-    assert!(css.contains(
-        "@media (max-width: 44.99em) { .footer .footer-group:last-child { grid-column: 1 / -1; } }"
-    ));
-    // The other pages keep their footer: its own width, and no rule for the address.
-    let footer = fs::read_to_string(web_dir().join("static/footer.css")).unwrap();
-    assert!(footer.contains(".footer-inner { width: 100%; max-width: 1200px;"));
-    assert!(!footer.contains(".mail"));
+    assert!(!css.contains("{ .drop { display: block; } }"));
+    // The one row footer lines up with the app: the same width and the same edges.
+    let width = |rule: &str| -> String {
+        let line = css
+            .lines()
+            .find(|l| l.starts_with(rule))
+            .unwrap_or_else(|| panic!("{rule}"));
+        let at = line.find("max-width: ").unwrap() + "max-width: ".len();
+        line[at..].split(';').next().unwrap().to_string()
+    };
+    assert_eq!(width(".app {"), "860px");
+    assert_eq!(width(".app-footer {"), width(".app {"));
+    assert!(
+        css.contains(".app-footer li a { display: flex; align-items: center; min-height: 44px;")
+    );
+    assert!(
+        !css.contains(".footer "),
+        "a rule for the old footer is left"
+    );
+    // The headings: the words closer together, as in the design.
+    assert!(css.contains("word-spacing: -0.22em; }\n.card h2 { word-spacing: -0.15em; }"));
+    // The sheet of the old footer is gone: the other pages have theirs in site.css.
+    assert!(!web_dir().join("static/footer.css").exists());
+}
+
+/// The message form is switched off in the content: no page has a form or
+/// names the contact address, and the mail address stands on the home page.
+/// Switched on, it posts to the contact address, which the home page alone
+/// may reach.
+#[test]
+fn the_message_form_follows_its_switch() {
+    let to = "https://contact.srsendd.com";
+    for (url, html) in every_page() {
+        assert!(!html.contains("contact.srsendd.com"), "{url}");
+        assert!(!html.contains("<form"), "{url}");
+    }
+    for l in Lang::ALL {
+        let mut c = load(l).unwrap();
+        assert!(!c.form.on);
+        let off = page(l, &c);
+        assert!(
+            section(&off, "contact").contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>"))
+        );
+        let p = load_privacy(l).unwrap();
+        let about_form = &p
+            .sections
+            .iter()
+            .find(|s| s.form == Some(true))
+            .unwrap()
+            .title;
+        assert!(!privacy(l, &c, &p).contains(&format!("<h2>{about_form}</h2>")));
+        c.form.on = true;
+        assert!(privacy(l, &c, &p).contains(&format!("<h2>{about_form}</h2>")));
+        let html = page(l, &c);
+        // As strict as before, with the one address added.
+        assert!(html.contains(&format!(
+            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' {to}; base-uri 'none'; form-action 'none'"
+        )));
+        let part = section(&html, "contact");
+        let form = part.split("<form ").nth(1).unwrap();
+        let open = form.split('>').next().unwrap();
+        // Hidden until the script is there, and it never posts by itself.
+        assert!(
+            open.starts_with("class=\"mail\" novalidate hidden "),
+            "{open}"
+        );
+        assert!(open.contains(&format!("data-to=\"{to}\"")));
+        assert!(open.contains(&format!("data-language=\"{}\"", l.code())));
+        assert!(!open.contains("action="));
+        for (key, text) in [
+            ("empty", &c.form.empty),
+            ("bad", &c.form.bad),
+            ("wait", &c.form.wait),
+            ("ok", &c.form.ok),
+            ("failed", &c.form.failed),
+            ("busy", &c.form.busy),
+        ] {
+            assert!(open.contains(&format!("data-{key}=\"{text}\"")), "{key}");
+            assert!(!text.is_empty());
+        }
+        // A failure names the address to write to instead.
+        assert!(c.form.failed.contains(EMAIL) && c.form.mail.contains(EMAIL));
+        let topics: Vec<&str> = values(form, "value");
+        assert_eq!(topics, ["question", "idea", "problem", "help"]);
+        assert_eq!(form.matches("type=\"radio\" name=\"topic\"").count(), 4);
+        assert_eq!(form.matches(" checked>").count(), 1);
+        assert!(
+            form.contains("<textarea name=\"message\" maxlength=\"4000\" required></textarea>")
+        );
+        assert!(form.contains(
+            "<input type=\"email\" name=\"email\" maxlength=\"200\" autocomplete=\"email\">"
+        ));
+        assert!(form.contains(
+            "<input class=\"hp\" name=\"website\" tabindex=\"-1\" autocomplete=\"off\" aria-hidden=\"true\">"
+        ));
+        assert!(form.contains("<p class=\"st\" role=\"status\"></p>"));
+        assert!(form.contains(&format!("privacy/\">{}</a>", c.form.privacy)));
+        // With no script: the address, as a link, before the form.
+        let plain = part.find("<p class=\"mail-plain\">").expect("the address");
+        assert!(plain < part.find("<form ").unwrap());
+        assert!(
+            part[plain..].contains(&format!("<a href=\"mailto:{EMAIL}\">{EMAIL}</a>")),
+            "{}",
+            l.code()
+        );
+    }
+    let script = fs::read_to_string(web_dir().join("static/site.js")).unwrap();
+    // The five fields go out as JSON. The form is cleared after a success and
+    // nowhere else, and too many messages get their own answer.
+    for field in ["topic:", "message:", "email:", "website:", "lang:"] {
+        assert!(script.contains(field), "{field}");
+    }
+    assert!(
+        script.contains("fetch(words.to, {")
+            && script.contains("\"content-type\": \"application/json\"")
+    );
+    assert_eq!(script.matches("form.reset()").count(), 1);
+    let reset = script.find("form.reset()").unwrap();
+    assert!(script[..reset].ends_with("if (status >= 200 && status < 300) {\n        "));
+    assert!(script.contains("status === 429"));
+    assert!(!script.contains("innerHTML"));
+}
+
+/// The seven share buttons. All but the copy button are plain links, so they
+/// work with no script; each carries the address of the page in its language.
+#[test]
+fn the_share_buttons_are_plain_links() {
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let html = page(l, &c);
+        let start = html.find("<div class=\"share\"").unwrap();
+        let share = &html[start..start + html[start..].find("</div>").unwrap()];
+        let site = format!("https://srsendd.com/{}", l.dir());
+        assert!(share.contains(&format!(
+            "data-url=\"{site}\" data-text=\"{}\"",
+            c.help.share
+        )));
+        let names: Vec<&str> = values(share, "aria-label");
+        assert_eq!(
+            names,
+            [
+                c.help.copy.as_str(),
+                "WhatsApp",
+                "Instagram",
+                "TikTok",
+                "X",
+                c.help.more.as_str(),
+                c.help.star.as_str()
+            ],
+            "{}",
+            l.code()
+        );
+        // One button, which only the script can serve: hidden until then.
+        assert_eq!(share.matches("<button ").count(), 1);
+        assert!(share.contains("data-copy hidden><svg "));
+        assert_eq!(share.matches("<a href=\"").count(), 6);
+        let address = site.replace(':', "%3A");
+        let hrefs: Vec<&str> = values(share, "href");
+        assert!(hrefs[0].starts_with("https://wa.me/?text=") && hrefs[0].ends_with(&address));
+        assert_eq!(hrefs[1], "https://www.instagram.com/");
+        assert_eq!(hrefs[2], "https://www.tiktok.com/");
+        assert!(
+            hrefs[3].starts_with("https://x.com/intent/post?text=")
+                && hrefs[3].ends_with(&format!("&amp;url={address}"))
+        );
+        assert!(
+            hrefs[4].starts_with("mailto:?subject=srsendd&amp;body=")
+                && hrefs[4].ends_with(&address)
+        );
+        assert_eq!(hrefs[5], "https://github.com/Sentrix-Group/srsendd");
+        for href in &hrefs {
+            assert!(!href.contains(' ') && !href.contains(','), "{href}");
+        }
+        // Every picture of a button is there, and the page says what happened.
+        assert_eq!(share.matches("<svg ").count(), 7);
+        assert!(html.contains("<p class=\"said\" aria-live=\"polite\"></p>"));
+    }
+}
+
+/// The device boxes are tabs. With no script the boxes stay hidden and all
+/// five panels show; nothing in the page hides a panel.
+#[test]
+fn the_device_boxes_are_tabs_and_every_panel_shows_without_a_script() {
+    for l in Lang::ALL {
+        let c = load(l).unwrap();
+        let html = page(l, &c);
+        let part = section(&html, "devices");
+        assert!(part.contains("<div class=\"w\" data-tabs>"));
+        let list = part.split("<div class=\"boxes\" ").nth(1).unwrap();
+        assert!(list.starts_with(&format!(
+            "role=\"tablist\" aria-label=\"{}\" hidden>",
+            c.devices.label
+        )));
+        let devices = ["android", "web", "terminal", "ios", "windows"];
+        let tabs: Vec<&str> = list.split("<button ").skip(1).take(5).collect();
+        assert_eq!(part.matches("role=\"tab\"").count(), 5);
+        for (i, (tab, device)) in tabs.iter().zip(devices).enumerate() {
+            assert!(
+                tab.starts_with(&format!(
+                    "type=\"button\" role=\"tab\" id=\"t-{device}\" aria-controls=\"p-{device}\" aria-selected=\"{}\" tabindex=\"{}\"",
+                    i == 0,
+                    if i == 0 { 0 } else { -1 }
+                )),
+                "{tab:.120}"
+            );
+            // Its picture is in the box, from its file.
+            assert!(tab.contains("<svg ") && tab.contains("<b>"));
+            let panel = panel(&html, device);
+            assert!(panel.contains("<h3>") && !panel.starts_with("<div class=\"panel\" hidden"));
+        }
+        assert_eq!(part.matches("<div class=\"panel\" id=\"p-").count(), 5);
+        // The button to the terminal is a link to its panel when there is no script.
+        assert!(panel(&html, "windows").contains("href=\"#p-terminal\" data-go=\"terminal\""));
+    }
+    let module = fs::read_to_string(web_dir().join("site-wasm/src/lib.rs")).unwrap();
+    for key in [
+        "ArrowRight",
+        "ArrowLeft",
+        "[data-tabs] [role=tab]",
+        "[data-tabs] .panel",
+    ] {
+        assert!(module.contains(key), "{key}");
+    }
+}
+
+/// No picture lives in code: no SVG path, no `data:` picture and no encoded
+/// file in the generator, the scripts, the style sheets or the texts. The
+/// pictures are files in `assets/web`. The logo code is older and stays: it
+/// also writes the drawables of the Android app.
+#[test]
+fn no_picture_is_drawn_in_code() {
+    let older = ["art.rs", "pixels.rs", "brand.rs"];
+    let mut seen = 0;
+    for dir in ["site-gen/src", "site-wasm/src", "static", "content"] {
+        for entry in fs::read_dir(web_dir().join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let kind = name.rsplit('.').next().unwrap();
+            if !["rs", "js", "css", "toml"].contains(&kind) || older.contains(&name.as_str()) {
+                continue;
+            }
+            seen += 1;
+            let text = fs::read_to_string(&path).unwrap();
+            for drawn in [
+                "<path",
+                "<circle",
+                "<polygon",
+                "<polyline",
+                " d=\"M",
+                " d=\\\"M",
+                "data:image",
+                "base64",
+            ] {
+                assert!(!text.contains(drawn), "{dir}/{name} holds {drawn:?}");
+            }
+        }
+    }
+    assert!(seen > 20, "only {seen} files were read");
+    // Every picture the pages use is a file, and a missing one stops the build by name.
+    let missing = std::panic::catch_unwind(|| site_gen::render::svg("icons/none"));
+    let message = missing.expect_err("a missing picture must stop the build");
+    let message = message
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        message.starts_with("assets/web/icons/none.svg: "),
+        "{message}"
+    );
+    let files = site_gen::pictures().unwrap();
+    assert!(files.len() >= 37, "{} files in assets/web", files.len());
+    for l in Lang::ALL {
+        let html = page(l, &load(l).unwrap());
+        // The inline pictures are the files, each with its name in this language.
+        let c = load(l).unwrap();
+        for label in [&c.hero.banner, &c.paths.alt] {
+            assert_eq!(
+                html.matches(&format!(">{label}</title>")).count(),
+                2,
+                "{label}"
+            );
+        }
+        for step in &c.steps.items {
+            assert!(
+                html.contains(&format!("aria-label=\"{}\"", step.alt)),
+                "{}",
+                step.alt
+            );
+        }
+        assert!(
+            html.contains("<svg class=\"art-banner ban l\"")
+                && html.contains("<svg class=\"art-banner ban d\"")
+        );
+        assert!(
+            html.contains("<svg class=\"art-path ban l\"")
+                && html.contains("<svg class=\"art-path ban d\"")
+        );
+    }
+    // Motion stops for those who ask, and a picture shows in one theme only.
+    let css = fs::read_to_string(web_dir().join("static/site.css")).unwrap();
+    assert!(css.contains("@media (prefers-reduced-motion:reduce) {\n  *,*::before,*::after{animation:none!important;transition:none!important}"));
+    assert!(css.contains(":root[data-theme=dark] .ban.l{display:none}"));
+}
+
+/// Android opens a link in the app by itself only when the site names the app
+/// and the certificate it is signed with.
+#[test]
+fn the_site_names_the_android_apps_that_may_open_its_links() {
+    let out = std::env::temp_dir().join(format!("srsendd-site-links-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out);
+    site_gen::generate(&out).unwrap();
+    let text = fs::read_to_string(out.join(".well-known/assetlinks.json")).unwrap();
+    fs::remove_dir_all(&out).unwrap();
+    assert_eq!(text, site_gen::asset_links());
+    let list: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let list = list.as_array().unwrap();
+    let names: Vec<&str> = list
+        .iter()
+        .map(|e| e["target"]["package_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["id.sentrixgroup.srsendd", "id.sentrixgroup.srsendd.nightly"]
+    );
+    for entry in list {
+        assert_eq!(
+            entry["relation"],
+            serde_json::json!(["delegate_permission/common.handle_all_urls"])
+        );
+        assert_eq!(entry["target"]["namespace"], "android_app");
+        let prints = entry["target"]["sha256_cert_fingerprints"]
+            .as_array()
+            .unwrap();
+        assert_eq!(prints.len(), 1);
+        // 32 bytes in capital hex, with a colon between them: the form Android reads.
+        let print = prints[0].as_str().unwrap();
+        let bytes: Vec<&str> = print.split(':').collect();
+        assert_eq!(bytes.len(), 32, "{print}");
+        assert!(
+            bytes.iter().all(|b| b.len() == 2
+                && b.chars()
+                    .all(|c| c.is_ascii_digit() || ('A'..='F').contains(&c))),
+            "{print}"
+        );
+    }
+    // The nightly certificate is the one the nightly workflow checks every APK against.
+    let root = web_dir().join("..");
+    let nightly = fs::read_to_string(root.join(".github/workflows/nightly.yml")).unwrap();
+    assert!(nightly.contains(&format!(
+        "NIGHTLY_CERT_SHA256: \"{}\"",
+        site_gen::ANDROID_APPS[1].1
+    )));
+    // The app asks Android to check, for this host alone: one that redirects cannot be checked.
+    let manifest =
+        fs::read_to_string(root.join("apps/android/app/src/main/AndroidManifest.xml")).unwrap();
+    assert!(manifest.contains("<intent-filter android:autoVerify=\"true\">"));
+    assert_eq!(manifest.matches("android:host=").count(), 1);
+    assert!(manifest.contains("android:host=\"srsendd.com\""));
+    // The page artifact keeps the folder, whose name starts with a dot.
+    let pages = fs::read_to_string(root.join(".github/workflows/pages.yml")).unwrap();
+    assert!(pages.contains("include-hidden-files: true"));
+}
+
+/// On an Android phone the receive page asks first: the app, the nightly app
+/// or the browser. The address of an app keeps the ticket in front of the
+/// last "#", and the address to fall back to has no ticket.
+#[test]
+fn the_receive_page_can_hand_a_link_to_the_android_app() {
+    let js = fs::read_to_string(web_dir().join("static/app.js")).unwrap();
+    assert!(js.contains("`intent://srsendd.com/r/#${ticket}#Intent;scheme=https;package=${name};S.browser_fallback_url=${encodeURIComponent("));
+    assert!(js.contains("appAddress(ticket, \"id.sentrixgroup.srsendd\")"));
+    assert!(js.contains("appAddress(ticket, \"id.sentrixgroup.srsendd.nightly\")"));
+    assert!(
+        js.contains("if (fromLink && /\\bAndroid\\b/.test(navigator.userAgent)) choose(fromLink);")
+    );
+    for l in Lang::ALL {
+        let msg = load_app(l).unwrap().msg;
+        for key in [
+            "open_title",
+            "open_note",
+            "open_app",
+            "open_nightly",
+            "open_browser",
+        ] {
+            assert!(msg.get(key).is_some_and(|v| !v.is_empty()), "{key}");
+        }
+    }
 }

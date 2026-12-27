@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,9 @@ class MainActivity : ComponentActivity() {
     /** A link that opened the app, to show in the receive field. */
     private var incoming by mutableStateOf("")
 
+    /** How many links arrived: the same link opened a second time is a new arrival. */
+    private var arrivals by mutableIntStateOf(0)
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(localized(newBase))
     }
@@ -54,7 +58,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handle(intent)
         updateTest(intent)
-        setContent { AppRoot(incoming) }
+        setContent { AppRoot(incoming, arrivals) }
     }
 
     /** For the update test only: a debuggable build can be told to turn updates on and check at once. */
@@ -76,7 +80,10 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         intent ?: return
         when (intent.action) {
-            Intent.ACTION_VIEW -> incoming = intent.data?.toString().orEmpty()
+            Intent.ACTION_VIEW -> {
+                incoming = intent.data?.toString().orEmpty()
+                arrivals++
+            }
             Intent.ACTION_SEND -> {
                 val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 if (uri != null) {
@@ -94,7 +101,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Scan, Camera, Settings, History, Licenses }
+private enum class Page { Home, Text, Check, Scan, Camera, Settings, About, History, Licenses }
 
 private sealed interface View {
     data object Waiting : View
@@ -139,13 +146,15 @@ private fun copy(context: Context, text: String, label: String) {
 }
 
 @Composable
-private fun AppRoot(incoming: String) {
+private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val context = LocalContext.current
     var page by rememberSaveable { mutableStateOf(Page.Home) }
     var asking by rememberSaveable { mutableStateOf(false) }
     // "Let another device receive" while a transfer runs: asked first.
     var freeing by rememberSaveable { mutableStateOf(false) }
     var copied by rememberSaveable { mutableStateOf(false) }
+    // The link of this transfer was copied or handed to another app: the person is about to leave.
+    var linkOut by rememberSaveable { mutableStateOf(false) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var cameraAllowed by rememberSaveable {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -155,6 +164,7 @@ private fun AppRoot(incoming: String) {
     // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
     var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
+    var nameDialog by rememberSaveable { mutableStateOf(false) }
     // "Send feedback": the two choices, and the address when the phone has no mail app.
     var feedbackDialog by rememberSaveable { mutableStateOf(false) }
     var noMailDialog by rememberSaveable { mutableStateOf(false) }
@@ -181,7 +191,8 @@ private fun AppRoot(incoming: String) {
         )
     }
 
-    LaunchedEffect(incoming) {
+    // Keyed by the arrival too: the same text again must fill the field again.
+    LaunchedEffect(incoming, arrivals) {
         if (incoming.isNotEmpty()) {
             prefill = incoming
             page = Page.Scan
@@ -245,6 +256,8 @@ private fun AppRoot(incoming: String) {
     }
     // ---- A photo or a video from the phone's camera app ------------------
     var shotDialog by rememberSaveable { mutableStateOf(false) }
+    // The address of the pick whose preview is open on the check screen.
+    var previewOf by rememberSaveable { mutableStateOf<String?>(null) }
     // What the camera app was asked to write. Saved, so that a shot survives the app being closed under the camera.
     var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
     var shotVideo by rememberSaveable { mutableStateOf(false) }
@@ -358,6 +371,7 @@ private fun AppRoot(incoming: String) {
     fun closeSession(toPage: Page) {
         Transfers.clear()
         asking = false
+        linkOut = false
         page = toPage
     }
 
@@ -382,6 +396,7 @@ private fun AppRoot(incoming: String) {
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
                     link = link,
                     copied = copied,
+                    linkOut = linkOut,
                     otherTried = session.otherTried,
                     onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
                     onBack = { closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check) },
@@ -389,12 +404,14 @@ private fun AppRoot(incoming: String) {
                         if (link != null) {
                             copy(context, link, "srsendd")
                             copied = true
+                            linkOut = true
                         }
                     },
                     onShare = {
                         if (link != null) {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
                             context.startActivity(Intent.createChooser(send, chooserTitle))
+                            linkOut = true
                         }
                     },
                 )
@@ -404,6 +421,7 @@ private fun AppRoot(incoming: String) {
                 folder = Storage.SHOWN_FOLDER,
                 onDecline = { Transfers.answer(context, false) },
                 onAccept = { Transfers.answer(context, true) },
+                from = session.peer,
             )
             View.Moving -> MovingScreen(
                 title = stringResource(if (session.sending) R.string.sending else R.string.receiving),
@@ -413,13 +431,24 @@ private fun AppRoot(incoming: String) {
                 lines = logLines(session),
                 onBack = { asking = true },
                 onCancel = { asking = true },
-                waiting = if (session.awaitingAccept) stringResource(R.string.waiting_accept) else null,
-                hint = if (session.farApart) stringResource(R.string.nearby_hint) else null,
+                waiting = when {
+                    session.away -> stringResource(R.string.waiting_back)
+                    !session.awaitingAccept -> null
+                    session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))
+                    else -> stringResource(R.string.waiting_accept)
+                },
+                hint = when (Link.hint(session.farApart)) {
+                    Hint.Vpn -> stringResource(R.string.vpn_hint)
+                    Hint.Nearby -> stringResource(R.string.nearby_hint)
+                    Hint.None -> null
+                },
                 onFree = if (session.sending) ({ freeing = true }) else null,
             )
+            // Nothing has moved yet, so there is nothing to ask about: both close at
+            // once, as the system's back does.
             View.Contacting -> ContactingScreen(
-                onBack = { asking = true },
-                onCancel = { asking = true },
+                onBack = { closeSession(home) },
+                onCancel = { closeSession(home) },
             )
             View.Lost -> {
                 var taps by remember { mutableIntStateOf(0) }
@@ -476,6 +505,7 @@ private fun AppRoot(incoming: String) {
                     onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
+                    onOpened = { Alerts.opened(session) },
                 )
             }
             is View.Problem -> {
@@ -542,16 +572,35 @@ private fun AppRoot(incoming: String) {
     }
 
     BackHandler(enabled = page != Page.Home) {
+        // Back closes a preview and stays on the check screen.
+        if (page == Page.Check && previewOf != null) {
+            previewOf = null
+            return@BackHandler
+        }
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
-            Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.Settings
+            Page.About -> Page.Settings
+            Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.About
             Page.Home -> Page.Home
         }
-        // Back from a licence text goes to the list, back from the list to Settings.
+        // Back from a licence text goes to the list, back from the list to About, and from About to Settings.
         if (licenceOpen != null) licenceOpen = null else licenceQuery = ""
         if (page == Page.Home && Transfers.picks.isNotEmpty()) Transfers.clearPicks()
+    }
+    if (nameDialog) {
+        DeviceNameDialog(
+            current = Prefs.deviceName,
+            default = DeviceName.default(),
+            onSave = { typed ->
+                nameDialog = false
+                Prefs.chooseDeviceName(typed)
+                // For the transfers that start from now on.
+                Native.deviceName(Prefs.shownDeviceName())
+            },
+            onDismiss = { nameDialog = false },
+        )
     }
     if (languageDialog) {
         LanguageDialog(
@@ -566,6 +615,14 @@ private fun AppRoot(incoming: String) {
             },
             onDismiss = { languageDialog = false },
         )
+    }
+    // The phone fell to mobile data during a transfer: it is stopped, and this asks. A sender
+    // that ended meanwhile has nothing left to ask about.
+    Transfers.mobileQuestion?.let { left ->
+        val s = Transfers.current
+        if (s != null && s.waitingWifi && s.phase != Phase.Done && !(s.sending && s.phase == Phase.Failed)) {
+            MobileDataDialog(Format.bytes(left), onContinue = { Transfers.continueOnMobile() }, onStop = { Transfers.stopOnMobile() })
+        }
     }
     // The GitHub build asks once whether it may update itself.
     Dist.updates?.let { u ->
@@ -599,9 +656,11 @@ private fun AppRoot(incoming: String) {
             if (Transfers.picks.isEmpty() && !Transfers.reading) {
                 LaunchedEffect(Unit) { page = Page.Home }
             }
-            CheckScreen(
+            CheckOrPreview(
                 picks = Transfers.picks,
                 reading = Transfers.reading,
+                previewOf = previewOf,
+                onPreview = { previewOf = it },
                 onBack = {
                     Transfers.clearPicks()
                     page = Page.Home
@@ -613,15 +672,18 @@ private fun AppRoot(incoming: String) {
                 onCamera = { shotDialog = true },
             )
         }
-        Page.Scan -> ScanScreen(
-            initial = prefill,
-            badLink = Transfers.badLink,
-            cameraAllowed = cameraAllowed,
-            onOpen = { Transfers.receive(context, it) },
-            onTab = ::goTab,
-            onHistory = ::openHistory,
-            camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
-        )
+        // A link that arrives starts the screen anew: the field holds that link, also when it is the one from before.
+        Page.Scan -> key(arrivals) {
+            ScanScreen(
+                initial = prefill,
+                badLink = Transfers.badLink,
+                cameraAllowed = cameraAllowed,
+                onOpen = { Transfers.receive(context, it) },
+                onTab = ::goTab,
+                onHistory = ::openHistory,
+                camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
+            )
+        }
         Page.Settings -> {
             val keep = Prefs.keepHistory
             SettingsScreen(
@@ -633,8 +695,9 @@ private fun AppRoot(incoming: String) {
                     },
                 ),
                 location = Storage.SHOWN_FOLDER,
-                version = versionText(context),
                 keepHistory = keep,
+                deviceName = Format.safe(Prefs.shownDeviceName()),
+                onDeviceName = { nameDialog = true },
                 onLanguage = { languageDialog = true },
                 onNotifications = { openNotificationSettings(context) },
                 onLocation = { openFolder(context, "") },
@@ -642,13 +705,11 @@ private fun AppRoot(incoming: String) {
                     Prefs.chooseHistory(on)
                     if (!on && History.entries.isNotEmpty()) historyOffDialog = true
                 },
-                onPrivacy = { openLink(context, privacyUrl(context)) },
-                onLicenses = { page = Page.Licenses },
-                onTab = ::goTab,
-                onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
-                onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
                 onFeedback = { feedbackDialog = true },
-                onMadeBy = { openLink(context, "https://sentrixgroup.id") },
+                onAbout = { page = Page.About },
+                onTab = ::goTab,
+                sounds = Prefs.sounds,
+                onSounds = { Prefs.chooseSounds(it) },
                 updates = Dist.updates?.let { u ->
                     UpdatesRow(
                         enabled = u.enabled,
@@ -661,6 +722,15 @@ private fun AppRoot(incoming: String) {
                 },
             )
         }
+        Page.About -> AboutScreen(
+            version = versionText(context),
+            onBack = { page = Page.Settings },
+            onWebsite = { openLink(context, "https://srsendd.com/" + if (isIndonesian(context)) "id/" else "") },
+            onSource = { openLink(context, "https://github.com/Sentrix-Group/srsendd") },
+            onPrivacy = { openLink(context, privacyUrl(context)) },
+            onLicenses = { page = Page.Licenses },
+            onMadeBy = { openLink(context, "https://sentrixgroup.id") },
+        )
         Page.Licenses -> {
             // The index is small. A text is read when it is opened, one at a time:
             // all of them together do not fit the heap of a small device.
@@ -683,7 +753,7 @@ private fun AppRoot(incoming: String) {
                     onOpen = { licenceOpen = it },
                     onBack = {
                         licenceQuery = ""
-                        page = Page.Settings
+                        page = Page.About
                     },
                     state = list,
                 )
