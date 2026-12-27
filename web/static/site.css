@@ -170,7 +170,7 @@ figcaption{margin-top:10px;font-size:13px;line-height:1.4;color:var(--soft)}
 }
 footer{background:#141414;color:#f5f5f5;padding-block:72px 40px}
 .giant{display:block;width:100%;height:auto;opacity:.6}
-.cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px 24px;margin-top:64px;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:28px 24px;margin-top:64px;font-size:14px}
 .cols b{display:block;margin-bottom:8px;color:#a3a3a8;font-size:13px}
 .cols a,.cols span{display:block;padding-block:7px;text-decoration:none}
 .cols a:hover{text-decoration:underline}
@@ -381,7 +381,13 @@ section.tight{padding-top:0}
 .prose h1{margin-top:12px}
 .prose h2{margin-top:40px;font-size:24px;word-spacing:-.15em}
 .prose p,.prose ul{margin-top:12px}
-.prose ul{padding-left:1.25rem}
+.prose ul,.prose ol{padding-left:1.25rem}
+.prose ol,.prose table,.prose .go{margin-top:12px}
+.prose table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px}
+.prose th,.prose td{padding:8px 10px 8px 0;border-top:1px solid var(--hair);text-align:left;vertical-align:top}
+.prose .go{display:flex;flex-wrap:wrap;gap:18px;padding-top:16px}
+.prose .go a{color:#16130e}
+.prose .go .line{color:var(--ink)}
 .prose a{color:var(--link)}
 .prose section{padding-block:0}
 .prose .mute{color:var(--soft)}

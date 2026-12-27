@@ -408,8 +408,9 @@ pub fn files() -> Result<Vec<(&'static str, Vec<u8>)>, png::EncodingError> {
         ("favicon-32.png", logo.png(6, 1, None)?),
         (
             "favicon.ico",
-            ico(&[logo.png(6, 1, None)?, logo.png(8, 1, None)?])?,
+            ico(&[logo.png(6, 1, None)?, logo.png(8, 4, None)?])?,
         ),
+        ("favicon-96.png", logo.png(18, 3, None)?),
         // Phones paint a transparent touch icon black, so it gets its own ground.
         ("apple-touch-icon.png", logo.png(28, 20, Some(OUTLINE))?),
         ("og-app.png", app_card()?),

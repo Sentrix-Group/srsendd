@@ -258,7 +258,7 @@ async function run(type, label) {
     }
   }
 
-  // The footer: two columns of links on a phone, four on a wide screen, one link a line,
+  // The footer: two columns of links on a phone, five on a wide screen, one link a line,
   // and never a page wider than the screen.
   for (const url of ["/", "/id/", "/privacy/", "/id/licenses/", "/app/", "/id/r/"]) {
     for (const width of [320, 360, 1280]) {
@@ -286,7 +286,7 @@ async function run(type, label) {
         await context.close();
         continue;
       }
-      check(seen.groups === 4 && seen.columns === (phone ? 2 : 4) && seen.links && seen.wide <= width && seen.small === 0,
+      check(seen.groups === 5 && seen.columns === (phone ? 2 : 5) && seen.links && seen.wide <= width && seen.small === 0,
         `${label}: footer of ${url} at ${width} px: ${seen.groups} groups in ${seen.columns} columns, one link a line ${seen.links}, scroll ${seen.wide}, links under 36 px ${seen.small}`);
       await context.close();
     }

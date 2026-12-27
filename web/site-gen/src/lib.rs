@@ -139,6 +139,11 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
                 app::page(lang, &copy, &content.footer, route),
             )?;
         }
+        for guide in &content.guides.pages {
+            let to = dir.join("guide").join(&guide.slug);
+            fs::create_dir_all(&to)?;
+            fs::write(to.join("index.html"), render::guide(lang, &content, guide))?;
+        }
         fs::create_dir_all(dir.join("privacy"))?;
         let privacy = render::privacy(lang, &content, &load_privacy(lang)?);
         fs::write(dir.join("privacy/index.html"), privacy)?;
@@ -164,7 +169,7 @@ pub fn generate(out: &Path) -> Result<(), Box<dyn Error>> {
     // Browsers ask for /favicon.ico whatever the pages say.
     fs::copy(out.join("assets/favicon.ico"), out.join("favicon.ico"))?;
     fs::write(out.join("robots.txt"), robots())?;
-    fs::write(out.join("sitemap.xml"), sitemap())?;
+    fs::write(out.join("sitemap.xml"), sitemap()?)?;
     // Android asks for this file before it lets the app open a link by itself.
     fs::create_dir_all(out.join(".well-known"))?;
     fs::write(out.join(".well-known/assetlinks.json"), asset_links())?;
@@ -275,11 +280,17 @@ pub fn robots() -> String {
 }
 
 /// Every page in every language, each with its alternates.
-pub fn sitemap() -> String {
+pub fn sitemap() -> Result<String, Box<dyn Error>> {
+    let mut subs: Vec<String> = ["", "app/", "privacy/", "licenses/"]
+        .map(String::from)
+        .to_vec();
+    for guide in load(Lang::En)?.guides.pages {
+        subs.push(format!("guide/{}/", guide.slug));
+    }
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
     );
-    for sub in ["", "app/", "privacy/", "licenses/"] {
+    for sub in subs {
         for lang in Lang::ALL {
             xml.push_str(&format!(
                 "<url>\n<loc>{}{}{sub}</loc>\n",
@@ -301,5 +312,5 @@ pub fn sitemap() -> String {
         }
     }
     xml.push_str("</urlset>\n");
-    xml
+    Ok(xml)
 }

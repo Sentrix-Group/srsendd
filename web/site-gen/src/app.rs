@@ -139,6 +139,7 @@ pub fn page(lang: Lang, app: &App, footer: &Footer, route: &str) -> String {
 <meta name="twitter:description" content="{description}">
 <meta name="twitter:image" content="{SITE}assets/og-app.png">
 <link rel="icon" href="{root}assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="{root}assets/favicon-96.png" sizes="96x96" type="image/png">
 <link rel="icon" href="{root}assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{root}assets/apple-touch-icon.png">
 <link rel="preload" href="{root}assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
