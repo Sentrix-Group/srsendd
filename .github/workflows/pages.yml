@@ -19,6 +19,8 @@ jobs:
   build:
     name: site build
     runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +32,9 @@ jobs:
       # The Worker of the contact form. Its tests need no network and no account.
       - run: node --test deploy/contact/worker.test.mjs
       - run: cargo xtask site
+      # The IndexNow key is the name of its file.
+      - id: key
+        run: echo "key=$(basename web/dist/[0-9a-f]*.txt .txt)" >> "$GITHUB_OUTPUT"
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
@@ -50,3 +55,14 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      # Tells search engines which pages changed. It must never fail the job.
+      - name: IndexNow
+        continue-on-error: true
+        env:
+          KEY: ${{ needs.build.outputs.key }}
+        run: |
+          curl -fsS https://srsendd.com/sitemap.xml | grep -o '<loc>[^<]*' | cut -c6- |
+            jq -R . | jq -s --arg key "$KEY" '{host: "srsendd.com", key: $key, urlList: .}' > body.json
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json; charset=utf-8' \
+            --data-binary @body.json https://api.indexnow.org/indexnow) || true
+          echo "IndexNow answered $code"

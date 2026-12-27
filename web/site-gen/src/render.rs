@@ -2,9 +2,9 @@
 
 use crate::content::{Content, Footer, Guide, Licenses, Privacy};
 
-const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
+pub(crate) const REPO: &str = "https://github.com/Sentrix-Group/srsendd";
 /// The page of the latest release, where the downloads are.
-const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
+pub(crate) const LATEST: &str = "https://github.com/Sentrix-Group/srsendd/releases/latest";
 
 /// Where questions go. Shown as text and as a `mailto:` link.
 pub const EMAIL: &str = "hello@sentrixgroup.id";
@@ -123,7 +123,10 @@ fn head(lang: Lang, kind: Kind, root: &str, sub: &str, title: &str, description:
     let locale = lang.locale();
     let other_locale = lang.other().locale();
     let script = match kind {
-        Kind::Home { .. } => format!("<script src=\"{root}assets/site.js\" defer></script>\n"),
+        Kind::Home { .. } => format!(
+            "<link rel=\"alternate\" type=\"application/atom+xml\" href=\"{SITE}feed.xml\">\n<script src=\"{root}assets/site.js\" defer></script>\n{}",
+            about_json(&url, description)
+        ),
         Kind::Text => String::new(),
     };
     let connect = match kind {
@@ -171,6 +174,25 @@ fn head(lang: Lang, kind: Kind, root: &str, sub: &str, title: &str, description:
         title = esc(title),
         description = esc(description),
     )
+}
+
+/// What srsendd is, for search engines: data, which no policy has to allow.
+fn about_json(url: &str, description: &str) -> String {
+    let about = serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "srsendd",
+        "url": url,
+        "description": description,
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Android, Linux, macOS, Windows, Web",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "license": [format!("{REPO}/blob/main/LICENSE-MIT"), format!("{REPO}/blob/main/LICENSE-APACHE")],
+        "sameAs": REPO,
+    });
+    // "<" as an escape, so that no text can end the element.
+    let json = about.to_string().replace('<', "\\u003c");
+    format!("<script type=\"application/ld+json\">{json}</script>\n")
 }
 
 /// A picture of the site that takes its colour from the page or is moved by
