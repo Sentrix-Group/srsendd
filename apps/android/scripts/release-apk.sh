@@ -51,17 +51,36 @@ else
   unset SRSENDD_VERSION
 fi
 
+# What people download is for 64-bit ARM phones. Only the update test, which
+# runs on an emulator, gets x86_64 too.
+pairs=(aarch64-linux-android:arm64-v8a)
+abis="arm64-v8a"
+if [ "${SRSENDD_UPDATE_TEST:-}" = 1 ]; then
+  pairs+=(x86_64-linux-android:x86_64)
+  abis="arm64-v8a x86_64"
+fi
+
 bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 export AR="$bin/llvm-ar"
-for pair in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
+jni="$root/apps/android/app/src/main/jniLibs"
+# Nothing left over from another build gets in.
+rm -rf "$jni"
+for pair in "${pairs[@]}"; do
   triple=${pair%%:*}; abi=${pair##*:}; up=$(echo "$triple" | tr 'a-z-' 'A-Z_')
   export "CC_${triple//-/_}=$bin/${triple}29-clang"
   export "AR_${triple//-/_}=$bin/llvm-ar"
   export "CARGO_TARGET_${up}_LINKER=$bin/${triple}29-clang"
   (cd "$root" && cargo build --locked --release -p srsendd-android --target "$triple")
-  mkdir -p "$root/apps/android/app/src/main/jniLibs/$abi"
-  cp "$root/target/$triple/release/libsrsendd_android.so" "$root/apps/android/app/src/main/jniLibs/$abi/"
+  mkdir -p "$jni/$abi"
+  # Without the table of names that only a debugger reads. What the app calls stays.
+  "$bin/llvm-strip" --strip-unneeded -o "$jni/$abi/libsrsendd_android.so" "$root/target/$triple/release/libsrsendd_android.so"
+  if "$bin/llvm-readelf" -S "$jni/$abi/libsrsendd_android.so" | grep -qE '\.symtab|\.debug_'; then
+    echo "the $abi library is not stripped"; exit 1
+  fi
 done
+# The functions of the library, by the names the app calls them.
+natives=$("$bin/llvm-nm" -D --defined-only "$jni/arm64-v8a/libsrsendd_android.so" | sed -n 's/.* Java_id_sentrixgroup_srsendd_Native_//p' | sort -u)
+[ -n "$natives" ] || { echo "the library exports no function for the app"; exit 1; }
 
 # Only the update test builds a debuggable release (see build.gradle.kts).
 test_flag=()
@@ -90,6 +109,15 @@ echo "$badge" | grep -qF "versionName='$name'" || { echo "wrong versionName, wan
 if [ "${SRSENDD_UPDATE_TEST:-}" != 1 ] && "$aapt2" dump badging "$apk" | grep -q "application-debuggable"; then
   echo "the $kind APK is debuggable"; exit 1
 fi
+
+# Exactly the wanted kinds of processor, no more and no fewer.
+got=$(unzip -Z1 "$apk" 'lib/*' | cut -d/ -f2 | sort -u | tr '\n' ' ')
+[ "${got% }" = "$abis" ] || { echo "the $kind APK is for \"${got% }\", wanted \"$abis\""; exit 1; }
+
+# R8 kept what the Rust library calls by name, and the functions the app calls in it.
+dexdump=$(ls "$sdk"/build-tools/*/dexdump | sort -V | tail -1)
+# shellcheck disable=SC2086
+python3 "$root/apps/android/scripts/dex-check.py" "$dexdump" "$apk" $natives
 
 # The self update is in this build and the GitHub permission with it.
 "$aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES || { echo "the github build lacks the install permission"; exit 1; }
