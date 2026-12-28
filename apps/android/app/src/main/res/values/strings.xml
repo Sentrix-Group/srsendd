@@ -117,6 +117,11 @@
     <string name="lost_no_answer_attempts">no answer after %1$d attempts</string>
     <string name="stopped_at">Stopped at %1$d%%</string>
     <string name="reconnecting">reconnecting, attempt %1$d</string>
+    <string name="warn_no_internet">No internet: direct connection only</string>
+    <string name="warn_skipped">Something that is not a file was left out</string>
+    <string name="warn_not_marked">A file could not be marked as downloaded</string>
+    <string name="warn_receiver_stopped">The receiver stopped. Waiting for it to come back</string>
+    <string name="warn_receiver_lost">The connection to the receiver was lost. Still waiting</string>
     <string name="reconnect_now">Reconnect now</string>
 
     <!-- Done -->

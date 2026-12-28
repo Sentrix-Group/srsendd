@@ -444,7 +444,7 @@ impl App {
             }
             Event::FileDone { .. } => {}
             Event::Text(body) => self.received_text = Some(body),
-            Event::Warning(message) => self.warn = Some(clean(&message)),
+            Event::Warning(_, message) => self.warn = Some(clean(&message)),
             Event::OtherDeviceTried => self.other_tried += 1,
             // Nobody is there any more: leaving needs no question again.
             Event::Left => self.connected = false,

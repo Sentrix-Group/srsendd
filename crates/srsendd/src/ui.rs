@@ -335,7 +335,7 @@ impl Ui {
                 }
             }
             Event::Text(body) => self.text = Some(body),
-            Event::Warning(message) => {
+            Event::Warning(_, message) => {
                 let message = escape(&message, false);
                 if self.json {
                     eprintln!("warning: {message}");

@@ -1016,6 +1016,16 @@ private fun timeLeft(s: Session): String? {
     }
 }
 
+/** The app's words for a warning of the library, by its number (see `warned` in the Rust library). */
+internal fun warningText(what: Int): Int? = when (what) {
+    1 -> R.string.warn_no_internet
+    2 -> R.string.warn_skipped
+    3 -> R.string.warn_not_marked
+    4 -> R.string.warn_receiver_stopped
+    5 -> R.string.warn_receiver_lost
+    else -> null
+}
+
 @Composable
 private fun logLines(s: Session): List<Line> {
     val ok = stringResource(R.string.log_ok)
@@ -1026,6 +1036,8 @@ private fun logLines(s: Session): List<Line> {
     val relay = stringResource(R.string.route_relay)
     val lines = ArrayList<Line>()
     for (entry in s.log) {
+        // A warning the app has no words for is left out: the library's own are English, for a command line.
+        if (entry is Entry.Warning && warningText(entry.what) == null) continue
         lines += when (entry) {
             Entry.Connecting -> Line(connecting, ok, Colors.Green)
             is Entry.Route -> Line(
@@ -1040,7 +1052,8 @@ private fun logLines(s: Session): List<Line> {
             is Entry.Resumed -> Line(stringResource(R.string.log_resumed, Format.bytes(entry.bytes)), ok, Colors.Green)
             is Entry.File -> Line(Format.safe(entry.name), ok, Colors.Green)
             is Entry.Reconnecting -> Line(stringResource(R.string.reconnecting, entry.attempt), "", Colors.Text)
-            is Entry.Warning -> Line(Format.safe(entry.text), "", Colors.Orange)
+            // No internet is how a hotspot works, not a fault: a line like the others.
+            is Entry.Warning -> Line(stringResource(warningText(entry.what) ?: R.string.log_connecting), "", if (entry.what == 1) Colors.Text else Colors.Orange)
         }
     }
     if (s.phase == Phase.Running) {

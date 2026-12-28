@@ -15,7 +15,7 @@ use srsendd_proto::limits::ALPN;
 use tokio_stream::StreamExt;
 
 use crate::error::{Error, failed};
-use crate::event::{Event, Path, Sink};
+use crate::event::{Event, Path, Sink, Warned};
 
 /// Which relays to use.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -389,7 +389,7 @@ pub(crate) async fn listen(
             ep = bind(&others, true, port).await?;
             online_within(&ep, RELAY_WAIT).await;
         } else if !relays.ours.is_empty() {
-            let _ = events.send(Event::Warning(NO_RELAY.to_string()));
+            let _ = events.send(Event::Warning(Warned::NoRelay, NO_RELAY.to_string()));
         }
     }
     for url in ep.addr().relay_urls() {
@@ -579,7 +579,7 @@ mod tests {
         ep.close().await;
         drop(events);
         let mut said = String::new();
-        while let Some(Event::Debug(line) | Event::Warning(line)) = inbox.recv().await {
+        while let Some(Event::Debug(line) | Event::Warning(_, line)) = inbox.recv().await {
             said.push_str(&line);
         }
         (urls, ticket, said)
@@ -1484,7 +1484,7 @@ mod tests {
         assert_eq!(std::fs::read(out.join("big.bin")).unwrap(), body);
         assert_eq!(moved.done.bytes, size as u64);
         while let Ok(event) = sent.try_recv() {
-            if let Event::Warning(line) = event {
+            if let Event::Warning(_, line) = event {
                 moved.warnings.push(line);
             }
         }

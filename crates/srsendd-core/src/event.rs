@@ -96,6 +96,22 @@ pub struct Done {
     pub moved: u64,
 }
 
+/// What a warning is about, for a front end that has its own words for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Warned {
+    /// No relay answered: only direct connections work.
+    NoRelay,
+    /// Something that is not a regular file was left out.
+    Skipped,
+    /// A received file could not be marked as downloaded.
+    NotMarked,
+    /// The receiver stopped and may come back.
+    ReceiverStopped,
+    /// The connection to a receiver was lost; the sender waits on.
+    ReceiverLost,
+}
+
 /// Something that happened.
 #[derive(Debug)]
 pub enum Event {
@@ -174,8 +190,8 @@ pub enum Event {
     },
     /// A received text message, not yet escaped for printing.
     Text(String),
-    /// Something the user should know.
-    Warning(String),
+    /// Something the user should know: what it is about, and the words of the command line.
+    Warning(Warned, String),
     /// Detail for verbose output.
     Debug(String),
 }
