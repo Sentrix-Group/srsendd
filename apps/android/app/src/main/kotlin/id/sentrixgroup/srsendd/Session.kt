@@ -50,7 +50,8 @@ sealed interface Entry {
 
     class Reconnecting(val attempt: Int) : Entry
 
-    class Warning(val text: String) : Entry
+    /** [what] is the number the library knows it by; [text] is its English, for a test's report only. */
+    class Warning(val what: Int, val text: String) : Entry
 }
 
 /**
@@ -264,7 +265,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 log += Entry.File(text)
             }
             Native.TEXT -> receivedText = text
-            Native.WARNING -> if (text != null) log += Entry.Warning(text)
+            Native.WARNING -> if (text != null) log += Entry.Warning(a.toInt(), text)
             Native.LEFT -> if (accepted) {
                 away = true
                 speed = 0.0

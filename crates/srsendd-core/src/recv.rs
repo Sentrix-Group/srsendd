@@ -20,7 +20,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::claim;
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
-use crate::event::{Done, Event, Sink, Summary};
+use crate::event::{Done, Event, Sink, Summary, Warned};
 use crate::resume::{Store, file_key};
 use crate::send::{progress, wait_stop};
 use crate::sink::{Output, Place, at, set_mtime};
@@ -1359,9 +1359,10 @@ impl Writer {
                 .out
                 .mark_downloaded(&format!("{}{part}", r.place.folder))
             {
-                let _ = self.events.send(Event::Warning(format!(
-                    "{path}: could not mark as downloaded: {e}"
-                )));
+                let _ = self.events.send(Event::Warning(
+                    Warned::NotMarked,
+                    format!("{path}: could not mark as downloaded: {e}"),
+                ));
             }
             r.place.commit(&part, &name).map_err(disk)?;
             let size = self.offer.items[r.item].size();

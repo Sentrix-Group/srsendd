@@ -109,6 +109,11 @@
     <string name="lost_no_answer_attempts">tidak ada jawaban setelah %1$d percobaan</string>
     <string name="stopped_at">Berhenti di %1$d%%</string>
     <string name="reconnecting">menyambung lagi, percobaan %1$d</string>
+    <string name="warn_no_internet">Tanpa internet: hanya koneksi langsung</string>
+    <string name="warn_skipped">Ada yang bukan file, jadi tidak ikut dikirim</string>
+    <string name="warn_not_marked">Satu file tidak bisa ditandai sebagai unduhan</string>
+    <string name="warn_receiver_stopped">Penerima berhenti. Menunggu penerima kembali</string>
+    <string name="warn_receiver_lost">Koneksi ke penerima terputus. Masih menunggu</string>
     <string name="reconnect_now">Sambungkan sekarang</string>
 
     <string name="done_bar">Selesai</string>
