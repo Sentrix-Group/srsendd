@@ -8,8 +8,9 @@ use std::path::Path;
 use super::look::Look;
 use super::pixels::*;
 use super::sprites;
-use super::state::{App, Role, Screen, Trouble};
+use super::state::{App, Role, Screen, Trouble, Update};
 use crate::format::{clock, count, shorten, size};
+use crate::update::Found;
 
 /// The window the design is drawn in, and whether the narrow layout is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1062,6 +1063,16 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             "Colours",
             if app.settings.color { "On" } else { "Off" }.to_string(),
         ),
+        (
+            "Updates",
+            match &app.update {
+                Update::Idle => "Check now".to_string(),
+                Update::Checking => "Checking".to_string(),
+                Update::Said(Ok(Found::Current)) => "Up to date".to_string(),
+                Update::Said(Ok(Found::Newer(v))) => format!("{v} is out"),
+                Update::Said(Err(_)) => "No answer".to_string(),
+            },
+        ),
     ];
     for (i, (a, b)) in items.iter().enumerate() {
         let on = i == app.ssel;
@@ -1077,7 +1088,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
         s.right(s.w - 5, y, &b, if on { TX } else { MU }, false);
         s.put(s.w - 4, y, "›", if on { GO } else { DIM }, false, None);
     }
-    let q = if n { 8 } else { 12 };
+    let q = y0 + 5 * st - if n { 0 } else { 1 };
     if app.editing_dir {
         field(s, app, y0 + 1);
         s.put(
@@ -1105,14 +1116,46 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             None,
         );
     } else {
+        // What the update check said, and under the line what to do about it.
+        let (said, more) = match &app.update {
+            Update::Idle => ("Asks GitHub once. Installs nothing.".to_string(), None),
+            Update::Checking => ("Asking github.com.".to_string(), None),
+            Update::Said(Ok(Found::Current)) => (
+                format!("srsendd {} is the newest version.", crate::update::MINE),
+                None,
+            ),
+            Update::Said(Ok(Found::Newer(v))) => (
+                format!("Version {v} is out. To install it, run:"),
+                Some(crate::update::INSTALL.to_string()),
+            ),
+            Update::Said(Err(why)) => ("No answer.".to_string(), Some(why.clone())),
+        };
         let hint = [
             "Where received files go.",
             "What the other device sees. Not your own name.",
             "Automatic, or same network only.",
             "Turn off for a plain screen.",
+            said.as_str(),
         ][app.ssel];
         s.put(5, q, &shorten(hint, (s.w - 5) as usize), MU, false, None);
         s.rule(3, q + 2, s.w - 6);
+        if let Some(more) = more.filter(|_| app.ssel == 4) {
+            for (i, line) in wrap(&more, (s.w - 8).max(8) as usize)
+                .iter()
+                .take(4)
+                .enumerate()
+            {
+                s.put(
+                    3,
+                    q + if n { 3 } else { 4 } + i as i32,
+                    line,
+                    TX,
+                    false,
+                    None,
+                );
+            }
+            return;
+        }
         let rows = [
             ("Website", "srsendd.com"),
             (

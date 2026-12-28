@@ -8,6 +8,7 @@ mod menu;
 mod qr;
 mod tui;
 mod ui;
+mod update;
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -80,6 +81,8 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Ask GitHub whether a newer version is out. Installs nothing
+    CheckUpdate,
     /// Print the completions for a shell
     Completions {
         /// The shell
@@ -95,6 +98,36 @@ enum Command {
 
 /// The address a phone or a browser opens for a ticket.
 pub const WEB: &str = "https://srsendd.com/r/#";
+
+/// `srsendd check-update`: one question to GitHub, and what to run if there is
+/// a newer version.
+fn check_update() -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("cannot start: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(update::check()) {
+        Ok(update::Found::Current) => {
+            println!("srsendd {} is the newest version.", update::MINE);
+            ExitCode::SUCCESS
+        }
+        Ok(update::Found::Newer(version)) => {
+            println!("Version {version} is out. You have {}.", update::MINE);
+            println!("To install it, run:\n  {}", update::INSTALL);
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("No answer: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
 /// Writes the man pages, made from the options above. They name no version,
 /// so that the copies in `crates/srsendd/man` change only with the options.
@@ -150,7 +183,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
         Command::Send { .. } => Role::Send,
         Command::Recv { .. } => Role::Receive,
         // Printed in main, they never come here.
-        Command::Completions { .. } | Command::Man { .. } => return 0,
+        Command::CheckUpdate | Command::Completions { .. } | Command::Man { .. } => return 0,
     };
     let palette = Palette::resolve(
         cli.color,
@@ -238,7 +271,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
             };
             tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
         }
-        Command::Completions { .. } | Command::Man { .. } => return 0,
+        Command::CheckUpdate | Command::Completions { .. } | Command::Man { .. } => return 0,
     };
 
     let mut stopped = stopped;
@@ -336,6 +369,7 @@ fn main() -> ExitCode {
             );
             return ExitCode::SUCCESS;
         }
+        Some(Command::CheckUpdate) => return check_update(),
         Some(Command::Man { dir }) => {
             return match man_pages(&dir) {
                 Ok(()) => ExitCode::SUCCESS,

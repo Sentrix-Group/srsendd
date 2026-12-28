@@ -7,9 +7,10 @@ PT Sentrix Teknologi Digital ("we") is the controller for srsendd, its relays an
 
 ## In short
 
-- No account, no ads, no analytics, no crash reports. The only update check is the
-  one in the GitHub build of the Android app, and only if you say yes (see The
-  Android app).
+- No account, no ads, no analytics, no crash reports. The only update checks
+  are the one in the GitHub build of the Android app, and only if you say yes
+  (see The Android app), and the one of the command line tool, which runs only
+  when you start it.
 - Files and messages go to the person you send them to, encrypted end to end. We
   do not store them.
 - Relays help two devices connect. They see IP addresses and connection details,
@@ -34,6 +35,11 @@ from version 0.1.1. Version 0.1.0 announces itself on the local network while
 sending, and looks for the sender there while receiving; `--no-mdns` turns that
 off on the command line. It may ask your router to open a port (UPnP, NAT-PMP,
 PCP); `--no-port-mapping` turns that off. `--relay off` changes neither.
+
+`srsendd check-update`, and the "Updates" row in the Settings of the full
+screen when you press Enter there, ask github.com which release is the newest.
+GitHub sees your IP address and the name "srsendd" in the request. Nothing else
+is sent, nothing is downloaded or installed, and srsendd never asks by itself.
 
 srsendd uses your system's DNS servers. If they all fail, it can ask the public
 DNS services of Cloudflare, Google or Quad9.
