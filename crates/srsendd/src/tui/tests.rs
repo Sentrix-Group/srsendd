@@ -960,3 +960,68 @@ fn ten_thousand_files_and_a_folder_that_cannot_be_read() {
     }
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
+
+#[test]
+fn the_update_row_checks_only_after_enter_and_says_what_it_found() {
+    use super::state::Update;
+    use crate::update::Found;
+    let mut a = at(Screen::Settings);
+    a.ssel = 4;
+    assert_eq!(a.update, Update::Idle);
+    assert!(text(&a, 80, 24).contains("Asks GitHub once. Installs nothing."));
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.update, Update::Checking);
+    for (said, row, lines) in [
+        (
+            Ok(Found::Current),
+            "Up to date",
+            vec!["is the newest version."],
+        ),
+        (
+            Ok(Found::Newer("9.9.9".into())),
+            "9.9.9 is out",
+            vec![
+                "Version 9.9.9 is out. To install it, run:",
+                "https://github.com/Sentrix-Group/srsendd/releases/latest",
+            ],
+        ),
+        (
+            Err("could not reach github.com. Check the internet connection.".to_string()),
+            "No answer",
+            vec!["could not reach github.com."],
+        ),
+    ] {
+        a.update = Update::Said(said);
+        for (w, h) in SIZES {
+            let shown = text(&a, w, h);
+            if std::env::var_os("SRSENDD_SHOW").is_some() {
+                println!("{shown}");
+            }
+            assert!(shown.contains(row), "{w}x{h}\n{shown}");
+            // Wide enough for the whole sentence; the narrow screen wraps it.
+            if w >= 80 {
+                for line in &lines {
+                    assert!(shown.contains(line), "{w}x{h}: {line}\n{shown}");
+                }
+            }
+            // The key bar is still there, under everything.
+            assert!(
+                shown
+                    .lines()
+                    .rev()
+                    .find(|r| !r.trim().is_empty())
+                    .unwrap()
+                    .contains("Esc"),
+                "{shown}"
+            );
+        }
+    }
+    // The other rows are as they were.
+    a.ssel = 3;
+    a.on_key(key(KeyCode::Down));
+    assert_eq!(a.ssel, 4);
+    a.on_key(key(KeyCode::Down));
+    assert_eq!(a.ssel, 0);
+    a.on_key(key(KeyCode::Up));
+    assert_eq!(a.ssel, 4);
+}

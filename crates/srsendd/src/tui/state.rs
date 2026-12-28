@@ -64,6 +64,15 @@ pub struct Outcome {
     pub code: u8,
 }
 
+/// The update check of the Settings screen. It runs only after Enter on its row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    Idle,
+    /// Asked for; the loop of the screen runs it.
+    Checking,
+    Said(Result<crate::update::Found, String>),
+}
+
 pub struct App {
     pub screen: Screen,
     pub entered: Instant,
@@ -83,6 +92,7 @@ pub struct App {
     pub editing_dir: bool,
     /// The settings screen is typing the name of this device.
     pub editing_name: bool,
+    pub update: Update,
     pub text_mode: bool,
     /// A line under the field about what was typed.
     pub notice: Option<String>,
@@ -150,6 +160,7 @@ impl App {
             role: Role::Send,
             sel: 0,
             ssel: 0,
+            update: Update::Idle,
             input: String::new(),
             editing_dir: false,
             editing_name: false,
@@ -853,8 +864,8 @@ impl App {
             return;
         }
         match key.code {
-            KeyCode::Up => self.ssel = (self.ssel + 3) % 4,
-            KeyCode::Down | KeyCode::Tab => self.ssel = (self.ssel + 1) % 4,
+            KeyCode::Up => self.ssel = (self.ssel + 4) % 5,
+            KeyCode::Down | KeyCode::Tab => self.ssel = (self.ssel + 1) % 5,
             KeyCode::Esc | KeyCode::Char('q' | 'Q') => self.go(Screen::Home),
             KeyCode::Enter | KeyCode::Char(' ') => self.change_setting(),
             _ => {}
@@ -881,10 +892,11 @@ impl App {
                 self.settings.same_network = !self.settings.same_network;
                 self.save_settings();
             }
-            _ => {
+            3 => {
                 self.settings.color = !self.settings.color;
                 self.save_settings();
             }
+            _ => self.update = Update::Checking,
         }
     }
 

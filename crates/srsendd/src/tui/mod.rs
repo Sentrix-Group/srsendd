@@ -145,7 +145,12 @@ where
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
     let mut interrupted = false;
+    // The update check, only after the person asked for it in Settings.
+    let mut check = None;
     while !app.quit {
+        if app.update == state::Update::Checking && check.is_none() {
+            check = Some(tokio::spawn(crate::update::check()));
+        }
         app.look();
         terminal
             .draw(|f| render(app, f.area(), f.buffer_mut(), depth))
@@ -169,6 +174,10 @@ where
                     app.finished(result);
                 }
             },
+            said = async { check.as_mut().expect("checked").await }, if check.is_some() => {
+                check = None;
+                app.update = state::Update::Said(said.unwrap_or_else(|_| Err("the check stopped.".into())));
+            }
             _ = tick.tick() => app.now = Instant::now(),
             res = &mut interrupt, if !interrupted => {
                 interrupted = res.is_ok();
