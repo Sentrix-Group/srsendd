@@ -37,6 +37,7 @@ class AppsTest {
         picked.clear()
         compose.onNodeWithTag("app-search").performTextInput("not")
         compose.onAllNodesWithTag("app-row").assertCountEquals(1)
+        compose.stopsMoving { compose.onNodeWithText("Notes") }
         compose.onNodeWithText("Notes").performClick()
         assertEquals(listOf("Notes"), picked)
     }
