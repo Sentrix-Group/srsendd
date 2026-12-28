@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.
+- Receiving: a sender that says nothing after a reconnect, or sends no data after the offer was accepted, is given up after 30 seconds and the transfer connects again. Before, the receiver waited without a limit.
 - Android: after ten seconds without data the app says that it waits for the other device, not a speed and a time left.
 - Android and the full screen: the line about the same Wi-Fi now says to use the app on both devices.
 - Website: `favicon.ico` holds 32 and 48 pixels, as the pages say, and there is a 96 pixel icon.

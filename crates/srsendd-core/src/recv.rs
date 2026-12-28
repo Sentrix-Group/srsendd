@@ -684,7 +684,10 @@ async fn agree(
         },
     )
     .await?;
-    let reports = match wire::read(&mut rx).await?.0 {
+    // Accepted before, so nobody is asked this time: a sender that says
+    // nothing is one that is gone, and the transfer dials again.
+    let patience = accepted.is_some().then_some(stall::GIVE_UP);
+    let reports = match wire::read_within(&mut rx, patience).await?.0 {
         Control::Hello { version, ext } if version == VERSION => {
             if let Some(name) = ext
                 .get(&msg::hello::NAME)
@@ -697,7 +700,7 @@ async fn agree(
         Control::Hello { version, .. } => return Err(wire::other_version(version, "sender")),
         _ => return Err(Error::Failed("the sender did not greet us".to_string())),
     };
-    let offer = read_offer(&mut rx).await?;
+    let offer = read_offer(&mut rx, patience).await?;
     let id = offer.id();
     match accepted {
         Some(agreed) if *agreed != id => {
@@ -813,9 +816,12 @@ async fn receive_accepted(
     Ok(done)
 }
 
-async fn read_offer(rx: &mut iroh::endpoint::RecvStream) -> Result<Offer, Error> {
+async fn read_offer(
+    rx: &mut iroh::endpoint::RecvStream,
+    patience: Option<Duration>,
+) -> Result<Offer, Error> {
     let refused = |e| failed("bad peer", e);
-    let (count, total_bytes) = match wire::read(rx).await?.0 {
+    let (count, total_bytes) = match wire::read_within(rx, patience).await?.0 {
         Control::Offer {
             count, total_bytes, ..
         } => (count, total_bytes),
@@ -828,7 +834,7 @@ async fn read_offer(rx: &mut iroh::endpoint::RecvStream) -> Result<Offer, Error>
     };
     let mut offer = OfferAssembler::new(count, total_bytes).map_err(refused)?;
     loop {
-        let (message, len) = wire::read(rx).await?;
+        let (message, len) = wire::read_within(rx, patience).await?;
         let Control::Items { items, .. } = message else {
             return Err(Error::Failed("the offer was cut short".to_string()));
         };
@@ -975,6 +981,10 @@ async fn receive_files(
         s = conn.accept_uni() => s.map_err(lost)?,
         e = conn.closed() => return Err(lost(e)),
         () = wait_stop(stop) => return Err(Error::Stopped),
+        // The sender opens it at once: one that does not is dialled again.
+        () = tokio::time::sleep(stall::GIVE_UP) => {
+            return Err(Error::Lost("the sender sent no data".to_string()));
+        }
     };
     let done = Arc::new(AtomicU64::new(plan.resumed));
     // What the front end is shown. After a move the part of a chunk that is
