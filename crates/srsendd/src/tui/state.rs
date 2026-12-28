@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+};
 use srsendd_core::{
     Content, Done, Error, Event, Network, Path, ReceiveConfig, Relay, Release, SendConfig, Summary,
 };
@@ -12,8 +14,10 @@ use srsendd_proto::name::escape;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use super::browse::Browse;
 use super::look::Look;
 use super::paths;
+use super::screens::SETTINGS;
 use super::settings::Settings;
 use crate::format::Meter;
 
@@ -64,6 +68,15 @@ pub struct Outcome {
     pub code: u8,
 }
 
+/// The update check of the Settings screen. It runs only after Enter on its row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    Idle,
+    /// Asked for; the loop of the screen runs it.
+    Checking,
+    Said(Result<crate::update::Found, String>),
+}
+
 pub struct App {
     pub screen: Screen,
     pub entered: Instant,
@@ -83,6 +96,9 @@ pub struct App {
     pub editing_dir: bool,
     /// The settings screen is typing the name of this device.
     pub editing_name: bool,
+    pub update: Update,
+    /// The folder list of the Send screen, read when that screen is first shown.
+    pub browse: Option<Browse>,
     pub text_mode: bool,
     /// A line under the field about what was typed.
     pub notice: Option<String>,
@@ -150,6 +166,8 @@ impl App {
             role: Role::Send,
             sel: 0,
             ssel: 0,
+            update: Update::Idle,
+            browse: None,
             input: String::new(),
             editing_dir: false,
             editing_name: false,
@@ -202,6 +220,10 @@ impl App {
     /// Reads the paths in the field again if the line changed. Called before a
     /// draw, so that drawing never reads the disk.
     pub fn look(&mut self) {
+        if self.screen == Screen::Send && self.browse.is_none() {
+            let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            self.browse = Some(Browse::at(here));
+        }
         let line = self.input.trim();
         if self.screen != Screen::Send || self.text_mode || line.is_empty() {
             self.look = None;
@@ -714,7 +736,112 @@ impl App {
         }
     }
 
+    /// The folder list has the keys while nothing is typed in the field.
+    fn browsing(&self) -> bool {
+        self.screen == Screen::Send && !self.text_mode && self.input.is_empty()
+    }
+
+    /// Enter in the folder list: sends what was chosen; with nothing chosen it
+    /// opens the marked folder or sends the marked file.
+    fn browse_enter(&mut self) {
+        let Some(b) = self.browse.as_mut() else {
+            return;
+        };
+        if !b.chosen.is_empty() {
+            let chosen = b.chosen.clone();
+            self.send_paths(chosen);
+        } else if !b.open()
+            && let Some(file) = b.marked().map(|e| b.path_of(e))
+        {
+            self.send_paths(vec![file]);
+        }
+    }
+
+    /// A key for the folder list. False: the key is not one of its keys.
+    fn key_browse(&mut self, key: KeyEvent) -> bool {
+        let Some(b) = self.browse.as_mut() else {
+            return false;
+        };
+        match key.code {
+            KeyCode::Up => b.step(-1),
+            KeyCode::Down => b.step(1),
+            KeyCode::PageUp => b.step(-10),
+            KeyCode::PageDown => b.step(10),
+            KeyCode::Right => {
+                b.open();
+            }
+            KeyCode::Left | KeyCode::Backspace => b.parent(),
+            KeyCode::Char(' ') => b.toggle(),
+            KeyCode::Enter => self.browse_enter(),
+            _ => return false,
+        }
+        self.notice = None;
+        true
+    }
+
+    /// A click or a turn of the wheel at column `x`, row `y` of the drawn screen.
+    pub fn on_mouse(&mut self, kind: MouseEventKind, x: i32, y: i32, narrow: bool) {
+        if !self.settings.mouse || self.ask_stop || self.editing_dir || self.editing_name {
+            return;
+        }
+        let turn = match kind {
+            MouseEventKind::ScrollUp => -1,
+            MouseEventKind::ScrollDown => 1,
+            MouseEventKind::Down(MouseButton::Left) => 0,
+            _ => return,
+        };
+        let _ = x;
+        match self.screen {
+            Screen::Home if turn != 0 => self.sel = (self.sel as i32 + turn).clamp(0, 2) as usize,
+            Screen::Home => {
+                if let Some(i) =
+                    super::screens::home_row(y, narrow, self.settings.color && !self.no_color)
+                {
+                    self.open(i);
+                }
+            }
+            Screen::Settings if turn != 0 => {
+                self.ssel = (self.ssel as i32 + turn).clamp(0, super::screens::SETTINGS as i32 - 1)
+                    as usize;
+            }
+            Screen::Settings => {
+                if let Some(i) = super::screens::settings_row(y, narrow) {
+                    // The first click marks the row, the next one changes it.
+                    if i == self.ssel {
+                        self.change_setting();
+                    } else {
+                        self.ssel = i;
+                    }
+                }
+            }
+            Screen::Send if self.browsing() => {
+                let (first, rows) = super::screens::list_rows(narrow);
+                let Some(b) = self.browse.as_mut() else {
+                    return;
+                };
+                if turn != 0 {
+                    b.step(turn);
+                } else if y >= first && y < first + rows as i32 {
+                    let i = b.top(rows) + (y - first) as usize;
+                    if i >= b.entries.len() {
+                        return;
+                    }
+                    // The first click marks the row. The next one opens a folder or chooses a file.
+                    if i != b.sel {
+                        b.sel = i;
+                    } else if !b.open() {
+                        b.toggle();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn key_field(&mut self, key: KeyEvent) {
+        if self.browsing() && self.key_browse(key) {
+            return;
+        }
         match key.code {
             KeyCode::Esc => {
                 self.go(Screen::Home);
@@ -759,19 +886,7 @@ impl App {
                     self.notice = Some(format!("Not found: {}", clean(&name)));
                     return;
                 }
-                if found.is_empty() {
-                    return;
-                }
-                let names = found
-                    .iter()
-                    .map(|p| {
-                        clean(&p.file_name().map_or_else(
-                            || p.display().to_string(),
-                            |n| n.to_string_lossy().into_owned(),
-                        ))
-                    })
-                    .collect();
-                self.start_send(Content::Paths(found), names);
+                self.send_paths(found);
             }
             Screen::Recv => {
                 // A link carries the ticket after the #; a ticket alone is used as it is.
@@ -784,6 +899,22 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    fn send_paths(&mut self, found: Vec<PathBuf>) {
+        if found.is_empty() {
+            return;
+        }
+        let names = found
+            .iter()
+            .map(|p| {
+                clean(&p.file_name().map_or_else(
+                    || p.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                ))
+            })
+            .collect();
+        self.start_send(Content::Paths(found), names);
     }
 
     fn key_link(&mut self, key: KeyEvent) {
@@ -853,8 +984,8 @@ impl App {
             return;
         }
         match key.code {
-            KeyCode::Up => self.ssel = (self.ssel + 3) % 4,
-            KeyCode::Down | KeyCode::Tab => self.ssel = (self.ssel + 1) % 4,
+            KeyCode::Up => self.ssel = (self.ssel + SETTINGS - 1) % SETTINGS,
+            KeyCode::Down | KeyCode::Tab => self.ssel = (self.ssel + 1) % SETTINGS,
             KeyCode::Esc | KeyCode::Char('q' | 'Q') => self.go(Screen::Home),
             KeyCode::Enter | KeyCode::Char(' ') => self.change_setting(),
             _ => {}
@@ -881,10 +1012,15 @@ impl App {
                 self.settings.same_network = !self.settings.same_network;
                 self.save_settings();
             }
-            _ => {
+            3 => {
                 self.settings.color = !self.settings.color;
                 self.save_settings();
             }
+            4 => {
+                self.settings.mouse = !self.settings.mouse;
+                self.save_settings();
+            }
+            _ => self.update = Update::Checking,
         }
     }
 

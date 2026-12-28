@@ -26,6 +26,9 @@ clap_mangen.workspace = true
 terminal_size.workspace = true
 tokio.workspace = true
 qrcode.workspace = true
+# For the update check only. Both are already built for the network library.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 unicode-width = "0.2"
 

@@ -26,6 +26,17 @@ waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
 allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
 receivers can connect directly instead of through a relay.
 
+`srsendd` alone opens the full screen. Its Send screen lists the folder you
+are in: the arrows move, Enter or Right opens a folder, Backspace or Left goes
+up, Space chooses files and folders, Enter sends them. You can still type or
+drop a path. Clicks and the mouse wheel work; while they do, most terminals
+select text only with Shift held. "Mouse" in Settings turns them off.
+
+`srsendd check-update` asks GitHub once whether a newer version is out, and
+prints the command that installs it. It installs nothing. srsendd never checks
+by itself: only this command and the "Updates" row in the Settings of the full
+screen do, when you press Enter there.
+
 `srsendd completions <shell>` prints the completions for bash, zsh, fish,
 elvish or powershell. Save them where your shell looks for them:
 
