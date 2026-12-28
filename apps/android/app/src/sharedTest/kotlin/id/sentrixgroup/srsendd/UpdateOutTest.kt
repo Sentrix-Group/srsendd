@@ -1,6 +1,7 @@
 package id.sentrixgroup.srsendd
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -52,8 +53,9 @@ class UpdateOutTest {
     @Test
     fun homeHasOneLineThatLeadsToSettingsAndNoneOtherwise() {
         var opened = 0
-        compose.setContent { HomeScreen({}, {}, {}, {}, {}, update = "0.2.1", onUpdate = { opened++ }) }
-        compose.onNodeWithTag("home-update").assertTextEquals(line).performScrollTo().performClick()
+        // With every row of the GitHub build: the line must be on the screen without scrolling.
+        compose.setContent { HomeScreen({}, {}, {}, {}, {}, onApps = {}, update = "0.2.1", onUpdate = { opened++ }) }
+        compose.onNodeWithTag("home-update").assertTextEquals(line).assertIsDisplayed().performClick()
         assertEquals(1, opened)
     }
 

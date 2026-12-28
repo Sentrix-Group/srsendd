@@ -247,13 +247,14 @@ fun HomeScreen(
         Box(Modifier.padding(bottom = 28.dp)) { Courier(moving = false, drifting = true) }
         TitleWithCursor(stringResource(R.string.home_title))
         Spacer(Modifier.height(10.dp))
-        T(stringResource(R.string.home_text), color = Colors.Body)
-        // A newer version is out: one small line that opens Settings, where the Update button is.
-        if (update != null) {
+        if (update == null) {
+            T(stringResource(R.string.home_text), color = Colors.Body)
+        } else {
+            // A newer version is out: one line that opens Settings, where the Update button is.
+            // It stands in place of the text, so that it is on the screen without scrolling.
             T(
                 stringResource(R.string.updates_out, update),
-                Modifier.padding(top = 6.dp).heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = onUpdate).testTag("home-update").padding(vertical = 12.dp),
-                size = 14.sp,
+                Modifier.heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = onUpdate).testTag("home-update").padding(vertical = 12.dp),
                 color = Colors.Gold,
             )
         }
