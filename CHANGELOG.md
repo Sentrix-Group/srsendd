@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The command line tool is on crates.io: `cargo install srsendd --locked`.
 - Website: `/llms.txt`, an Atom feed of the releases at `/feed.xml`, and the list of pages is sent to IndexNow after each deployment.
 - Web app: speed and time left are shown, and the screen stays on while it receives.
+- Android: a page "What's new" opens once after an update to a new release, and any time from Settings. `check-update` and the "Updates" row give the address of the release notes, and a release starts with what is new.
 
 ### Changed
 

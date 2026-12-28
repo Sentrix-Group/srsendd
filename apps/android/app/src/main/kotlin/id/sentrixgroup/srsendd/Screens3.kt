@@ -203,6 +203,7 @@ fun SettingsScreen(
     updates: UpdatesRow? = null,
     sounds: Boolean = true,
     onSounds: (Boolean) -> Unit = {},
+    onWhatsNew: () -> Unit = {},
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
@@ -259,6 +260,7 @@ fun SettingsScreen(
 
         GroupTitle(stringResource(R.string.set_group_more), "group-more")
         SettingRow(stringResource(R.string.set_feedback), Modifier.testTag("set-feedback"), hint = stringResource(R.string.set_feedback_hint), onClick = onFeedback)
+        SettingRow(stringResource(R.string.set_whats_new), Modifier.testTag("set-whats-new"), onClick = onWhatsNew)
         SettingRow(stringResource(R.string.set_about_app), Modifier.testTag("set-about"), onClick = onAbout)
         GroupEnd()
         Box(Modifier.height(18.dp))

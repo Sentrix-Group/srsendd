@@ -59,8 +59,11 @@ environment. Nobody else, and no tool, ever needs to see the file.
 1. Set the version once, in `[workspace.package]` of the root `Cargo.toml` (and
    `fuzz/Cargo.toml`). The Android versionName and versionCode follow from it:
    `python3 apps/android/scripts/version.py check` says whether everything agrees.
-   Move the `Unreleased` part of `CHANGELOG.md` under the new version. Merge that
-   into `main` the usual way.
+   Move the `Unreleased` part of `CHANGELOG.md` under the new version: the draft
+   shows it under "What is new", and there is no draft without it.
+   Update the "What's new" lines of the Android app in both languages
+   (`whats_new`, `whats_new_apps` and `whats_new_for` in `values/strings.xml`,
+   the first two also in `values-in/strings.xml`). Merge that into `main` the usual way.
 2. **Actions > release > Run workflow**, on `main`. The inputs:
 
    - `macos`: build for macOS. If GitHub has no macOS runner for you (the job sits

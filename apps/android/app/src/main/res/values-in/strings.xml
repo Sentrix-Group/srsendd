@@ -324,4 +324,15 @@
     <string name="install_conflict">Versi lain aplikasi ini sudah terpasang dan tidak bisa diganti.</string>
     <string name="install_failed">Aplikasi tidak bisa dipasang.</string>
     <string name="install_allow">Izinkan srsendd memasang aplikasi, lalu ketuk lagi.</string>
+    <!-- "Yang baru": ganti untuk setiap rilis, lihat docs/releasing.md. -->
+    <string name="whats_new_title">Yang baru di %1$s</string>
+    <string name="set_whats_new">Yang baru</string>
+    <string name="whats_new_ok">OK</string>
+    <string name="whats_new_apps">Kirim aplikasi yang terpasang, dan pasang aplikasi yang Anda terima.</string>
+    <string-array name="whats_new">
+        <item>Di sekitar: pilih perangkat lain dari daftar saat keduanya di Wi-Fi atau hotspot yang sama.</item>
+        <item>Scan kode QR dari gambar di galeri.</item>
+        <item>Terima dimulai dengan pilihan: scan atau tempel.</item>
+        <item>Aplikasi jauh lebih kecil.</item>
+    </string-array>
 </resources>
