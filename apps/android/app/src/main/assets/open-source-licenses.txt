@@ -24338,7 +24338,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ------------------------------------------------------------------------
 Used by:
-  tokio 1.54.2  (MIT)  https://github.com/tokio-rs/tokio
+  tokio 1.55.0  (MIT)  https://github.com/tokio-rs/tokio
   tokio-stream 0.1.19  (MIT)  https://github.com/tokio-rs/tokio
   tokio-util 0.7.20  (MIT)  https://github.com/tokio-rs/tokio
 

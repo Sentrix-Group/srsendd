@@ -269,7 +269,7 @@ thiserror 2.0.21
 thiserror-impl 2.0.21
 tinystr 0.8.5
 tinyvec 1.13.3
-tokio 1.54.2
+tokio 1.55.0
 tokio-macros 2.7.2
 tokio-rustls 0.26.6
 tokio-stream 0.1.19
