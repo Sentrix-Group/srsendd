@@ -30,7 +30,10 @@ addresses, including your public and local network addresses. Anyone who has the
 ticket can receive what it offers. Share it like a password.
 
 srsendd does not announce itself on the local network (mDNS), and does not look
-for senders there, unless you start the command line with `--mdns`. This is so
+for senders there, unless you start the command line with `--mdns`. The one
+exception: while the Receive screen of the full screen is open, it shows its
+device name and local addresses to the same network, so that a phone there can
+pick it. This is so
 from version 0.1.1. Version 0.1.0 announces itself on the local network while
 sending, and looks for the sender there while receiving; `--no-mdns` turns that
 off on the command line. It may ask your router to open a port (UPnP, NAT-PMP,
