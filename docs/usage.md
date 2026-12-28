@@ -26,6 +26,20 @@ waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
 allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
 receivers can connect directly instead of through a relay.
 
+`srsendd completions <shell>` prints the completions for bash, zsh, fish,
+elvish or powershell. Save them where your shell looks for them:
+
+```sh
+srsendd completions bash > ~/.local/share/bash-completion/completions/srsendd
+srsendd completions zsh > ~/.zfunc/_srsendd    # with fpath+=~/.zfunc before compinit
+srsendd completions fish > ~/.config/fish/completions/srsendd.fish
+srsendd completions powershell >> $PROFILE
+```
+
+The Linux and macOS archives carry man pages (`srsendd.1` and one for each
+command). Copy them to a folder `man` reads, `~/.local/share/man/man1` for
+example, then `man srsendd`.
+
 Details and more screenshots:
 [docs/cli-output.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/cli-output.md).
 

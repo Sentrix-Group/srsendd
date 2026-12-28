@@ -80,6 +80,26 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Print the completions for a shell
+    Completions {
+        /// The shell
+        shell: clap_complete::Shell,
+    },
+    /// Write the man pages into a folder
+    #[command(hide = true)]
+    Man {
+        /// The folder
+        dir: PathBuf,
+    },
+}
+
+/// The address a phone or a browser opens for a ticket.
+pub const WEB: &str = "https://srsendd.com/r/#";
+
+/// Writes the man pages, made from the options above. They name no version,
+/// so that the copies in `crates/srsendd/man` change only with the options.
+fn man_pages(dir: &Path) -> std::io::Result<()> {
+    clap_mangen::generate_to(Cli::command().version(None::<&str>), dir)
 }
 
 /// Android without a Java VM (Termux): `ndk-context` panics inside crates that
@@ -129,6 +149,8 @@ async fn run(cli: Cli, command: Command) -> u8 {
     let role = match command {
         Command::Send { .. } => Role::Send,
         Command::Recv { .. } => Role::Receive,
+        // Printed in main, they never come here.
+        Command::Completions { .. } | Command::Man { .. } => return 0,
     };
     let palette = Palette::resolve(
         cli.color,
@@ -216,6 +238,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
             };
             tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
         }
+        Command::Completions { .. } | Command::Man { .. } => return 0,
     };
 
     let mut stopped = stopped;
@@ -304,6 +327,24 @@ fn main() -> ExitCode {
     // the help text for everything else. Scripts and --json never see the menu.
     let mut from_menu = false;
     let command = match cli.command.take() {
+        Some(Command::Completions { shell }) => {
+            clap_complete::generate(
+                shell,
+                &mut Cli::command(),
+                "srsendd",
+                &mut std::io::stdout(),
+            );
+            return ExitCode::SUCCESS;
+        }
+        Some(Command::Man { dir }) => {
+            return match man_pages(&dir) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("cannot write the man pages: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(c) => c,
         None if !cli.json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => {
             // The full screen first; the plain menu when it cannot start
@@ -366,4 +407,33 @@ fn main() -> ExitCode {
         let _ = std::io::stdin().read_line(&mut String::new());
     }
     ExitCode::from(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The man pages in `crates/srsendd/man` are the ones the options make.
+    /// After a change of the options: `cargo run -p srsendd -- man crates/srsendd/man`.
+    #[test]
+    fn the_man_pages_match_the_options() {
+        let made = std::env::temp_dir().join(format!("srsendd-man-{}", std::process::id()));
+        std::fs::create_dir_all(&made).unwrap();
+        man_pages(&made).unwrap();
+        let kept = Path::new(env!("CARGO_MANIFEST_DIR")).join("man");
+        let names = |dir: &Path| {
+            let mut names: Vec<_> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&made), names(&kept));
+        for name in names(&made) {
+            let read = |dir: &Path| std::fs::read_to_string(dir.join(&name)).unwrap();
+            assert_eq!(read(&made), read(&kept), "{name:?}");
+        }
+        std::fs::remove_dir_all(&made).unwrap();
+    }
 }

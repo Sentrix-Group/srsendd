@@ -17,8 +17,7 @@ use super::paths;
 use super::settings::Settings;
 use crate::format::Meter;
 
-/// The address a phone opens for a ticket.
-pub const WEB: &str = "https://srsendd.com/r/#";
+pub use crate::WEB;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
