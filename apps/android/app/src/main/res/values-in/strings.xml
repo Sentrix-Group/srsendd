@@ -315,5 +315,5 @@
     <string name="apps">Aplikasi</string>
     <string name="search">Cari</string>
     <string name="loading_apps">Membaca aplikasi…</string>
-    <string name="app_split">Terdiri dari beberapa bagian, belum bisa dikirim</string>
+    <string name="preparing_app">Menyiapkan aplikasi…</string>
 </resources>

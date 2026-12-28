@@ -341,6 +341,7 @@ fun CheckScreen(
     onOpen: (Pick) -> Unit = {},
     onCamera: () -> Unit = {},
     onApp: (() -> Unit)? = null,
+    preparing: Boolean = false,
 ) {
     val files = picks.sumOf { it.files }.toLong()
     val bytes = picks.sumOf { it.bytes }
@@ -352,7 +353,12 @@ fun CheckScreen(
                     LazyColumn(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp).testTag("check-list")) {
                         itemsIndexed(picks) { i, pick -> CheckRow(pick, { onOpen(pick) }, { onRemove(i) }) }
                         if (reading) {
-                            item { T(stringResource(R.string.loading), Modifier.padding(vertical = 14.dp), color = Colors.Body, size = 14.sp) }
+                            item { T(
+                                    stringResource(if (preparing) R.string.preparing_app else R.string.loading),
+                                    Modifier.padding(vertical = 14.dp).testTag("check-reading"),
+                                    color = Colors.Body,
+                                    size = 14.sp,
+                                ) }
                         }
                         item {
                             T(

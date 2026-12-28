@@ -694,6 +694,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             previewOf = null
             return@BackHandler
         }
+        if (page == Page.Check) Transfers.stopPreparing()
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Paste -> Page.Receive
@@ -790,6 +791,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onOpen = { openPick(context, it) },
                 onCamera = { shotDialog = true },
                 onApp = Dist.apps?.let { { page = Page.Apps } },
+                preparing = Transfers.preparing,
             )
         }
         Page.Apps -> {
