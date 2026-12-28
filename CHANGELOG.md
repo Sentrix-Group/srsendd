@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
+- Android: with the phone in light mode, the clock and the icons of the status bar are light on the dark app. Before, they were black on black.
 - Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.
