@@ -10,6 +10,7 @@
 
 mod browse;
 mod clip;
+mod history;
 mod look;
 mod paths;
 mod pixels;
