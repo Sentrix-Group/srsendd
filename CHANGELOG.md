@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android: Nearby. A phone with the Receive page open shows itself to senders on the same Wi-Fi or hotspot. The sender picks it from a list, both compare a four digit code, and the transfer starts without a QR code or a link.
 - Website: four guide pages in English and Indonesian, linked from the footer.
 - Website: the home page describes the app for search engines.
 - Website: the picture shown when a link is shared names srsendd.com.

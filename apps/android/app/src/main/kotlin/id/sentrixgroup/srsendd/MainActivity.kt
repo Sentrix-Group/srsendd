@@ -149,6 +149,26 @@ private fun copy(context: Context, text: String, label: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
+/** Nearby runs only while its page is in front: [start] when it is, and a stop when it is not or is left. */
+@Composable
+private fun InFront(start: () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> start()
+                Lifecycle.Event.ON_PAUSE -> Nearby.stop()
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            Nearby.stop()
+        }
+    }
+}
+
 @Composable
 private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val context = LocalContext.current
@@ -159,6 +179,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     var copied by rememberSaveable { mutableStateOf(false) }
     // The link of this transfer was copied or handed to another app: the person is about to leave.
     var linkOut by rememberSaveable { mutableStateOf(false) }
+    // The sender left the list of devices nearby for the QR code and the link.
+    var showQr by rememberSaveable { mutableStateOf(false) }
     // The camera question is on the screen. Saved: a turned screen must not ask a second time.
     var askingCamera by rememberSaveable { mutableStateOf(false) }
     var cameraAllowed by rememberSaveable { mutableStateOf(Scanning.allowed(context)) }
@@ -407,14 +429,24 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         Transfers.clear()
         asking = false
         linkOut = false
+        showQr = false
         page = toPage
     }
 
     if (session != null) {
         val view = viewOf(session)
         val home = if (session.sending) Page.Home else Page.Receive
+        // From the code back to the list, from the QR code back to the list, from the list out.
+        fun waitingBack() {
+            when {
+                showQr -> showQr = false
+                Nearby.code != null -> Nearby.differ()
+                else -> closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check)
+            }
+        }
         BackHandler {
             when (view) {
+                View.Waiting -> waitingBack()
                 View.Offer -> Transfers.answer(context, false)
                 View.Moving, View.Lost -> asking = true
                 else -> closeSession(home)
@@ -426,7 +458,30 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 val link = session.ticket?.let { Transfers.link(it) }
                 val chooserTitle = stringResource(R.string.share_chooser)
                 val offer = session.offer
-                WaitingScreen(
+                val code = Nearby.code
+                if (!showQr) {
+                    InFront(start = { Nearby.find(context) })
+                    if (code != null) {
+                        CodeScreen(
+                            code = code,
+                            name = Nearby.asked?.name.orEmpty(),
+                            waiting = Nearby.confirmed,
+                            onSame = { session.ticket?.let { Nearby.same(it) } },
+                            onDiffer = { Nearby.differ() },
+                            onBack = ::waitingBack,
+                        )
+                    } else {
+                        ChooseScreen(
+                            what = if (offer != null) whatText(offer.files, offer.text) else "",
+                            size = if (offer != null) Format.bytes(offer.bytes) else "",
+                            devices = Nearby.devices,
+                            asked = Nearby.asked,
+                            onPick = { Nearby.ask(it) },
+                            onQr = { showQr = true },
+                            onBack = ::waitingBack,
+                        )
+                    }
+                } else WaitingScreen(
                     what = if (offer != null) whatText(offer.files, offer.text) else "",
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
                     link = link,
@@ -434,7 +489,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     linkOut = linkOut,
                     otherTried = session.otherTried,
                     onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
-                    onBack = { closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check) },
+                    onBack = ::waitingBack,
                     onCopy = {
                         if (link != null) {
                             copy(context, link, "srsendd")
@@ -457,6 +512,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onDecline = { Transfers.answer(context, false) },
                 onAccept = { Transfers.answer(context, true) },
                 from = session.peer,
+                code = Nearby.agreed?.takeIf { it.first === session }?.second,
             )
             View.Moving -> {
                 // Looked at once a second: no event comes while nothing moves.
@@ -561,6 +617,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 val bar = stringResource(if (session.sending) R.string.tab_send else R.string.receive_title)
                 val retry = {
                     if (session.sending) {
+                        showQr = false
                         Transfers.sendAgain()
                     } else if (!Transfers.retryReceive(context)) {
                         closeSession(Page.Receive)
@@ -581,7 +638,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                                 // "Scan again".
                                 Problem.Expired -> closeSession(Page.Scan)
                                 Problem.Full -> closeSession(Page.Receive)
-                                Problem.Declined -> Transfers.sendAgain()
+                                Problem.Declined -> {
+                                    showQr = false
+                                    Transfers.sendAgain()
+                                }
                                 else -> retry()
                             }
                         },
@@ -621,6 +681,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     }
 
     BackHandler(enabled = page != Page.Home) {
+        if (page == Page.Receive && Nearby.code != null) {
+            Nearby.show(context)
+            return@BackHandler
+        }
         // Back closes a preview and stays on the check screen.
         if (page == Page.Check && previewOf != null) {
             previewOf = null
@@ -722,12 +786,22 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onCamera = { shotDialog = true },
             )
         }
-        Page.Receive -> ReceiveScreen(
-            onScan = { page = Page.Scan },
-            onPaste = ::openPaste,
-            onTab = ::goTab,
-            onHistory = ::openHistory,
-        )
+        Page.Receive -> {
+            InFront(start = { Nearby.show(context) })
+            val code = Nearby.code
+            if (code != null) {
+                // Back refuses this sender; the device stays visible for the next one.
+                CodeScreen(code = code, name = null, waiting = false, onSame = {}, onDiffer = {}, onBack = { Nearby.show(context) })
+            } else {
+                ReceiveScreen(
+                    onScan = { page = Page.Scan },
+                    onPaste = ::openPaste,
+                    onTab = ::goTab,
+                    onHistory = ::openHistory,
+                    visibleAs = if (Nearby.visible) Format.safe(Prefs.shownDeviceName()) else null,
+                )
+            }
+        }
         Page.Scan -> ScanScreen(
             cameraAllowed = cameraAllowed,
             onBack = { page = Page.Receive },
