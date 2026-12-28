@@ -77,6 +77,10 @@ local addresses to the devices on the same Wi-Fi or hotspot, and the page where
 you choose a receiver listens for such phones. This stops when you leave the
 page or the app. Nothing of it goes to a server.
 
+"Add an app" in the build published on GitHub reads the list of apps that have
+an icon on your home screen, so that you can pick one to send. The list stays on
+the phone. Builds made for an app store do not have it.
+
 ## Relays
 
 By default srsendd uses our relays in Jakarta (server from VPSHosting.ID) and
