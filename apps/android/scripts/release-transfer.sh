@@ -74,7 +74,9 @@ start() { # the rest of an "am start" line
 }
 a_ticket() { case "$1" in ''|*[!A-Za-z0-9]*) return 1 ;; esac; }
 
-# The command line sends, the app receives.
+# The command line sends, the app receives. With "keep" the file stays, for send.
+kept=
+kept_sum=
 receive() {
   local name="r8-receive-$$.bin" want got="" ticket=""
   head -c 300000 /dev/urandom > "$work/$name"
@@ -101,19 +103,23 @@ receive() {
   [ "$got" = "$want" ] || fail "receive: the saved file is not the file that was sent"
   kill "$sender" 2> /dev/null || true
   sender=
-  adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
+  if [ "${1:-}" = keep ]; then
+    kept=$name
+    kept_sum=$want
+  else
+    adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
+  fi
   echo "ok   the release build received a file from the command line, the hash matches"
 }
 
 # The app sends, the command line receives.
 send() {
-  local name="r8-send-$$.bin" want got id="" listed="" link ticket zxing
-  head -c 300000 /dev/urandom > "$work/$name"
-  want=$(sha256sum "$work/$name" | cut -d' ' -f1)
-  # A file of the system's download collection, shared the way a file manager shares it.
-  adb push "$work/$name" "/sdcard/Download/$name" > /dev/null
-  # A file pushed by adb is not listed until the system has scanned it.
-  adb shell "content call --uri content://media --method scan_file --arg /storage/emulated/0/Download/$name" > /dev/null 2>&1 || true
+  local name want got id="" listed="" link ticket zxing
+  # The app shares a file it received itself: that one it may read. The shell
+  # cannot give it leave to read a file of another owner.
+  receive keep
+  name=$kept
+  want=$kept_sum
   for _ in $(seq 30); do
     listed=$(adb shell "content query --uri content://media/external/downloads --projection _id:_display_name" 2>&1 | tr -d '\r' || true)
     id=$(printf '%s\n' "$listed" | grep -F "_display_name=$name" | sed -n 's/.*_id=\([0-9][0-9]*\).*/\1/p' | head -n1 || true)
@@ -122,7 +128,7 @@ send() {
   done
   [ -n "$id" ] || printf '%s\n' "--- what the system lists" "$listed" | tail -n 20
   [ -n "$id" ] || fail "send: the system does not list the file to share"
-  start "-a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/$id --grant-read-uri-permission"
+  start "-a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/$id"
   wait_for "Waiting for the receiver" 30 || fail "send: the app did not offer the file"
   # The link is not text on the screen, the QR code is: read it from a picture of the screen.
   zxing=$(find "$HOME/.gradle/caches" -path '*com.google.zxing*' -name 'core-*.jar' | head -n1)
@@ -141,7 +147,7 @@ send() {
   "$bin" recv "$ticket" --out "$work/got" --yes > "$work/recv.out" 2>&1 || fail "send: the command line did not receive"
   got=$(sha256sum "$work/got/$name" 2> /dev/null | cut -d' ' -f1)
   [ "$got" = "$want" ] || fail "send: the received file is not the file the app sent"
-  adb shell "rm -f /sdcard/Download/$name" > /dev/null 2>&1 || true
+  adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
   echo "ok   the release build sent a file to the command line, the hash matches"
 }
 

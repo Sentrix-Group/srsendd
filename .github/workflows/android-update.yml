@@ -2,9 +2,9 @@
 # flavour signed with a throwaway key made here, a third with another key, two
 # nightly builds, and a local server in place of GitHub. The real release key
 # and the nightly key are never involved. The release build, which R8 has
-# shrunk, also receives a file from the command line. Two tests are not proven
-# yet and do not fail the job: that build sends a file, and the APK as people
-# get it (arm64 only) receives one. The job summary says how they went.
+# shrunk, also receives a file from the command line, and the APK as people
+# get it (arm64 only) receives one. One test is not proven yet and does not
+# fail the job: the release build sends a file. The job summary says how it went.
 name: android-update
 
 on:
@@ -104,4 +104,4 @@ jobs:
             apps/android/scripts/release-transfer.sh target/release/srsendd receive
             apps/android/scripts/soft-test.sh "the R8 build sends a file" 300 apps/android/scripts/release-transfer.sh target/release/srsendd send
             apps/android/scripts/install-answer-test.sh apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk apps/android/app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
-            apps/android/scripts/soft-test.sh "the arm64 APK as people get it receives a file" 420 apps/android/scripts/release-transfer.sh target/release/srsendd --published ${{ runner.temp }}/p/srsendd-*-android.apk receive
+            apps/android/scripts/release-transfer.sh target/release/srsendd --published ${{ runner.temp }}/p/srsendd-*-android.apk receive
