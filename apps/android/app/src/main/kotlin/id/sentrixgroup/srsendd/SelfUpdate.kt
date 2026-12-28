@@ -10,6 +10,9 @@ enum class UpdateState {
     UpToDate,
     Downloading,
 
+    /** A newer version is out. Nothing is downloaded until the person taps Update. */
+    Available,
+
     /** A newer build is downloaded and checked; it installs when no transfer is running. */
     Waiting,
 
@@ -59,7 +62,7 @@ fun updateFailureText(failure: UpdateFailure?): Int = when (failure) {
  * ([Dist.updates]); the store build has no updater code at all.
  */
 interface SelfUpdate {
-    /** Whether the person said yes. Off until they do. */
+    /** Whether the person said yes to the daily check. Off until they do. */
     val enabled: Boolean
 
     /** Whether the question was asked already: it is asked once. */
@@ -79,8 +82,14 @@ interface SelfUpdate {
     /** The answer to the question, or the switch in Settings. */
     fun choose(context: Context, on: Boolean)
 
-    /** Checks now because the person asked: also when the daily check is off. Installs what it finds. */
+    /** Where to read what the version found brought. */
+    val notesUrl: String?
+
+    /** Checks now because the person asked: also when the daily check is off. It only looks. */
     fun checkNow(context: Context)
+
+    /** Downloads the version found, checks it and hands it to the system, which asks the person. */
+    fun update(context: Context)
 
     /** A transfer ended: a waiting update may install. */
     fun onIdle(context: Context)

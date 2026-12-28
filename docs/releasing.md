@@ -87,9 +87,10 @@ environment. Nobody else, and no tool, ever needs to see the file.
    the commit the workflow ran on.
 
 Installed apps of the GitHub build check for the new release once a day (if the
-person agreed), download it on Wi-Fi, verify the hash from `SHA256SUMS` and that
-the package, the signing key and the version are what they must be, and install it
-when no transfer is running. The version must be a plain `vMAJOR.MINOR.PATCH`;
+person agreed). From 0.2.0 they only say that it is out. When the person taps
+Update, the app downloads it, verifies the hash from `SHA256SUMS` and that
+the package, the signing key and the version are what they must be, and hands it
+to Android, which asks the person, when no transfer is running. The version must be a plain `vMAJOR.MINOR.PATCH`;
 drafts and pre-releases are ignored.
 
 ## crates.io

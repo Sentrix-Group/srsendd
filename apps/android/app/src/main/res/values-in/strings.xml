@@ -263,11 +263,11 @@
     <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
 
     <!-- Pembaruan (hanya build GitHub) -->
-    <string name="set_updates">Perbarui otomatis</string>
+    <string name="set_updates">Beri tahu kalau ada pembaruan</string>
     <string name="set_updates_hint">Sekali sehari, lewat Wi-Fi</string>
-    <string name="updates_question_title">Perbarui srsendd otomatis?</string>
-    <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
-    <string name="updates_yes">Ya, perbarui</string>
+    <string name="updates_question_title">Beri tahu kalau ada pembaruan?</string>
+    <string name="updates_question_text">Sekali sehari, lewat Wi-Fi, srsendd mencari versi yang lebih baru di GitHub dan memberi tahu Anda kalau ada. Tidak ada yang diunduh atau dipasang sebelum Anda mengetuk Perbarui. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
+    <string name="updates_yes">Ya, beri tahu</string>
     <string name="updates_no">Tidak, nanti saja</string>
     <string name="updates_allow">Izinkan memasang pembaruan</string>
     <string name="updates_idle">Ketuk untuk cek versi baru</string>
@@ -285,6 +285,10 @@
     <string name="updates_failed_install">Pemasangan ditolak atau dibatalkan</string>
     <string name="updates_failed_space">Penyimpanan tidak cukup untuk pembaruan. Kosongkan sedikit ruang, lalu ketuk untuk memeriksa lagi</string>
     <string name="updates_channel">Pembaruan</string>
+    <string name="updates_out">srsendd %1$s sudah ada</string>
+    <string name="updates_out_text">Buka Pengaturan di srsendd untuk memperbarui</string>
+    <string name="updates_update">Perbarui</string>
+    <string name="updates_notes">Lihat yang baru</string>
     <string name="updates_ready_title">Pembaruan siap</string>
     <string name="updates_ready_text">Ketuk untuk memasang srsendd %1$s</string>
     <string name="busy_title">Pengirim sedang sibuk</string>

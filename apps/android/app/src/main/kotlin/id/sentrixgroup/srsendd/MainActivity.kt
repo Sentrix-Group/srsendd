@@ -68,14 +68,14 @@ class MainActivity : ComponentActivity() {
         setContent { AppRoot(incoming, arrivals) }
     }
 
-    /** For the update test only: a debuggable build can be told to turn updates on and check at once. */
+    /** For the update test only: a debuggable build can be told to turn the check on and update at once, or only look. */
     private fun updateTest(intent: Intent?) {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         if (intent?.getBooleanExtra("srsendd.update_test", false) != true) return
-        android.util.Log.i("srsendd-update", "update test: turning updates on and queueing a check")
+        android.util.Log.i("srsendd-update", "update test: turning the check on and queueing one")
         Dist.updates?.let {
             it.choose(this, true)
-            it.checkNow(this)
+            if (intent.getBooleanExtra("srsendd.update_look", false)) it.checkNow(this) else it.update(this)
         }
     }
 
@@ -754,7 +754,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             MobileDataDialog(Format.bytes(left), onContinue = { Transfers.continueOnMobile() }, onStop = { Transfers.stopOnMobile() })
         }
     }
-    // The GitHub build asks once whether it may update itself.
+    // The GitHub build asks once whether it may look for updates.
     Dist.updates?.let { u ->
         if (!u.asked) UpdateQuestionDialog { u.choose(context, it) }
     }
@@ -777,7 +777,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         )
     }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory, onApps = Dist.apps?.let { { page = Page.Apps } })
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory, onApps = Dist.apps?.let { { page = Page.Apps } },
+            update = Dist.updates?.takeIf { it.state == UpdateState.Available }?.version,
+            onUpdate = { page = Page.Settings },
+        )
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -896,6 +899,9 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         onToggle = { u.choose(context, it) },
                         onCheck = { u.checkNow(context) },
                         onAllow = { u.allowInstalls(context) },
+                        out = u.state == UpdateState.Available,
+                        onUpdate = { u.update(context) },
+                        onNotes = { u.notesUrl?.let { openLink(context, it) } },
                     )
                 },
             )
@@ -1123,6 +1129,7 @@ private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.stat
     UpdateState.Idle -> context.getString(R.string.updates_idle)
     UpdateState.Checking -> context.getString(R.string.updates_checking)
     UpdateState.UpToDate -> context.getString(R.string.updates_up_to_date)
+    UpdateState.Available -> context.getString(R.string.updates_out, u.version ?: "")
     UpdateState.Downloading -> context.getString(R.string.updates_downloading, u.version ?: "")
     UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
     UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")

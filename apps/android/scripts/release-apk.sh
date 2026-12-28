@@ -121,6 +121,10 @@ python3 "$root/apps/android/scripts/dex-check.py" "$dexdump" "$apk" $natives
 
 # The self update is in this build and the GitHub permission with it.
 "$aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES || { echo "the github build lacks the install permission"; exit 1; }
+# Android asks the person before every update: the permission to skip that must not come back.
+case "$("$aapt2" dump permissions "$apk")" in
+  *UPDATE_PACKAGES_WITHOUT_USER_ACTION*) echo "the APK may update without asking the person"; exit 1 ;;
+esac
 
 mkdir -p "$out"
 cp "$apk" "$out/$file"
