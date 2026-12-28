@@ -16,7 +16,7 @@ Both install for the current user without admin rights, check the download again
 
 These commands, and the ones on srsendd.com, are the only official ones. We never ask you to run a command from an issue comment, a chat message or an email.
 
-**Android.** Download the `.apk` file from the latest release on the releases page and open it (allow installs from your browser when Android asks). It needs a 64-bit ARM phone (arm64). This build checks for updates itself. In Termux, the `srsendd-aarch64-linux-android` archive is the command line.
+**Android.** Download the `.apk` file from the latest release on the releases page and open it (allow installs from your browser when Android asks). It needs a 64-bit phone: the 0.1.1 file runs on ARM (arm64) and on x86_64, and from 0.2.0 it is for arm64 only. This build checks for updates itself. In Termux, the `srsendd-aarch64-linux-android` archive is the command line.
 
 **Nightly.** A build of `develop` after every change, for testing, which may be broken: the [nightly pre-release](https://github.com/Sentrix-Group/srsendd/releases/tag/nightly). Its Android app installs beside the normal one.
 

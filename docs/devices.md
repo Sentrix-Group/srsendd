@@ -58,7 +58,7 @@ to Chromium, Firefox and WebKit.
 | Situation | Path | What to expect |
 | --- | --- | --- |
 | Same network | direct through the ticket's addresses, or relay | Fastest. Works with no internet access when the ticket carries a reachable address. |
-| Same Wi-Fi or hotspot, with Nearby in the app | direct, found on the LAN | The sender picks the receiver from a list and both compare a four digit code. Tested from phone to tablet on the same Wi-Fi. Not tested yet over a hotspot or from a phone to a laptop. |
+| Same Wi-Fi or hotspot, with Nearby in the app | direct, found on the LAN | From 0.2.0. The sender picks the receiver from a list and both compare a four digit code. Tested from phone to tablet on the same Wi-Fi. Not tested yet over a hotspot or from a phone to a laptop. |
 | Same network, with `--mdns` on both sides, mDNS allowed | direct, found on the LAN | The ticket's addresses are not needed. mDNS is off by default. |
 | Different networks, one side with an open NAT | direct after hole punching | The relay is only used to start. |
 | Both sides behind strict or double NAT | relay | Tested with two NATs in `crates/srsendd-e2e/net/cgnat.sh`. Slower than direct. |

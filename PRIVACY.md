@@ -39,8 +39,8 @@ addresses to the same network, so that a phone there can pick it. It may ask
 your router to open a port (UPnP, NAT-PMP, PCP); `--no-port-mapping` turns that
 off. `--relay off` changes neither.
 
-`srsendd check-update`, and the "Updates" row in the Settings of the full
-screen when you press Enter there, ask github.com which release is the newest.
+From 0.2.0, `srsendd check-update`, and the "Updates" row in the Settings of the
+full screen when you press Enter there, ask github.com which release is the newest.
 GitHub sees your IP address and the name "srsendd" in the request. Nothing else
 is sent, nothing is downloaded or installed, and srsendd never asks by itself.
 
