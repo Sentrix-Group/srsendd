@@ -14,6 +14,8 @@ pub struct Settings {
     /// What this device calls itself to the other side; none is the kind of
     /// computer, see [`srsendd_core::device_name`].
     pub name: Option<String>,
+    /// Clicks and the wheel work. Off gives the terminal its own text selection back.
+    pub mouse: bool,
 }
 
 fn var(name: &str) -> Option<PathBuf> {
@@ -57,6 +59,7 @@ impl Default for Settings {
             same_network: false,
             color: true,
             name: None,
+            mouse: true,
         }
     }
 }
@@ -91,6 +94,8 @@ impl Settings {
                 ("colors", "off") => s.color = false,
                 ("colors", "on") => s.color = true,
                 ("name", v) => s.name = srsendd_proto::name::device(v),
+                ("mouse", "off") => s.mouse = false,
+                ("mouse", "on") => s.mouse = true,
                 _ => {}
             }
         }
@@ -103,10 +108,11 @@ impl Settings {
             return;
         }
         let mut text = format!(
-            "dir={}\nconnection={}\ncolors={}\n",
+            "dir={}\nconnection={}\ncolors={}\nmouse={}\n",
             self.dir.display(),
             if self.same_network { "lan" } else { "auto" },
             if self.color { "on" } else { "off" },
+            if self.mouse { "on" } else { "off" },
         );
         if let Some(name) = &self.name {
             text.push_str(&format!("name={name}\n"));
@@ -137,7 +143,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             &file,
-            "dir=/tmp/x y\nconnection=lan\ncolors=off\nnonsense\nfoo=bar\n",
+            "dir=/tmp/x y\nconnection=lan\ncolors=off\nmouse=off\nnonsense\nfoo=bar\n",
         )
         .unwrap();
         let s = Settings::load_in(&dir);
@@ -148,6 +154,7 @@ mod tests {
                 same_network: true,
                 color: false,
                 name: None,
+                mouse: false,
             }
         );
         // A name is kept, cleaned when it is read, and an empty one is none.
