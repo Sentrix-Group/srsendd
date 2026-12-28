@@ -12,6 +12,7 @@ mod browse;
 mod clip;
 mod history;
 mod look;
+mod near;
 mod paths;
 mod pixels;
 mod screens;
@@ -162,7 +163,19 @@ where
     let mut check = None;
     // Whether the terminal sends clicks here. It follows the setting, also when that changes.
     let mut mouse = false;
+    // This computer is shown to senders nearby only while the Receive screen is open.
+    let mut near = None;
     while !app.quit {
+        if (app.screen == state::Screen::Recv) != near.is_some() {
+            if let Some((_, task)) = near.take() {
+                let task: tokio::task::JoinHandle<()> = task;
+                task.abort();
+                app.visible = false;
+                app.near_code = None;
+            } else {
+                near = Some(near::show(app.settings.device_name()));
+            }
+        }
         if mouse != app.settings.mouse {
             mouse = app.settings.mouse;
             let mut out = io::stdout();
@@ -208,6 +221,9 @@ where
             said = async { check.as_mut().expect("checked").await }, if check.is_some() => {
                 check = None;
                 app.update = state::Update::Said(said.unwrap_or_else(|_| Err("the check stopped.".into())));
+            }
+            Some(said) = async { near.as_mut().expect("shown").0.recv().await }, if near.is_some() => {
+                app.on_near(said);
             }
             _ = tick.tick() => app.now = Instant::now(),
             res = &mut interrupt, if !interrupted => {

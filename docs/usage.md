@@ -32,6 +32,12 @@ up, Space chooses files and folders, Enter sends them. You can still type or
 drop a path. Clicks and the mouse wheel work; while they do, most terminals
 select text only with Shift held. "Mouse" in Settings turns them off.
 
+While the Receive screen is open, a phone on the same Wi-Fi or hotspot finds
+this computer under "Nearby". Both show a four digit code; when the sender says
+it is the same, the transfer starts without a link. Windows may ask once whether
+srsendd may use the network: allow it for private networks, or paste the link
+as before.
+
 "History" on its first screen lists the last 100 transfers made in the full
 screen: which way, the first name, the size, the day (UTC) and how it ended. It
 never holds a ticket or the content of a text. The file is in the settings

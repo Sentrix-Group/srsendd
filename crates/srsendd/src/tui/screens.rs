@@ -640,6 +640,16 @@ fn recv(app: &App, s: &mut Surface) {
     if let Some(note) = &app.notice {
         s.put(3, 10, note, RD, false, None);
     }
+    let room = (s.w - 6) as usize;
+    if let Some(code) = &app.near_code {
+        s.put(3, 12, &format!("Code {code}"), GO, true, None);
+        s.put(3, 13, "Compare it with the sender.", TX, false, None);
+    } else if app.visible {
+        let name = srsendd_proto::name::escape(&app.settings.device_name(), false);
+        let line = format!("Or pick \"{name}\" on a phone on this network.");
+        s.put(3, 12, &shorten(&line, room), MU, false, None);
+        s.put(3, 13, "Keep this screen open.", MU, false, None);
+    }
 }
 
 fn contact(app: &App, s: &mut Surface) {
