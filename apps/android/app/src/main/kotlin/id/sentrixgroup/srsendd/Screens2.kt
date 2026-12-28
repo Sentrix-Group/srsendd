@@ -241,7 +241,7 @@ fun PasteScreen(initial: String, badLink: Boolean, onBack: () -> Unit, onPasted:
 // ---- Offer -------------------------------------------------------------
 
 @Composable
-fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit, from: String? = null) {
+fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit, from: String? = null, code: String? = null) {
     val what = whatText(offer.files, offer.text)
     Frame(
         header = { SubHeader(stringResource(R.string.offer_title), onDecline) },
@@ -272,6 +272,16 @@ fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept:
             T(
                 stringResource(R.string.offer_from, Format.safe(from)),
                 Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("offer-from"),
+                weight = FontWeight.Bold,
+                align = TextAlign.Center,
+            )
+        }
+        // The code the two people compared, when the offer came from a device nearby.
+        if (code != null) {
+            T(
+                stringResource(R.string.offer_code, code),
+                Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("offer-code"),
+                color = Colors.Gold,
                 weight = FontWeight.Bold,
                 align = TextAlign.Center,
             )

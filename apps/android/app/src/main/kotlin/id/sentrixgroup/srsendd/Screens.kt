@@ -272,12 +272,21 @@ fun Arrival(modifier: Modifier = Modifier) {
 
 /** The Receive tab: nothing is on yet, the person chooses to scan or to paste. */
 @Composable
-fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}) {
+fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}, visibleAs: String? = null) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
         center = true,
         tabs = { Tabs(Tab.Receive, onTab) },
         footer = {
+            // Senders on the same network see this device while the page is open.
+            if (visibleAs != null) {
+                T(
+                    stringResource(R.string.visible_as, visibleAs),
+                    Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("visible-as"),
+                    color = Colors.Body,
+                    align = TextAlign.Center,
+                )
+            }
             PrimaryButton(stringResource(R.string.scan_qr), onScan, Modifier.testTag("receive-scan"))
             Spacer(Modifier.height(12.dp))
             ChoiceRow(Icons.text, stringResource(R.string.paste_link), onPaste, Modifier.testTag("receive-paste"))
@@ -362,7 +371,7 @@ fun CheckScreen(
                     T(stringResource(R.string.total), color = Colors.Body)
                     T(whatText(files, false) + ", " + Format.bytes(bytes), weight = FontWeight.Bold)
                 }
-                PrimaryButton(stringResource(R.string.make_link), onGo)
+                PrimaryButton(stringResource(R.string.choose_receiver), onGo, Modifier.testTag("check-go"))
             }
         }
     }
@@ -526,6 +535,90 @@ fun WaitingScreen(
             PixelIcon(Icons.wifi, Colors.Gold)
             T(stringResource(R.string.faster_wifi), size = 14.sp, lineHeight = 1.5f)
         }
+    }
+}
+
+/** The sender chooses a receiver: one that shows itself on the same network, or anybody, with the QR code and the link. */
+@Composable
+fun ChooseScreen(
+    what: String,
+    size: String,
+    devices: List<Nearby.Device>,
+    asked: Nearby.Device?,
+    onPick: (Nearby.Device) -> Unit,
+    onQr: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.choose_title), onBack) },
+        footer = {
+            T(stringResource(R.string.not_listed), Modifier.fillMaxWidth().padding(bottom = 10.dp), color = Colors.Body, align = TextAlign.Center)
+            OutlineButton(stringResource(R.string.show_qr), onQr, Modifier.fillMaxWidth().testTag("show-qr"))
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            T(what, weight = FontWeight.Bold)
+            T(size, color = Colors.Body)
+        }
+        T(stringResource(R.string.nearby), Modifier.padding(top = 22.dp, bottom = 4.dp), color = Colors.Gold, weight = FontWeight.Bold)
+        for (device in devices) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("near-device").focusRing()
+                    .clickable(enabled = asked == null, role = Role.Button) { onPick(device) }
+                    .drawBottomLine().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PixelIcon(Icons.wifi, Colors.Gold)
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    T(Format.safe(device.name), size = 16.sp, weight = FontWeight.Medium)
+                    T(stringResource(if (asked?.id == device.id) R.string.preparing else R.string.same_network), color = Colors.Body, size = 13.sp)
+                }
+            }
+        }
+        T(stringResource(R.string.looking), Modifier.padding(top = 14.dp).testTag("near-looking"), color = Colors.Body)
+    }
+}
+
+/**
+ * The code both people compare. With [name] this is the sender, who answers;
+ * the receiver only looks. After the answer the sender waits for the receiver.
+ */
+@Composable
+fun CodeScreen(code: String, name: String?, waiting: Boolean, onSame: () -> Unit, onDiffer: () -> Unit, onBack: () -> Unit) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.nearby), onBack) },
+        center = true,
+        footer = if (name == null || waiting) {
+            null
+        } else {
+            {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    OutlineButton(stringResource(R.string.different), onDiffer, Modifier.weight(1f).testTag("code-different"), height = 60.dp, size = 17.sp)
+                    PrimaryButton(stringResource(R.string.same_send), onSame, Modifier.weight(1f).testTag("code-same"))
+                }
+            }
+        },
+    ) {
+        T(
+            code,
+            Modifier.fillMaxWidth().testTag("near-code"),
+            size = 64.sp,
+            weight = FontWeight.Bold,
+            color = Colors.Gold,
+            align = TextAlign.Center,
+            letterSpacing = 8.sp,
+        )
+        T(
+            when {
+                name == null -> stringResource(R.string.compare_code)
+                waiting -> stringResource(R.string.waiting)
+                else -> stringResource(R.string.same_code_question, Format.safe(name))
+            },
+            Modifier.fillMaxWidth().padding(top = 18.dp).testTag("code-text"),
+            size = 17.sp,
+            align = TextAlign.Center,
+        )
     }
 }
 
