@@ -301,6 +301,7 @@
     <string name="nearby">Di sekitar</string>
     <string name="same_network">Satu jaringan</string>
     <string name="looking">Mencari perangkat</string>
+    <string name="near_failed">Belum berhasil. Coba lagi atau tampilkan kode QR.</string>
     <string name="not_listed">Tidak ada di daftar?</string>
     <string name="show_qr">Tampilkan QR dan link</string>
     <string name="same_code_question">Apakah %1$s menampilkan kode yang sama?</string>
@@ -310,6 +311,8 @@
     <string name="visible_as">Terlihat sebagai %1$s. Biarkan layar ini terbuka.</string>
     <string name="offer_code">Kode %1$s</string>
     <string name="add_app">Tambah aplikasi</string>
+    <string name="add_app_row">+ Tambah aplikasi</string>
+    <string name="apps">Aplikasi</string>
     <string name="search">Cari</string>
     <string name="loading_apps">Membaca aplikasi…</string>
     <string name="app_split">Terdiri dari beberapa bagian, belum bisa dikirim</string>

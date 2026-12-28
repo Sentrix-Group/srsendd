@@ -31,6 +31,10 @@ object Nearby : Native.Listener {
     var confirmed by mutableStateOf(false)
         private set
 
+    /** Sender: the last request ended without a handover, and not by "Different". */
+    var failed by mutableStateOf(false)
+        private set
+
     /** Receiver: this device is shown to senders. */
     var visible by mutableStateOf(false)
         private set
@@ -76,12 +80,14 @@ object Nearby : Native.Listener {
         code = null
         asked = null
         confirmed = false
+        failed = false
         visible = false
     }
 
     /** Sender: the person tapped [device]. */
     fun ask(device: Device) {
         if (handle == 0L || asked != null) return
+        failed = false
         asked = device
         Transfers.engine.nearAsk(handle, device.id)
     }
@@ -124,6 +130,8 @@ object Nearby : Native.Listener {
                 }
             }
             Native.NEAR_ENDED -> {
+                // After "Different" nothing is asked any more, so that says nothing.
+                failed = asked != null
                 code = null
                 asked = null
                 confirmed = false

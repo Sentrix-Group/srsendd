@@ -314,6 +314,7 @@
     <string name="nearby">Nearby</string>
     <string name="same_network">Same network</string>
     <string name="looking">Looking for devices</string>
+    <string name="near_failed">That did not work. Try again or show the QR code.</string>
     <string name="not_listed">Not on the list?</string>
     <string name="show_qr">Show QR and link</string>
     <string name="same_code_question">Does %1$s show the same code?</string>
@@ -323,6 +324,8 @@
     <string name="visible_as">Visible as %1$s. Keep this screen open.</string>
     <string name="offer_code">Code %1$s</string>
     <string name="add_app">Add an app</string>
+    <string name="add_app_row">+ Add an app</string>
+    <string name="apps">Apps</string>
     <string name="search">Search</string>
     <string name="loading_apps">Reading the apps…</string>
     <string name="app_split">Made of several parts, cannot be sent yet</string>
