@@ -218,6 +218,8 @@ class InteropTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithTag("choice-text").performClick()
             compose.onNodeWithTag("text-input").performTextInput("a text from the phone")
+            // The keyboard slides in and moves the page, as in startReceiving().
+            stopsMoving("make-link")
             compose.onNodeWithTag("make-link").performClick()
             File(mine, "ticket").writeText(waitForTicket())
             wait("done", 120)

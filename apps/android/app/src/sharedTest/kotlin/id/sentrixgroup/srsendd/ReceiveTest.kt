@@ -115,6 +115,7 @@ class ReceiveTest {
         compose.onNodeWithTag("receive-paste").performClick()
         shows("ticket-input")
         compose.onNodeWithTag("ticket-input").performTextInput("not a link")
+        compose.stopsMoving { compose.onNodeWithTag("receive") }
         compose.onNodeWithTag("receive").performClick()
         shows("bad-link")
         shows("ticket-input")
