@@ -124,6 +124,9 @@ class NearbyTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isEmpty() }
     }
 
+    /** The page hears a moment after the activity that it is in front again, or no longer. */
+    private fun soon(what: () -> Boolean) = compose.waitUntil(10_000) { what() }
+
     private fun back() = compose.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
 
     /** A text is offered and its ticket is there: the page with the list. */
@@ -208,9 +211,9 @@ class NearbyTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             offering(scenario)
             scenario.moveToState(Lifecycle.State.STARTED)
-            assertEquals(engine.finds, engine.stopped)
+            soon { engine.finds == engine.stopped }
             scenario.moveToState(Lifecycle.State.RESUMED)
-            assertEquals(2, engine.finds.size)
+            soon { engine.finds.size == 2 }
         }
         // It cannot start, as without Wi-Fi: the same page, and the QR code is there.
         use(Played(starts = false))
@@ -229,9 +232,9 @@ class NearbyTest {
             assertEquals(1, engine.shows.size)
             // In the background nobody sees this device.
             scenario.moveToState(Lifecycle.State.STARTED)
-            assertEquals(engine.shows, engine.stopped)
+            soon { engine.shows == engine.stopped }
             scenario.moveToState(Lifecycle.State.RESUMED)
-            assertEquals(2, engine.shows.size)
+            soon { engine.shows.size == 2 }
             // A sender asks: the code, and nothing to answer. The arrow refuses that sender.
             says(Native.NEAR_CODE, "0421")
             shows("near-code")
