@@ -563,6 +563,7 @@ fun ChooseScreen(
     size: String,
     devices: List<Nearby.Device>,
     asked: Nearby.Device?,
+    failed: Boolean,
     onPick: (Nearby.Device) -> Unit,
     onQr: () -> Unit,
     onBack: () -> Unit,
@@ -579,6 +580,7 @@ fun ChooseScreen(
             T(size, color = Colors.Body)
         }
         T(stringResource(R.string.nearby), Modifier.padding(top = 22.dp, bottom = 4.dp), color = Colors.Gold, weight = FontWeight.Bold)
+        if (failed) T(stringResource(R.string.near_failed), Modifier.padding(vertical = 8.dp).testTag("near-failed"), color = Colors.Body)
         for (device in devices) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("near-device").focusRing()

@@ -314,6 +314,7 @@
     <string name="nearby">Nearby</string>
     <string name="same_network">Same network</string>
     <string name="looking">Looking for devices</string>
+    <string name="near_failed">That did not work. Try again or show the QR code.</string>
     <string name="not_listed">Not on the list?</string>
     <string name="show_qr">Show QR and link</string>
     <string name="same_code_question">Does %1$s show the same code?</string>
