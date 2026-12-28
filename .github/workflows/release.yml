@@ -140,6 +140,8 @@ jobs:
           ext=""
           case "$TARGET" in *windows*) ext=".exe" ;; esac
           cp "target/$TARGET/release/srsendd$ext" LICENSE-MIT LICENSE-APACHE README.md package/
+          # The man pages, for the systems that have man.
+          case "$TARGET" in *linux-musl|*apple-darwin) cp crates/srsendd/man/*.1 package/ ;; esac
           # The licences of the crates in this very binary. The crate list must be the
           # committed one, so that a changed dependency cannot ship unlisted.
           py=$(command -v python3 || command -v python)
