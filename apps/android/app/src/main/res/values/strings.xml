@@ -328,5 +328,5 @@
     <string name="apps">Apps</string>
     <string name="search">Search</string>
     <string name="loading_apps">Reading the apps…</string>
-    <string name="app_split">Made of several parts, cannot be sent yet</string>
+    <string name="preparing_app">Preparing the app…</string>
 </resources>

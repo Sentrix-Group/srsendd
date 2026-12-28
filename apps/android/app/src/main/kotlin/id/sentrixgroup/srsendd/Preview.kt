@@ -142,6 +142,7 @@ fun CheckOrPreview(
     onOpen: (Pick) -> Unit,
     onCamera: () -> Unit,
     onApp: (() -> Unit)? = null,
+    preparing: Boolean = false,
 ) {
     val index = if (previewOf == null) -1 else picks.indexOfFirst { previewKey(it) == previewOf }
     // The pick is gone, removed here or elsewhere: nothing is left to show.
@@ -166,6 +167,7 @@ fun CheckOrPreview(
             onOpen = { pick -> previewKey(pick)?.let(onPreview) ?: onOpen(pick) },
             onCamera = onCamera,
             onApp = onApp,
+            preparing = preparing,
         )
     }
 }

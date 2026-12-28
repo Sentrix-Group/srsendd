@@ -14,13 +14,14 @@ object InstalledApps : AppLister {
             .distinctBy { it.packageName }
             .mapNotNull { info ->
                 val path = info.sourceDir ?: return@mapNotNull null
+                val splits = info.splitSourceDirs?.toList().orEmpty()
                 val version = runCatching { pm.getPackageInfo(info.packageName, 0).versionName }.getOrNull().orEmpty()
                 InstalledApp(
                     label = info.loadLabel(pm).toString(),
                     version = version,
                     path = path,
-                    size = File(path).length(),
-                    split = !info.splitSourceDirs.isNullOrEmpty(),
+                    size = (splits + path).sumOf { File(it).length() },
+                    splits = splits,
                     icon = runCatching { info.loadIcon(pm) }.getOrNull(),
                 )
             }

@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The list of apps to send: search, a tap, and an app of several parts that cannot be picked. */
+/** The list of apps to send: search and a tap, also on an app of several parts. */
 @RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class AppsTest {
     @get:Rule val compose = createComposeRule()
@@ -21,9 +21,9 @@ class AppsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private val apps = listOf(
-        InstalledApp("Calculator", "1.2", "/data/app/calc/base.apk", 2_000_000, split = false),
-        InstalledApp("Maps", "25.1", "/data/app/maps/base.apk", 90_000_000, split = true),
-        InstalledApp("Notes", "3.0", "/data/app/notes/base.apk", 5_000_000, split = false),
+        InstalledApp("Calculator", "1.2", "/data/app/calc/base.apk", 2_000_000),
+        InstalledApp("Maps", "25.1", "/data/app/maps/base.apk", 90_000_000, listOf("/data/app/maps/split_config.en.apk")),
+        InstalledApp("Notes", "3.0", "/data/app/notes/base.apk", 5_000_000),
     )
 
     @Test
@@ -31,10 +31,10 @@ class AppsTest {
         val picked = ArrayList<String>()
         compose.setContent { AppsScreen(apps, {}, { picked += it.label }) }
         compose.onAllNodesWithTag("app-row").assertCountEquals(3)
-        // Made of several parts: it says so, and a tap does nothing.
-        compose.onNodeWithText(context.getString(R.string.app_split)).assertExists()
+        // Made of several parts: a row like the others.
         compose.onNodeWithText("Maps").performClick()
-        assertEquals(emptyList<String>(), picked)
+        assertEquals(listOf("Maps"), picked)
+        picked.clear()
         compose.onNodeWithTag("app-search").performTextInput("not")
         compose.onAllNodesWithTag("app-row").assertCountEquals(1)
         compose.onNodeWithText("Notes").performClick()
