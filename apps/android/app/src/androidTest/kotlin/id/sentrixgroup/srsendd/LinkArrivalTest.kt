@@ -38,11 +38,11 @@ class LinkArrivalTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { Transfers.clear() }
     }
 
+    /** How many fields are shown, or null: while a link comes in the app has no screen in front for a moment, and asking then throws. */
+    private fun fields() = runCatching { compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().size }.getOrNull()
+
     private fun fieldIs(text: String) {
-        // While a link comes in, the app has no screen in front for a moment, and asking for one throws.
-        compose.waitUntil(15_000) {
-            runCatching { compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
-        }
+        compose.waitUntil(15_000) { fields() == 1 }
         compose.onNodeWithTag("ticket-input").assertTextEquals(text)
     }
 
@@ -54,7 +54,7 @@ class LinkArrivalTest {
             // the app is open, so the link comes in as a new intent.
             compose.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
             compose.onNodeWithTag("tab-send").performClick()
-            compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().isEmpty() }
+            compose.waitUntil(15_000) { fields() == 0 }
             context.startActivity(view().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             fieldIs(link)
             // Typed over, and the link once more: the field holds the link again.
@@ -62,7 +62,7 @@ class LinkArrivalTest {
             compose.onNodeWithTag("ticket-input").assertTextEquals("something else")
             context.startActivity(view().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             compose.waitUntil(15_000) {
-                compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().isNotEmpty() &&
+                fields() == 1 &&
                     runCatching { compose.onNodeWithTag("ticket-input").assertTextEquals(link) }.isSuccess
             }
         }
