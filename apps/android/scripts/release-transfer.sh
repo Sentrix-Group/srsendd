@@ -35,6 +35,8 @@ fail() {
   echo
   echo "--- the app's log (it never logs a ticket)"
   adb logcat -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL|UnsatisfiedLink|NoSuchMethod|ClassNotFound|srsendd' | grep -v 'dat=' | scrub | tail -40 || true
+  echo "--- the emulator's network"
+  adb shell ip route get 10.0.2.2 2> /dev/null | head -n1 | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g' || true
   echo "--- the command line"
   cat "$work"/*.err "$work"/recv.out 2>/dev/null | grep -v '"ticket"' | scrub | tail -15 || true
   exit 1
@@ -93,7 +95,8 @@ receive() {
   # As a tapped link gives it: the link is in the field of the Paste page.
   start "-a android.intent.action.VIEW -d 'https://srsendd.com/r/#$ticket'"
   # "Open" asks the sender what it offers, "Receive" accepts it.
-  wait_for "Receive" 30 "Open" || fail "receive: no offer on the screen"
+  # The page that waits for the sender is called "Receive" too: only the offer has "Decline".
+  wait_for "Decline" 30 "Open" || fail "receive: no offer on the screen"
   wait_for "Complete and undamaged." 60 "Receive" || fail "receive: the app did not say the transfer is complete"
   for _ in $(seq 30); do
     got=$(adb exec-out "cat /sdcard/Download/srsendd/$name" 2> /dev/null | sha256sum | cut -d' ' -f1)
