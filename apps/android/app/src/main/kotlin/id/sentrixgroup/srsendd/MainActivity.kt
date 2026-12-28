@@ -805,15 +805,17 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             )
         }
         Page.Apps -> {
-            // Read off the main thread: a phone can have hundreds of apps.
-            val apps by produceState<List<InstalledApp>?>(null) {
-                value = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
+            // Read off the main thread: a phone can have hundreds of apps. The list of
+            // last time stands meanwhile, and what was installed or removed since shows after.
+            LaunchedEffect(Unit) {
+                Apps.known = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
             }
             AppsScreen(
-                apps = apps,
+                apps = Apps.known,
                 onBack = { page = appsBack() },
+                icon = Dist.apps?.let { lister -> { app, px -> lister.icon(context, app, px) } },
                 onPick = {
-                    Transfers.addApp(it)
+                    Transfers.addApp(Apps.picked(context, Dist.apps, it))
                     page = Page.Check
                 },
             )
