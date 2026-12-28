@@ -309,4 +309,17 @@
     <string name="free_question">Let another device receive?</string>
     <string name="free_text">The running transfer stops.</string>
     <string name="free_cancel">Cancel</string>
+    <string name="choose_receiver">Choose receiver</string>
+    <string name="choose_title">Who are you sending to?</string>
+    <string name="nearby">Nearby</string>
+    <string name="same_network">Same network</string>
+    <string name="looking">Looking for devices</string>
+    <string name="not_listed">Not on the list?</string>
+    <string name="show_qr">Show QR and link</string>
+    <string name="same_code_question">Does %1$s show the same code?</string>
+    <string name="same_send">Same, send</string>
+    <string name="different">Different</string>
+    <string name="compare_code">Compare it with the sender</string>
+    <string name="visible_as">Visible as %1$s. Keep this screen open.</string>
+    <string name="offer_code">Code %1$s</string>
 </resources>
