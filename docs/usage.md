@@ -32,6 +32,12 @@ up, Space chooses files and folders, Enter sends them. You can still type or
 drop a path. Clicks and the mouse wheel work; while they do, most terminals
 select text only with Shift held. "Mouse" in Settings turns them off.
 
+"History" on its first screen lists the last 100 transfers made in the full
+screen: which way, the first name, the size, the day (UTC) and how it ended. It
+never holds a ticket or the content of a text. The file is in the settings
+folder and only you can read it. Settings turns it off and clears it. `send`
+and `recv` write nothing there.
+
 `srsendd check-update` asks GitHub once whether a newer version is out, and
 prints the command that installs it. It installs nothing. srsendd never checks
 by itself: only this command and the "Updates" row in the Settings of the full

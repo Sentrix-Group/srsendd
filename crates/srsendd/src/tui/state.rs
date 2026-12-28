@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use super::browse::Browse;
+use super::history::{self, Past};
 use super::look::Look;
 use super::paths;
 use super::screens::SETTINGS;
@@ -35,6 +36,7 @@ pub enum Screen {
     Done,
     Problem,
     Settings,
+    History,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +101,11 @@ pub struct App {
     pub update: Update,
     /// The folder list of the Send screen, read when that screen is first shown.
     pub browse: Option<Browse>,
+    /// Past transfers, newest first, read when their screen is opened.
+    pub past: Vec<Past>,
+    pub psel: usize,
+    /// "Clear history" was done on this visit of Settings.
+    pub cleared: bool,
     pub text_mode: bool,
     /// A line under the field about what was typed.
     pub notice: Option<String>,
@@ -168,6 +175,9 @@ impl App {
             ssel: 0,
             update: Update::Idle,
             browse: None,
+            past: Vec::new(),
+            psel: 0,
+            cleared: false,
             input: String::new(),
             editing_dir: false,
             editing_name: false,
@@ -448,11 +458,46 @@ impl App {
     }
 
     /// The transfer's task ended with this result.
+    /// Writes the transfer that just ended to the history, if that is on. A
+    /// receive that never saw an offer has nothing to write.
+    fn remember(&self, result: &str) {
+        let Some(dir) = self.config.as_ref().filter(|_| self.settings.history) else {
+            return;
+        };
+        let names: Vec<String> = if self.role == Role::Send {
+            self.names.clone()
+        } else if self.summary.text {
+            vec!["Text message".to_string()]
+        } else {
+            self.summary.top.iter().map(|e| clean(&e.name)).collect()
+        };
+        let Some(name) = names.first().cloned() else {
+            return;
+        };
+        history::add(
+            dir,
+            Past {
+                when: history::now(),
+                sent: self.role == Role::Send,
+                result: result.to_string(),
+                bytes: self.summary.bytes,
+                name,
+                more: names.len() as u64 - 1,
+            },
+        );
+    }
+
     pub fn finished(&mut self, result: Result<Done, Error>) {
         self.stop = None;
         self.release = None;
         self.start = None;
         self.offer_reply = None;
+        self.remember(match &result {
+            Ok(_) => "done",
+            Err(Error::Declined) => "declined",
+            Err(Error::Cancelled | Error::Stopped) => "stopped",
+            Err(_) => "failed",
+        });
         let name = self.names.first().cloned().unwrap_or_default();
         match result {
             Ok(done) => {
@@ -643,6 +688,17 @@ impl App {
                 _ => {}
             },
             Screen::Settings => self.key_settings(key),
+            Screen::History => {
+                let last = self.past.len().saturating_sub(1);
+                match key.code {
+                    KeyCode::Up => self.psel = self.psel.saturating_sub(1),
+                    KeyCode::Down => self.psel = (self.psel + 1).min(last),
+                    KeyCode::PageUp => self.psel = self.psel.saturating_sub(10),
+                    KeyCode::PageDown => self.psel = (self.psel + 10).min(last),
+                    KeyCode::Esc | KeyCode::Char('q' | 'Q') => self.go(Screen::Home),
+                    _ => {}
+                }
+            }
         }
     }
 
@@ -710,13 +766,14 @@ impl App {
 
     fn key_home(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Up => self.sel = (self.sel + 2) % 3,
-            KeyCode::Down | KeyCode::Tab => self.sel = (self.sel + 1) % 3,
+            KeyCode::Up => self.sel = (self.sel + 3) % 4,
+            KeyCode::Down | KeyCode::Tab => self.sel = (self.sel + 1) % 4,
             KeyCode::Char('q' | 'Q') | KeyCode::Esc => self.quit = true,
             KeyCode::Enter => self.open(self.sel),
             KeyCode::Char('1' | 's' | 'S') => self.open(0),
             KeyCode::Char('2' | 'r' | 'R') => self.open(1),
             KeyCode::Char('3') => self.open(2),
+            KeyCode::Char('4' | 'h' | 'H') => self.open(3),
             _ => {}
         }
     }
@@ -729,9 +786,20 @@ impl App {
         match i {
             0 => self.go(Screen::Send),
             1 => self.go(Screen::Recv),
-            _ => {
+            2 => {
                 self.ssel = 0;
+                self.cleared = false;
                 self.go(Screen::Settings);
+            }
+            _ => {
+                self.past = self
+                    .config
+                    .as_deref()
+                    .map(history::load)
+                    .unwrap_or_default();
+                self.past.reverse();
+                self.psel = 0;
+                self.go(Screen::History);
             }
         }
     }
@@ -792,7 +860,11 @@ impl App {
         };
         let _ = x;
         match self.screen {
-            Screen::Home if turn != 0 => self.sel = (self.sel as i32 + turn).clamp(0, 2) as usize,
+            Screen::Home if turn != 0 => self.sel = (self.sel as i32 + turn).clamp(0, 3) as usize,
+            Screen::History if turn != 0 => {
+                let last = self.past.len().saturating_sub(1) as i32;
+                self.psel = (self.psel as i32 + turn).clamp(0, last) as usize;
+            }
             Screen::Home => {
                 if let Some(i) =
                     super::screens::home_row(y, narrow, self.settings.color && !self.no_color)
@@ -1020,7 +1092,17 @@ impl App {
                 self.settings.mouse = !self.settings.mouse;
                 self.save_settings();
             }
-            _ => self.update = Update::Checking,
+            5 => self.update = Update::Checking,
+            6 => {
+                self.settings.history = !self.settings.history;
+                self.save_settings();
+            }
+            _ => {
+                if let Some(dir) = &self.config {
+                    history::clear(dir);
+                }
+                self.cleared = true;
+            }
         }
     }
 
