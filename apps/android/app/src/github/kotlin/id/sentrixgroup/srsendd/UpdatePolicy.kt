@@ -193,4 +193,23 @@ object UpdatePolicy {
         apkCode != expectedCode -> Refusal.WrongVersion
         else -> null
     }
+
+    /** A file in the folder of downloads: its name, and the versionCode of the APK in it (null: it cannot be read). */
+    class Kept(val name: String, val code: Long?)
+
+    /**
+     * The downloads that are of no use any more: an APK that is not newer than
+     * this app or cannot be read. The one that waits for a transfer to end
+     * ([waiting]) stays. What was kept of a download that was cut short stays as
+     * long as it can still continue: with [nothingNewer] it cannot.
+     */
+    fun stale(files: List<Kept>, ownCode: Long, waiting: String?, nothingNewer: Boolean): List<String> =
+        files.filter { f ->
+            when {
+                f.name == waiting -> false
+                f.name.endsWith(".part") -> nothingNewer
+                f.name.endsWith(".apk") -> f.code == null || f.code <= ownCode
+                else -> false
+            }
+        }.map { it.name }
 }

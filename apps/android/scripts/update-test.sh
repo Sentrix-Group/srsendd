@@ -161,6 +161,17 @@ print("%d %d" % ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if 
   return 1
 }
 
+no_apk_left() { # the app is opened, and deletes the download it was updated from
+  adb shell am start -W -n "$pkg/$normal.MainActivity" > /dev/null 2>&1 || fail "the updated app did not start"
+  local left=""
+  for _ in $(seq 15); do
+    left=$(adb shell "run-as $pkg sh -c 'ls cache/updates 2>/dev/null'" | tr -d '\r' | grep '\.apk$' || true)
+    [ -z "$left" ] && return 0
+    sleep 2
+  done
+  fail "a downloaded APK is still there after the update: $left"
+}
+
 check() { # starts the app, which turns updates on and checks at once
   # Stop it first: the run before may still be trying again, and its line
   # would land in the log after it was emptied.
@@ -274,6 +285,8 @@ echo "ok   updated from $start to $now with no one touching the screen"
 # The app is still ours, with the same data folder and signer.
 [ -n "$(adb shell dumpsys package "$pkg" | grep "installerPackageName=$pkg")" ] && echo "ok   still installed by itself"
 adb shell "run-as $pkg ls files" > /dev/null && echo "ok   the app data is still there"
+no_apk_left
+echo "ok   no downloaded APK is left after the update"
 normal_code=$now
 
 # ---- The nightly build, beside the normal app.
@@ -313,6 +326,8 @@ done
 now=$(code_of)
 [ "$now" = 2 ] || fail "the nightly versionCode is $now, wanted 2"
 echo "ok   the nightly build updated from $start to $now with no one touching the screen"
+no_apk_left
+echo "ok   no downloaded APK is left after the nightly update"
 [ "$(pkg=$normal; code_of)" = "$normal_code" ] || fail "the nightly update changed the normal app"
 has_package "$normal" || fail "the normal app is gone"
 has_package "$nightly" || fail "the nightly build is gone"

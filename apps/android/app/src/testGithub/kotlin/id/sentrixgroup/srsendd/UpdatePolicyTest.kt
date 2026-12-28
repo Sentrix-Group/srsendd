@@ -179,4 +179,39 @@ class UpdatePolicyTest {
         assertNull(UpdatePolicy.hashFor(sums, "srsendd-0.1.0-android"))
         assertNull(UpdatePolicy.hashFor("", "x"))
     }
+
+    private fun stale(vararg files: Pair<String, Long?>, waiting: String? = null, nothingNewer: Boolean = false) =
+        UpdatePolicy.stale(files.map { UpdatePolicy.Kept(it.first, it.second) }, 10_100, waiting, nothingNewer)
+
+    @Test
+    fun theInstalledAndOlderDownloadsAreDeleted() {
+        assertEquals(
+            listOf("srsendd-0.1.1-android.apk", "srsendd-0.1.0-android.apk"),
+            stale("srsendd-0.1.1-android.apk" to 10_100L, "srsendd-0.1.0-android.apk" to 10_000L, "srsendd-0.1.2-android.apk" to 10_200L),
+        )
+    }
+
+    @Test
+    fun aDownloadThatCannotBeReadIsDeleted() {
+        assertEquals(listOf("srsendd-nightly-android.apk"), stale("srsendd-nightly-android.apk" to null))
+    }
+
+    @Test
+    fun theDownloadThatWaitsForATransferStays() {
+        assertEquals(emptyList<String>(), stale("srsendd-0.1.2-android.apk" to 10_200L, waiting = "srsendd-0.1.2-android.apk"))
+        // Also when it could not be read just now.
+        assertEquals(emptyList<String>(), stale("srsendd-0.1.2-android.apk" to null, waiting = "srsendd-0.1.2-android.apk"))
+    }
+
+    @Test
+    fun whatWasKeptOfADownloadStaysWhileItCanContinue() {
+        val part = "srsendd-0.1.2-android.apk.0123456789abcdef.part" to null
+        assertEquals(emptyList<String>(), stale(part))
+        assertEquals(listOf(part.first), stale(part, nothingNewer = true))
+    }
+
+    @Test
+    fun otherFilesAreLeftAlone() {
+        assertEquals(emptyList<String>(), stale("notes.txt" to null, nothingNewer = true))
+    }
 }
