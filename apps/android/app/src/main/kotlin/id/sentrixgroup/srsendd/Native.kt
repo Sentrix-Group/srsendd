@@ -40,6 +40,16 @@ object Native {
     const val DONE = 20
     const val FAILED = 21
 
+    // Nearby. A sender gets the list (one line for each device: id, a tab, name);
+    // both sides get the code, then the ticket (receiver) or the word that it
+    // was handed over (sender), or the reason why this request ended.
+    const val NEAR_LIST = 30
+    const val NEAR_CODE = 31
+    const val NEAR_TICKET = 32
+    const val NEAR_SENT = 33
+    const val NEAR_ENDED = 34
+    const val NEAR_CLOSED = 35
+
     const val DECLINED = 1L
     const val CANCELLED = 2L
     const val STOPPED = 3L
@@ -84,4 +94,18 @@ object Native {
     @JvmStatic external fun release(handle: Long)
 
     @JvmStatic external fun networkChanged()
+
+    /** Nearby, receiver: announces this device on the local network until [nearStop]. */
+    @JvmStatic external fun nearVisible(callback: Listener): Long
+
+    /** Nearby, sender: looks for receivers on the local network until [nearStop]. */
+    @JvmStatic external fun nearFind(callback: Listener): Long
+
+    /** Nearby, sender: the person tapped this device. */
+    @JvmStatic external fun nearAsk(handle: Long, id: String)
+
+    /** Nearby, sender: the codes are the same and the ticket is handed over, or (null) they differ. */
+    @JvmStatic external fun nearAnswer(handle: Long, ticket: String?)
+
+    @JvmStatic external fun nearStop(handle: Long)
 }
