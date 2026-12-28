@@ -862,8 +862,18 @@ async function lostAndBack(type, label) {
     const { context, page } = await open(type, noPickers);
     await page.goto(`${origin}/r/#${s.ticket}`);
     await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
-    gate.after(8 * 1024 * 1024, gate.cut);
+    // A third of the file goes through, then the bytes are held back until
+    // the page shows that it has stored a part. Only then the cut.
+    const stalled = new Promise((resolve) => gate.after(8 * 1024 * 1024, () => resolve(gate.stall())));
     await page.getByRole("button", { name: /Accept/ }).click();
+    await stalled;
+    await page.waitForFunction(
+      () => !/^0 B/.test(document.querySelector(".count span")?.textContent ?? "0 B"),
+      null,
+      { timeout: 120_000 },
+    );
+    gate.cut();
+    gate.go();
     await page.waitForFunction(() => document.body.dataset.lost === "1", null, { timeout: 120_000 });
     await page.getByText("Connection lost. Connecting again...").waitFor({ timeout: 5_000 });
     const had = await page.evaluate(() => document.querySelector(".count span").textContent);
@@ -881,6 +891,7 @@ async function lostAndBack(type, label) {
     fail(where, String(error?.stack ?? error));
     console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
   } finally {
+    gate.go();
     gate.open();
   }
 }
