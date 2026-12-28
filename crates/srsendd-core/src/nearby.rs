@@ -559,13 +559,20 @@ mod tests {
     async fn two_endpoints_meet_on_one_machine() {
         let mut sender = finder().await.unwrap();
         let mut receiver = visible("  Budi's\u{202E}  phone ").await.unwrap();
-        let list = tokio::time::timeout(Duration::from_secs(20), sender.changed())
-            .await
-            .expect("the receiver was not found over mDNS")
-            .unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].name, "Budi's phone");
-        let code = sender.ask(&list[0].id).await.unwrap();
+        // The other tests announce themselves at the same time, so it looks for its own.
+        let id = receiver.addr().id.to_string();
+        let found = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let list = sender.changed().await.unwrap();
+                if let Some(device) = list.into_iter().find(|d| d.id == id) {
+                    break device;
+                }
+            }
+        })
+        .await
+        .expect("the receiver was not found over mDNS");
+        assert_eq!(found.name, "Budi's phone");
+        let code = sender.ask(&found.id).await.unwrap();
         let asked = receiver.asked().await.unwrap();
         assert_eq!(code.code, asked.code);
         let waiting = tokio::spawn(asked.ticket());
