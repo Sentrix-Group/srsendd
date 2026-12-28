@@ -1,0 +1,14 @@
+srsendd sends photos, videos, files and folders straight from one device to another.
+
+On the same Wi-Fi it works without internet. Far apart it works over the internet. If the two devices cannot reach each other directly, a relay passes the data on. Everything is end-to-end encrypted, so the relay cannot read it.
+
+1. Choose what to send.
+2. Pick a device nearby, show the QR code or share the link.
+3. The other person sees what is coming and accepts.
+
+* Nothing is saved until the receiver accepts.
+* A transfer that was cut goes on where it stopped.
+* Every file is checked when it arrives.
+* No account, no ads, no tracking.
+* Also in the terminal on Linux, macOS and Windows, and in a web browser.
+* Open source: MIT or Apache-2.0.

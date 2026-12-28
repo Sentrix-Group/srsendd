@@ -29,6 +29,8 @@ else
             apps/android/app/src/main/AndroidManifest.xml) add android site ;;
             .github/workflows/ci.yml | .github/scripts/*) add "$names" ;;
             docs/* | licenses/* | tests/install/* | .github/workflows/* | .github/ISSUE_TEMPLATE/*) ;;
+            # The texts for the app stores.
+            fastlane/*) ;;
             .github/PULL_REQUEST_TEMPLATE.md | .github/CODEOWNERS | .github/dependabot.yml) ;;
             LICENSE* | .gitignore | .gitattributes | deny.toml | install.sh | install.ps1) ;;
             web/content/* | web/static/* | web/design/* | web/vendor/*) add site browser ;;
