@@ -172,6 +172,9 @@ class NearbyTest {
             compose.onNodeWithTag("code-different").performClick()
             shows("near-looking")
             assertEquals(listOf<String?>(null), engine.answers)
+            // The person said no: the end that follows says nothing.
+            says(Native.NEAR_ENDED, "refused")
+            gone("near-failed")
             // The arrow on the code does the same.
             compose.onNodeWithTag("near-device").performClick()
             says(Native.NEAR_CODE, "7788")
@@ -185,6 +188,16 @@ class NearbyTest {
             shows("near-code")
             says(Native.NEAR_ENDED, "too late")
             shows("near-looking")
+            compose.onNodeWithTag("near-failed").assertTextEquals(context.getString(R.string.near_failed))
+            // The line goes when a device is picked again, and when the page is left.
+            compose.onNodeWithTag("near-device").performClick()
+            gone("near-failed")
+            says(Native.NEAR_ENDED, "no answer")
+            shows("near-failed")
+            compose.onNodeWithTag("show-qr").performClick()
+            back()
+            shows("near-looking")
+            gone("near-failed")
         }
     }
 
