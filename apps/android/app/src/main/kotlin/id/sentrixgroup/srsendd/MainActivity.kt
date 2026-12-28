@@ -207,6 +207,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Transfers.busy = false
         }
     }
+    Dist.installer?.let { installer -> installer.state?.let { InstallDialog(it, installer::dismiss) } }
     Transfers.unreadable?.let {
         UnreadableDialog(
             names = it.names,
@@ -610,7 +611,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
-                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
+                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published, session.publishedNames.singleOrNull()) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                     onOpened = { Alerts.opened(session) },
@@ -1052,9 +1053,15 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
 }
 
 /** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
-private fun openPublished(context: Context, uris: List<Uri>) {
+private fun openPublished(context: Context, uris: List<Uri>, name: String?) {
     if (uris.size != 1) {
         openFolder(context, "")
+        return
+    }
+    // An app of several parts: the system installer takes it and asks the person.
+    val installer = Dist.installer
+    if (installer != null && name?.endsWith(".apks", ignoreCase = true) == true) {
+        installer.install(context, uris[0])
         return
     }
     val intent = Intent(Intent.ACTION_VIEW)
@@ -1176,7 +1183,7 @@ private fun openEntry(context: Context, entry: HistoryEntry) {
     val single = entry.files == 1 && there.size == 1
     val uri = if (single) Storage.uriOf(context, there[0]) else null
     if (uri != null) {
-        openPublished(context, listOf(uri))
+        openPublished(context, listOf(uri), there[0])
     } else {
         // One folder received opens that folder; anything else opens Download/srsendd.
         val folder = there.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()

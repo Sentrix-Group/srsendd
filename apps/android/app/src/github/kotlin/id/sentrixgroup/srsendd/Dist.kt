@@ -4,4 +4,5 @@ package id.sentrixgroup.srsendd
 object Dist {
     val updates: SelfUpdate? = Updater
     val apps: AppLister? = InstalledApps
+    val installer: AppInstaller? = AppInstall
 }

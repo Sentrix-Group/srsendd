@@ -25,5 +25,8 @@
         <receiver
             android:name=".InstallStatusReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".AppInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>
