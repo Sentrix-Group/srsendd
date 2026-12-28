@@ -256,6 +256,7 @@ internal fun crisp(context: Context, @DrawableRes id: Int, wPx: Int, hPx: Int, s
 object Icons {
     val photo = listOf("............", "XXXXXXXXXXXX", "X..........X", "X.......XX.X", "X.......XX.X", "X..X.......X", "X.XXX...X..X", "XXXXXX.XXX.X", "XXXXXXXXXXXX", "XXXXXXXXXXXX")
     val folder = listOf("............", ".XXXX.......", "XXXXXX......", "XXXXXXXXXXXX", "X..........X", "X..........X", "X..........X", "X..........X", "X..........X", "XXXXXXXXXXXX")
+    val apps = listOf("............", ".XXXX..XXXX.", ".XXXX..XXXX.", ".XXXX..XXXX.", ".XXXX..XXXX.", "............", "............", ".XXXX..XXXX.", ".XXXX..XXXX.", ".XXXX..XXXX.", ".XXXX..XXXX.", "............")
     val text = listOf("............", "XXXXXXXXXXXX", "............", "............", "XXXXXXXXX...", "............", "............", "XXXXXXXXXXXX", "............", "............", "XXXXXX......")
     val up = listOf(".....XX.....", "....XXXX....", "...XXXXXX...", "..XXXXXXXX..", ".XXX.XX.XXX.", ".XX..XX..XX.", ".....XX.....", ".....XX.....", ".....XX.....", ".....XX.....", ".....XX.....", ".....XX.....")
     val down = listOf(".....XX.....", ".....XX.....", ".....XX.....", ".....XX.....", ".....XX.....", ".....XX.....", ".XX..XX..XX.", ".XXX.XX.XXX.", "..XXXXXXXX..", "...XXXXXX...", "....XXXX....", ".....XX.....")
