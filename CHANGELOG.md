@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Command line: `srsendd completions <shell>` prints completions for bash, zsh, fish, elvish and powershell, and the Linux and macOS archives carry man pages.
+- Command line: with `--json` the sender's `offer` also has `link`, the address that opens the ticket on a phone or in a browser.
 - Website: four guide pages in English and Indonesian, linked from the footer.
 - Website: the home page describes the app for search engines.
 - Website: the picture shown when a link is shared names srsendd.com.
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
+- Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.
 - Android: after ten seconds without data the app says that it waits for the other device, not a speed and a time left.

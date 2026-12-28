@@ -1426,6 +1426,8 @@ mod tests {
         };
         let mut opened = false;
         let mut shown = 0;
+        // The transfer is timed from its first path, not the making of the file before it.
+        let mut first = None::<std::time::Instant>;
         // With `CutAndBack`: when the path opened again.
         let mut back = None::<std::time::Instant>;
         while let Some(event) = receiver.events.recv().await {
@@ -1435,6 +1437,7 @@ mod tests {
                 Event::Accepted { .. } => moved.accepted += 1,
                 Event::Path(path) => {
                     println!("{:?} {path:?} at {shown} bytes", began.elapsed());
+                    first.get_or_insert_with(std::time::Instant::now);
                     moved.paths.push((path, opened));
                     if then == Then::CutAndBack && moved.reconnecting > 0 && back.is_none() {
                         // Back on the relay: the direct path works again, and
@@ -1489,7 +1492,7 @@ mod tests {
         if let Some(home) = out.parent() {
             let _ = std::fs::remove_dir_all(home);
         }
-        moved.took = began.elapsed();
+        moved.took = first.map_or(began.elapsed(), |at| at.elapsed());
         println!("{:?} in all; paths {:?}", moved.took, moved.paths);
         moved
     }

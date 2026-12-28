@@ -81,6 +81,8 @@ object Updater : SelfUpdate {
 
     override fun start(context: Context) {
         load(context)
+        val app = context.applicationContext
+        Thread { tidy(app) }.start()
         // A phone that restricts background work may never run the daily job.
         // The app then checks when it is opened, under the same rules (Wi-Fi,
         // battery not low), once the last check is older than a day and a half.
@@ -190,6 +192,8 @@ object Updater : SelfUpdate {
             return true
         }
         try {
+            // Old downloads are not deleted from now on.
+            synchronized(sweeping) {}
             return check(context, beforeDownload)
         } finally {
             running.set(false)
@@ -197,6 +201,30 @@ object Updater : SelfUpdate {
     }
 
     private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Held while old downloads are deleted. A check waits for it, so the two never meet. */
+    private val sweeping = Any()
+
+    /** Deletes old downloads, unless a check, a download or an install is running. Not for the main thread. */
+    private fun tidy(context: Context) = synchronized(sweeping) {
+        if (running.get() || state == UpdateState.Installing) return@synchronized
+        try {
+            sweep(context, nothingNewer = false)
+        } catch (e: Exception) {
+            Log.w("srsendd-update", "old downloads were not deleted: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun sweep(context: Context, nothingNewer: Boolean) {
+        val files = File(context.cacheDir, "updates").listFiles()?.filter { it.isFile } ?: return
+        val kept = files.map { f ->
+            val code = if (f.name.endsWith(".apk")) context.packageManager.getPackageArchiveInfo(f.path, 0)?.longVersionCode else null
+            UpdatePolicy.Kept(f.name, code)
+        }
+        val gone = UpdatePolicy.stale(kept, ownInfo(context).first, ready?.name, nothingNewer)
+        for (name in gone) File(context.cacheDir, "updates/$name").delete()
+        if (gone.isNotEmpty()) Log.i("srsendd-update", "deleted ${gone.size} old download(s)")
+    }
 
     private fun check(context: Context, beforeDownload: () -> Unit): Boolean {
         Log.i("srsendd-update", "check started")
@@ -211,6 +239,8 @@ object Updater : SelfUpdate {
                 Log.i("srsendd-update", "nothing newer: this build is ${own.first}, the release says ${expected ?: "nothing I understand"}")
                 state = UpdateState.UpToDate
                 version = null
+                ready = null
+                sweep(context, nothingNewer = true)
                 return true
             }
             version = release.version
@@ -219,6 +249,8 @@ object Updater : SelfUpdate {
             val apk = File(dir, release.apkName)
             val sums = release.sums ?: String(download(release.sumsUrl, 1 shl 20), Charsets.UTF_8)
             val want = UpdatePolicy.hashFor(sums, release.apkName) ?: throw UpdatePolicy.Failed(UpdateFailure.NoMatch, "no hash for ${release.apkName}")
+            // Only this download is kept.
+            dir.listFiles()?.forEach { if (it.name.endsWith(".apk") && it != apk) it.delete() }
             if (!apk.isFile || sha256(apk) != want) {
                 beforeDownload()
                 downloadTo(release.apkUrl, apk, want, MAX_APK_BYTES)

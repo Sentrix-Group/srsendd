@@ -167,7 +167,10 @@ fn json_output_is_one_event_per_line_without_ansi() {
         );
     }
     assert_eq!(number(&out, "done", "bytes"), Some(1000));
-    assert_eq!(send.finish().0, 0);
+    let (code, sent) = send.finish();
+    assert_eq!(code, 0);
+    // The sender's offer also has the link a phone or a browser opens.
+    assert!(sent.contains(&format!("\"link\":\"https://srsendd.com/r/#{ticket}\"")));
 }
 
 #[test]

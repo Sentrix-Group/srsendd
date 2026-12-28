@@ -339,3 +339,78 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_networkChanged(
 ) {
     guard((), || Engine::global().network_changed());
 }
+
+/// Nearby, receiver: announces this device to senders on the same network.
+/// Returns a handle for `nearStop`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_nearVisible(
+    mut env: JNIEnv,
+    _class: JClass,
+    callback: JObject,
+) -> jlong {
+    guard(0, || {
+        let Some(cb) = listener(&mut env, &callback) else {
+            return 0;
+        };
+        Engine::global().near_visible(cb)
+    })
+}
+
+/// Nearby, sender: looks for receivers on the same network. Returns a handle.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_nearFind(
+    mut env: JNIEnv,
+    _class: JClass,
+    callback: JObject,
+) -> jlong {
+    guard(0, || {
+        let Some(cb) = listener(&mut env, &callback) else {
+            return 0;
+        };
+        Engine::global().near_find(cb)
+    })
+}
+
+/// Nearby, sender: the person tapped the device with this id.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_nearAsk(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: JString,
+) {
+    guard((), || {
+        if let Some(id) = string(&mut env, &id) {
+            Engine::global().near_ask(handle, id);
+        }
+    });
+}
+
+/// Nearby, sender: the codes are the same and `ticket` is handed over, or
+/// (null) they differ and nothing is.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_nearAnswer(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    ticket: JString,
+) {
+    guard((), || {
+        let ticket = if ticket.is_null() {
+            None
+        } else {
+            string(&mut env, &ticket)
+        };
+        Engine::global().near_answer(handle, ticket);
+    });
+}
+
+/// Nearby: ends a search or an announcement.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_nearStop(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    guard((), || Engine::global().near_stop(handle));
+}

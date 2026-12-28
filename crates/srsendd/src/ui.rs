@@ -159,6 +159,7 @@ impl Ui {
             ];
             if let Some(ticket) = ticket {
                 fields.push(("ticket", ticket.into()));
+                fields.push(("link", Value::Str(format!("{}{ticket}", crate::WEB))));
             }
             self.json("offer", fields);
             return;

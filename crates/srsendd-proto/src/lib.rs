@@ -14,5 +14,6 @@ pub mod hash;
 pub mod limits;
 pub mod msg;
 pub mod name;
+pub mod nearby;
 pub mod state;
 pub mod ticket;

@@ -1,0 +1,583 @@
+//! Nearby: a receiver on the same network is picked from a list, both screens
+//! show one code, and the ticket goes over only after the sender said the
+//! codes are the same. The transfer itself is the ordinary one.
+//!
+//! Each side uses an endpoint of its own with a new key, no relay and no port
+//! mapping. The receiver announces a name over mDNS while it is [`visible`];
+//! the sender only listens. Anybody on the network can announce any name, so
+//! the name proves nothing: the code does.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::time::{Duration, Instant};
+
+use iroh::endpoint::{
+    Connection, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, VarInt, presets,
+};
+use iroh::endpoint_info::UserData;
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
+use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
+use srsendd_proto::name;
+use srsendd_proto::nearby::{
+    ALPN, COMPARE_SECS, HELLO, MAX_DEVICES, MAX_TICKET, NONCE, TICKET, code, commitment,
+};
+use tokio::sync::mpsc;
+use tokio_stream::{Stream, StreamExt};
+
+use crate::error::{Error, failed, lost};
+
+/// Not "srsendd": that is the service of `--mdns`, which finds a transfer.
+const SERVICE: &str = "srsendd-near";
+/// One small message of the handover.
+const STEP: Duration = Duration::from_secs(10);
+const COMPARE: Duration = Duration::from_secs(COMPARE_SECS);
+/// After a request that ended without a ticket, nobody is heard for this long.
+const PAUSE: Duration = Duration::from_secs(3);
+
+/// A receiver on the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Device {
+    /// Its endpoint id, as text. It is new each time the receiver opens its page.
+    pub id: String,
+    /// What it calls itself, cleaned. It proves nothing.
+    pub name: String,
+}
+
+fn builder() -> iroh::endpoint::Builder {
+    // One small stream. Nobody asks the other side to answer less often, as in
+    // the transfer's endpoint (n0-computer/noq#957).
+    let transport = QuicTransportConfig::builder()
+        .ack_frequency_config(None)
+        .max_concurrent_bidi_streams(VarInt::from_u32(1))
+        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .build();
+    Endpoint::builder(presets::Minimal)
+        .relay_mode(RelayMode::Disabled)
+        .portmapper_config(PortmapperConfig::Disabled)
+        .transport_config(transport)
+}
+
+fn random() -> [u8; NONCE] {
+    iroh::SecretKey::generate().to_bytes()
+}
+
+async fn step<T, E: std::fmt::Display>(
+    what: impl Future<Output = Result<T, E>>,
+) -> Result<T, Error> {
+    match tokio::time::timeout(STEP, what).await {
+        Ok(r) => r.map_err(lost),
+        Err(_) => Err(Error::Lost("the other device did not answer".to_string())),
+    }
+}
+
+async fn read32(recv: &mut RecvStream) -> Result<[u8; NONCE], Error> {
+    let mut bytes = [0; NONCE];
+    step(recv.read_exact(&mut bytes)).await?;
+    Ok(bytes)
+}
+
+// ---- The receiver ---------------------------------------------------------
+
+/// A receiver that announces itself. Dropping it ends the announcement.
+#[derive(Debug)]
+pub struct Visible {
+    ep: Endpoint,
+    asked: mpsc::Receiver<Asked>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// Announces this device under `name` on the local network.
+pub async fn visible(name: &str) -> Result<Visible, Error> {
+    let name = name::device(name).unwrap_or_else(|| crate::device_name().to_string());
+    let data = UserData::try_from(name).map_err(|e| failed("cannot announce the name", e))?;
+    let ep = builder()
+        .alpns(vec![ALPN.to_vec()])
+        .user_data_for_address_lookup(data)
+        .address_lookup(
+            MdnsAddressLookup::builder()
+                .service_name(SERVICE)
+                .advertise(true),
+        )
+        .bind()
+        .await
+        .map_err(|e| failed("cannot open the network", e))?;
+    let (tx, asked) = mpsc::channel(1);
+    let task = tokio::spawn(listen(ep.clone(), tx));
+    Ok(Visible { ep, asked, task })
+}
+
+impl Visible {
+    /// The next sender that picked this device and agreed on a code with it.
+    /// `None` when the announcement has ended.
+    pub async fn asked(&mut self) -> Option<Asked> {
+        self.asked.recv().await
+    }
+
+    /// Ends the announcement and tells a sender that is still there.
+    pub async fn close(self) {
+        self.task.abort();
+        self.ep.close().await;
+    }
+
+    #[cfg(test)]
+    fn addr(&self) -> EndpointAddr {
+        self.ep.addr()
+    }
+}
+
+impl Drop for Visible {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Takes one sender at a time. The others are refused at the door.
+async fn listen(ep: Endpoint, tx: mpsc::Sender<Asked>) {
+    let busy = Arc::new(AtomicBool::new(false));
+    while let Some(incoming) = ep.accept().await {
+        if busy.swap(true, SeqCst) {
+            incoming.refuse();
+            continue;
+        }
+        let (ep, tx, busy) = (ep.clone(), tx.clone(), busy.clone());
+        tokio::spawn(async move {
+            let free = Free(busy.clone());
+            let agreed = async {
+                let conn = step(incoming.accept().map_err(lost)?).await?;
+                agree_as_receiver(&ep, conn).await
+            };
+            match agreed.await {
+                Ok((code, conn, recv, send)) => {
+                    let asked = Asked {
+                        code,
+                        conn,
+                        recv,
+                        send,
+                        free,
+                    };
+                    // Nobody waits for it: the page is gone.
+                    let _ = tx.send(asked).await;
+                }
+                Err(_) => {
+                    // Somebody who only knocks cannot keep the door busy without a pause.
+                    tokio::time::sleep(PAUSE).await;
+                    drop(free);
+                }
+            }
+        });
+    }
+}
+
+/// Lets the next sender in when it is dropped.
+#[derive(Debug)]
+struct Free(Arc<AtomicBool>);
+
+impl Drop for Free {
+    fn drop(&mut self) {
+        self.0.store(false, SeqCst);
+    }
+}
+
+async fn agree_as_receiver(
+    ep: &Endpoint,
+    conn: Connection,
+) -> Result<(String, Connection, RecvStream, SendStream), Error> {
+    let (mut send, mut recv) = step(conn.accept_bi()).await?;
+    let mut hello = [0; 1];
+    step(recv.read_exact(&mut hello)).await?;
+    if hello[0] != HELLO {
+        return Err(Error::Failed("not a nearby request".to_string()));
+    }
+    let (sender, receiver) = (conn.remote_id(), ep.id());
+    let mine = random();
+    // The nonce is fixed before the sender's is seen, and shown after.
+    let fixed = commitment(sender.as_bytes(), receiver.as_bytes(), &mine);
+    step(send.write_all(&fixed)).await?;
+    let theirs = read32(&mut recv).await?;
+    step(send.write_all(&mine)).await?;
+    let code = code(sender.as_bytes(), receiver.as_bytes(), &theirs, &mine);
+    Ok((code, conn, recv, send))
+}
+
+/// A sender that picked this device. Show [`Asked::code`], then wait for the ticket.
+#[derive(Debug)]
+pub struct Asked {
+    /// The four digits to compare with the sender's screen.
+    pub code: String,
+    conn: Connection,
+    recv: RecvStream,
+    send: SendStream,
+    free: Free,
+}
+
+impl Asked {
+    /// The ticket, once the sender said the codes are the same. An error when
+    /// it said they differ, went away or took too long: nothing was received.
+    pub async fn ticket(mut self) -> Result<String, Error> {
+        let got = tokio::time::timeout(COMPARE + STEP, read_ticket(&mut self.recv)).await;
+        let ticket = match got {
+            Ok(Ok(ticket)) => ticket,
+            Ok(Err(e)) => return self.refused(e).await,
+            Err(_) => {
+                let e = Error::Failed("the sender did not confirm the code in time".to_string());
+                return self.refused(e).await;
+            }
+        };
+        // The sender waits for this byte before it says the ticket arrived.
+        let _ = step(self.send.write_all(&[TICKET])).await;
+        let _ = self.send.finish();
+        let _ = tokio::time::timeout(STEP, self.conn.closed()).await;
+        Ok(ticket)
+    }
+
+    async fn refused(self, e: Error) -> Result<String, Error> {
+        self.conn.close(VarInt::from_u32(1), b"no ticket");
+        let free = self.free;
+        // The door opens again after a pause, without making the page wait.
+        tokio::spawn(async move {
+            tokio::time::sleep(PAUSE).await;
+            drop(free);
+        });
+        Err(e)
+    }
+}
+
+async fn read_ticket(recv: &mut RecvStream) -> Result<String, Error> {
+    let mut head = [0; 3];
+    recv.read_exact(&mut head)
+        .await
+        .map_err(|_| Error::Declined)?;
+    let len = usize::from(u16::from_be_bytes([head[1], head[2]]));
+    if head[0] != TICKET || len == 0 || len > MAX_TICKET {
+        return Err(Error::Failed("not a ticket".to_string()));
+    }
+    let mut bytes = vec![0; len];
+    step(recv.read_exact(&mut bytes)).await?;
+    String::from_utf8(bytes).map_err(|_| Error::Failed("not a ticket".to_string()))
+}
+
+// ---- The sender -----------------------------------------------------------
+
+/// A sender that listens for receivers. It announces nothing.
+pub struct Finder {
+    ep: Endpoint,
+    events: Box<dyn Stream<Item = DiscoveryEvent> + Send + Sync + Unpin>,
+    seen: BTreeMap<EndpointId, (String, EndpointAddr)>,
+}
+
+impl std::fmt::Debug for Finder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Finder({} devices)", self.seen.len())
+    }
+}
+
+/// Starts to listen for receivers on the local network.
+pub async fn finder() -> Result<Finder, Error> {
+    let ep = builder()
+        .bind()
+        .await
+        .map_err(|e| failed("cannot open the network", e))?;
+    let mdns = MdnsAddressLookup::builder()
+        .service_name(SERVICE)
+        .advertise(false)
+        .build(ep.id())
+        .map_err(|e| failed("cannot listen on the local network", e))?;
+    let events = Box::new(mdns.subscribe().await);
+    ep.address_lookup()
+        .map_err(|e| failed("cannot listen on the local network", e))?
+        .add(mdns);
+    Ok(Finder {
+        ep,
+        events,
+        seen: BTreeMap::new(),
+    })
+}
+
+impl Finder {
+    /// Waits until the list changes and gives the new one, sorted by name.
+    /// `None` when listening has ended.
+    pub async fn changed(&mut self) -> Option<Vec<Device>> {
+        loop {
+            let before = self.list();
+            match self.events.next().await? {
+                DiscoveryEvent::Discovered { endpoint_info, .. } => {
+                    let id = endpoint_info.endpoint_id;
+                    let named = endpoint_info
+                        .data
+                        .user_data()
+                        .and_then(|d| name::device(d.as_ref()));
+                    // Without a name it is not one of ours.
+                    let Some(named) = named else { continue };
+                    if self.seen.len() >= MAX_DEVICES && !self.seen.contains_key(&id) {
+                        continue;
+                    }
+                    self.seen
+                        .insert(id, (named, endpoint_info.into_endpoint_addr()));
+                }
+                DiscoveryEvent::Expired { endpoint_id } => {
+                    self.seen.remove(&endpoint_id);
+                }
+                _ => continue,
+            }
+            let now = self.list();
+            if now != before {
+                return Some(now);
+            }
+        }
+    }
+
+    fn list(&self) -> Vec<Device> {
+        let mut list: Vec<Device> = self
+            .seen
+            .iter()
+            .map(|(id, (name, _))| Device {
+                id: id.to_string(),
+                name: name.clone(),
+            })
+            .collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        list
+    }
+
+    /// Asks the device with this id and agrees on a code with it.
+    pub async fn ask(&self, id: &str) -> Result<Code, Error> {
+        let found = self.seen.iter().find(|(seen, _)| seen.to_string() == id);
+        let Some((_, (_, addr))) = found else {
+            return Err(Error::Failed("that device is gone".to_string()));
+        };
+        self.ask_at(addr.clone()).await
+    }
+
+    async fn ask_at(&self, addr: EndpointAddr) -> Result<Code, Error> {
+        let receiver = addr.id;
+        let conn = step(self.ep.connect(addr, ALPN)).await?;
+        let (mut send, mut recv) = step(conn.open_bi()).await?;
+        step(send.write_all(&[HELLO])).await?;
+        let fixed = read32(&mut recv).await?;
+        let mine = random();
+        step(send.write_all(&mine)).await?;
+        let theirs = read32(&mut recv).await?;
+        let sender = self.ep.id();
+        if commitment(sender.as_bytes(), receiver.as_bytes(), &theirs) != fixed {
+            conn.close(VarInt::from_u32(1), b"commitment");
+            return Err(Error::Failed(
+                "the other device did not keep to its number".to_string(),
+            ));
+        }
+        Ok(Code {
+            code: code(sender.as_bytes(), receiver.as_bytes(), &mine, &theirs),
+            conn,
+            send,
+            recv,
+            since: Instant::now(),
+        })
+    }
+
+    /// Stops listening.
+    pub async fn close(self) {
+        self.ep.close().await;
+    }
+}
+
+/// The code the sender's screen shows. Dropping it says "different".
+#[derive(Debug)]
+pub struct Code {
+    /// The four digits to compare with the receiver's screen.
+    pub code: String,
+    conn: Connection,
+    send: SendStream,
+    recv: RecvStream,
+    since: Instant,
+}
+
+impl Code {
+    /// The person said the codes are the same: hands the ticket over. After
+    /// the time to compare, or when the receiver is gone, nothing is sent.
+    pub async fn confirm(mut self, ticket: &str) -> Result<(), Error> {
+        let len = u16::try_from(ticket.len()).unwrap_or(u16::MAX);
+        if ticket.is_empty() || ticket.len() > MAX_TICKET {
+            return Err(Error::Failed("not a ticket".to_string()));
+        }
+        if self.since.elapsed() > COMPARE {
+            self.conn.close(VarInt::from_u32(1), b"late");
+            return Err(Error::Failed(
+                "too late: the code was not confirmed in time".to_string(),
+            ));
+        }
+        let mut message = vec![TICKET];
+        message.extend_from_slice(&len.to_be_bytes());
+        message.extend_from_slice(ticket.as_bytes());
+        step(self.send.write_all(&message)).await?;
+        let mut arrived = [0; 1];
+        step(self.recv.read_exact(&mut arrived)).await?;
+        self.conn.close(VarInt::from_u32(0), b"done");
+        Ok(())
+    }
+
+    /// The person said the codes differ. The receiver gets nothing.
+    pub fn differ(self) {
+        self.conn.close(VarInt::from_u32(1), b"different");
+    }
+}
+
+impl Drop for Code {
+    fn drop(&mut self) {
+        // After `confirm` this changes nothing: the connection is closed already.
+        self.conn.close(VarInt::from_u32(1), b"gone");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Made up: it has the form of a ticket and is nobody's.
+    const TICKET_TEXT: &str = "srs2endpointabcdefghijklmnopqrstuvwxyz234567";
+
+    async fn pair() -> (Visible, Finder) {
+        (
+            visible("Budi's phone").await.unwrap(),
+            finder().await.unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn both_sides_get_one_code_and_the_ticket_follows_the_confirmation() {
+        let (mut receiver, sender) = pair().await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!(code.code, asked.code);
+        assert_eq!(code.code.len(), 4);
+        // Nothing has been sent yet: the receiver is still waiting.
+        let waiting = tokio::spawn(asked.ticket());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!waiting.is_finished(), "a ticket before the confirmation");
+        code.confirm(TICKET_TEXT).await.unwrap();
+        assert_eq!(waiting.await.unwrap().unwrap(), TICKET_TEXT);
+    }
+
+    #[tokio::test]
+    async fn different_ends_it_with_nothing_sent() {
+        let (mut receiver, sender) = pair().await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        code.differ();
+        assert_eq!(asked.ticket().await, Err(Error::Declined));
+    }
+
+    #[tokio::test]
+    async fn a_second_request_is_refused_while_one_is_compared() {
+        let (mut receiver, sender) = pair().await;
+        let first = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        let other = finder().await.unwrap();
+        assert!(other.ask_at(receiver.addr()).await.is_err());
+        // The first is not disturbed by it.
+        let waiting = tokio::spawn(asked.ticket());
+        first.confirm(TICKET_TEXT).await.unwrap();
+        assert_eq!(waiting.await.unwrap().unwrap(), TICKET_TEXT);
+    }
+
+    /// A receiver that shows another nonce than the one it fixed.
+    async fn cheat(ep: Endpoint) {
+        let conn = ep.accept().await.unwrap().await.unwrap();
+        let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+        let mut hello = [0; 1];
+        recv.read_exact(&mut hello).await.unwrap();
+        let fixed = commitment(conn.remote_id().as_bytes(), ep.id().as_bytes(), &random());
+        send.write_all(&fixed).await.unwrap();
+        let _ = read32(&mut recv).await.unwrap();
+        send.write_all(&random()).await.unwrap();
+        conn.closed().await;
+    }
+
+    #[tokio::test]
+    async fn a_changed_commitment_is_refused() {
+        let ep = builder().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let addr = ep.addr();
+        let cheater = tokio::spawn(cheat(ep));
+        let sender = finder().await.unwrap();
+        let e = sender.ask_at(addr).await.unwrap_err();
+        assert!(e.to_string().contains("did not keep"), "{e}");
+        cheater.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn somebody_in_the_middle_gives_two_different_codes() {
+        // The sender picks the one in the middle, who asks the real receiver.
+        let (mut real, sender) = pair().await;
+        let mut middle = visible("Budi's phone").await.unwrap();
+        let to_real = finder().await.unwrap();
+        let senders = sender.ask_at(middle.addr()).await.unwrap();
+        let _held = middle.asked().await.unwrap();
+        let _forward = to_real.ask_at(real.addr()).await.unwrap();
+        let receivers = real.asked().await.unwrap();
+        // The ids differ on the two legs, so the codes do: one chance in 10 000 that they meet.
+        assert_ne!(senders.code, receivers.code);
+    }
+
+    #[tokio::test]
+    async fn long_names_and_large_messages_are_cut_or_refused() {
+        // A long name with a line break and a direction mark is cleaned and cut.
+        let long = format!("A\u{202E}\n{}", "x".repeat(500));
+        let mut receiver = visible(&long).await.unwrap();
+        let sender = finder().await.unwrap();
+        // A ticket that is too long is not sent at all.
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        let e = code.confirm(&"t".repeat(MAX_TICKET + 1)).await.unwrap_err();
+        assert!(e.to_string().contains("not a ticket"), "{e}");
+        assert!(asked.ticket().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_ticket_longer_than_allowed_is_not_read() {
+        let (mut receiver, sender) = pair().await;
+        let mut code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        // By hand, past the check in `confirm`.
+        let len = u16::try_from(MAX_TICKET + 1).unwrap();
+        let mut message = vec![TICKET];
+        message.extend_from_slice(&len.to_be_bytes());
+        message.extend_from_slice(&vec![b't'; MAX_TICKET + 1]);
+        let _ = code.send.write_all(&message).await;
+        let e = asked.ticket().await.unwrap_err();
+        assert!(e.to_string().contains("not a ticket"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn closing_the_page_ends_the_announcement() {
+        let (receiver, sender) = pair().await;
+        let addr = receiver.addr();
+        receiver.close().await;
+        assert!(sender.ask_at(addr).await.is_err());
+    }
+
+    /// The two find each other over mDNS, as two phones on one Wi-Fi do.
+    #[tokio::test]
+    async fn two_endpoints_meet_on_one_machine() {
+        let mut sender = finder().await.unwrap();
+        let mut receiver = visible("  Budi's\u{202E}  phone ").await.unwrap();
+        // The other tests announce themselves at the same time, so it looks for its own.
+        let id = receiver.addr().id.to_string();
+        let found = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let list = sender.changed().await.unwrap();
+                if let Some(device) = list.into_iter().find(|d| d.id == id) {
+                    break device;
+                }
+            }
+        })
+        .await
+        .expect("the receiver was not found over mDNS");
+        assert_eq!(found.name, "Budi's phone");
+        let code = sender.ask(&found.id).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!(code.code, asked.code);
+        let waiting = tokio::spawn(asked.ticket());
+        code.confirm(TICKET_TEXT).await.unwrap();
+        assert_eq!(waiting.await.unwrap().unwrap(), TICKET_TEXT);
+        assert!(sender.ask("nobody").await.is_err());
+    }
+}

@@ -39,7 +39,10 @@ class LinkArrivalTest {
     }
 
     private fun fieldIs(text: String) {
-        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().isNotEmpty() }
+        // While a link comes in, the app has no screen in front for a moment, and asking for one throws.
+        compose.waitUntil(15_000) {
+            runCatching { compose.onAllNodes(hasTestTag("ticket-input")).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
         compose.onNodeWithTag("ticket-input").assertTextEquals(text)
     }
 
