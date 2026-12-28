@@ -35,8 +35,9 @@ from version 0.1.1. Version 0.1.0 announces itself on the local network while
 sending, and looks for the sender there while receiving; `--no-mdns` turns that
 off on the command line. One exception, in versions after 0.1.1: while the
 Receive screen of the full screen is open, it shows its device name and local
-addresses to the same network, so that a phone there can pick it. It may ask your router to open a port (UPnP, NAT-PMP,
-PCP); `--no-port-mapping` turns that off. `--relay off` changes neither.
+addresses to the same network, so that a phone there can pick it. It may ask
+your router to open a port (UPnP, NAT-PMP, PCP); `--no-port-mapping` turns that
+off. `--relay off` changes neither.
 
 `srsendd check-update`, and the "Updates" row in the Settings of the full
 screen when you press Enter there, ask github.com which release is the newest.
@@ -74,14 +75,15 @@ way, at once, also on mobile data and also when updates are off.
 Builds made for an app store have no update code and no permission to install
 apps.
 
-Nearby: while the Receive page is open, the phone shows its device name and
-local addresses to the devices on the same Wi-Fi or hotspot, and the page where
-you choose a receiver listens for such phones. This stops when you leave the
-page or the app. Nothing of it goes to a server.
+Nearby, in versions after 0.1.1: while the Receive page is open, the phone shows
+its device name and local addresses to the devices on the same Wi-Fi or hotspot,
+and the page where you choose a receiver listens for such phones. This stops
+when you leave the page or the app. Nothing of it goes to a server.
 
-"Add an app" in the build published on GitHub reads the list of apps that have
-an icon on your home screen, so that you can pick one to send. The list stays on
-the phone. Builds made for an app store do not have it.
+"Add an app", in versions after 0.1.1 of the build published on GitHub, reads
+the list of apps that have an icon on your home screen, so that you can pick one
+to send. The list stays on the phone. Builds made for an app store do not have
+it.
 
 ## Relays
 
