@@ -43,7 +43,7 @@ impl Canvas {
 }
 
 /// The rows of the Settings screen that can be changed.
-pub const SETTINGS: usize = 6;
+pub const SETTINGS: usize = 8;
 
 /// The first row of the Settings list.
 fn settings_top(n: bool) -> i32 {
@@ -69,7 +69,7 @@ fn home_rows(n: bool, color: bool) -> (i32, i32) {
 pub fn home_row(y: i32, n: bool, color: bool) -> Option<usize> {
     let (first, step) = home_rows(n, color);
     let i = y - first;
-    (i >= 0 && i % step == 0 && i / step < 3).then_some((i / step) as usize)
+    (i >= 0 && i % step == 0 && i / step < 4).then_some((i / step) as usize)
 }
 
 /// The first row of the folder list of the Send screen, and how many rows it has.
@@ -187,6 +187,7 @@ pub fn draw(app: &App, s: &mut Surface, cv: Canvas) {
         Screen::Done => done(app, s, n),
         Screen::Problem => problem(app, s),
         Screen::Settings => settings(app, s, n),
+        Screen::History => past(app, s, n),
     }
 }
 
@@ -262,6 +263,7 @@ fn home(app: &App, s: &mut Surface, n: bool) {
         ("Send", "files, folders or text"),
         ("Receive", "paste a link or a ticket"),
         ("Settings", ""),
+        ("History", ""),
     ];
     for (i, (a, b)) in items.iter().enumerate() {
         let (first, step) = home_rows(n, s.color);
@@ -291,7 +293,7 @@ fn home(app: &App, s: &mut Surface, n: bool) {
     if !s.color {
         s.put(
             3,
-            if n { 9 } else { 10 },
+            if n { 9 } else { 13 },
             "No cloud. No account. End-to-end encrypted.",
             MU,
             false,
@@ -1123,6 +1125,52 @@ fn problem(app: &App, s: &mut Surface) {
     }
 }
 
+/// Past transfers, newest first: the day, which way, the name, the size and how it ended.
+fn past(app: &App, s: &mut Surface, n: bool) {
+    frame(
+        s,
+        "History",
+        &[("↑↓", "move"), ("Esc", "back")],
+        false,
+        false,
+    );
+    if app.past.is_empty() {
+        s.put(3, 5, "No transfers yet.", MU, false, None);
+        return;
+    }
+    let rows = (s.h - 8).max(1) as usize;
+    let top = app.psel / rows * rows;
+    for (row, p) in app.past.iter().skip(top).take(rows).enumerate() {
+        let y = 5 + row as i32;
+        let on = top + row == app.psel;
+        if on {
+            s.put(1, y, "▸", GO, false, None);
+        }
+        let day = super::history::day(p.when);
+        // The narrow screen has no room for the year.
+        s.put(3, y, if n { &day[5..] } else { &day }, MU, false, None);
+        let x = if n { 9 } else { 14 };
+        s.put(x, y, if p.sent { "↑" } else { "↓" }, GO, false, None);
+        let end = format!("{}  {}", size(p.bytes), p.result);
+        let more = if p.more > 0 {
+            format!(" +{}", p.more)
+        } else {
+            String::new()
+        };
+        let room = (s.w - x - 5 - end.chars().count() as i32).max(4) as usize;
+        let name = srsendd_proto::name::escape(&p.name, false);
+        s.put(
+            x + 2,
+            y,
+            &shorten(&format!("{name}{more}"), room),
+            if on { TX } else { MU },
+            on,
+            None,
+        );
+        s.right(s.w - 2, y, &end, MU, false);
+    }
+}
+
 fn settings(app: &App, s: &mut Surface, n: bool) {
     frame(
         s,
@@ -1167,6 +1215,14 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
                 Update::Said(Ok(Found::Newer(v))) => format!("{v} is out"),
                 Update::Said(Err(_)) => "No answer".to_string(),
             },
+        ),
+        (
+            "History",
+            if app.settings.history { "On" } else { "Off" }.to_string(),
+        ),
+        (
+            "Clear history",
+            if app.cleared { "Done" } else { "" }.to_string(),
         ),
     ];
     for (i, (a, b)) in items.iter().enumerate() {
@@ -1238,6 +1294,8 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             "Turn off for a plain screen.",
             "Off: select text as usual.",
             said.as_str(),
+            "Past transfers: names and sizes, never a ticket.",
+            "Deletes the list of past transfers.",
         ][app.ssel];
         s.put(5, q, &shorten(hint, (s.w - 5) as usize), MU, false, None);
         s.rule(3, q + 1 + gap, s.w - 6);

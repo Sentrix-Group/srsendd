@@ -16,6 +16,8 @@ pub struct Settings {
     pub name: Option<String>,
     /// Clicks and the wheel work. Off gives the terminal its own text selection back.
     pub mouse: bool,
+    /// Past transfers are written down, see [`super::history`].
+    pub history: bool,
 }
 
 fn var(name: &str) -> Option<PathBuf> {
@@ -60,6 +62,7 @@ impl Default for Settings {
             color: true,
             name: None,
             mouse: true,
+            history: true,
         }
     }
 }
@@ -96,6 +99,8 @@ impl Settings {
                 ("name", v) => s.name = srsendd_proto::name::device(v),
                 ("mouse", "off") => s.mouse = false,
                 ("mouse", "on") => s.mouse = true,
+                ("history", "off") => s.history = false,
+                ("history", "on") => s.history = true,
                 _ => {}
             }
         }
@@ -108,11 +113,12 @@ impl Settings {
             return;
         }
         let mut text = format!(
-            "dir={}\nconnection={}\ncolors={}\nmouse={}\n",
+            "dir={}\nconnection={}\ncolors={}\nmouse={}\nhistory={}\n",
             self.dir.display(),
             if self.same_network { "lan" } else { "auto" },
             if self.color { "on" } else { "off" },
             if self.mouse { "on" } else { "off" },
+            if self.history { "on" } else { "off" },
         );
         if let Some(name) = &self.name {
             text.push_str(&format!("name={name}\n"));
@@ -143,7 +149,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             &file,
-            "dir=/tmp/x y\nconnection=lan\ncolors=off\nmouse=off\nnonsense\nfoo=bar\n",
+            "dir=/tmp/x y\nconnection=lan\ncolors=off\nmouse=off\nhistory=off\nnonsense\nfoo=bar\n",
         )
         .unwrap();
         let s = Settings::load_in(&dir);
@@ -155,6 +161,7 @@ mod tests {
                 color: false,
                 name: None,
                 mouse: false,
+                history: false,
             }
         );
         // A name is kept, cleaned when it is read, and an empty one is none.

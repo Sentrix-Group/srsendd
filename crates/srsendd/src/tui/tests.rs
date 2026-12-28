@@ -25,6 +25,7 @@ fn app(color: bool) -> App {
             color,
             name: None,
             mouse: true,
+            history: true,
         },
         !color,
     );
@@ -131,7 +132,7 @@ fn at(screen: Screen) -> App {
     a
 }
 
-const ALL: [Screen; 10] = [
+const ALL: [Screen; 11] = [
     Screen::Home,
     Screen::Send,
     Screen::Link,
@@ -142,6 +143,7 @@ const ALL: [Screen; 10] = [
     Screen::Done,
     Screen::Problem,
     Screen::Settings,
+    Screen::History,
 ];
 
 #[test]
@@ -1021,10 +1023,11 @@ fn the_update_row_checks_only_after_enter_and_says_what_it_found() {
     a.ssel = 4;
     a.on_key(key(KeyCode::Down));
     assert_eq!(a.ssel, 5);
+    a.ssel = 7;
     a.on_key(key(KeyCode::Down));
     assert_eq!(a.ssel, 0);
     a.on_key(key(KeyCode::Up));
-    assert_eq!(a.ssel, 5);
+    assert_eq!(a.ssel, 7);
 }
 
 #[test]
@@ -1113,4 +1116,77 @@ fn no_window_size_panics() {
             }
         }
     }
+}
+
+#[test]
+fn past_transfers_are_written_shown_switched_off_and_cleared() {
+    let dir = std::env::temp_dir().join(format!("srsendd-tui-past-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut a = at(Screen::Move);
+    a.config = Some(dir.clone());
+    a.ticket = Some(TICKET.into());
+    a.finished(Err(srsendd_core::Error::Failed("the disk is full".into())));
+    // A text that was received: its content is never written.
+    let mut b = at(Screen::Move);
+    b.config = Some(dir.clone());
+    b.role = Role::Recv;
+    b.summary.text = true;
+    b.received_text = Some("a secret word".into());
+    b.finished(Ok(Done {
+        files: 0,
+        bytes: 13,
+        moved: 13,
+    }));
+    let file = std::fs::read_to_string(dir.join("history")).unwrap();
+    assert_eq!(file.lines().count(), 2);
+    assert!(
+        file.contains("holiday.zip") && file.contains("\tfailed\t"),
+        "{file}"
+    );
+    assert!(
+        file.contains("received\tdone") && file.contains("Text message"),
+        "{file}"
+    );
+    assert!(
+        !file.contains("secret") && !file.contains("endpoint"),
+        "{file}"
+    );
+    // The screen: newest first, at every size.
+    let mut h = app(true);
+    h.config = Some(dir.clone());
+    h.on_key(key(KeyCode::Char('4')));
+    assert_eq!(h.screen, Screen::History);
+    assert_eq!(h.past[0].name, "Text message");
+    for (w, hh) in SIZES {
+        let shown = text(&h, w, hh);
+        assert!(
+            shown.contains("Text message") && shown.contains("holiday.zip"),
+            "{shown}"
+        );
+    }
+    h.on_key(key(KeyCode::Down));
+    h.on_key(key(KeyCode::Down));
+    assert_eq!(h.psel, 1);
+    h.on_key(key(KeyCode::Esc));
+    assert_eq!(h.screen, Screen::Home);
+    // Off: nothing more is written. Clear: the file is gone.
+    h.on_key(key(KeyCode::Char('3')));
+    h.ssel = 6;
+    h.on_key(key(KeyCode::Enter));
+    assert!(!h.settings.history);
+    let mut c = at(Screen::Move);
+    c.config = Some(dir.clone());
+    c.settings.history = false;
+    c.finished(Err(srsendd_core::Error::Failed("again".into())));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("history"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    h.ssel = 7;
+    h.on_key(key(KeyCode::Enter));
+    assert!(h.cleared && !dir.join("history").exists());
+    let _ = std::fs::remove_dir_all(&dir);
 }
