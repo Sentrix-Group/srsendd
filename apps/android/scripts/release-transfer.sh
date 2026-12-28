@@ -123,7 +123,8 @@ send() {
   [ -n "$id" ] || printf '%s\n' "--- what the system lists" "$listed" | tail -n 20
   [ -n "$id" ] || fail "send: the system does not list the file to share"
   start "-a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/$id --grant-read-uri-permission"
-  wait_for "Waiting for the receiver" 30 || fail "send: the app did not offer the file"
+  # The list of devices nearby comes first, the QR code is behind its button.
+  wait_for "Waiting for the receiver" 30 "Show QR and link" || fail "send: the app did not offer the file"
   # The link is not text on the screen, the QR code is: read it from a picture of the screen.
   zxing=$(find "$HOME/.gradle/caches" -path '*com.google.zxing*' -name 'core-*.jar' | head -n1)
   [ -n "$zxing" ] || fail "send: no zxing library to read the QR code with"

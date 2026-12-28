@@ -51,6 +51,17 @@ interface Engine {
 
     /** A sender sends nothing while it is held. */
     fun hold(handle: Long, held: Boolean) {}
+
+    // Nearby, see Native. 0: it could not start.
+    fun nearVisible(listener: Native.Listener): Long = 0
+
+    fun nearFind(listener: Native.Listener): Long = 0
+
+    fun nearAsk(handle: Long, id: String) {}
+
+    fun nearAnswer(handle: Long, ticket: String?) {}
+
+    fun nearStop(handle: Long) {}
 }
 
 object NativeEngine : Engine {
@@ -67,6 +78,16 @@ object NativeEngine : Engine {
     override fun release(handle: Long) = Native.release(handle)
 
     override fun hold(handle: Long, held: Boolean) = Native.hold(handle, held)
+
+    override fun nearVisible(listener: Native.Listener) = Native.nearVisible(listener)
+
+    override fun nearFind(listener: Native.Listener) = Native.nearFind(listener)
+
+    override fun nearAsk(handle: Long, id: String) = Native.nearAsk(handle, id)
+
+    override fun nearAnswer(handle: Long, ticket: String?) = Native.nearAnswer(handle, ticket)
+
+    override fun nearStop(handle: Long) = Native.nearStop(handle)
 }
 
 /** Files that could not be read when something was collected, and what was readable. */

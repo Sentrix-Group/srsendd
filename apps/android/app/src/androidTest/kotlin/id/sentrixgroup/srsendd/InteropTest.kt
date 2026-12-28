@@ -397,6 +397,8 @@ class InteropTest {
             waitForTicket(60)
             compose.waitUntil(30_000) { Transfers.current?.offer != null }
             assertEquals(true, Transfers.current?.offer?.text)
+            // First the list of devices nearby, then the link.
+            compose.onNodeWithTag("show-qr").performClick()
             compose.onNodeWithTag("copy-link").assertIsDisplayed()
         }
     }
@@ -405,6 +407,7 @@ class InteropTest {
     fun rotationKeepsTheTransferAndItsLink() {
         ActivityScenario.launch<MainActivity>(shareText("rotation")).use { scenario ->
             val link = waitForTicket(60)
+            compose.onNodeWithTag("show-qr").performClick()
             scenario.recreate()
             compose.onNodeWithTag("copy-link").assertIsDisplayed()
             assertEquals(link, Transfers.link(Transfers.current!!.ticket!!))

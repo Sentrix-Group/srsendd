@@ -296,4 +296,17 @@
     <string name="free_question">Biarkan perangkat lain menerima?</string>
     <string name="free_text">Transfer yang sedang berjalan akan berhenti.</string>
     <string name="free_cancel">Batal</string>
+    <string name="choose_receiver">Pilih penerima</string>
+    <string name="choose_title">Kirim ke siapa?</string>
+    <string name="nearby">Di sekitar</string>
+    <string name="same_network">Satu jaringan</string>
+    <string name="looking">Mencari perangkat</string>
+    <string name="not_listed">Tidak ada di daftar?</string>
+    <string name="show_qr">Tampilkan QR dan link</string>
+    <string name="same_code_question">Apakah %1$s menampilkan kode yang sama?</string>
+    <string name="same_send">Sama, kirim</string>
+    <string name="different">Beda</string>
+    <string name="compare_code">Cocokkan dengan pengirim</string>
+    <string name="visible_as">Terlihat sebagai %1$s. Biarkan layar ini terbuka.</string>
+    <string name="offer_code">Kode %1$s</string>
 </resources>

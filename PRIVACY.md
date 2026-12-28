@@ -66,6 +66,11 @@ way, at once, also on mobile data and also when updates are off.
 Builds made for an app store have no update code and no permission to install
 apps.
 
+Nearby: while the Receive page is open, the phone shows its device name and
+local addresses to the devices on the same Wi-Fi or hotspot, and the page where
+you choose a receiver listens for such phones. This stops when you leave the
+page or the app. Nothing of it goes to a server.
+
 ## Relays
 
 By default srsendd uses our relays in Jakarta (server from VPSHosting.ID) and
