@@ -26,6 +26,10 @@ waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
 allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
 receivers can connect directly instead of through a relay.
 
+What follows, down to the man pages, comes with 0.2.0: the folder list and the
+mouse in the full screen, Nearby, History, `check-update`, completions and man
+pages. In 0.1.1 the Send screen of the full screen takes a path you type or drop.
+
 `srsendd` alone opens the full screen. Its Send screen lists the folder you
 are in: the arrows move, Enter or Right opens a folder, Backspace or Left goes
 up, Space chooses files and folders, Enter sends them. You can still type or
