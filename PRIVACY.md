@@ -85,6 +85,10 @@ the list of apps that have an icon on your home screen, so that you can pick one
 to send. The list stays on the phone. Builds made for an app store do not have
 it.
 
+A received app made of several parts (a file ending in `.apks`), in versions
+after 0.1.1 of the build published on GitHub, is installed only when you tap it,
+and Android asks you each time. Nothing is installed by itself.
+
 ## Relays
 
 By default srsendd uses our relays in Jakarta (server from VPSHosting.ID) and

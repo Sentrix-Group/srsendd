@@ -316,4 +316,12 @@
     <string name="search">Cari</string>
     <string name="loading_apps">Membaca aplikasi…</string>
     <string name="preparing_app">Menyiapkan aplikasi…</string>
+    <string name="install_installing">Memasang aplikasi…</string>
+    <string name="install_done">Aplikasi sudah terpasang.</string>
+    <string name="install_not_app">File ini bukan aplikasi.</string>
+    <string name="install_no_fit">Aplikasi ini tidak cocok untuk HP ini.</string>
+    <string name="install_no_room">Ruang tidak cukup untuk memasangnya.</string>
+    <string name="install_conflict">Versi lain aplikasi ini sudah terpasang dan tidak bisa diganti.</string>
+    <string name="install_failed">Aplikasi tidak bisa dipasang.</string>
+    <string name="install_allow">Izinkan srsendd memasang aplikasi, lalu ketuk lagi.</string>
 </resources>

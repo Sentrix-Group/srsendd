@@ -37,6 +37,7 @@ text = [
   "Build untuk toko aplikasi tidak punya kode pembaruan dan tidak punya izin memasang aplikasi.",
   "Di sekitar, pada versi setelah 0.1.1: selama halaman Terima terbuka, ponsel menampilkan nama perangkat dan alamat lokalnya ke perangkat di Wi-Fi atau hotspot yang sama, dan halaman tempat Anda memilih penerima mencari ponsel seperti itu. Ini berhenti saat Anda meninggalkan halaman atau aplikasinya. Tidak ada yang dikirim ke server.",
   "\"Tambah aplikasi\", pada versi setelah 0.1.1 dari build yang diterbitkan di GitHub, membaca daftar aplikasi yang punya ikon di layar utama Anda, supaya Anda bisa memilih satu untuk dikirim. Daftar itu tetap di ponsel. Build untuk toko aplikasi tidak memilikinya.",
+  "Aplikasi yang diterima dan terdiri dari beberapa bagian (file berakhiran .apks), pada versi setelah 0.1.1 dari build yang diterbitkan di GitHub, hanya dipasang saat Anda mengetuknya, dan Android bertanya setiap kali. Tidak ada yang dipasang dengan sendirinya.",
 ]
 items = [
 ]

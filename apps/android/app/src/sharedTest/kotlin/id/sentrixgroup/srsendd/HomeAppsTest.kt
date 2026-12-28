@@ -77,6 +77,21 @@ class HomeAppsTest {
     }
 
     @Test
+    fun theInstallDialogSaysHowItStandsAndOnlyABuildWithAListInstalls() {
+        assertEquals(Dist.apps != null, Dist.installer != null)
+        var closed = 0
+        for (state in InstallState.entries) {
+            compose.runOnUiThread { compose.activity.setContent { InstallDialog(state) { closed++ } } }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("install-text").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("install-text").assertTextEquals(compose.activity.getString(state.text))
+        }
+        compose.onNodeWithTag("install-close").performClick()
+        assertEquals(1, closed)
+    }
+
+    @Test
     fun theCheckPageHasARowForAnAppOnlyWithAList() {
         val picks = listOf(Pick("a.txt", false, listOf(Item("a.txt", 3, 0) { -1 })))
         compose.runOnUiThread { compose.activity.setContent { CheckScreen(picks, false, {}, {}, {}, {}, onApp = {}) } }
