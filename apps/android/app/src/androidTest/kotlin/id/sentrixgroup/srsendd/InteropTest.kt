@@ -61,7 +61,8 @@ class InteropTest {
                     println("NOTE: the emulator fell to mobile data, the test said yes")
                     compose.runOnUiThread { Transfers.continueOnMobile() }
                 }
-                compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+                // Coming back from the background the app has no screen for a moment, and asking then throws.
+                runCatching { compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
             }
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             // Say what the app was doing, so that a timeout is not a mystery. No ticket is printed.
