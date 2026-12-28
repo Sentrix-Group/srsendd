@@ -1,9 +1,9 @@
 package id.sentrixgroup.srsendd
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -50,7 +50,10 @@ class ReceiveTest {
     /** What is typed in the field, alone: an empty field shows a hint, which is text too. */
     private fun fieldIs(typed: String) {
         compose.onNodeWithTag("ticket-input")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(typed)))
+            .assert(
+                // The text alone: the keyboard may underline the word it is working on, and that is a style.
+                SemanticsMatcher("the field holds '$typed'") { it.config.getOrNull(SemanticsProperties.EditableText)?.text == typed },
+            )
     }
 
     private fun systemBack() {

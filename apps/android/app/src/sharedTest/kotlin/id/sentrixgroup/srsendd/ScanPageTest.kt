@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,7 +20,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -157,7 +157,10 @@ class ScanPageTest {
     }
 
     private fun fieldIs(typed: String) {
-        compose.onNodeWithTag("ticket-input").assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(typed)))
+        compose.onNodeWithTag("ticket-input").assert(
+                // The text alone: the keyboard may underline the word it is working on, and that is a style.
+                SemanticsMatcher("the field holds '$typed'") { it.config.getOrNull(SemanticsProperties.EditableText)?.text == typed },
+            )
     }
 
     @Test
