@@ -309,4 +309,8 @@
     <string name="compare_code">Cocokkan dengan pengirim</string>
     <string name="visible_as">Terlihat sebagai %1$s. Biarkan layar ini terbuka.</string>
     <string name="offer_code">Kode %1$s</string>
+    <string name="add_app">Tambah aplikasi</string>
+    <string name="search">Cari</string>
+    <string name="loading_apps">Membaca aplikasi…</string>
+    <string name="app_split">Terdiri dari beberapa bagian, belum bisa dikirim</string>
 </resources>

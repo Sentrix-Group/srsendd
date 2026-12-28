@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Receive, Scan, Paste, Camera, Settings, About, History, Licenses }
+private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses }
 
 private sealed interface View {
     data object Waiting : View
@@ -693,6 +693,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Paste -> Page.Receive
+            Page.Apps -> Page.Check
             Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.About -> Page.Settings
@@ -784,6 +785,21 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onGo = { Transfers.sendPicks() },
                 onOpen = { openPick(context, it) },
                 onCamera = { shotDialog = true },
+                onApp = Dist.apps?.let { { page = Page.Apps } },
+            )
+        }
+        Page.Apps -> {
+            // Read off the main thread: a phone can have hundreds of apps.
+            val apps by produceState<List<InstalledApp>?>(null) {
+                value = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
+            }
+            AppsScreen(
+                apps = apps,
+                onBack = { page = Page.Check },
+                onPick = {
+                    Transfers.addApp(it)
+                    page = Page.Check
+                },
             )
         }
         Page.Receive -> {
