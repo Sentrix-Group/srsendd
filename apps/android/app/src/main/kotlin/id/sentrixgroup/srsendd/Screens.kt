@@ -227,6 +227,8 @@ fun HomeScreen(
     onHistory: () -> Unit = {},
     onCamera: () -> Unit = {},
     onApps: (() -> Unit)? = null,
+    update: String? = null,
+    onUpdate: () -> Unit = {},
 ) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
@@ -246,6 +248,15 @@ fun HomeScreen(
         TitleWithCursor(stringResource(R.string.home_title))
         Spacer(Modifier.height(10.dp))
         T(stringResource(R.string.home_text), color = Colors.Body)
+        // A newer version is out: one small line that opens Settings, where the Update button is.
+        if (update != null) {
+            T(
+                stringResource(R.string.updates_out, update),
+                Modifier.padding(top = 6.dp).heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = onUpdate).testTag("home-update").padding(vertical = 12.dp),
+                size = 14.sp,
+                color = Colors.Gold,
+            )
+        }
     }
 }
 

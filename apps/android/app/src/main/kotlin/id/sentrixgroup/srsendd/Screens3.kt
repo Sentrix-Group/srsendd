@@ -141,7 +141,8 @@ fun PixelSwitch(on: Boolean) {
 /**
  * The self update of Settings; only the GitHub build passes one. The switch
  * is the daily check. "Check for updates" checks when it is tapped, also with
- * the switch off, and shows [status] under its name.
+ * the switch off, and shows [status] under its name. When a newer version is
+ * [out], "Update" and the link to what is new stand under it.
  */
 class UpdatesRow(
     val enabled: Boolean,
@@ -150,6 +151,9 @@ class UpdatesRow(
     val onToggle: (Boolean) -> Unit,
     val onCheck: () -> Unit,
     val onAllow: () -> Unit,
+    val out: Boolean = false,
+    val onUpdate: () -> Unit = {},
+    val onNotes: () -> Unit = {},
 )
 
 /**
@@ -252,6 +256,14 @@ fun SettingsScreen(
                 arrow = false,
                 onClick = updates.onCheck,
             )
+            if (updates.out) {
+                OutlineButton(stringResource(R.string.updates_update), updates.onUpdate, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-update"))
+                T(
+                    stringResource(R.string.updates_notes),
+                    Modifier.heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = updates.onNotes).testTag("updates-notes").padding(horizontal = 4.dp, vertical = 12.dp),
+                    color = Colors.Gold,
+                )
+            }
             if (updates.needsPermission) {
                 OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
             }

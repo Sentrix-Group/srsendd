@@ -38,13 +38,14 @@ import org.json.JSONObject
  * Asked once, off until the person says yes, and it can be turned off in
  * Settings. Once a day, on an unmetered network (Wi-Fi), it reads the latest
  * release of the project (the nightly build reads the release tagged "nightly"
- * and takes the versionCode from its nightly.json), downloads the APK, checks its hash against the
+ * and takes the versionCode from its nightly.json). A check only looks: when
+ * there is a newer version it says so, once for each, and downloads nothing.
+ * Only "Update" downloads the APK, checks its hash against the
  * release's SHA256SUMS, checks that it is this app, signed by this app's key
- * and newer ([UpdatePolicy]), and installs it only when no transfer is running.
+ * and newer ([UpdatePolicy]), and hands it to the system when no transfer is running.
  * A download that was cut short continues from where it was; the hash of the
  * whole file is checked all the same.
- * On Android 12 and later the install needs no tap when this app installed
- * itself the last time; on 10 and 11 the system asks.
+ * The system always asks the person before it installs.
  */
 object Updater : SelfUpdate {
     private const val FILE = "updates"
@@ -54,6 +55,13 @@ object Updater : SelfUpdate {
 
     /** The key of a worker's input: this check was asked for by the person. */
     const val ASKED_NOW = "asked_now"
+
+    /** The key of a worker's input: the person tapped Update, so this one downloads. */
+    const val DOWNLOAD = "download"
+    private const val FOUND = "found"
+    private const val FOUND_CODE = "found_code"
+    private const val TOLD = "told"
+    private const val OUT = 5
     private const val CHANNEL = "updates"
     private const val NOTIFICATION = 3
     private const val DOWNLOADING = 4
@@ -73,6 +81,8 @@ object Updater : SelfUpdate {
         private set
     override var failure by mutableStateOf<UpdateFailure?>(null)
         private set
+    override var notesUrl by mutableStateOf<String?>(null)
+        private set
 
     /** The checked APK waiting for a moment without a transfer. */
     @Volatile private var ready: File? = null
@@ -82,6 +92,15 @@ object Updater : SelfUpdate {
     override fun start(context: Context) {
         load(context)
         val app = context.applicationContext
+        // What an earlier check found is still out when the app is opened again.
+        val sp = prefs(context)
+        val found = sp.getString(FOUND, null)
+        val newer = found != null && try {
+            sp.getLong(FOUND_CODE, 0) > context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        } catch (_: Exception) {
+            false
+        }
+        if (newer && state == UpdateState.Idle) out(context, found!!)
         Thread { tidy(app) }.start()
         // A phone that restricts background work may never run the daily job.
         // The app then checks when it is opened, under the same rules (Wi-Fi,
@@ -118,7 +137,9 @@ object Updater : SelfUpdate {
             state = UpdateState.Idle
             failure = null
             version = null
+            notesUrl = null
             ready = null
+            prefs(context).edit().remove(FOUND).remove(FOUND_CODE).apply()
             File(context.cacheDir, "updates").deleteRecursively()
         }
         schedule(context)
@@ -137,21 +158,56 @@ object Updater : SelfUpdate {
         )
     }
 
-    /** The person asked: this check runs with the daily check off too, and installs what it finds. */
-    override fun checkNow(context: Context) {
+    /** The person asked: this check runs with the daily check off too. It only looks. */
+    override fun checkNow(context: Context) = now(context, UpdateState.Checking, download = false)
+
+    /** The person tapped Update: download, check, and hand it to the system. */
+    override fun update(context: Context) = now(context, UpdateState.Downloading, download = true)
+
+    private fun now(context: Context, shown: UpdateState, download: Boolean) {
         failure = null
-        state = UpdateState.Checking
+        state = shown
         // Also on mobile data: the person asked, so the Wi-Fi rule does not apply.
         WorkManager.getInstance(context).enqueueUniqueWork(
             "$WORK-now",
             ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<UpdateWorker>().setInputData(Data.Builder().putBoolean(ASKED_NOW, true).build()).build(),
+            OneTimeWorkRequestBuilder<UpdateWorker>()
+                .setInputData(Data.Builder().putBoolean(ASKED_NOW, true).putBoolean(DOWNLOAD, download).build()).build(),
         )
+    }
+
+    /** A newer version is out: shown in the app until it is installed. */
+    private fun out(context: Context, found: String) {
+        version = found
+        notesUrl = UpdatePolicy.notesOf(UpdatePolicy.channelOf(context.packageName), found)
+        state = UpdateState.Available
+    }
+
+    /** One notification for each version, and none when the person is looking at the answer. */
+    private fun tell(context: Context, found: String, askedNow: Boolean) {
+        val sp = prefs(context)
+        if (!UpdatePolicy.tells(sp.getString(TOLD, null), found)) return
+        sp.edit().putString(TOLD, found).apply()
+        if (askedNow) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, context.getString(R.string.updates_channel), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        val tap = PendingIntent.getActivity(context, OUT, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val note = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(context.getString(R.string.updates_out, found))
+            .setContentText(context.getString(R.string.updates_out_text))
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(OUT, note)
     }
 
     override fun onIdle(context: Context) {
         val file = ready ?: return
-        // Something is ready only after a check that was allowed: the daily one, or one the person asked for.
+        // Something is ready only after the person tapped Update.
         if (!busy()) install(context, file)
     }
 
@@ -177,12 +233,14 @@ object Updater : SelfUpdate {
     }
 
     /**
-     * One check, from the worker: finds, downloads, verifies, and installs when idle.
+     * One check, from the worker. It only looks, and says when a newer version is
+     * out; with [download] (the person tapped Update) it also downloads, verifies,
+     * and hands the file to the system when idle.
      * With the daily check off only a check the person asked for ([askedNow]) runs.
      * [beforeDownload] is called when there is something to download.
      * One check at a time: two would write the same download.
      */
-    fun run(context: Context, askedNow: Boolean = false, beforeDownload: () -> Unit = {}): Boolean {
+    fun run(context: Context, askedNow: Boolean = false, download: Boolean = false, beforeDownload: () -> Unit = {}): Boolean {
         if (!enabled && !askedNow) {
             Log.i("srsendd-update", "check skipped: updates are off")
             return true
@@ -194,7 +252,7 @@ object Updater : SelfUpdate {
         try {
             // Old downloads are not deleted from now on.
             synchronized(sweeping) {}
-            return check(context, beforeDownload)
+            return check(context, askedNow, download, beforeDownload)
         } finally {
             running.set(false)
         }
@@ -226,7 +284,7 @@ object Updater : SelfUpdate {
         if (gone.isNotEmpty()) Log.i("srsendd-update", "deleted ${gone.size} old download(s)")
     }
 
-    private fun check(context: Context, beforeDownload: () -> Unit): Boolean {
+    private fun check(context: Context, askedNow: Boolean, download: Boolean, beforeDownload: () -> Unit): Boolean {
         Log.i("srsendd-update", "check started")
         prefs(context).edit().putLong(LAST_CHECK, System.currentTimeMillis()).apply()
         failure = null
@@ -239,11 +297,19 @@ object Updater : SelfUpdate {
                 Log.i("srsendd-update", "nothing newer: this build is ${own.first}, the release says ${expected ?: "nothing I understand"}")
                 state = UpdateState.UpToDate
                 version = null
+                notesUrl = null
                 ready = null
+                prefs(context).edit().remove(FOUND).remove(FOUND_CODE).apply()
                 sweep(context, nothingNewer = true)
                 return true
             }
-            version = release.version
+            prefs(context).edit().putString(FOUND, release.version).putLong(FOUND_CODE, expected).apply()
+            out(context, release.version)
+            if (!download) {
+                Log.i("srsendd-update", "a newer version is out: told, nothing downloaded")
+                tell(context, release.version, askedNow)
+                return true
+            }
             state = UpdateState.Downloading
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val apk = File(dir, release.apkName)
@@ -516,8 +582,8 @@ object Updater : SelfUpdate {
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             params.setAppPackageName(context.packageName)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // Android 12 and later: no tap when this app was the installer last time.
-                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                // The system asks the person every time, also when this app was the installer before.
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
             val id = installer.createSession(params)
             installer.openSession(id).use { session ->
@@ -542,7 +608,7 @@ object Updater : SelfUpdate {
         }
     }
 
-    /** From the receiver: the system wants a tap (Android 10 and 11, or a first install by another app). */
+    /** From the receiver: the system wants the person's yes. */
     internal fun confirm(context: Context, intent: Intent) {
         val channel = NotificationChannel(CHANNEL, context.getString(R.string.updates_channel), NotificationManager.IMPORTANCE_DEFAULT)
         val manager = context.getSystemService(NotificationManager::class.java)

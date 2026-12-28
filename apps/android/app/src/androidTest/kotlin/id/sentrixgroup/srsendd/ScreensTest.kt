@@ -164,6 +164,7 @@ class ScreensTest {
         }
         scenario.onActivity { it.setContent { current.value() } }
         shot("home") { HomeScreen({}, {}, {}, {}, {}) }
+        shot("home-update") { HomeScreen({}, {}, {}, {}, {}, onApps = {}, update = "0.2.1") }
         shot("check") { CheckScreen(photos, false, {}, {}, {}, {}) }
         shot("text") { TextScreen({}, {}) }
         shot("waiting") { WaitingScreen(files(3), size, link, false, {}, {}, {}) }
@@ -320,6 +321,16 @@ class ScreensTest {
             assertEquals(1, checks)
         }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
+        }
+        // A newer version is out: the row says so, with the button and the link under it.
+        shot("settings-update-out", then = {
+            compose.onNodeWithTag("updates-notes").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("updates-update").assertIsDisplayed()
+        }) {
+            SettingsScreen(
+                localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {},
+                updates = UpdatesRow(true, localized.getString(R.string.updates_out, "0.2.1"), false, {}, {}, {}, out = true),
+            )
         }
         shot("settings-updates-allow", then = {
             compose.onNodeWithTag("updates-allow").performScrollTo().assertIsDisplayed()
