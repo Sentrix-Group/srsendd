@@ -3,7 +3,7 @@ package id.sentrixgroup.srsendd
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 class SettingsTest {
     @get:Rule(order = 0) val permissions: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
 
+    // The v2 rule: what the licence pages read in the background is shown from the main thread, as in the app.
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
     private fun entry(id: Long, name: String, outcome: Outcome = Outcome.Done) =

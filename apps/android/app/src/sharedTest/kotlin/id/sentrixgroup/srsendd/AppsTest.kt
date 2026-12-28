@@ -2,12 +2,14 @@ package id.sentrixgroup.srsendd
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Looper
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +27,7 @@ import org.junit.runner.RunWith
 /** The list of apps to send: search and a tap, also on an app of several parts. */
 @RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class AppsTest {
+    // The v2 rule: after the icon is read in the background, the row goes on on the main thread, as in the app.
     @get:Rule val compose = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -64,6 +67,9 @@ class AppsTest {
     @Test
     fun theListIsThereBeforeAnyIconIsLoaded() {
         val gate = CountDownLatch(1)
+        // The threads that change the screen once the icons may load.
+        val writers = java.util.Collections.synchronizedSet(HashSet<Thread>())
+        val watch = Snapshot.registerGlobalWriteObserver { if (gate.count == 0L) writers += Thread.currentThread() }
         compose.setContent {
             AppsScreen(apps, {}, icon = { _, _ ->
                 gate.await()
@@ -77,6 +83,8 @@ class AppsTest {
             gate.countDown()
         }
         compose.waitUntil(10_000) { icons() == 3 }
+        watch.dispose()
+        assertEquals(setOf(Looper.getMainLooper().thread), writers.toSet())
     }
 
     @Test
