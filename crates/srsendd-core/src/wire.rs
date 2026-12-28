@@ -4,7 +4,10 @@ use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream, Transp
 use srsendd_proto::limits::VERSION;
 use srsendd_proto::msg::{self, Control};
 
+use std::time::Duration;
+
 use crate::error::{Error, failed, lost};
+use crate::stall;
 
 /// Connection close codes.
 pub(crate) mod close {
@@ -31,12 +34,31 @@ pub(crate) async fn write(tx: &mut SendStream, message: &Control) -> Result<(), 
 
 /// Reads one frame and returns it with its payload length.
 pub(crate) async fn read(rx: &mut RecvStream) -> Result<(Control, usize), Error> {
+    read_within(rx, None).await
+}
+
+/// Like [`read`]. With `patience`, silence for that long is a lost connection:
+/// a long frame over a slow path still gets through.
+pub(crate) async fn read_within(
+    rx: &mut RecvStream,
+    patience: Option<Duration>,
+) -> Result<(Control, usize), Error> {
+    async fn fill(
+        rx: &mut RecvStream,
+        buf: &mut [u8],
+        patience: Option<Duration>,
+    ) -> Result<(), Error> {
+        match patience {
+            Some(patience) => stall::read_exact(rx, buf, patience, |_| {}).await,
+            None => rx.read_exact(buf).await.map_err(lost),
+        }
+    }
     let mut header = [0; 4];
-    rx.read_exact(&mut header).await.map_err(lost)?;
+    fill(rx, &mut header, patience).await?;
     // The length is checked before anything is allocated for it.
     let len = msg::frame_len(header).map_err(|e| failed("bad peer", e))?;
     let mut payload = vec![0; len];
-    rx.read_exact(&mut payload).await.map_err(lost)?;
+    fill(rx, &mut payload, patience).await?;
     let message = msg::decode(&payload).map_err(|e| failed("bad peer", e))?;
     Ok((message, len))
 }
