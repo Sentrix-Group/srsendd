@@ -64,7 +64,10 @@ environment. Nobody else, and no tool, ever needs to see the file.
    Update the "What's new" lines of the Android app in both languages
    (`whats_new`, `whats_new_apps` and `whats_new_for` in `values/strings.xml`,
    the first two also in `values-in/strings.xml`). Merge that into `main` the usual way.
-2. **Actions > release > Run workflow**, on `main`. The inputs:
+2. **Actions > macos > Run workflow**, on `main`, and wait until it is green. The Mac
+   tests run only this way: GitHub often has no Mac to give, so they are not started
+   by a push. A run that stays in the queue or is cancelled tested nothing: start it again.
+3. **Actions > release > Run workflow**, on `main`. The inputs:
 
    - `macos`: build for macOS. If GitHub has no macOS runner for you (the job sits
      in the queue), cancel the run and start it again with this off. The draft then
@@ -77,12 +80,12 @@ environment. Nobody else, and no tool, ever needs to see the file.
      default nothing is made then, because a release with a file silently absent is
      worse than none. The draft lists what is missing.
 
-3. Approve the environment when GitHub asks.
-4. Open **Releases**. The draft has: the CLI archives (each with its third-party
+4. Approve the environment when GitHub asks.
+5. Open **Releases**. The draft has: the CLI archives (each with its third-party
    licences), the signed APK, the licences of the app, `SHA256SUMS`, and generated
    notes that name every merged pull request and who made it, with a section for
    first-time contributors.
-5. Read it. Download the APK, check `sha256sum -c SHA256SUMS`, install it once on a
+6. Read it. Download the APK, check `sha256sum -c SHA256SUMS`, install it once on a
    phone. Then **Publish release**: that is the moment the tag `vX.Y.Z` is made, on
    the commit the workflow ran on.
 

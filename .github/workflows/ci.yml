@@ -9,8 +9,8 @@ on:
 permissions:
   contents: read
 
-# macOS tests are in their own workflow (macos.yml), so that a missing runner does
-# not turn this one red.
+# macOS tests are in their own workflow (macos.yml), started by hand, so that a
+# missing runner does not turn this one red.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
