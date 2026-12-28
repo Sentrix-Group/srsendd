@@ -5,7 +5,7 @@ is `crates/srsendd-android`, a thin JNI bridge.
 
 ## Build
 
-The app needs the Android SDK (platform 36, build tools 36.0.0) and the NDK.
+The app needs the Android SDK (platform 37.1, build tools 36.0.0) and the NDK.
 CI does this on every pull request, see the `android-build` job in
 `.github/workflows/ci.yml`. Release builds come from the release workflow, see
 [docs/releasing.md](../../docs/releasing.md). By hand:
