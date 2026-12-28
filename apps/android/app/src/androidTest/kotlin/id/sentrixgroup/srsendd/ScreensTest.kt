@@ -287,13 +287,12 @@ class ScreensTest {
         shot("about-end", then = { compose.onNodeWithTag("made-by").performScrollTo() }) {
             AboutScreen("0.1.0", {}, {}, {}, {}, {}, {})
         }
-        // The camera on, as bright as it gets: the hint must still read. After the others, so that they keep their numbers.
+        // The camera on, as bright as it gets. After the others, so that they keep their numbers.
         shot("scan-camera", then = {
-            // The hint stands clear of the gold corners, at every text size.
-            val frame = compose.onNodeWithTag("scan-frame", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            // The hint stands under the camera box, not on the picture.
+            val box = compose.onNodeWithTag("scan-box", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val hint = compose.onNodeWithTag("scan-hint", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val gap = (hint.top - frame.bottom) / real.density
-            assertTrue("the hint is $gap dp under the frame", gap >= 8f)
+            assertTrue("the hint starts at ${hint.top}, the box ends at ${box.bottom}", hint.top >= box.bottom)
         }) {
             ScanScreen(true, {}) { m -> androidx.compose.foundation.layout.Box(m.background(androidx.compose.ui.graphics.Color.White)) }
         }
@@ -466,8 +465,11 @@ class ScreensTest {
             compose.onNodeWithTag("receive-scan").assertIsDisplayed()
             compose.onNodeWithTag("receive-paste").assertIsDisplayed()
         }) { ReceiveScreen({}, {}, {}) }
-        shot("paste") { PasteScreen("", false, {}, {}) }
-        shot("paste-bad-link", then = { compose.onNodeWithTag("bad-link").assertIsDisplayed() }) { PasteScreen("not a link", true, {}, {}) }
+        shot("paste") { PasteScreen("", false, {}) {} }
+        shot("paste-bad-link", then = { compose.onNodeWithTag("bad-link").assertIsDisplayed() }) { PasteScreen("not a link", true, {}) {} }
+        // What the Scan page says about a wrong code and about a picture without one.
+        shot("scan-wrong-code") { ScanScreen(true, {}, ScanNotes().apply { wrongCode() }) {} }
+        shot("scan-no-code") { ScanScreen(true, {}, ScanNotes().apply { noCodeInPicture() }) {} }
     }
 
     private val sampleHistory: List<HistoryEntry>

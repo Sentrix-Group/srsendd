@@ -11,6 +11,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.rememberCoroutineScope
+import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -357,6 +361,31 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         )
     }
 
+    // A new visit to the Paste page: no link and no message from before.
+    fun openPaste() {
+        prefill = ""
+        Transfers.badLink = false
+        page = Page.Paste
+    }
+    val scanNotes = remember { ScanNotes() }
+    LaunchedEffect(page) { if (page == Page.Scan) scanNotes.clear() }
+    val view = LocalView.current
+    // A srsendd code was read, by the camera or from a picture: one short tick, if the phone has ticks on.
+    fun codeRead(text: String) {
+        view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+        Transfers.receive(context, text)
+    }
+    val scope = rememberCoroutineScope()
+    // The system's photo picker, pictures only: it needs no permission.
+    val pickCode = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.Default) { PictureCode.read { context.contentResolver.openInputStream(uri) } }
+                if (text != null && Transfers.ticketIn(text) != null) codeRead(text) else scanNotes.noCodeInPicture()
+            }
+        }
+    }
+
     val files = { pickFiles.launch(arrayOf("*/*")) }
     val media = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val folder = { pickFolder.launch(null) }
@@ -695,19 +724,17 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         }
         Page.Receive -> ReceiveScreen(
             onScan = { page = Page.Scan },
-            onPaste = {
-                // A new visit: no link and no message from before.
-                prefill = ""
-                Transfers.badLink = false
-                page = Page.Paste
-            },
+            onPaste = ::openPaste,
             onTab = ::goTab,
             onHistory = ::openHistory,
         )
         Page.Scan -> ScanScreen(
             cameraAllowed = cameraAllowed,
             onBack = { page = Page.Receive },
-            camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
+            notes = scanNotes,
+            onGallery = { pickCode.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPaste = ::openPaste,
+            camera = { modifier -> CameraScanner(modifier, onWrong = scanNotes::wrongCode, onText = ::codeRead) },
         )
         // A link that arrives starts the screen anew: the field holds that link, also when it is the one from before.
         Page.Paste -> key(arrivals) {
@@ -715,6 +742,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 initial = prefill,
                 badLink = Transfers.badLink,
                 onBack = { page = Page.Receive },
+                onPasted = { Transfers.badLink = false },
                 onOpen = {
                     // Still in the field when the sender's side says the link is bad.
                     prefill = it

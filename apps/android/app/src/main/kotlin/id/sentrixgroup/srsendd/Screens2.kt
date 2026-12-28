@@ -2,6 +2,19 @@ package id.sentrixgroup.srsendd
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,25 +71,110 @@ import androidx.compose.foundation.text.KeyboardOptions
 
 // ---- Receive: scan, or paste ------------------------------------------
 
+/** What the line under the camera box says. */
+enum class ScanNote { Hint, WrongCode, NoCodeInPicture }
+
+/** The line under the camera box: the hint, or what was wrong with the last code or picture. */
+class ScanNotes {
+    var note by mutableStateOf(ScanNote.Hint)
+        private set
+
+    /** Rises each time a wrong code is seen, so that its two seconds start again. */
+    var seen by mutableIntStateOf(0)
+        private set
+
+    fun wrongCode() {
+        note = ScanNote.WrongCode
+        seen++
+    }
+
+    fun noCodeInPicture() {
+        note = ScanNote.NoCodeInPicture
+    }
+
+    fun clear() {
+        note = ScanNote.Hint
+    }
+}
+
+/** How high the camera box is, in px: what the page has left over the hint, and never under its smallest. */
+fun scanBoxHeight(page: Int, hint: Int, smallest: Int): Int = maxOf(smallest, page - hint)
+
 /** The camera, looking for the sender's code. Only this page turns the camera on. */
 @Composable
-fun ScanScreen(cameraAllowed: Boolean, onBack: () -> Unit, camera: @Composable (Modifier) -> Unit) {
-    Frame(header = { SubHeader(stringResource(R.string.scan_qr), onBack) }) {
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = 320.dp).background(Colors.Camera).border(1.dp, Colors.Dash).clipToBounds().testTag("scan-box"),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (cameraAllowed) camera(Modifier.matchParentSize())
-            // The hint stands under the frame with a gap, however many lines it takes.
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.testTag("scan-frame")) { Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp) }
-                // On its own dark plate: the picture behind it can be bright.
-                T(
-                    stringResource(R.string.scan_hint),
-                    Modifier.padding(top = 10.dp).background(Colors.Bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("scan-hint"),
-                    weight = FontWeight.Medium,
-                    align = TextAlign.Center,
-                )
+fun ScanScreen(
+    cameraAllowed: Boolean,
+    onBack: () -> Unit,
+    notes: ScanNotes = remember { ScanNotes() },
+    onGallery: () -> Unit = {},
+    onPaste: () -> Unit = {},
+    camera: @Composable (Modifier) -> Unit,
+) {
+    // A wrong code is said for two seconds after it was last seen.
+    LaunchedEffect(notes.seen) {
+        if (notes.note == ScanNote.WrongCode) {
+            delay(2000)
+            if (notes.note == ScanNote.WrongCode) notes.clear()
+        }
+    }
+    // Frame's body scrolls, so nothing in it can fill the height. This page lays itself out.
+    FullWidth(Modifier.background(Colors.Bg)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            SubHeader(stringResource(R.string.scan_qr), onBack)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val page = constraints.maxHeight
+                Layout(
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                    content = {
+                        Box(
+                            Modifier.fillMaxWidth().background(Colors.Camera).border(1.dp, Colors.Dash).clipToBounds().testTag("scan-box"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (cameraAllowed) camera(Modifier.matchParentSize())
+                            Box(Modifier.testTag("scan-frame")) { Sprite(R.drawable.sprite_scan_frame, 232.dp, 232.dp) }
+                        }
+                        val wrong = notes.note != ScanNote.Hint
+                        T(
+                            stringResource(
+                                when (notes.note) {
+                                    ScanNote.Hint -> R.string.scan_hint
+                                    ScanNote.WrongCode -> R.string.scan_wrong_code
+                                    ScanNote.NoCodeInPicture -> R.string.scan_no_code_in_picture
+                                },
+                            ),
+                            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp).testTag("scan-hint"),
+                            weight = FontWeight.Medium,
+                            color = if (wrong) Colors.Orange else Colors.Text,
+                            align = TextAlign.Center,
+                        )
+                    },
+                ) { measurables, constraints ->
+                    // The hint first: the box takes what is left of the page, and the page scrolls when that is too little.
+                    val loose = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+                    val hint = measurables[1].measure(loose)
+                    val inner = page - 16.dp.roundToPx()
+                    val box = measurables[0].measure(Constraints.fixed(constraints.maxWidth, scanBoxHeight(inner, hint.height, 280.dp.roundToPx())))
+                    layout(constraints.maxWidth, box.height + hint.height) {
+                        box.place(0, 0)
+                        hint.place(0, box.height)
+                    }
+                }
+            }
+            // Side by side, and under each other when the texts would not fit.
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
+                val gallery = stringResource(R.string.scan_gallery)
+                val paste = stringResource(R.string.paste_link)
+                if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.3f) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlineButton(gallery, onGallery, Modifier.fillMaxWidth().testTag("scan-gallery"))
+                        OutlineButton(paste, onPaste, Modifier.fillMaxWidth().testTag("scan-paste"))
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        OutlineButton(gallery, onGallery, Modifier.weight(1f).testTag("scan-gallery"))
+                        OutlineButton(paste, onPaste, Modifier.weight(1f).testTag("scan-paste"))
+                    }
+                }
             }
         }
     }
@@ -84,7 +182,8 @@ fun ScanScreen(cameraAllowed: Boolean, onBack: () -> Unit, camera: @Composable (
 
 /** A field for the link. [initial] is a link that arrived from outside. */
 @Composable
-fun PasteScreen(initial: String, badLink: Boolean, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun PasteScreen(initial: String, badLink: Boolean, onBack: () -> Unit, onPasted: () -> Unit = {}, onOpen: (String) -> Unit) {
+    val context = LocalContext.current
     // Kept when the screen turns, under a name of its own: the place in the tree changes with every link that arrives.
     var link by rememberSaveable(initial, key = "paste-link") { mutableStateOf(initial) }
     Frame(
@@ -93,14 +192,14 @@ fun PasteScreen(initial: String, badLink: Boolean, onBack: () -> Unit, onOpen: (
         footer = { PrimaryButton(stringResource(R.string.open), { onOpen(link) }, Modifier.testTag("receive")) },
     ) {
         T(stringResource(R.string.paste_label), Modifier.padding(top = 10.dp, bottom = 8.dp), weight = FontWeight.Bold)
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Colors.Panel).border(1.dp, Colors.Gray).padding(horizontal = 14.dp),
-            contentAlignment = Alignment.CenterStart,
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
                 link,
                 { link = it },
-                Modifier.fillMaxWidth().testTag("ticket-input"),
+                Modifier.weight(1f).testTag("ticket-input"),
                 textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = Colors.Text),
                 cursorBrush = SolidColor(Colors.Gold),
                 singleLine = true,
@@ -111,6 +210,22 @@ fun PasteScreen(initial: String, badLink: Boolean, onBack: () -> Unit, onOpen: (
                     inner()
                 },
             )
+            // The clipboard is read only on this tap. It fills the field and opens nothing.
+            Box(
+                Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("paste-clipboard").focusRing()
+                    .clickable(role = Role.Button) {
+                        val clip = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+                        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                        if (text.isNotEmpty()) {
+                            link = text
+                            onPasted()
+                        }
+                    }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                T(stringResource(R.string.paste), weight = FontWeight.Bold, color = Colors.Gold)
+            }
         }
         if (badLink) {
             T(
