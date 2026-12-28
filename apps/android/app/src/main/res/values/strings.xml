@@ -281,11 +281,11 @@
     <string name="contacting_slow_text">Ask the sender to open srsendd. The sender may be done or closed. If so, ask for a new code or link. It is still trying. If there is no internet, connect both devices to the same Wi-Fi or a hotspot.</string>
 
     <!-- Updates (GitHub build only) -->
-    <string name="set_updates">Update automatically</string>
+    <string name="set_updates">Tell me about updates</string>
     <string name="set_updates_hint">Once a day, on Wi-Fi</string>
-    <string name="updates_question_title">Update srsendd automatically?</string>
-    <string name="updates_question_text">Once a day srsendd looks on GitHub for a newer version of itself. It downloads it only on Wi-Fi, checks that it is signed by the same key as this app, and installs it only when no transfer is running. Nothing else is sent. You can turn this off in Settings.</string>
-    <string name="updates_yes">Yes, update</string>
+    <string name="updates_question_title">Tell you about updates?</string>
+    <string name="updates_question_text">Once a day, on Wi-Fi, srsendd looks on GitHub for a newer version of itself and tells you when there is one. It downloads and installs nothing until you tap Update. Nothing else is sent. You can turn this off in Settings.</string>
+    <string name="updates_yes">Yes, tell me</string>
     <string name="updates_no">No, not now</string>
     <string name="updates_allow">Allow installing updates</string>
     <string name="updates_idle">Tap to check for a new version</string>
@@ -303,6 +303,10 @@
     <string name="updates_failed_install">The install was refused or cancelled</string>
     <string name="updates_failed_space">Not enough free storage for the update. Free some space, then tap to check again</string>
     <string name="updates_channel">Updates</string>
+    <string name="updates_out">srsendd %1$s is out</string>
+    <string name="updates_out_text">Open Settings in srsendd to update</string>
+    <string name="updates_update">Update</string>
+    <string name="updates_notes">See what is new</string>
     <string name="updates_ready_title">Update ready</string>
     <string name="updates_ready_text">Tap to install srsendd %1$s</string>
     <string name="busy_title">The sender is busy</string>

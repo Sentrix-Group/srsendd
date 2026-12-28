@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: the APK is much smaller. It carries only the code for 64-bit ARM phones (arm64), and the code and resources nothing uses are left out.
 - Android: Receive starts with a choice, "Scan QR code" or "Paste a link". The camera is on only while scanning.
 - Android: the Scan page reads a code from a picture in the gallery, zooms with two fingers and says when a code is not from srsendd. The Paste page has a "Paste" button.
+- Android, the build from GitHub: the app updates only when you ask. The daily check and "Check for updates" only look; a newer version is shown with a notification, a line on Home and an "Update" button in Settings, and Android asks before every install. The switch is now "Tell me about updates".
 - Android, the build from GitHub: the list of apps shows at once. Icons come in as the rows appear, and opening the page again does not read everything anew.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 

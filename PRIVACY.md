@@ -72,6 +72,12 @@ install updates. On Android 10 and 11 Android asks for a tap each time.
 From version 0.1.1, "Check for updates" in Settings asks GitHub in the same
 way, at once, also on mobile data and also when updates are off.
 
+From version 0.2.0 the app only tells you. The daily check and "Check for
+updates" ask GitHub in the same way and download nothing. When there is a newer
+version the app shows a notification, a line on its first page and an Update
+button in Settings. Only when you tap Update does it download the APK and check
+it as above, and Android asks you before it installs, every time.
+
 Builds made for an app store have no update code and no permission to install
 apps.
 
