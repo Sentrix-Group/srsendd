@@ -35,6 +35,7 @@ text = [
   "Mulai versi 0.1.1, \"Cek pembaruan\" di Pengaturan bertanya ke GitHub dengan cara yang sama, saat itu juga, juga lewat data seluler dan juga saat pembaruan dimatikan.",
   "Build untuk toko aplikasi tidak punya kode pembaruan dan tidak punya izin memasang aplikasi.",
   "Di sekitar: selama halaman Terima terbuka, ponsel menampilkan nama perangkat dan alamat lokalnya ke perangkat di Wi-Fi atau hotspot yang sama, dan halaman tempat Anda memilih penerima mencari ponsel seperti itu. Ini berhenti saat Anda meninggalkan halaman atau aplikasinya. Tidak ada yang dikirim ke server.",
+  "\"Tambah aplikasi\" di build yang diterbitkan di GitHub membaca daftar aplikasi yang punya ikon di layar utama Anda, supaya Anda bisa memilih satu untuk dikirim. Daftar itu tetap di ponsel. Build untuk toko aplikasi tidak memilikinya.",
 ]
 items = [
 ]

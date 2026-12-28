@@ -7,6 +7,14 @@
     <!-- Android 12 and later: without this the system always asks for a tap, even for an app that installed itself before. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- "Add an app" lists the apps that have an icon in the launcher, nothing more. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application>
         <!-- The job that downloads an update the person asked for shows a notification
              and goes on when the app is left. Android 14 and later want the kind named. -->

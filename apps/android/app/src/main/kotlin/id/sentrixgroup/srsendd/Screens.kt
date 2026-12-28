@@ -332,6 +332,7 @@ fun CheckScreen(
     onGo: () -> Unit,
     onOpen: (Pick) -> Unit = {},
     onCamera: () -> Unit = {},
+    onApp: (() -> Unit)? = null,
 ) {
     val files = picks.sumOf { it.files }.toLong()
     val bytes = picks.sumOf { it.bytes }
@@ -358,6 +359,15 @@ fun CheckScreen(
                             T(
                                 stringResource(R.string.add_camera),
                                 Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-camera").focusRing().clickable(role = Role.Button, onClick = onCamera)
+                                    .padding(top = 15.dp),
+                                weight = FontWeight.Bold,
+                                color = Colors.Gold,
+                            )
+                        }
+                        if (onApp != null) item {
+                            T(
+                                stringResource(R.string.add_app),
+                                Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-app").focusRing().clickable(role = Role.Button, onClick = onApp)
                                     .padding(top = 15.dp),
                                 weight = FontWeight.Bold,
                                 color = Colors.Gold,

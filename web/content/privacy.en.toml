@@ -35,6 +35,7 @@ text = [
   "From version 0.1.1, \"Check for updates\" in Settings asks GitHub in the same way, at once, also on mobile data and also when updates are off.",
   "Builds made for an app store have no update code and no permission to install apps.",
   "Nearby: while the Receive page is open, the phone shows its device name and local addresses to the devices on the same Wi-Fi or hotspot, and the page where you choose a receiver listens for such phones. This stops when you leave the page or the app. Nothing of it goes to a server.",
+  "\"Add an app\" in the build published on GitHub reads the list of apps that have an icon on your home screen, so that you can pick one to send. The list stays on the phone. Builds made for an app store do not have it.",
 ]
 items = [
 ]
