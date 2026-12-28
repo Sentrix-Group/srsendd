@@ -46,8 +46,15 @@
 
     <!-- Receive -->
     <string name="receive_title">Receive</string>
+    <string name="receive_files">Receive files</string>
+    <string name="receive_text">Scan the sender\'s QR code, or paste the link.</string>
+    <string name="scan_qr">Scan QR code</string>
     <string name="scan_hint">Point at the sender\'s QR</string>
-    <string name="paste_label">Or paste a link</string>
+    <string name="scan_gallery">From gallery</string>
+    <string name="scan_wrong_code">Not a srsendd QR</string>
+    <string name="scan_no_code_in_picture">No srsendd QR in this picture</string>
+    <string name="paste">Paste</string>
+    <string name="paste_label">Link from the sender</string>
     <string name="open">Open</string>
     <string name="link_hint">https://…</string>
     <string name="camera_view">Camera. Points at the sender\'s QR code.</string>
@@ -153,7 +160,7 @@
     <string name="camera_title">Camera not allowed</string>
     <string name="camera_text">Allow the camera to scan a QR. You can also paste a link without the camera.</string>
     <string name="open_settings">Open settings</string>
-    <string name="paste_link">Paste link</string>
+    <string name="paste_link">Paste a link</string>
     <string name="notfound_title">Device not found</string>
     <string name="notfound_text">The other device may already be done or closed. If so, ask for a new code or link. If it is still sending and there is no internet, connect both devices to the same Wi-Fi, or turn on a hotspot on one and connect the other to it.</string>
     <string name="cancelled_title">Cancelled</string>
@@ -302,4 +309,32 @@
     <string name="free_question">Let another device receive?</string>
     <string name="free_text">The running transfer stops.</string>
     <string name="free_cancel">Cancel</string>
+    <string name="choose_receiver">Choose receiver</string>
+    <string name="choose_title">Who are you sending to?</string>
+    <string name="nearby">Nearby</string>
+    <string name="same_network">Same network</string>
+    <string name="looking">Looking for devices</string>
+    <string name="near_failed">That did not work. Try again or show the QR code.</string>
+    <string name="not_listed">Not on the list?</string>
+    <string name="show_qr">Show QR and link</string>
+    <string name="same_code_question">Does %1$s show the same code?</string>
+    <string name="same_send">Same, send</string>
+    <string name="different">Different</string>
+    <string name="compare_code">Compare it with the sender</string>
+    <string name="visible_as">Visible as %1$s. Keep this screen open.</string>
+    <string name="offer_code">Code %1$s</string>
+    <string name="add_app">Add an app</string>
+    <string name="add_app_row">+ Add an app</string>
+    <string name="apps">Apps</string>
+    <string name="search">Search</string>
+    <string name="loading_apps">Reading the apps…</string>
+    <string name="preparing_app">Preparing the app…</string>
+    <string name="install_installing">Installing the app…</string>
+    <string name="install_done">The app is installed.</string>
+    <string name="install_not_app">This file is not an app.</string>
+    <string name="install_no_fit">This app does not fit this phone.</string>
+    <string name="install_no_room">There is not enough room to install it.</string>
+    <string name="install_conflict">Another version of this app is installed and cannot be replaced.</string>
+    <string name="install_failed">The app could not be installed.</string>
+    <string name="install_allow">Allow srsendd to install apps, then tap again.</string>
 </resources>

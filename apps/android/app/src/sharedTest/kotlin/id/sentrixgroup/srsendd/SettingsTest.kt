@@ -22,8 +22,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** Settings and History as a person uses them. */
+@RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class SettingsTest {
     @get:Rule(order = 0) val permissions: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
 

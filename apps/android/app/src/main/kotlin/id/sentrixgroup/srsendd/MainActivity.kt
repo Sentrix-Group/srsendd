@@ -11,6 +11,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.rememberCoroutineScope
+import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -101,7 +105,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Scan, Camera, Settings, About, History, Licenses }
+private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses }
 
 private sealed interface View {
     data object Waiting : View
@@ -145,6 +149,26 @@ private fun copy(context: Context, text: String, label: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
+/** Nearby runs only while its page is in front: [start] when it is, and a stop when it is not or is left. */
+@Composable
+private fun InFront(start: () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> start()
+                Lifecycle.Event.ON_PAUSE -> Nearby.stop()
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            Nearby.stop()
+        }
+    }
+}
+
 @Composable
 private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val context = LocalContext.current
@@ -155,14 +179,15 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     var copied by rememberSaveable { mutableStateOf(false) }
     // The link of this transfer was copied or handed to another app: the person is about to leave.
     var linkOut by rememberSaveable { mutableStateOf(false) }
-    var asked by rememberSaveable { mutableStateOf(false) }
-    var cameraAllowed by rememberSaveable {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-    }
+    // The sender left the list of devices nearby for the QR code and the link.
+    var showQr by rememberSaveable { mutableStateOf(false) }
+    // The camera question is on the screen. Saved: a turned screen must not ask a second time.
+    var askingCamera by rememberSaveable { mutableStateOf(false) }
+    var cameraAllowed by rememberSaveable { mutableStateOf(Scanning.allowed(context)) }
     var prefill by rememberSaveable { mutableStateOf("") }
     var historyFrom by rememberSaveable { mutableStateOf(Page.Home) }
-    // Where the "camera not allowed" screen goes back to: the scan screen, or where a shot was asked for.
-    var cameraFrom by rememberSaveable { mutableStateOf(Page.Scan) }
+    // Where the "camera not allowed" screen goes back to: Receive after a scan, or where a shot was asked for.
+    var cameraFrom by rememberSaveable { mutableStateOf(Page.Receive) }
     var languageDialog by rememberSaveable { mutableStateOf(false) }
     var nameDialog by rememberSaveable { mutableStateOf(false) }
     // "Send feedback": the two choices, and the address when the phone has no mail app.
@@ -182,6 +207,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Transfers.busy = false
         }
     }
+    Dist.installer?.let { installer -> installer.state?.let { InstallDialog(it, installer::dismiss) } }
     Transfers.unreadable?.let {
         UnreadableDialog(
             names = it.names,
@@ -195,7 +221,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     LaunchedEffect(incoming, arrivals) {
         if (incoming.isNotEmpty()) {
             prefill = incoming
-            page = Page.Scan
+            Transfers.badLink = false
+            page = Page.Paste
         }
     }
     LaunchedEffect(copied) {
@@ -209,24 +236,30 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                cameraAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            }
+            if (event == Lifecycle.Event.ON_RESUME) cameraAllowed = Scanning.allowed(context)
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    fun cameraAnswered(granted: Boolean) {
+        askingCamera = false
         cameraAllowed = granted
-        if (!granted) {
-            cameraFrom = Page.Scan
+        if (!granted && page == Page.Scan) {
+            cameraFrom = Page.Receive
             page = Page.Camera
         }
     }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { cameraAnswered(it) }
+    // Asked each time the scan page is opened without the permission.
     LaunchedEffect(page) {
-        if (page == Page.Scan && !cameraAllowed && !asked) {
-            asked = true
-            askCamera.launch(Manifest.permission.CAMERA)
+        if (page == Page.Scan && !cameraAllowed && !askingCamera) {
+            val answer = Scanning.answer
+            if (answer != null) {
+                cameraAnswered(answer)
+            } else {
+                askingCamera = true
+                askCamera.launch(Manifest.permission.CAMERA)
+            }
         }
     }
     // Asked once, at the first transfer. If refused, everything still works.
@@ -351,6 +384,31 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         )
     }
 
+    // A new visit to the Paste page: no link and no message from before.
+    fun openPaste() {
+        prefill = ""
+        Transfers.badLink = false
+        page = Page.Paste
+    }
+    val scanNotes = remember { ScanNotes() }
+    LaunchedEffect(page) { if (page == Page.Scan) scanNotes.clear() }
+    val view = LocalView.current
+    // A srsendd code was read, by the camera or from a picture: one short tick, if the phone has ticks on.
+    fun codeRead(text: String) {
+        view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+        Transfers.receive(context, text)
+    }
+    val scope = rememberCoroutineScope()
+    // The system's photo picker, pictures only: it needs no permission.
+    val pickCode = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.Default) { PictureCode.read { context.contentResolver.openInputStream(uri) } }
+                if (text != null && Transfers.ticketIn(text) != null) codeRead(text) else scanNotes.noCodeInPicture()
+            }
+        }
+    }
+
     val files = { pickFiles.launch(arrayOf("*/*")) }
     val media = { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
     val folder = { pickFolder.launch(null) }
@@ -358,13 +416,16 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     fun goTab(tab: Tab) {
         page = when (tab) {
             Tab.Send -> Page.Home
-            Tab.Receive -> Page.Scan
+            Tab.Receive -> Page.Receive
             Tab.Settings -> Page.Settings
         }
     }
 
+    // From Home the app list has nothing to go back to on the check page.
+    fun appsBack() = if (Transfers.picks.isEmpty() && !Transfers.reading) Page.Home else Page.Check
+
     fun openHistory() {
-        historyFrom = if (page == Page.Scan) Page.Scan else Page.Home
+        historyFrom = if (page == Page.Receive) Page.Receive else Page.Home
         page = Page.History
     }
 
@@ -372,14 +433,24 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         Transfers.clear()
         asking = false
         linkOut = false
+        showQr = false
         page = toPage
     }
 
     if (session != null) {
         val view = viewOf(session)
-        val home = if (session.sending) Page.Home else Page.Scan
+        val home = if (session.sending) Page.Home else Page.Receive
+        // From the code back to the list, from the QR code back to the list, from the list out.
+        fun waitingBack() {
+            when {
+                showQr -> showQr = false
+                Nearby.code != null -> Nearby.differ()
+                else -> closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check)
+            }
+        }
         BackHandler {
             when (view) {
+                View.Waiting -> waitingBack()
                 View.Offer -> Transfers.answer(context, false)
                 View.Moving, View.Lost -> asking = true
                 else -> closeSession(home)
@@ -391,7 +462,31 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 val link = session.ticket?.let { Transfers.link(it) }
                 val chooserTitle = stringResource(R.string.share_chooser)
                 val offer = session.offer
-                WaitingScreen(
+                val code = Nearby.code
+                if (!showQr) {
+                    InFront(start = { Nearby.find(context) })
+                    if (code != null) {
+                        CodeScreen(
+                            code = code,
+                            name = Nearby.asked?.name.orEmpty(),
+                            waiting = Nearby.confirmed,
+                            onSame = { session.ticket?.let { Nearby.same(it) } },
+                            onDiffer = { Nearby.differ() },
+                            onBack = ::waitingBack,
+                        )
+                    } else {
+                        ChooseScreen(
+                            what = if (offer != null) whatText(offer.files, offer.text) else "",
+                            size = if (offer != null) Format.bytes(offer.bytes) else "",
+                            devices = Nearby.devices,
+                            asked = Nearby.asked,
+                            failed = Nearby.failed,
+                            onPick = { Nearby.ask(it) },
+                            onQr = { showQr = true },
+                            onBack = ::waitingBack,
+                        )
+                    }
+                } else WaitingScreen(
                     what = if (offer != null) whatText(offer.files, offer.text) else "",
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
                     link = link,
@@ -399,7 +494,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     linkOut = linkOut,
                     otherTried = session.otherTried,
                     onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
-                    onBack = { closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check) },
+                    onBack = ::waitingBack,
                     onCopy = {
                         if (link != null) {
                             copy(context, link, "srsendd")
@@ -422,6 +517,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onDecline = { Transfers.answer(context, false) },
                 onAccept = { Transfers.answer(context, true) },
                 from = session.peer,
+                code = Nearby.agreed?.takeIf { it.first === session }?.second,
             )
             View.Moving -> {
                 // Looked at once a second: no event comes while nothing moves.
@@ -515,7 +611,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
-                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published) },
+                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published, session.publishedNames.singleOrNull()) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                     onOpened = { Alerts.opened(session) },
@@ -526,15 +622,16 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 val bar = stringResource(if (session.sending) R.string.tab_send else R.string.receive_title)
                 val retry = {
                     if (session.sending) {
+                        showQr = false
                         Transfers.sendAgain()
                     } else if (!Transfers.retryReceive(context)) {
-                        closeSession(Page.Scan)
+                        closeSession(Page.Receive)
                     }
                 }
                 when (kind) {
                     Problem.BadLink -> LaunchedEffect(Unit) {
                         Transfers.badLink = true
-                        closeSession(Page.Scan)
+                        closeSession(Page.Paste)
                     }
                     else -> ProblemScreen(
                         barTitle = bar,
@@ -543,9 +640,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         onClose = { closeSession(home) },
                         onMain = {
                             when (kind) {
+                                // "Scan again".
                                 Problem.Expired -> closeSession(Page.Scan)
-                                Problem.Full -> closeSession(Page.Scan)
-                                Problem.Declined -> Transfers.sendAgain()
+                                Problem.Full -> closeSession(Page.Receive)
+                                Problem.Declined -> {
+                                    showQr = false
+                                    Transfers.sendAgain()
+                                }
                                 else -> retry()
                             }
                         },
@@ -585,14 +686,21 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     }
 
     BackHandler(enabled = page != Page.Home) {
+        if (page == Page.Receive && Nearby.code != null) {
+            Nearby.show(context)
+            return@BackHandler
+        }
         // Back closes a preview and stays on the check screen.
         if (page == Page.Check && previewOf != null) {
             previewOf = null
             return@BackHandler
         }
+        if (page == Page.Check) Transfers.stopPreparing()
         page = when (page) {
             Page.Camera -> cameraFrom
-            Page.Scan, Page.Text, Page.Check, Page.Settings -> Page.Home
+            Page.Scan, Page.Paste -> Page.Receive
+            Page.Apps -> appsBack()
+            Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.About -> Page.Settings
             Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.About
@@ -660,7 +768,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         )
     }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory)
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory, onApps = Dist.apps?.let { { page = Page.Apps } })
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -683,18 +791,60 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onGo = { Transfers.sendPicks() },
                 onOpen = { openPick(context, it) },
                 onCamera = { shotDialog = true },
+                onApp = Dist.apps?.let { { page = Page.Apps } },
+                preparing = Transfers.preparing,
             )
         }
+        Page.Apps -> {
+            // Read off the main thread: a phone can have hundreds of apps.
+            val apps by produceState<List<InstalledApp>?>(null) {
+                value = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
+            }
+            AppsScreen(
+                apps = apps,
+                onBack = { page = appsBack() },
+                onPick = {
+                    Transfers.addApp(it)
+                    page = Page.Check
+                },
+            )
+        }
+        Page.Receive -> {
+            InFront(start = { Nearby.show(context) })
+            val code = Nearby.code
+            if (code != null) {
+                // Back refuses this sender; the device stays visible for the next one.
+                CodeScreen(code = code, name = null, waiting = false, onSame = {}, onDiffer = {}, onBack = { Nearby.show(context) })
+            } else {
+                ReceiveScreen(
+                    onScan = { page = Page.Scan },
+                    onPaste = ::openPaste,
+                    onTab = ::goTab,
+                    onHistory = ::openHistory,
+                    visibleAs = if (Nearby.visible) Format.safe(Prefs.shownDeviceName()) else null,
+                )
+            }
+        }
+        Page.Scan -> ScanScreen(
+            cameraAllowed = cameraAllowed,
+            onBack = { page = Page.Receive },
+            notes = scanNotes,
+            onGallery = { pickCode.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPaste = ::openPaste,
+            camera = { modifier -> CameraScanner(modifier, onWrong = scanNotes::wrongCode, onText = ::codeRead) },
+        )
         // A link that arrives starts the screen anew: the field holds that link, also when it is the one from before.
-        Page.Scan -> key(arrivals) {
-            ScanScreen(
+        Page.Paste -> key(arrivals) {
+            PasteScreen(
                 initial = prefill,
                 badLink = Transfers.badLink,
-                cameraAllowed = cameraAllowed,
-                onOpen = { Transfers.receive(context, it) },
-                onTab = ::goTab,
-                onHistory = ::openHistory,
-                camera = { modifier -> CameraScanner(modifier) { Transfers.receive(context, it) } },
+                onBack = { page = Page.Receive },
+                onPasted = { Transfers.badLink = false },
+                onOpen = {
+                    // Still in the field when the sender's side says the link is bad.
+                    prefill = it
+                    Transfers.receive(context, it)
+                },
             )
         }
         Page.Settings -> {
@@ -795,13 +945,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             onClearAll = { clearAllDialog = true },
         )
         Page.Camera -> ProblemScreen(
-            barTitle = stringResource(if (cameraFrom == Page.Scan) R.string.receive_title else R.string.camera),
+            barTitle = stringResource(if (cameraFrom == Page.Receive) R.string.receive_title else R.string.camera),
             view = ProblemView(
                 Icons.camera,
                 stringResource(R.string.camera_title),
-                stringResource(if (cameraFrom == Page.Scan) R.string.camera_text else R.string.camera_text_shot),
+                stringResource(if (cameraFrom == Page.Receive) R.string.camera_text else R.string.camera_text_shot),
                 stringResource(R.string.open_settings),
-                stringResource(if (cameraFrom == Page.Scan) R.string.paste_link else R.string.back),
+                stringResource(if (cameraFrom == Page.Receive) R.string.paste_link else R.string.back),
             ),
             detail = null,
             onClose = { page = cameraFrom },
@@ -811,7 +961,15 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             },
-            onOther = { page = cameraFrom },
+            onOther = {
+                if (cameraFrom == Page.Receive) {
+                    prefill = ""
+                    Transfers.badLink = false
+                    page = Page.Paste
+                } else {
+                    page = cameraFrom
+                }
+            },
         )
     }
 }
@@ -895,9 +1053,15 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
 }
 
 /** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
-private fun openPublished(context: Context, uris: List<Uri>) {
+private fun openPublished(context: Context, uris: List<Uri>, name: String?) {
     if (uris.size != 1) {
         openFolder(context, "")
+        return
+    }
+    // An app of several parts: the system installer takes it and asks the person.
+    val installer = Dist.installer
+    if (installer != null && name?.endsWith(".apks", ignoreCase = true) == true) {
+        installer.install(context, uris[0])
         return
     }
     val intent = Intent(Intent.ACTION_VIEW)
@@ -1019,7 +1183,7 @@ private fun openEntry(context: Context, entry: HistoryEntry) {
     val single = entry.files == 1 && there.size == 1
     val uri = if (single) Storage.uriOf(context, there[0]) else null
     if (uri != null) {
-        openPublished(context, listOf(uri))
+        openPublished(context, listOf(uri), there[0])
     } else {
         // One folder received opens that folder; anything else opens Download/srsendd.
         val folder = there.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()

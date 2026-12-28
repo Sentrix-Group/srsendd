@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,13 +83,19 @@ fun Frame(
     FullWidth(Modifier.background(Colors.Bg)) {
         Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             header()
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = if (center) Arrangement.Center else Arrangement.Top,
-                content = body,
-            )
-            if (footer != null) {
-                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp), content = footer)
+            // The footer is measured first: on a small screen it scrolls and the body gives way.
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = if (center) Arrangement.Center else Arrangement.Top,
+                    content = body,
+                )
+                if (footer != null) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                        content = footer,
+                    )
+                }
             }
             tabs?.invoke()
         }
@@ -219,6 +226,7 @@ fun HomeScreen(
     onTab: (Tab) -> Unit,
     onHistory: () -> Unit = {},
     onCamera: () -> Unit = {},
+    onApps: (() -> Unit)? = null,
 ) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
@@ -230,17 +238,72 @@ fun HomeScreen(
             ChoiceRow(Icons.photo, stringResource(R.string.photos_videos), onPhotos)
             ChoiceRow(Icons.camera, stringResource(R.string.camera), onCamera, Modifier.testTag("choice-camera"))
             ChoiceRow(Icons.folder, stringResource(R.string.folder), onFolder)
+            if (onApps != null) ChoiceRow(Icons.apps, stringResource(R.string.apps), onApps, Modifier.testTag("choice-apps"))
             ChoiceRow(Icons.text, stringResource(R.string.text), onText, Modifier.testTag("choice-text"))
         },
     ) {
         Box(Modifier.padding(bottom = 28.dp)) { Courier(moving = false, drifting = true) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            H1(stringResource(R.string.home_title), Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(8.dp))
-            Cursor(14.dp, 25.dp)
-        }
+        TitleWithCursor(stringResource(R.string.home_title))
         Spacer(Modifier.height(10.dp))
         T(stringResource(R.string.home_text), color = Colors.Body)
+    }
+}
+
+/** Where the left edge of the parcel is, in dp, on a picture [width] dp wide: from the left edge until it is behind the phone. */
+fun arriveLeft(width: Float, lap: Float): Float = (((width - 63f) / 2f).coerceAtLeast(0f) + 6f) * lap
+
+/** One phone with a dotted path from the left, and a parcel that goes along it into the phone. */
+@Composable
+fun Arrival(modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(117.dp)) {
+        val w = maxWidth
+        val phoneLeft = ((w - 63.dp) / 2).coerceAtLeast(0.dp)
+        DottedLine(Modifier.width((phoneLeft - 8.dp).coerceAtLeast(0.dp)).offset(y = 55.dp))
+        // Cut a little inside the phone: the parcel slides in and is gone.
+        Box(Modifier.width(phoneLeft + 6.dp).height(117.dp).clipToBounds()) {
+            if (reducedMotion()) {
+                Sprite(R.drawable.sprite_parcel, 70.dp, 50.dp, Modifier.offset(x = arriveLeft(w.value, 0.35f).dp, y = 34.dp))
+            } else {
+                // Read where the layout is placed, not where it is composed: the screen is not built again for every frame.
+                val trip = driftPosition()
+                Sprite(
+                    R.drawable.sprite_parcel,
+                    70.dp,
+                    50.dp,
+                    Modifier.offset { IntOffset(arriveLeft(w.value, trip.value).dp.roundToPx(), 34.dp.roundToPx()) },
+                )
+            }
+        }
+        Sprite(R.drawable.sprite_phone, 63.dp, 117.dp, Modifier.align(Alignment.TopCenter))
+    }
+}
+
+/** The Receive tab: nothing is on yet, the person chooses to scan or to paste. */
+@Composable
+fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}, visibleAs: String? = null) {
+    Frame(
+        header = { RootHeader(onHistory = onHistory) },
+        center = true,
+        tabs = { Tabs(Tab.Receive, onTab) },
+        footer = {
+            // Senders on the same network see this device while the page is open.
+            if (visibleAs != null) {
+                T(
+                    stringResource(R.string.visible_as, visibleAs),
+                    Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("visible-as"),
+                    color = Colors.Body,
+                    align = TextAlign.Center,
+                )
+            }
+            PrimaryButton(stringResource(R.string.scan_qr), onScan, Modifier.testTag("receive-scan"))
+            Spacer(Modifier.height(12.dp))
+            ChoiceRow(Icons.text, stringResource(R.string.paste_link), onPaste, Modifier.testTag("receive-paste"))
+        },
+    ) {
+        Box(Modifier.padding(bottom = 28.dp)) { Arrival() }
+        TitleWithCursor(stringResource(R.string.receive_files))
+        Spacer(Modifier.height(10.dp))
+        T(stringResource(R.string.receive_text), color = Colors.Body)
     }
 }
 
@@ -277,6 +340,8 @@ fun CheckScreen(
     onGo: () -> Unit,
     onOpen: (Pick) -> Unit = {},
     onCamera: () -> Unit = {},
+    onApp: (() -> Unit)? = null,
+    preparing: Boolean = false,
 ) {
     val files = picks.sumOf { it.files }.toLong()
     val bytes = picks.sumOf { it.bytes }
@@ -288,7 +353,12 @@ fun CheckScreen(
                     LazyColumn(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 6.dp).testTag("check-list")) {
                         itemsIndexed(picks) { i, pick -> CheckRow(pick, { onOpen(pick) }, { onRemove(i) }) }
                         if (reading) {
-                            item { T(stringResource(R.string.loading), Modifier.padding(vertical = 14.dp), color = Colors.Body, size = 14.sp) }
+                            item { T(
+                                    stringResource(if (preparing) R.string.preparing_app else R.string.loading),
+                                    Modifier.padding(vertical = 14.dp).testTag("check-reading"),
+                                    color = Colors.Body,
+                                    size = 14.sp,
+                                ) }
                         }
                         item {
                             T(
@@ -308,6 +378,15 @@ fun CheckScreen(
                                 color = Colors.Gold,
                             )
                         }
+                        if (onApp != null) item {
+                            T(
+                                stringResource(R.string.add_app_row),
+                                Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-app").focusRing().clickable(role = Role.Button, onClick = onApp)
+                                    .padding(top = 15.dp),
+                                weight = FontWeight.Bold,
+                                color = Colors.Gold,
+                            )
+                        }
                     }
                 }
             }
@@ -316,7 +395,7 @@ fun CheckScreen(
                     T(stringResource(R.string.total), color = Colors.Body)
                     T(whatText(files, false) + ", " + Format.bytes(bytes), weight = FontWeight.Bold)
                 }
-                PrimaryButton(stringResource(R.string.make_link), onGo)
+                PrimaryButton(stringResource(R.string.choose_receiver), onGo, Modifier.testTag("check-go"))
             }
         }
     }
@@ -469,11 +548,7 @@ fun WaitingScreen(
         Box(Modifier.align(Alignment.CenterHorizontally).padding(end = 6.dp, bottom = 6.dp)) {
             if (link != null) QrBox(link) else T(stringResource(R.string.preparing), Modifier.padding(60.dp), color = Colors.Body)
         }
-        Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            H1(stringResource(R.string.waiting), size = 19.sp)
-            Spacer(Modifier.width(6.dp))
-            Cursor(10.dp, 18.dp)
-        }
+        TitleWithCursor(stringResource(R.string.waiting), Modifier.align(Alignment.CenterHorizontally).padding(top = 22.dp), size = 19.sp)
         Spacer(Modifier.height(6.dp))
         T(stringResource(R.string.waiting_hint), Modifier.fillMaxWidth(), color = Colors.Body, align = TextAlign.Center)
         Row(
@@ -484,6 +559,92 @@ fun WaitingScreen(
             PixelIcon(Icons.wifi, Colors.Gold)
             T(stringResource(R.string.faster_wifi), size = 14.sp, lineHeight = 1.5f)
         }
+    }
+}
+
+/** The sender chooses a receiver: one that shows itself on the same network, or anybody, with the QR code and the link. */
+@Composable
+fun ChooseScreen(
+    what: String,
+    size: String,
+    devices: List<Nearby.Device>,
+    asked: Nearby.Device?,
+    failed: Boolean,
+    onPick: (Nearby.Device) -> Unit,
+    onQr: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.choose_title), onBack) },
+        footer = {
+            T(stringResource(R.string.not_listed), Modifier.fillMaxWidth().padding(bottom = 10.dp), color = Colors.Body, align = TextAlign.Center)
+            OutlineButton(stringResource(R.string.show_qr), onQr, Modifier.fillMaxWidth().testTag("show-qr"))
+        },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            T(what, weight = FontWeight.Bold)
+            T(size, color = Colors.Body)
+        }
+        T(stringResource(R.string.nearby), Modifier.padding(top = 22.dp, bottom = 4.dp), color = Colors.Gold, weight = FontWeight.Bold)
+        if (failed) T(stringResource(R.string.near_failed), Modifier.padding(vertical = 8.dp).testTag("near-failed"), color = Colors.Body)
+        for (device in devices) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("near-device").focusRing()
+                    .clickable(enabled = asked == null, role = Role.Button) { onPick(device) }
+                    .drawBottomLine().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PixelIcon(Icons.wifi, Colors.Gold)
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    T(Format.safe(device.name), size = 16.sp, weight = FontWeight.Medium)
+                    T(stringResource(if (asked?.id == device.id) R.string.preparing else R.string.same_network), color = Colors.Body, size = 13.sp)
+                }
+            }
+        }
+        T(stringResource(R.string.looking), Modifier.padding(top = 14.dp).testTag("near-looking"), color = Colors.Body)
+    }
+}
+
+/**
+ * The code both people compare. With [name] this is the sender, who answers;
+ * the receiver only looks. After the answer the sender waits for the receiver.
+ */
+@Composable
+fun CodeScreen(code: String, name: String?, waiting: Boolean, onSame: () -> Unit, onDiffer: () -> Unit, onBack: () -> Unit) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.nearby), onBack) },
+        center = true,
+        footer = if (name == null || waiting) {
+            null
+        } else {
+            {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    OutlineButton(stringResource(R.string.different), onDiffer, Modifier.weight(1f).testTag("code-different"), height = 60.dp, size = 17.sp)
+                    PrimaryButton(stringResource(R.string.same_send), onSame, Modifier.weight(1f).testTag("code-same"))
+                }
+            }
+        },
+    ) {
+        T(
+            code,
+            Modifier.fillMaxWidth().testTag("near-code"),
+            size = 64.sp,
+            weight = FontWeight.Bold,
+            color = Colors.Gold,
+            align = TextAlign.Center,
+            letterSpacing = 8.sp,
+        )
+        T(
+            when {
+                name == null -> stringResource(R.string.compare_code)
+                waiting -> stringResource(R.string.waiting)
+                else -> stringResource(R.string.same_code_question, Format.safe(name))
+            },
+            Modifier.fillMaxWidth().padding(top = 18.dp).testTag("code-text"),
+            size = 17.sp,
+            align = TextAlign.Center,
+        )
     }
 }
 
@@ -502,7 +663,8 @@ fun QrBox(link: String) {
             Canvas(Modifier.size(side).semantics { contentDescription = description }) {
                 val n = modules.size
                 val cell = floor(size.width / n)
-                val offset = (size.width - cell * n) / 2f
+                // A whole pixel: half a pixel would give every module a soft edge.
+                val offset = floor((size.width - cell * n) / 2f)
                 for (y in 0 until n) for (x in 0 until n) {
                     if (modules[y][x]) drawRect(Colors.Bg, Offset(offset + x * cell, offset + y * cell), Size(cell, cell))
                 }

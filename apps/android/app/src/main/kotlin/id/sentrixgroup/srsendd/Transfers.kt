@@ -14,6 +14,7 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * One file the app will offer. [size] below zero marks an empty folder.
@@ -51,6 +52,17 @@ interface Engine {
 
     /** A sender sends nothing while it is held. */
     fun hold(handle: Long, held: Boolean) {}
+
+    // Nearby, see Native. 0: it could not start.
+    fun nearVisible(listener: Native.Listener): Long = 0
+
+    fun nearFind(listener: Native.Listener): Long = 0
+
+    fun nearAsk(handle: Long, id: String) {}
+
+    fun nearAnswer(handle: Long, ticket: String?) {}
+
+    fun nearStop(handle: Long) {}
 }
 
 object NativeEngine : Engine {
@@ -67,6 +79,16 @@ object NativeEngine : Engine {
     override fun release(handle: Long) = Native.release(handle)
 
     override fun hold(handle: Long, held: Boolean) = Native.hold(handle, held)
+
+    override fun nearVisible(listener: Native.Listener) = Native.nearVisible(listener)
+
+    override fun nearFind(listener: Native.Listener) = Native.nearFind(listener)
+
+    override fun nearAsk(handle: Long, id: String) = Native.nearAsk(handle, id)
+
+    override fun nearAnswer(handle: Long, ticket: String?) = Native.nearAnswer(handle, ticket)
+
+    override fun nearStop(handle: Long) = Native.nearStop(handle)
 }
 
 /** Files that could not be read when something was collected, and what was readable. */
@@ -80,6 +102,9 @@ object Transfers {
     internal var engine: Engine = NativeEngine
     internal var onMain: (() -> Unit) -> Unit = { main.post(it) }
     internal var onWorker: (() -> Unit) -> Unit = { reader.execute(it) }
+
+    /** The room left where copies are kept; a test says its own. */
+    internal var free: (File) -> Long = Storage::free
 
     /** Where copies of files of unknown size are kept; set at start. */
     internal var sendRoot: File? = null
@@ -194,6 +219,71 @@ object Transfers {
         }
         picks = picks + Pick(name, false, listOf(item))
         return true
+    }
+
+    /** Set while an app of several parts is put into one file: the screen says so, and Back stops it. */
+    var preparing by mutableStateOf(false)
+        private set
+    private var stopPreparing = AtomicBoolean(false)
+
+    /** Stops the file that is being made for an app; the worker deletes what it wrote. */
+    fun stopPreparing() {
+        if (preparing) stopPreparing.set(true)
+    }
+
+    /**
+     * An installed app joins the list as its APK, read straight from where the
+     * system keeps it. One of several parts becomes one file first, a copy in
+     * [sendRoot] that the sweep deletes.
+     */
+    fun addApp(app: InstalledApp) {
+        if (app.splits.isNotEmpty()) {
+            val root = sendRoot ?: return
+            if (preparing) return
+            val stop = AtomicBoolean(false)
+            stopPreparing = stop
+            preparing = true
+            reading = true
+            onWorker {
+                val dir = File(root, UUID.randomUUID().toString())
+                val set = File(dir, "f")
+                val made = free(root.parentFile ?: root) - (64L shl 20) >= app.size && try {
+                    dir.mkdirs()
+                    ApkSet.write(set, File(app.path), app.splits.map(::File)) { stop.get() }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                if (!made || stop.get()) dir.deleteRecursively()
+                onMain {
+                    preparing = false
+                    val name = freeName(Apps.fileName(app.label, app.version, parts = true))
+                    val item = Item(name, set.length(), System.currentTimeMillis() / 1000, dir, mime = "application/octet-stream") {
+                        try {
+                            ParcelFileDescriptor.open(set, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
+                        } catch (_: Exception) {
+                            -1
+                        }
+                    }
+                    when {
+                        stop.get() -> collected(emptyList(), emptyList(), false)
+                        made -> collected(listOf(Pick(name, false, listOf(item))), emptyList(), false)
+                        else -> collected(emptyList(), listOf(name), false)
+                    }
+                }
+            }
+            return
+        }
+        val file = File(app.path)
+        val name = freeName(Apps.fileName(app.label, app.version))
+        val item = Item(name, file.length(), file.lastModified() / 1000, mime = "application/vnd.android.package-archive") {
+            try {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
+            } catch (_: Exception) {
+                -1
+            }
+        }
+        picks = picks + Pick(name, false, listOf(item))
     }
 
     /** Two shots in one second have one name: the later one gets a number. */
@@ -392,6 +482,7 @@ object Transfers {
     }
 
     fun clearPicks() {
+        stopPreparing()
         picks = emptyList()
         sweep()
     }

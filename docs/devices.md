@@ -11,11 +11,24 @@ says what checks it, so a row never claims more than that.
 | Linux aarch64 | yes (release workflow) | built only | Static musl binary. |
 | macOS (Apple silicon, Intel) | yes (release workflow), from 0.1.1 | Only on GitHub's Macs (macos-15, Apple silicon), never on a Mac of ours. The tests run on each push to `main` when GitHub has a runner. A pull request that changes the installer builds both, checks their signatures after stripping, starts the Apple silicon build, starts the Intel build under Rosetta, and runs `install.sh` with an empty home folder and a new zsh | No real Intel Mac was tried, and no transfer was made by hand on a Mac. |
 | Windows x86_64 | yes | CI on every pull request, end to end, and a transfer into the full screen in a ConPTY | Reserved names (`CON`, `NUL`), trailing dots and long paths are covered by `names.rs`. |
-| Android app (`apps/android`) | yes, a debug APK in CI (a GitHub build that updates itself and a store build) | CI on emulators with Android 10 (API 29), 11 (API 30) and 16 (API 36), against the command line; the update on API 36; by hand on a phone, not in CI | Minimum Android 10. Sends and receives files, folders and text. |
+| Android app (`apps/android`) | yes, a debug APK in CI (a GitHub build that updates itself and a store build) | CI on emulators with Android 10 (API 29), 11 (API 30) and 16 (API 36), against the command line; the update on API 36; [by hand](#tested-by-hand), not in CI | Minimum Android 10. Sends and receives files, folders and text. |
 | Android with Termux | yes (aarch64 build in the release workflow) | by hand on a phone, not in CI | Narrow terminals get a shorter progress bar. |
 | iPhone and iPad | no | no | The web app sends and receives in Safari (tested in WebKit only, see below); there is no iOS app yet. |
 
 `install.sh` and `install.ps1` install from the GitHub release (v0.1.0 is the first).
+
+## Tested by hand
+
+| What | Result | When |
+| --- | --- | --- |
+| Huawei tablet to Xiaomi phone, same Wi-Fi, direct | 994.4 MB in 14 s, 72 MB/s | 27 Dec 2026 |
+| Received on an Android phone, Wi-Fi | 1.1 GB in 26 s, 41 MB/s | 26 Dec 2026 |
+| Windows laptop to Android phone, same Wi-Fi, direct | 994 MB in 48 s | |
+| From one Wi-Fi to another during a transfer | it went on | 25 Dec 2026, 0.1.0 |
+| From mobile data to Wi-Fi during a transfer | did not work in 0.1.0, not tested again since | |
+| Over a phone's hotspot | works (tested by the owner, no speed noted) | |
+| Xiaomi phone to Huawei tablet with Nearby, same Wi-Fi, direct, codes compared, sender's screen off | 1.1 GB in 24 s, 45 MB/s | 28 Dec 2026, nightly build |
+| Nearby over a hotspot, and from a phone to a laptop | not tested yet | |
 
 ## Browsers
 
@@ -45,6 +58,7 @@ to Chromium, Firefox and WebKit.
 | Situation | Path | What to expect |
 | --- | --- | --- |
 | Same network | direct through the ticket's addresses, or relay | Fastest. Works with no internet access when the ticket carries a reachable address. |
+| Same Wi-Fi or hotspot, with Nearby in the app | direct, found on the LAN | From 0.2.0. The sender picks the receiver from a list and both compare a four digit code. Tested from phone to tablet on the same Wi-Fi. Not tested yet over a hotspot or from a phone to a laptop. |
 | Same network, with `--mdns` on both sides, mDNS allowed | direct, found on the LAN | The ticket's addresses are not needed. mDNS is off by default. |
 | Different networks, one side with an open NAT | direct after hole punching | The relay is only used to start. |
 | Both sides behind strict or double NAT | relay | Tested with two NATs in `crates/srsendd-e2e/net/cgnat.sh`. Slower than direct. |

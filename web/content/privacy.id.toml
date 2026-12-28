@@ -10,7 +10,7 @@ title = "Ringkasnya"
 text = [
 ]
 items = [
-  "Tanpa akun, iklan, analitik, atau laporan crash. Satu-satunya pemeriksaan pembaruan ada di build GitHub aplikasi Android, dan hanya jika Anda mengiyakan (lihat Aplikasi Android).",
+  "Tanpa akun, iklan, analitik, atau laporan crash. Pemeriksaan pembaruan hanya ada di build GitHub aplikasi Android, dan hanya jika Anda mengiyakan (lihat Aplikasi Android), dan di alat baris perintah, yang hanya berjalan saat Anda memulainya.",
   "File dan pesan dikirim ke orang yang Anda tuju, terenkripsi dari ujung ke ujung. Kami tidak menyimpannya.",
   "Relay membantu dua perangkat terhubung. Relay melihat alamat IP dan rincian koneksi, bukan isi file Anda.",
 ]
@@ -20,7 +20,8 @@ title = "Alat baris perintah"
 text = [
   "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing. Mulai 0.1.1, tiap pihak juga melihat nama yang diberikan perangkat lain untuk dirinya. Bawaannya adalah jenis perangkat, misalnya merek dan tipe ponsel, \"Chrome on Windows\", atau \"Linux computer\", bukan nama Anda dan bukan nama yang Anda berikan ke perangkat itu. Anda bisa mengatur nama lain; 0.1.0 tidak mengirim nama.",
   "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
-  "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. Ini berlaku mulai versi 0.1.1. Versi 0.1.0 mengumumkan diri di jaringan lokal saat mengirim, dan mencari pengirim di sana saat menerima; di command line, --no-mdns mematikannya. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
+  "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. Ini berlaku mulai versi 0.1.1. Versi 0.1.0 mengumumkan diri di jaringan lokal saat mengirim, dan mencari pengirim di sana saat menerima; di command line, --no-mdns mematikannya. Satu pengecualian, pada versi setelah 0.1.1: selama layar Receive pada tampilan layar penuh terbuka, srsendd menampilkan nama perangkat dan alamat lokalnya ke jaringan yang sama, agar ponsel di sana dapat memilihnya. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
+  "Mulai 0.2.0, srsendd check-update, dan baris \"Updates\" di Settings layar penuh saat Anda menekan Enter di sana, bertanya ke github.com rilis mana yang terbaru. GitHub melihat alamat IP Anda dan nama \"srsendd\" dalam permintaan itu. Tidak ada hal lain yang dikirim, tidak ada yang diunduh atau dipasang, dan srsendd tidak pernah bertanya dengan sendirinya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
   "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
 ]
@@ -34,6 +35,9 @@ text = [
   "Build yang dipublikasikan di GitHub dapat memperbarui dirinya sendiri. Ia bertanya sekali, dan tidak melakukan apa pun sebelum Anda mengiyakan. Anda bisa mematikannya kapan saja di Pengaturan. Saat aktif, sekali sehari dan hanya lewat jaringan tanpa batas kuota (Wi-Fi), aplikasi menanyakan rilis srsendd terbaru ke GitHub (api.github.com) dan, jika ada yang lebih baru, mengunduh APK beserta checksum-nya dari GitHub. GitHub melihat alamat IP Anda dan nama aplikasi pada permintaan itu, seperti pada unduhan biasa; aplikasi tidak mengirim ID perangkat, akun, atau daftar file Anda. APK dicocokkan dengan hash SHA-256 yang diterbitkan dan baru dipasang jika itu aplikasi ini, ditandatangani kunci yang sama dengan yang terpasang, dan nomor versinya lebih tinggi. Pemasangan hanya terjadi saat tidak ada transfer. Di Android 12 ke atas pemasangan tanpa ketukan bila aplikasi ini yang memasang versi sebelumnya, dan Android meminta Anda mengizinkan aplikasi memasang pembaruan sekali saja. Di Android 10 dan 11 Android meminta ketukan setiap kali.",
   "Mulai versi 0.1.1, \"Cek pembaruan\" di Pengaturan bertanya ke GitHub dengan cara yang sama, saat itu juga, juga lewat data seluler dan juga saat pembaruan dimatikan.",
   "Build untuk toko aplikasi tidak punya kode pembaruan dan tidak punya izin memasang aplikasi.",
+  "Di sekitar, pada versi setelah 0.1.1: selama halaman Terima terbuka, ponsel menampilkan nama perangkat dan alamat lokalnya ke perangkat di Wi-Fi atau hotspot yang sama, dan halaman tempat Anda memilih penerima mencari ponsel seperti itu. Ini berhenti saat Anda meninggalkan halaman atau aplikasinya. Tidak ada yang dikirim ke server.",
+  "\"Tambah aplikasi\", pada versi setelah 0.1.1 dari build yang diterbitkan di GitHub, membaca daftar aplikasi yang punya ikon di layar utama Anda, supaya Anda bisa memilih satu untuk dikirim. Daftar itu tetap di ponsel. Build untuk toko aplikasi tidak memilikinya.",
+  "Aplikasi yang diterima dan terdiri dari beberapa bagian (file berakhiran .apks), pada versi setelah 0.1.1 dari build yang diterbitkan di GitHub, hanya dipasang saat Anda mengetuknya, dan Android bertanya setiap kali. Tidak ada yang dipasang dengan sendirinya.",
 ]
 items = [
 ]

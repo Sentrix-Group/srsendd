@@ -46,10 +46,6 @@ android {
         // Plain HTTP is allowed to the emulator host only in the update test build.
         manifestPlaceholders["networkSecurityConfig"] =
             if (project.hasProperty("updateTest")) "@xml/network_security_config_test" else "@xml/network_security_config"
-        // Debug builds carry the emulator ABI too; arm64-v8a is the phone.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
     }
 
     // The same app in two builds. "github" is the APK published on GitHub: it can
@@ -84,9 +80,20 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // The phone and the emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
-            isMinifyEnabled = false
+            // What people download is for 64-bit ARM phones only. The update test
+            // runs on an emulator, so its build carries x86_64 too.
+            ndk {
+                abiFilters += "arm64-v8a"
+                if (project.hasProperty("updateTest")) abiFilters += "x86_64"
+            }
+            // R8 leaves out the code and the resources nothing uses.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Only the update test (a throwaway key, never the release workflow) makes a
             // release build debuggable, so that it can read a test endpoint. release-apk.sh
             // refuses a debuggable APK unless it is told this is the test.
@@ -119,6 +126,15 @@ android {
     testOptions {
         // Handler and SystemClock stay empty in plain JVM tests.
         unitTests.isReturnDefaultValues = true
+        // The screen tests run on the JVM too (Robolectric) and need the resources.
+        unitTests.isIncludeAndroidResources = true
+    }
+
+    // Screen tests that need no real device: written once, run by the local unit
+    // tests of the store build (Robolectric) and by the emulators.
+    sourceSets {
+        getByName("testStore").kotlin.srcDir("src/sharedTest/kotlin")
+        getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
     }
 
     lint {
@@ -158,6 +174,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
+    "testStoreImplementation"("org.robolectric:robolectric:4.18.1")
+    "testStoreImplementation"(platform("androidx.compose:compose-bom:2026.12.00"))
+    "testStoreImplementation"("androidx.compose.ui:ui-test-junit4")
+    "testStoreImplementation"("androidx.test.ext:junit:1.3.0")
+    "testStoreImplementation"("androidx.test:rules:1.7.0")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

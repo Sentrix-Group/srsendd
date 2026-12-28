@@ -1384,7 +1384,7 @@
    "name": "tokio",
    "repository": "https://github.com/tokio-rs/tokio",
    "text": "126.txt",
-   "version": "1.54.2"
+   "version": "1.55.0"
   },
   {
    "license": "MIT",

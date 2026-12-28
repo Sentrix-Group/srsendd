@@ -14,12 +14,14 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * The screen of a receiver that looks for its sender, in the real app: Cancel
  * and the arrow both leave it at once. They used to ask a question that was
  * never drawn there, so nothing happened.
  */
+@RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class ContactingTest {
     @get:Rule val compose = createEmptyComposeRule()
 
@@ -69,7 +71,7 @@ class ContactingTest {
     }
 
     @Test
-    fun cancelAndTheArrowBothGoBackToScan() {
+    fun cancelAndTheArrowBothGoBackToReceive() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val leave = listOf<() -> Unit>(
                 { compose.onNodeWithTag("stop").performClick() },
@@ -81,8 +83,8 @@ class ContactingTest {
                 }
                 shows("contacting-title")
                 tap()
-                // The Scan screen, and nothing left of the transfer.
-                shows("ticket-input")
+                // The Receive screen, and nothing left of the transfer.
+                shows("receive-scan")
                 assertEquals(0, compose.onAllNodes(hasTestTag("contacting-title")).fetchSemanticsNodes().size)
                 assertNull(Transfers.current)
                 assertEquals("the engine was told to stop", n + 1, engine.stopped.size)

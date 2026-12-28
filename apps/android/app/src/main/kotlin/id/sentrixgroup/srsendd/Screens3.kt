@@ -400,6 +400,19 @@ fun NoMailDialog(address: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
+/** How the install of a received app stands. Closed while it runs, it comes back with the answer. */
+@Composable
+fun InstallDialog(state: InstallState, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(state.text), Modifier.padding(bottom = 22.dp).testTag("install-text"), size = 18.sp, weight = FontWeight.Bold, lineHeight = 1.3f)
+            OutlineButton(stringResource(R.string.close), onClose, Modifier.fillMaxWidth().testTag("install-close"))
+        }
+    }
+}
+
 /** Asked when the history is turned off: clear what is there? */
 @Composable
 fun HistoryOffDialog(onClear: () -> Unit, onKeep: () -> Unit) {

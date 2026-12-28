@@ -11,8 +11,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The lost connection screen says which of three things is wrong, and every tap answers. */
+@RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class LostTest {
     @get:Rule val compose = createComposeRule()
 

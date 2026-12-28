@@ -31,8 +31,10 @@ chacha20 0.10.2
 cipher 0.5.2
 clap 4.6.10
 clap_builder 4.6.10
+clap_complete 4.6.12
 clap_derive 4.6.9
 clap_lex 1.1.2
+clap_mangen 0.2.33
 cmov 0.5.4
 cobs 0.3.0
 colorchoice 1.0.6
@@ -219,6 +221,7 @@ reliakit-timeout 1.0.0
 reliakit-validate 1.0.0
 reqwest 0.13.5
 ring 0.17.14
+roff 1.1.1
 rustc-hash 2.1.5
 rustix 1.1.6
 rustls 0.23.49
@@ -275,7 +278,7 @@ time 0.3.55
 time-core 0.1.9
 tinystr 0.8.5
 tinyvec 1.13.3
-tokio 1.54.2
+tokio 1.55.0
 tokio-macros 2.7.2
 tokio-rustls 0.26.6
 tokio-stream 0.1.19

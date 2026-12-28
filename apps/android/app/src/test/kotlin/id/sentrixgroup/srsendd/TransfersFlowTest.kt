@@ -55,6 +55,7 @@ class TransfersFlowTest {
         Transfers.engine = engine
         Transfers.onMain = { it() }
         Transfers.onWorker = { it() }
+        Transfers.free = { Long.MAX_VALUE }
         root = Files.createTempDirectory("srsendd-test").toFile()
         Transfers.sendRoot = File(root, "send").apply { mkdirs() }
         Transfers.shotRoot = File(root, "shots").apply { mkdirs() }
@@ -306,6 +307,87 @@ class TransfersFlowTest {
         assertTrue("kept while it is offered", file.exists())
         Transfers.clear()
         assertFalse(file.parentFile!!.exists())
+    }
+
+    private fun parts(): InstalledApp {
+        val base = File(root, "app/base.apk").apply {
+            parentFile!!.mkdirs()
+            writeBytes(ByteArray(70_000) { it.toByte() })
+        }
+        val split = File(root, "app/split_config.en.apk").apply { writeBytes(ByteArray(300) { 7 }) }
+        return InstalledApp("Maps", "25.1", base.path, base.length() + split.length(), listOf(split.path))
+    }
+
+    @Test
+    fun anAppOfSeveralPartsBecomesOneFileThatGoesWithItsPick() {
+        val app = parts()
+        Transfers.addApp(app)
+        assertFalse(Transfers.reading)
+        assertFalse(Transfers.preparing)
+        val pick = Transfers.picks.single()
+        assertEquals("Maps 25.1.apks", pick.label)
+        val item = pick.items.single()
+        val dir = item.temp!!
+        assertEquals(Transfers.sendRoot, dir.parentFile)
+        java.util.zip.ZipFile(File(dir, "f")).use { zip ->
+            val entries = zip.entries().toList()
+            assertEquals(listOf("base.apk", "split_config.en.apk"), entries.map { it.name })
+            assertTrue("not compressed", entries.all { it.method == java.util.zip.ZipEntry.STORED })
+            assertTrue(File(app.path).readBytes().contentEquals(zip.getInputStream(entries[0]).readBytes()))
+            assertEquals(300, zip.getInputStream(entries[1]).readBytes().size)
+        }
+        assertEquals(File(dir, "f").length(), item.size)
+        Transfers.remove(0)
+        assertFalse("the file goes with its pick", dir.exists())
+    }
+
+    @Test
+    fun backStopsAnAppThatIsBeingPreparedAndNothingIsLeft() {
+        val work = ArrayList<() -> Unit>()
+        Transfers.onWorker = { work += it }
+        Transfers.addApp(parts())
+        assertTrue(Transfers.preparing)
+        assertTrue(Transfers.reading)
+        Transfers.clearPicks()
+        work.forEach { it() }
+        assertFalse(Transfers.preparing)
+        assertFalse(Transfers.reading)
+        assertTrue(Transfers.picks.isEmpty())
+        assertEquals(emptyList<String>(), Transfers.sendRoot!!.list().orEmpty().toList())
+        assertNull(Transfers.unreadable)
+    }
+
+    @Test
+    fun anAppThatCannotBePreparedIsNamedAndLeavesNoFile() {
+        val app = parts()
+        // No room for the file.
+        Transfers.free = { (64L shl 20) + app.size - 1 }
+        Transfers.addApp(app)
+        assertEquals(listOf("Maps 25.1.apks"), Transfers.unreadable!!.names)
+        Transfers.dismissUnreadable()
+        Transfers.free = { Long.MAX_VALUE }
+        // A part that cannot be read.
+        File(app.splits.single()).delete()
+        Transfers.addApp(app)
+        assertTrue(Transfers.picks.isEmpty())
+        assertEquals(listOf("Maps 25.1.apks"), Transfers.unreadable!!.names)
+        assertEquals(emptyList<String>(), Transfers.sendRoot!!.list().orEmpty().toList())
+        Transfers.dismissUnreadable()
+    }
+
+    @Test
+    fun anInstalledAppIsSentFromItsOwnPathUnderItsNameAndVersion() {
+        val apk = File(root, "base.apk").apply { writeBytes(ByteArray(1234)) }
+        val app = InstalledApp("My/App", "2.0", apk.path, apk.length())
+        assertEquals("My_App 2.0.apk", Apps.fileName(app.label, app.version))
+        assertEquals("app.apk", Apps.fileName("", ""))
+        Transfers.addApp(app)
+        Transfers.addApp(app)
+        assertEquals(listOf("My_App 2.0.apk", "My_App 2.0-2.apk"), Transfers.picks.map { it.label })
+        val item = Transfers.picks.first().items.single()
+        assertEquals(1234L, item.size)
+        assertNull("no copy is made", item.temp)
+        assertEquals(listOf("Notes"), Apps.matching(listOf(app, InstalledApp("Notes", "1", "", 0)), " note ").map { it.label })
     }
 
     @Test

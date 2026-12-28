@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Full screen: while the Receive screen is open, a phone on the same network can pick this computer under "Nearby". Both show a code to compare, then the transfer starts without a link.
+- Full screen: "History" lists past transfers: which way, the name, the size, the day and how it ended. Never a ticket or the content of a text. At most 100, in a file only you can read; Settings turns it off and clears it.
+- Full screen: the Send screen lists the folder. Arrows move, Enter or Right opens a folder, Backspace or Left goes up, Space chooses, and a path can still be typed. Clicks and the wheel work; "Mouse" in Settings turns them off.
+- Command line: `srsendd check-update`, and an "Updates" row in the Settings of the full screen, ask GitHub whether a newer version is out. Only when you ask, and nothing is installed.
+- Android, the build from GitHub: "Apps" on the Home page and "+ Add an app" on the check page send an installed app as its APK. An app made of several parts is sent as one `.apks` file.
+- Android, the build from GitHub: a received `.apks` file is installed when you tap it. Android asks each time, and nothing is installed by itself.
+- Android: Nearby. A phone with the Receive page open shows itself to senders on the same Wi-Fi or hotspot. The sender picks it from a list, both compare a four digit code, and the transfer starts without a QR code or a link.
+- Command line: `srsendd completions <shell>` prints completions for bash, zsh, fish, elvish and powershell, and the Linux and macOS archives carry man pages.
+- Command line: with `--json` the sender's `offer` also has `link`, the address that opens the ticket on a phone or in a browser.
 - Website: four guide pages in English and Indonesian, linked from the footer.
 - Website: the home page describes the app for search engines.
 - Website: the picture shown when a link is shared names srsendd.com.
@@ -20,10 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
 - The relay example answers 410 to a name that is not its own.
+- Android: the APK is much smaller. It carries only the code for 64-bit ARM phones (arm64), and the code and resources nothing uses are left out.
+- Android: Receive starts with a choice, "Scan QR code" or "Paste a link". The camera is on only while scanning.
+- Android: the Scan page reads a code from a picture in the gallery, zooms with two fingers and says when a code is not from srsendd. The Paste page has a "Paste" button.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 
 ### Fixed
 
+- Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
+- Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.
 - Android: after ten seconds without data the app says that it waits for the other device, not a speed and a time left.

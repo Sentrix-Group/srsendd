@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +25,7 @@ import org.junit.Test
  * the screen is one of the colours of the art or the background, never a blend
  * of the two (which is what a thin line between blocks is).
  */
+@org.junit.runner.RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class PixelsTest {
     @get:Rule val compose = createComposeRule()
 
@@ -54,7 +56,7 @@ class PixelsTest {
     fun iconsHaveNoSeamsAtAnyDensity() {
         val white = Color.White
         for (density in densities) {
-            for ((name, rows) in listOf("photo" to Icons.photo, "folder" to Icons.folder, "clock" to Icons.clock, "disk" to Icons.disk, "wifi" to Icons.wifi, "hand" to Icons.hand, "camera" to Icons.camera)) {
+            for ((name, rows) in listOf("photo" to Icons.photo, "folder" to Icons.folder, "apps" to Icons.apps, "clock" to Icons.clock, "disk" to Icons.disk, "wifi" to Icons.wifi, "hand" to Icons.hand, "camera" to Icons.camera)) {
                 this.density.floatValue = density
                 art.value = { PixelIcon(rows, white, 96.dp) }
                 compose.waitForIdle()
@@ -62,6 +64,21 @@ class PixelsTest {
                 val bad = seen - setOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt())
                 assertTrue("icon $name at density $density has blended pixels: ${bad.take(3).map { Integer.toHexString(it) }}", bad.isEmpty())
             }
+        }
+    }
+
+    /** Every pixel of the code is light or dark: a module that starts at half a pixel would give a third colour. */
+    @Test
+    fun theQrCodeHasNoSoftEdgesAtAnyDensity() {
+        val link = "https://srsendd.com/r/#srs1endpoint" + "abcdefghijklmnopqrstuvwxyz234567".repeat(6)
+        val allowed = setOf(Colors.Text, Colors.Bg, Colors.GoldShadow, Color.Black).map { it.toArgb() }.toSet()
+        for (density in densities) {
+            this.density.floatValue = density
+            art.value = { QrBox(link) }
+            compose.waitForIdle()
+            val seen = colours(compose.onRoot().captureToImage().asAndroidBitmap())
+            val bad = seen - allowed
+            assertTrue("the code at density $density has blended pixels: ${bad.take(3).map { Integer.toHexString(it) }}", bad.isEmpty())
         }
     }
 

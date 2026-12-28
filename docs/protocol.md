@@ -250,3 +250,37 @@ sending. A sender that hears nothing at all ends by the idle timeout and
 waits for the receiver as for any lost connection; a retry by the receiver
 would need it to dial again after its process has finished, which is not
 simple and is not done.
+
+## Nearby
+
+A way to hand a ticket to a device on the same network without a QR code or a
+link. It does not change a transfer: the receiver gets the ordinary ticket and
+goes on from there.
+
+Each side opens an endpoint of its own for this, with a new key each time, no
+relay and no port mapping, and the ALPN `srsendd/nearby/1`. The receiver
+announces itself over mDNS under the service name `srsendd-near` (not
+`srsendd`, which `--mdns` uses) with its cleaned device name, only while its
+Receive page is open. The sender only listens, and keeps at most 20 devices.
+
+When the sender picks a device it connects and opens one stream:
+
+| Step | From | Bytes |
+| --- | --- | --- |
+| hello | sender | `1` |
+| commitment | receiver | 32: BLAKE3 (derive key `srsendd nearby 1 commitment`) of the sender's id, the receiver's id and the receiver's nonce |
+| nonce | sender | 32, random |
+| nonce | receiver | 32, the one it committed to; the sender checks it and ends the connection if it does not fit |
+| ticket | sender | `2`, the length as two bytes, the ticket (at most 1024 bytes), only after its person said the codes are the same |
+| arrived | receiver | `2` |
+
+Both screens show a code: BLAKE3 (derive key `srsendd nearby 1 code`) of both
+ids and both nonces, the first four bytes as a number, modulo 10 000, as four
+digits. The order matters: the receiver fixes its nonce before it sees the
+sender's, so nobody between the two can pick nonces until the codes agree.
+
+A receiver takes one request at a time and refuses the others. Each message has
+10 seconds. The sender has 60 seconds to confirm. "Different", silence or a
+late answer close the connection with nothing sent, and the receiver then
+takes nobody for 3 seconds.
+

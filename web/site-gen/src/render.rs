@@ -188,7 +188,14 @@ fn about_json(url: &str, description: &str) -> String {
         "operatingSystem": "Android, Linux, macOS, Windows, Web",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "license": [format!("{REPO}/blob/main/LICENSE-MIT"), format!("{REPO}/blob/main/LICENSE-APACHE")],
-        "sameAs": REPO,
+        "sameAs": [REPO, "https://crates.io/crates/srsendd"],
+        "publisher": {
+            "@type": "Organization",
+            "name": "Sentrix Group",
+            "legalName": "PT Sentrix Teknologi Digital",
+            "url": "https://sentrixgroup.id/",
+            "email": "hello@sentrixgroup.id",
+        },
     });
     // "<" as an escape, so that no text can end the element.
     let json = about.to_string().replace('<', "\\u003c");

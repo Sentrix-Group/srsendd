@@ -7,9 +7,10 @@ PT Sentrix Teknologi Digital ("we") is the controller for srsendd, its relays an
 
 ## In short
 
-- No account, no ads, no analytics, no crash reports. The only update check is the
-  one in the GitHub build of the Android app, and only if you say yes (see The
-  Android app).
+- No account, no ads, no analytics, no crash reports. The only update checks
+  are the one in the GitHub build of the Android app, and only if you say yes
+  (see The Android app), and the one of the command line tool, which runs only
+  when you start it.
 - Files and messages go to the person you send them to, encrypted end to end. We
   do not store them.
 - Relays help two devices connect. They see IP addresses and connection details,
@@ -32,8 +33,16 @@ srsendd does not announce itself on the local network (mDNS), and does not look
 for senders there, unless you start the command line with `--mdns`. This is so
 from version 0.1.1. Version 0.1.0 announces itself on the local network while
 sending, and looks for the sender there while receiving; `--no-mdns` turns that
-off on the command line. It may ask your router to open a port (UPnP, NAT-PMP,
-PCP); `--no-port-mapping` turns that off. `--relay off` changes neither.
+off on the command line. One exception, in versions after 0.1.1: while the
+Receive screen of the full screen is open, it shows its device name and local
+addresses to the same network, so that a phone there can pick it. It may ask
+your router to open a port (UPnP, NAT-PMP, PCP); `--no-port-mapping` turns that
+off. `--relay off` changes neither.
+
+From 0.2.0, `srsendd check-update`, and the "Updates" row in the Settings of the
+full screen when you press Enter there, ask github.com which release is the newest.
+GitHub sees your IP address and the name "srsendd" in the request. Nothing else
+is sent, nothing is downloaded or installed, and srsendd never asks by itself.
 
 srsendd uses your system's DNS servers. If they all fail, it can ask the public
 DNS services of Cloudflare, Google or Quad9.
@@ -65,6 +74,20 @@ way, at once, also on mobile data and also when updates are off.
 
 Builds made for an app store have no update code and no permission to install
 apps.
+
+Nearby, in versions after 0.1.1: while the Receive page is open, the phone shows
+its device name and local addresses to the devices on the same Wi-Fi or hotspot,
+and the page where you choose a receiver listens for such phones. This stops
+when you leave the page or the app. Nothing of it goes to a server.
+
+"Add an app", in versions after 0.1.1 of the build published on GitHub, reads
+the list of apps that have an icon on your home screen, so that you can pick one
+to send. The list stays on the phone. Builds made for an app store do not have
+it.
+
+A received app made of several parts (a file ending in `.apks`), in versions
+after 0.1.1 of the build published on GitHub, is installed only when you tap it,
+and Android asks you each time. Nothing is installed by itself.
 
 ## Relays
 

@@ -8,8 +8,11 @@
 //! The terminal is always put back: on quit, on Ctrl+C, on an error and on a
 //! panic.
 
+mod browse;
 mod clip;
+mod history;
 mod look;
+mod near;
 mod paths;
 mod pixels;
 mod screens;
@@ -25,7 +28,8 @@ use std::time::{Duration, Instant};
 use ratatui::Terminal;
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, EnableBracketedPaste, Event as Input,
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event as Input,
 };
 use ratatui::crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -54,6 +58,7 @@ fn restore() {
     let _ = execute!(
         out,
         DisableBracketedPaste,
+        DisableMouseCapture,
         cursor::Show,
         LeaveAlternateScreen
     );
@@ -71,15 +76,10 @@ fn depth() -> Depth {
     }
 }
 
-/// The drawn frame for the current state, in a terminal of this size.
-pub fn render(app: &App, area: Rect, buf: &mut ratatui::buffer::Buffer, depth: Depth) {
-    let Some(canvas) = Canvas::pick(area.width, area.height) else {
-        let msg = "Enlarge the window (at least 40 x 20).";
-        for (i, ch) in msg.chars().take(area.width as usize).enumerate() {
-            buf[(area.x + i as u16, area.y)].set_char(ch);
-        }
-        return;
-    };
+/// Where in a terminal of this size the screen is drawn, and how large. None
+/// when the terminal is too small for it.
+fn place(app: &App, area: Rect) -> Option<(Rect, Canvas)> {
+    let canvas = Canvas::pick(area.width, area.height)?;
     // A big terminal with room for the QR code gives the link screen all of it.
     let (w, h, narrow) = if app.screen == state::Screen::Link
         && !canvas.narrow
@@ -89,14 +89,28 @@ pub fn render(app: &App, area: Rect, buf: &mut ratatui::buffer::Buffer, depth: D
     } else {
         (canvas.w, canvas.h, canvas.narrow)
     };
-    let mut surface = Surface::new(w, h, app.settings.color && !app.no_color, depth);
-    screens::draw(app, &mut surface, Canvas { w, h, narrow });
     let place = Rect {
         x: area.x + (area.width.saturating_sub(w as u16)) / 2,
         y: area.y + (area.height.saturating_sub(h as u16)) / 2,
         width: (w as u16).min(area.width),
         height: (h as u16).min(area.height),
     };
+    Some((place, Canvas { w, h, narrow }))
+}
+
+/// The drawn frame for the current state, in a terminal of this size.
+pub fn render(app: &App, area: Rect, buf: &mut ratatui::buffer::Buffer, depth: Depth) {
+    let Some((place, Canvas { w, h, narrow })) = place(app, area) else {
+        let msg = "Enlarge the window (at least 40 x 20).";
+        if area.height > 0 {
+            for (i, ch) in msg.chars().take(area.width as usize).enumerate() {
+                buf[(area.x + i as u16, area.y)].set_char(ch);
+            }
+        }
+        return;
+    };
+    let mut surface = Surface::new(w, h, app.settings.color && !app.no_color, depth);
+    screens::draw(app, &mut surface, Canvas { w, h, narrow });
     surface.ground(buf, area);
     surface.flush(buf, place);
 }
@@ -145,7 +159,35 @@ where
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
     let mut interrupted = false;
+    // The update check, only after the person asked for it in Settings.
+    let mut check = None;
+    // Whether the terminal sends clicks here. It follows the setting, also when that changes.
+    let mut mouse = false;
+    // This computer is shown to senders nearby only while the Receive screen is open.
+    let mut near = None;
     while !app.quit {
+        if (app.screen == state::Screen::Recv) != near.is_some() {
+            if let Some((_, task)) = near.take() {
+                let task: tokio::task::JoinHandle<()> = task;
+                task.abort();
+                app.visible = false;
+                app.near_code = None;
+            } else {
+                near = Some(near::show(app.settings.device_name()));
+            }
+        }
+        if mouse != app.settings.mouse {
+            mouse = app.settings.mouse;
+            let mut out = io::stdout();
+            let _ = if mouse {
+                execute!(out, EnableMouseCapture)
+            } else {
+                execute!(out, DisableMouseCapture)
+            };
+        }
+        if app.update == state::Update::Checking && check.is_none() {
+            check = Some(tokio::spawn(crate::update::check()));
+        }
         app.look();
         terminal
             .draw(|f| render(app, f.area(), f.buffer_mut(), depth))
@@ -154,6 +196,13 @@ where
             Some(ev) = input.recv() => match ev {
                 Input::Key(k) => app.on_key(k),
                 Input::Paste(text) => app.on_paste(&text),
+                Input::Mouse(m) => {
+                    let size = terminal.size().map_err(Into::into)?;
+                    if let Some((at, canvas)) = place(app, Rect::new(0, 0, size.width, size.height)) {
+                        let (x, y) = (i32::from(m.column) - i32::from(at.x), i32::from(m.row) - i32::from(at.y));
+                        app.on_mouse(m.kind, x, y, canvas.narrow);
+                    }
+                }
                 Input::Resize(..) => {}
                 _ => {}
             },
@@ -169,6 +218,13 @@ where
                     app.finished(result);
                 }
             },
+            said = async { check.as_mut().expect("checked").await }, if check.is_some() => {
+                check = None;
+                app.update = state::Update::Said(said.unwrap_or_else(|_| Err("the check stopped.".into())));
+            }
+            Some(said) = async { near.as_mut().expect("shown").0.recv().await }, if near.is_some() => {
+                app.on_near(said);
+            }
             _ = tick.tick() => app.now = Instant::now(),
             res = &mut interrupt, if !interrupted => {
                 interrupted = res.is_ok();

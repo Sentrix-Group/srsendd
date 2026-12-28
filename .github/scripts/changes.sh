@@ -29,6 +29,8 @@ else
             apps/android/app/src/main/AndroidManifest.xml) add android site ;;
             .github/workflows/ci.yml | .github/scripts/*) add "$names" ;;
             docs/* | licenses/* | tests/install/* | .github/workflows/* | .github/ISSUE_TEMPLATE/*) ;;
+            # The texts for the app stores.
+            fastlane/*) ;;
             .github/PULL_REQUEST_TEMPLATE.md | .github/CODEOWNERS | .github/dependabot.yml) ;;
             LICENSE* | .gitignore | .gitattributes | deny.toml | install.sh | install.ps1) ;;
             web/content/* | web/static/* | web/design/* | web/vendor/*) add site browser ;;
@@ -37,6 +39,7 @@ else
             apps/android/app/src/main/res/drawable/*) add android site ;;
             # tests/release/cert.sh runs the certificate scripts of the app.
             apps/android/scripts/*) add android test ;;
+            apps/android/README.md) ;;
             apps/android/*) add android ;;
             fuzz/*) add fuzz ;;
             tests/* | deploy/relay/*) add test ;;

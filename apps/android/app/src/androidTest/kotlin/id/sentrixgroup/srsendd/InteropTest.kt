@@ -61,7 +61,8 @@ class InteropTest {
                     println("NOTE: the emulator fell to mobile data, the test said yes")
                     compose.runOnUiThread { Transfers.continueOnMobile() }
                 }
-                compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+                // Coming back from the background the app has no screen for a moment, and asking then throws.
+                runCatching { compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
             }
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             // Say what the app was doing, so that a timeout is not a mystery. No ticket is printed.
@@ -240,6 +241,7 @@ class InteropTest {
     private fun startReceiving() {
         val ticket = File(shared, "srsendd-ticket").readText().trim()
         compose.onNodeWithTag("tab-receive").performClick()
+        compose.onNodeWithTag("receive-paste").performClick()
         compose.onNodeWithTag("ticket-input").performTextInput(ticket)
         // Typing opens the keyboard, which moves the page while it slides in. A tap
         // is made at the place the button was when the test looked, so it waits
@@ -396,6 +398,8 @@ class InteropTest {
             waitForTicket(60)
             compose.waitUntil(30_000) { Transfers.current?.offer != null }
             assertEquals(true, Transfers.current?.offer?.text)
+            // First the list of devices nearby, then the link.
+            compose.onNodeWithTag("show-qr").performClick()
             compose.onNodeWithTag("copy-link").assertIsDisplayed()
         }
     }
@@ -404,6 +408,7 @@ class InteropTest {
     fun rotationKeepsTheTransferAndItsLink() {
         ActivityScenario.launch<MainActivity>(shareText("rotation")).use { scenario ->
             val link = waitForTicket(60)
+            compose.onNodeWithTag("show-qr").performClick()
             scenario.recreate()
             compose.onNodeWithTag("copy-link").assertIsDisplayed()
             assertEquals(link, Transfers.link(Transfers.current!!.ticket!!))

@@ -17,7 +17,8 @@ check() { # label, wanted jobs, files...
     fi
 }
 check "light" "" docs/usage.md README.md LICENSE-MIT deny.toml install.sh tests/install/run.sh \
-    licenses/a.crates .github/workflows/slow.yml .github/dependabot.yml .github/ISSUE_TEMPLATE/bug.yml
+    licenses/a.crates .github/workflows/slow.yml .github/dependabot.yml .github/ISSUE_TEMPLATE/bug.yml \
+    fastlane/metadata/android/id/full_description.txt
 check "site only" "site" CHANGELOG.md assets/web/a.png deploy/contact/worker.mjs .github/workflows/pages.yml
 check "site texts" "site browser" web/content/en.toml web/static/site.css
 check "site code" "site browser clippy test msrv" web/site-gen/src/lib.rs xtask/src/main.rs
@@ -26,6 +27,8 @@ check "android logo" "site android" apps/android/app/src/main/res/drawable/logo.
 check "nightly workflow" "site" .github/workflows/nightly.yml
 check "android manifest" "site android" apps/android/app/src/main/AndroidManifest.xml
 check "android scripts" "test android" apps/android/scripts/cert-of.sh
+check "android readme" "" apps/android/README.md
+check "android readme and code" "android" apps/android/README.md apps/android/app/build.gradle.kts
 check "fuzz" "fuzz" fuzz/Cargo.lock
 check "tests" "test" tests/tui/transfer.py deploy/relay/budget.sh
 check "crates" "$all" crates/srsendd-core/src/send.rs

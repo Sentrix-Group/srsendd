@@ -26,6 +26,47 @@ waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
 allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
 receivers can connect directly instead of through a relay.
 
+What follows, down to the man pages, comes with 0.2.0: the folder list and the
+mouse in the full screen, Nearby, History, `check-update`, completions and man
+pages. In 0.1.1 the Send screen of the full screen takes a path you type or drop.
+
+`srsendd` alone opens the full screen. Its Send screen lists the folder you
+are in: the arrows move, Enter or Right opens a folder, Backspace or Left goes
+up, Space chooses files and folders, Enter sends them. You can still type or
+drop a path. Clicks and the mouse wheel work; while they do, most terminals
+select text only with Shift held. "Mouse" in Settings turns them off.
+
+While the Receive screen is open, a phone on the same Wi-Fi or hotspot finds
+this computer under "Nearby". Both show a four digit code; when the sender says
+it is the same, the transfer starts without a link. Windows may ask once whether
+srsendd may use the network: allow it for private networks, or paste the link
+as before.
+
+"History" on its first screen lists the last 100 transfers made in the full
+screen: which way, the first name, the size, the day (UTC) and how it ended. It
+never holds a ticket or the content of a text. The file is in the settings
+folder and only you can read it. Settings turns it off and clears it. `send`
+and `recv` write nothing there.
+
+`srsendd check-update` asks GitHub once whether a newer version is out, and
+prints the command that installs it. It installs nothing. srsendd never checks
+by itself: only this command and the "Updates" row in the Settings of the full
+screen do, when you press Enter there.
+
+`srsendd completions <shell>` prints the completions for bash, zsh, fish,
+elvish or powershell. Save them where your shell looks for them:
+
+```sh
+srsendd completions bash > ~/.local/share/bash-completion/completions/srsendd
+srsendd completions zsh > ~/.zfunc/_srsendd    # with fpath+=~/.zfunc before compinit
+srsendd completions fish > ~/.config/fish/completions/srsendd.fish
+srsendd completions powershell >> $PROFILE
+```
+
+The Linux and macOS archives carry man pages (`srsendd.1` and one for each
+command). Copy them to a folder `man` reads, `~/.local/share/man/man1` for
+example, then `man srsendd`.
+
 Details and more screenshots:
 [docs/cli-output.md](https://github.com/Sentrix-Group/srsendd/blob/main/docs/cli-output.md).
 

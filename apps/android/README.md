@@ -5,7 +5,7 @@ is `crates/srsendd-android`, a thin JNI bridge.
 
 ## Build
 
-The app needs the Android SDK (platform 36, build tools 36.0.0) and the NDK.
+The app needs the Android SDK (platform 37.1, build tools 36.0.0) and the NDK.
 CI does this on every pull request, see the `android-build` job in
 `.github/workflows/ci.yml`. Release builds come from the release workflow, see
 [docs/releasing.md](../../docs/releasing.md). By hand:
@@ -24,6 +24,11 @@ cp ../../target/x86_64-linux-android/release/libsrsendd_android.so app/src/main/
 Debug builds only. There is no signing key in this repository.
 
 ## Tests
+
+`./gradlew testStoreDebugUnitTest` runs the unit tests and the screen tests in
+`app/src/sharedTest` on the JVM, with no device (Robolectric). The same screen
+tests also run on a device. Tests that need a real camera, a transfer, a
+notification or a file from the system are in `app/src/androidTest`.
 
 `./gradlew connectedStoreDebugAndroidTest` runs on a device or emulator. The interop
 tests need a Linux `srsendd` binary on the other side; `scripts/interop.sh`

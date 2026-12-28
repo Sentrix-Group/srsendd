@@ -18,4 +18,28 @@ class CourierTest {
             assertTrue("it travels at $width dp", driftLeft(width, 1f) > driftLeft(width, 0f))
         }
     }
+
+    @Test
+    fun theParcelOnReceiveGoesFromTheEdgeIntoThePhone() {
+        for (width in listOf(272f, 320f, 360f, 552f)) {
+            val phone = (width - 63f) / 2f
+            assertEquals("starts at the left edge at $width dp", 0f, arriveLeft(width, 0f), 0.001f)
+            // The picture is cut 6 dp inside the phone: there the parcel is gone.
+            assertEquals("ends behind the phone at $width dp", phone + 6f, arriveLeft(width, 1f), 0.001f)
+            assertTrue("it travels at $width dp", arriveLeft(width, 0.5f) > 0f && arriveLeft(width, 0.5f) < phone)
+        }
+    }
+
+    @Test
+    fun theScanBoxTakesWhatThePageHasLeftAndNeverLessThanItsSmallest() {
+        assertEquals(1700, scanBoxHeight(1800, 100, 770))
+        assertEquals(770, scanBoxHeight(600, 100, 770))
+    }
+
+    @Test
+    fun aPinchZoomsWithinWhatTheCameraCanDo() {
+        assertEquals(2f, zoomAfter(1f, 2f, 1f, 8f), 0.001f)
+        assertEquals(8f, zoomAfter(6f, 2f, 1f, 8f), 0.001f)
+        assertEquals(1f, zoomAfter(1.2f, 0.5f, 1f, 8f), 0.001f)
+    }
 }

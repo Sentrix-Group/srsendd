@@ -309,6 +309,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash .github/scripts/changes-test.sh
+      - run: bash .github/scripts/issues-test.sh
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
@@ -350,6 +351,16 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
+          # A changed Gradle file starts from the last cache and downloads only what is new.
+          restore-keys: gradle-${{ runner.os }}-
+      # The Android versions the local screen tests run on. Robolectric keeps them in ~/.m2.
+      - name: Read the Robolectric cache
+        id: robolectric
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('apps/android/app/build.gradle.kts', 'apps/android/app/src/testStore/resources/robolectric.properties') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - name: Build the library for both ABIs
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -430,6 +441,12 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
+      - name: Write the Robolectric cache (pushes to develop only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && steps.robolectric.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('apps/android/app/build.gradle.kts', 'apps/android/app/src/testStore/resources/robolectric.properties') }}
 
   android-emulator:
     needs: [changes, android-build]

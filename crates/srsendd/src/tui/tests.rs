@@ -24,6 +24,8 @@ fn app(color: bool) -> App {
             same_network: false,
             color,
             name: None,
+            mouse: true,
+            history: true,
         },
         !color,
     );
@@ -130,7 +132,7 @@ fn at(screen: Screen) -> App {
     a
 }
 
-const ALL: [Screen; 10] = [
+const ALL: [Screen; 11] = [
     Screen::Home,
     Screen::Send,
     Screen::Link,
@@ -141,6 +143,7 @@ const ALL: [Screen; 10] = [
     Screen::Done,
     Screen::Problem,
     Screen::Settings,
+    Screen::History,
 ];
 
 #[test]
@@ -959,4 +962,269 @@ fn ten_thousand_files_and_a_folder_that_cannot_be_read() {
         std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+#[test]
+fn the_update_row_checks_only_after_enter_and_says_what_it_found() {
+    use super::state::Update;
+    use crate::update::Found;
+    let mut a = at(Screen::Settings);
+    a.ssel = 5;
+    assert_eq!(a.update, Update::Idle);
+    assert!(text(&a, 80, 24).contains("Asks GitHub once. Installs nothing."));
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.update, Update::Checking);
+    for (said, row, lines) in [
+        (
+            Ok(Found::Current),
+            "Up to date",
+            vec!["is the newest version."],
+        ),
+        (
+            Ok(Found::Newer("9.9.9".into())),
+            "9.9.9 is out",
+            vec![
+                "Version 9.9.9 is out. To install it, run:",
+                "https://github.com/Sentrix-Group/srsendd/releases/latest",
+            ],
+        ),
+        (
+            Err("could not reach github.com. Check the internet connection.".to_string()),
+            "No answer",
+            vec!["could not reach github.com."],
+        ),
+    ] {
+        a.update = Update::Said(said);
+        for (w, h) in SIZES {
+            let shown = text(&a, w, h);
+            if std::env::var_os("SRSENDD_SHOW").is_some() {
+                println!("{shown}");
+            }
+            assert!(shown.contains(row), "{w}x{h}\n{shown}");
+            // Wide enough for the whole sentence; the narrow screen wraps it.
+            if w >= 80 {
+                for line in &lines {
+                    assert!(shown.contains(line), "{w}x{h}: {line}\n{shown}");
+                }
+            }
+            // The key bar is still there, under everything.
+            assert!(
+                shown
+                    .lines()
+                    .rev()
+                    .find(|r| !r.trim().is_empty())
+                    .unwrap()
+                    .contains("Esc"),
+                "{shown}"
+            );
+        }
+    }
+    // The other rows are as they were.
+    a.ssel = 4;
+    a.on_key(key(KeyCode::Down));
+    assert_eq!(a.ssel, 5);
+    a.ssel = 7;
+    a.on_key(key(KeyCode::Down));
+    assert_eq!(a.ssel, 0);
+    a.on_key(key(KeyCode::Up));
+    assert_eq!(a.ssel, 7);
+}
+
+#[test]
+fn the_folder_list_moves_chooses_and_sends_with_keys_and_mouse() {
+    use super::browse::Browse;
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let root = std::env::temp_dir().join(format!("srsendd-tui-browse-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("album")).unwrap();
+    std::fs::write(root.join("album/one.jpg"), b"1").unwrap();
+    std::fs::write(root.join("note.txt"), b"12").unwrap();
+    let mut a = at(Screen::Send);
+    a.input.clear();
+    a.browse = Some(Browse::at(root.clone()));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("album/") && shown.contains("note.txt"),
+            "{shown}"
+        );
+    }
+    // Keys: into the folder and back, then a typed letter goes to the field as before.
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.browse.as_ref().unwrap().dir, root.join("album"));
+    a.on_key(key(KeyCode::Backspace));
+    assert_eq!(a.browse.as_ref().unwrap().dir, root);
+    a.on_key(key(KeyCode::Char('x')));
+    assert_eq!(a.input, "x");
+    a.on_key(key(KeyCode::Backspace));
+    assert_eq!((a.input.as_str(), a.screen), ("", Screen::Send));
+    // Mouse: the wheel moves the mark, a click on the marked file chooses it.
+    let (first, _) = super::screens::list_rows(false);
+    a.on_mouse(MouseEventKind::ScrollDown, 10, 0, false);
+    assert_eq!(a.browse.as_ref().unwrap().sel, 1);
+    a.on_mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        10,
+        first + 1,
+        false,
+    );
+    assert_eq!(a.browse.as_ref().unwrap().chosen, [root.join("note.txt")]);
+    assert!(text(&a, 80, 24).contains("1 chosen"));
+    // A click on another row marks it; a click outside the list does nothing.
+    a.on_mouse(MouseEventKind::Down(MouseButton::Left), 10, first, false);
+    a.on_mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        10,
+        first + 7,
+        false,
+    );
+    assert_eq!(a.browse.as_ref().unwrap().sel, 0);
+    // Switched off in Settings, the mouse does nothing.
+    a.settings.mouse = false;
+    a.on_mouse(MouseEventKind::ScrollDown, 10, 0, false);
+    assert_eq!(a.browse.as_ref().unwrap().sel, 0);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_mouse_opens_home_rows_and_changes_settings() {
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let click = MouseEventKind::Down(MouseButton::Left);
+    // The Settings row of Home, in the plain wide layout: rows 5, 7 and 9.
+    let mut a = app(false);
+    a.on_mouse(click, 5, 9, false);
+    assert_eq!(a.screen, Screen::Settings);
+    // The first click marks "Colours", the second changes it. The wheel moves the mark.
+    a.on_mouse(click, 5, 5 + 3, false);
+    assert!((a.ssel, a.settings.color) == (3, false));
+    a.on_mouse(click, 5, 5 + 3, false);
+    assert!(a.settings.color);
+    a.on_mouse(MouseEventKind::ScrollDown, 0, 0, false);
+    assert_eq!(a.ssel, 4);
+    a.on_key(key(KeyCode::Enter));
+    assert!(!a.settings.mouse);
+}
+
+#[test]
+fn no_window_size_panics() {
+    for screen in ALL {
+        let mut a = at(screen);
+        a.look();
+        for w in (0..=130).step_by(3) {
+            for h in 0..=45 {
+                let _ = draw(&a, w, h);
+            }
+        }
+    }
+}
+
+#[test]
+fn past_transfers_are_written_shown_switched_off_and_cleared() {
+    let dir = std::env::temp_dir().join(format!("srsendd-tui-past-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut a = at(Screen::Move);
+    a.config = Some(dir.clone());
+    a.ticket = Some(TICKET.into());
+    a.finished(Err(srsendd_core::Error::Failed("the disk is full".into())));
+    // A text that was received: its content is never written.
+    let mut b = at(Screen::Move);
+    b.config = Some(dir.clone());
+    b.role = Role::Recv;
+    b.summary.text = true;
+    b.received_text = Some("a secret word".into());
+    b.finished(Ok(Done {
+        files: 0,
+        bytes: 13,
+        moved: 13,
+    }));
+    let file = std::fs::read_to_string(dir.join("history")).unwrap();
+    assert_eq!(file.lines().count(), 2);
+    assert!(
+        file.contains("holiday.zip") && file.contains("\tfailed\t"),
+        "{file}"
+    );
+    assert!(
+        file.contains("received\tdone") && file.contains("Text message"),
+        "{file}"
+    );
+    assert!(
+        !file.contains("secret") && !file.contains("endpoint"),
+        "{file}"
+    );
+    // The screen: newest first, at every size.
+    let mut h = app(true);
+    h.config = Some(dir.clone());
+    h.on_key(key(KeyCode::Char('4')));
+    assert_eq!(h.screen, Screen::History);
+    assert_eq!(h.past[0].name, "Text message");
+    for (w, hh) in SIZES {
+        let shown = text(&h, w, hh);
+        assert!(
+            shown.contains("Text message") && shown.contains("holiday.zip"),
+            "{shown}"
+        );
+    }
+    h.on_key(key(KeyCode::Down));
+    h.on_key(key(KeyCode::Down));
+    assert_eq!(h.psel, 1);
+    h.on_key(key(KeyCode::Esc));
+    assert_eq!(h.screen, Screen::Home);
+    // Off: nothing more is written. Clear: the file is gone.
+    h.on_key(key(KeyCode::Char('3')));
+    h.ssel = 6;
+    h.on_key(key(KeyCode::Enter));
+    assert!(!h.settings.history);
+    let mut c = at(Screen::Move);
+    c.config = Some(dir.clone());
+    c.settings.history = false;
+    c.finished(Err(srsendd_core::Error::Failed("again".into())));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("history"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    h.ssel = 7;
+    h.on_key(key(KeyCode::Enter));
+    assert!(h.cleared && !dir.join("history").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_receive_screen_shows_the_code_and_takes_the_ticket_of_a_sender_nearby() {
+    use super::near::Near;
+    let mut a = at(Screen::Recv);
+    // Not announced, for example without a network: nothing about it, the field works.
+    assert!(!text(&a, 80, 24).contains("on this network"));
+    a.on_near(Near::Visible);
+    a.on_near(Near::Code("0427".into()));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("Code 0427") && shown.contains("Compare it"),
+            "{shown}"
+        );
+    }
+    a.on_near(Near::Ended);
+    let shown = text(&a, 40, 20);
+    assert!(
+        !shown.contains("0427") && shown.contains("did not go on"),
+        "{shown}"
+    );
+    assert!(shown.contains("Keep this screen open"), "{shown}");
+    assert_eq!(a.screen, Screen::Recv);
+    // Away from the screen nothing is taken.
+    let mut home = app(true);
+    home.on_near(Near::Code("1111".into()));
+    assert_eq!(home.near_code, None);
+}
+
+#[tokio::test]
+async fn a_ticket_from_a_sender_nearby_starts_the_receive() {
+    use super::near::Near;
+    let mut a = at(Screen::Recv);
+    a.on_near(Near::Code("0427".into()));
+    a.on_near(Near::Ticket(TICKET.into()));
+    assert_eq!((a.screen, a.near_code.clone()), (Screen::Contact, None));
 }

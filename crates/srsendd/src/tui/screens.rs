@@ -8,8 +8,9 @@ use std::path::Path;
 use super::look::Look;
 use super::pixels::*;
 use super::sprites;
-use super::state::{App, Role, Screen, Trouble};
+use super::state::{App, Role, Screen, Trouble, Update};
 use crate::format::{clock, count, shorten, size};
+use crate::update::Found;
 
 /// The window the design is drawn in, and whether the narrow layout is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,41 @@ impl Canvas {
             None
         }
     }
+}
+
+/// The rows of the Settings screen that can be changed.
+pub const SETTINGS: usize = 8;
+
+/// The first row of the Settings list.
+fn settings_top(n: bool) -> i32 {
+    if n { 4 } else { 5 }
+}
+
+/// The setting drawn at row `y`.
+pub fn settings_row(y: i32, n: bool) -> Option<usize> {
+    let i = y - settings_top(n);
+    (0..SETTINGS as i32).contains(&i).then_some(i as usize)
+}
+
+/// The first row of the three choices of the Home screen, and the rows from one to the next.
+fn home_rows(n: bool, color: bool) -> (i32, i32) {
+    if n {
+        (4, 1)
+    } else {
+        (if color { 7 } else { 5 }, 2)
+    }
+}
+
+/// The choice of the Home screen drawn at row `y`.
+pub fn home_row(y: i32, n: bool, color: bool) -> Option<usize> {
+    let (first, step) = home_rows(n, color);
+    let i = y - first;
+    (i >= 0 && i % step == 0 && i / step < 4).then_some((i / step) as usize)
+}
+
+/// The first row of the folder list of the Send screen, and how many rows it has.
+pub fn list_rows(n: bool) -> (i32, usize) {
+    (11, if n { 5 } else { 9 })
 }
 
 const KEEP: &str = "What arrived is kept for next time.";
@@ -151,6 +187,7 @@ pub fn draw(app: &App, s: &mut Surface, cv: Canvas) {
         Screen::Done => done(app, s, n),
         Screen::Problem => problem(app, s),
         Screen::Settings => settings(app, s, n),
+        Screen::History => past(app, s, n),
     }
 }
 
@@ -226,13 +263,11 @@ fn home(app: &App, s: &mut Surface, n: bool) {
         ("Send", "files, folders or text"),
         ("Receive", "paste a link or a ticket"),
         ("Settings", ""),
+        ("History", ""),
     ];
     for (i, (a, b)) in items.iter().enumerate() {
-        let y = if n {
-            4 + i as i32
-        } else {
-            (if big { 7 } else { 5 }) + i as i32 * 2
-        };
+        let (first, step) = home_rows(n, s.color);
+        let y = first + i as i32 * step;
         let on = i == app.sel;
         if on {
             s.put(x0, y, "▸", GO, false, None);
@@ -258,7 +293,7 @@ fn home(app: &App, s: &mut Surface, n: bool) {
     if !s.color {
         s.put(
             3,
-            if n { 9 } else { 10 },
+            if n { 9 } else { 13 },
             "No cloud. No account. End-to-end encrypted.",
             MU,
             false,
@@ -304,6 +339,13 @@ fn send(app: &App, s: &mut Surface, n: bool) {
         None,
     );
     field(s, app, 7);
+    if !app.text_mode
+        && app.input.is_empty()
+        && app.notice.is_none()
+        && let Some(b) = &app.browse
+    {
+        return folder_list(b, s, n);
+    }
     // Nothing is said about a path that does not exist.
     let look = app.look.as_ref().filter(|l| !l.found.is_empty());
     if let Some(note) = &app.notice {
@@ -347,6 +389,58 @@ fn send(app: &App, s: &mut Surface, n: bool) {
         );
         s.put(x, if n { 12 } else { 13 }, &sizes(look), MU, false, None);
     }
+}
+
+/// The folder list under the field: the folder, its entries, and what the keys do.
+fn folder_list(b: &super::browse::Browse, s: &mut Surface, n: bool) {
+    let wide = (s.w - 6).max(8) as usize;
+    let dir = srsendd_proto::name::escape(&b.dir.display().to_string(), false);
+    // The end of a long path says more than its start.
+    let chars: Vec<char> = dir.chars().collect();
+    let dir: String = if chars.len() > wide {
+        std::iter::once('…')
+            .chain(chars[chars.len() + 1 - wide..].iter().copied())
+            .collect()
+    } else {
+        dir
+    };
+    s.put(3, 10, &dir, MU, false, None);
+    let (first, rows) = list_rows(n);
+    if b.entries.is_empty() {
+        s.put(5, first, "Nothing to show here.", MU, false, None);
+    }
+    for (row, entry) in b.entries.iter().skip(b.top(rows)).take(rows).enumerate() {
+        let y = first + row as i32;
+        let on = b.top(rows) + row == b.sel;
+        if on {
+            s.put(3, y, "▸", GO, false, None);
+        }
+        let chosen = b.is_chosen(entry);
+        s.put(5, y, if chosen { "✓" } else { " " }, GO, false, None);
+        let bytes = if entry.dir {
+            String::new()
+        } else {
+            size(entry.bytes)
+        };
+        let room = wide.saturating_sub(bytes.chars().count() + 5).max(4);
+        let name = srsendd_proto::name::escape(&entry.name, false);
+        let name = shorten(&format!("{name}{}", if entry.dir { "/" } else { "" }), room);
+        s.put(7, y, &name, if on || chosen { TX } else { MU }, on, None);
+        s.right(s.w - 4, y, &bytes, MU, false);
+    }
+    let said = if b.chosen.is_empty() {
+        "Space chooses. Enter opens or sends.".to_string()
+    } else {
+        format!("{} chosen. Enter makes the link.", b.chosen.len())
+    };
+    s.put(
+        3,
+        first + rows as i32 + 1,
+        &shorten(&said, wide),
+        MU,
+        false,
+        None,
+    );
 }
 
 /// "1 file · 60.0 MB" for what is about to be sent. With a folder it is
@@ -545,6 +639,16 @@ fn recv(app: &App, s: &mut Surface) {
     field(s, app, 7);
     if let Some(note) = &app.notice {
         s.put(3, 10, note, RD, false, None);
+    }
+    let room = (s.w - 6) as usize;
+    if let Some(code) = &app.near_code {
+        s.put(3, 12, &format!("Code {code}"), GO, true, None);
+        s.put(3, 13, "Compare it with the sender.", TX, false, None);
+    } else if app.visible {
+        let name = srsendd_proto::name::escape(&app.settings.device_name(), false);
+        let line = format!("Or pick \"{name}\" on a phone on this network.");
+        s.put(3, 12, &shorten(&line, room), MU, false, None);
+        s.put(3, 13, "Keep this screen open.", MU, false, None);
     }
 }
 
@@ -1031,6 +1135,52 @@ fn problem(app: &App, s: &mut Surface) {
     }
 }
 
+/// Past transfers, newest first: the day, which way, the name, the size and how it ended.
+fn past(app: &App, s: &mut Surface, n: bool) {
+    frame(
+        s,
+        "History",
+        &[("↑↓", "move"), ("Esc", "back")],
+        false,
+        false,
+    );
+    if app.past.is_empty() {
+        s.put(3, 5, "No transfers yet.", MU, false, None);
+        return;
+    }
+    let rows = (s.h - 8).max(1) as usize;
+    let top = app.psel / rows * rows;
+    for (row, p) in app.past.iter().skip(top).take(rows).enumerate() {
+        let y = 5 + row as i32;
+        let on = top + row == app.psel;
+        if on {
+            s.put(1, y, "▸", GO, false, None);
+        }
+        let day = super::history::day(p.when);
+        // The narrow screen has no room for the year.
+        s.put(3, y, if n { &day[5..] } else { &day }, MU, false, None);
+        let x = if n { 9 } else { 14 };
+        s.put(x, y, if p.sent { "↑" } else { "↓" }, GO, false, None);
+        let end = format!("{}  {}", size(p.bytes), p.result);
+        let more = if p.more > 0 {
+            format!(" +{}", p.more)
+        } else {
+            String::new()
+        };
+        let room = (s.w - x - 5 - end.chars().count() as i32).max(4) as usize;
+        let name = srsendd_proto::name::escape(&p.name, false);
+        s.put(
+            x + 2,
+            y,
+            &shorten(&format!("{name}{more}"), room),
+            if on { TX } else { MU },
+            on,
+            None,
+        );
+        s.right(s.w - 2, y, &end, MU, false);
+    }
+}
+
 fn settings(app: &App, s: &mut Surface, n: bool) {
     frame(
         s,
@@ -1039,8 +1189,8 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
         false,
         false,
     );
-    let st = if n { 1 } else { 2 };
-    let y0 = if n { 4 } else { 5 };
+    let st = 1;
+    let y0 = settings_top(n);
     let dir = if n {
         super::settings::leaf(&app.settings.dir)
     } else {
@@ -1062,10 +1212,36 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             "Colours",
             if app.settings.color { "On" } else { "Off" }.to_string(),
         ),
+        (
+            "Mouse",
+            if app.settings.mouse { "On" } else { "Off" }.to_string(),
+        ),
+        (
+            "Updates",
+            match &app.update {
+                Update::Idle => "Check now".to_string(),
+                Update::Checking => "Checking".to_string(),
+                Update::Said(Ok(Found::Current)) => "Up to date".to_string(),
+                Update::Said(Ok(Found::Newer(v))) => format!("{v} is out"),
+                Update::Said(Err(_)) => "No answer".to_string(),
+            },
+        ),
+        (
+            "History",
+            if app.settings.history { "On" } else { "Off" }.to_string(),
+        ),
+        (
+            "Clear history",
+            if app.cleared { "Done" } else { "" }.to_string(),
+        ),
     ];
     for (i, (a, b)) in items.iter().enumerate() {
         let on = i == app.ssel;
         let y = y0 + i as i32 * st;
+        // While a row is typed in, the field takes the place of the rows under it.
+        if (app.editing_dir || app.editing_name) && !on {
+            continue;
+        }
         if on {
             s.put(3, y, "▸", GO, false, None);
         }
@@ -1077,7 +1253,9 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
         s.right(s.w - 5, y, &b, if on { TX } else { MU }, false);
         s.put(s.w - 4, y, "›", if on { GO } else { DIM }, false, None);
     }
-    let q = if n { 8 } else { 12 };
+    // The narrow screen has no empty rows to give away.
+    let gap = if n { 0 } else { 1 };
+    let q = y0 + SETTINGS as i32 + gap;
     if app.editing_dir {
         field(s, app, y0 + 1);
         s.put(
@@ -1105,14 +1283,42 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             None,
         );
     } else {
+        // What the update check said, and under the line what to do about it.
+        let (said, more) = match &app.update {
+            Update::Idle => ("Asks GitHub once. Installs nothing.".to_string(), None),
+            Update::Checking => ("Asking github.com.".to_string(), None),
+            Update::Said(Ok(Found::Current)) => (
+                format!("srsendd {} is the newest version.", crate::update::MINE),
+                None,
+            ),
+            Update::Said(Ok(Found::Newer(v))) => (
+                format!("Version {v} is out. To install it, run:"),
+                Some(crate::update::INSTALL.to_string()),
+            ),
+            Update::Said(Err(why)) => ("No answer.".to_string(), Some(why.clone())),
+        };
         let hint = [
             "Where received files go.",
             "What the other device sees. Not your own name.",
             "Automatic, or same network only.",
             "Turn off for a plain screen.",
+            "Off: select text as usual.",
+            said.as_str(),
+            "Past transfers: names and sizes, never a ticket.",
+            "Deletes the list of past transfers.",
         ][app.ssel];
         s.put(5, q, &shorten(hint, (s.w - 5) as usize), MU, false, None);
-        s.rule(3, q + 2, s.w - 6);
+        s.rule(3, q + 1 + gap, s.w - 6);
+        if let Some(more) = more.filter(|_| app.ssel == 5) {
+            for (i, line) in wrap(&more, (s.w - 8).max(8) as usize)
+                .iter()
+                .take(4)
+                .enumerate()
+            {
+                s.put(3, q + 2 + 2 * gap + i as i32, line, TX, false, None);
+            }
+            return;
+        }
         let rows = [
             ("Website", "srsendd.com"),
             (
@@ -1127,7 +1333,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             ("Licence", "MIT or Apache-2.0"),
         ];
         for (i, (a, b)) in rows.iter().enumerate() {
-            let y = q + if n { 3 } else { 4 } + i as i32;
+            let y = q + 2 + 2 * gap + i as i32;
             s.put(3, y, a, MU, false, None);
             s.put(
                 if n { 15 } else { 17 },
