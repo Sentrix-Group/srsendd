@@ -350,7 +350,7 @@
     <string-array name="whats_new">
         <item>Nearby: pick the other device from a list when both are on the same Wi-Fi or hotspot.</item>
         <item>Scan a QR code from a picture in your gallery.</item>
-        <item>Receive starts with a choice: scan or paste.</item>
+        <item>When you receive, choose to scan a code or paste a link.</item>
         <item>The app is much smaller.</item>
     </string-array>
 </resources>

@@ -2,6 +2,9 @@ package id.sentrixgroup.srsendd
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import java.io.File
 
 /** The apps with an icon in the launcher, which the manifest of this build may see. */
@@ -15,16 +18,21 @@ object InstalledApps : AppLister {
             .mapNotNull { info ->
                 val path = info.sourceDir ?: return@mapNotNull null
                 val splits = info.splitSourceDirs?.toList().orEmpty()
-                val version = runCatching { pm.getPackageInfo(info.packageName, 0).versionName }.getOrNull().orEmpty()
                 InstalledApp(
                     label = info.loadLabel(pm).toString(),
-                    version = version,
+                    version = "",
                     path = path,
                     size = (splits + path).sumOf { File(it).length() },
                     splits = splits,
-                    icon = runCatching { info.loadIcon(pm) }.getOrNull(),
+                    id = info.packageName,
                 )
             }
             .sortedBy { it.label.lowercase() }
     }
+
+    override fun version(context: Context, app: InstalledApp): String =
+        runCatching { context.packageManager.getPackageInfo(app.id, 0).versionName }.getOrNull().orEmpty()
+
+    override fun icon(context: Context, app: InstalledApp, px: Int): ImageBitmap? =
+        runCatching { context.packageManager.getApplicationIcon(app.id).toBitmap(px, px).asImageBitmap() }.getOrNull()
 }

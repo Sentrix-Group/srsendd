@@ -34,11 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: Receive starts with a choice, "Scan QR code" or "Paste a link". The camera is on only while scanning.
 - Android: the Scan page reads a code from a picture in the gallery, zooms with two fingers and says when a code is not from srsendd. The Paste page has a "Paste" button.
 - Android, the build from GitHub: the app updates only when you ask. The daily check and "Check for updates" only look; a newer version is shown with a notification, a line on Home and an "Update" button in Settings, and Android asks before every install. The switch is now "Tell me about updates".
+- Android, the build from GitHub: the list of apps shows at once. Icons come in as the rows appear, and opening the page again does not read everything anew.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 
 ### Fixed
 
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
+- Android: with the phone in light mode, the clock and the icons of the status bar are light on the dark app. Before, they were black on black.
 - Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.

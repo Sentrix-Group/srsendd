@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -59,7 +60,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is always dark: the icons of both bars stay light, also when the phone is in light mode.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         if (savedInstanceState == null) handle(intent)
         updateTest(intent)
         setContent { AppRoot(incoming, arrivals) }
@@ -805,15 +808,17 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             )
         }
         Page.Apps -> {
-            // Read off the main thread: a phone can have hundreds of apps.
-            val apps by produceState<List<InstalledApp>?>(null) {
-                value = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
+            // Read off the main thread: a phone can have hundreds of apps. The list of
+            // last time stands meanwhile, and what was installed or removed since shows after.
+            LaunchedEffect(Unit) {
+                Apps.known = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
             }
             AppsScreen(
-                apps = apps,
+                apps = Apps.known,
                 onBack = { page = appsBack() },
+                icon = Dist.apps?.let { lister -> { app, px -> lister.icon(context, app, px) } },
                 onPick = {
-                    Transfers.addApp(it)
+                    Transfers.addApp(Apps.picked(context, Dist.apps, it))
                     page = Page.Check
                 },
             )
