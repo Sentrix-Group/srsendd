@@ -382,7 +382,7 @@ blocks = [
     ["Perangkat", "Android, Windows, dan iPhone dengan HP Android tertentu", "Android, Windows, macOS, Linux, dan browser"],
     ["Jarak", "Berdekatan, Google menyarankan maksimal 5 meter", "Satu ruangan atau beda kota"],
     ["Bluetooth", "Harus menyala", "Tidak perlu"],
-    ["Cara memilih penerima", "Dari daftar perangkat di sekitar", "Kode QR atau tautan"],
+    ["Cara memilih penerima", "Dari daftar perangkat di sekitar", "Daftar perangkat di Wi-Fi yang sama, kode QR, atau tautan"],
     ["Di Windows", "Aplikasi dengan jendela", "Terminal atau browser"],
   ] },
   { p = "Pakai Quick Share kalau kedua perangkat berdekatan dan sama-sama mendukungnya. Di Android, Quick Share sudah terpasang." },
@@ -412,7 +412,7 @@ blocks = [
     "Di perangkat pengirim, buka srsendd dan pilih filenya.",
     "Di HP penerima, buka aplikasi srsendd, pilih Terima, pindai kode QR itu, lalu terima filenya. Jangan pakai kamera biasa, karena bisa membuka browser yang butuh internet.",
   ] },
-  { p = "Ini berlaku untuk HP ke HP dan laptop ke HP. Dari HP ke laptop, tiketnya harus disalin ke laptop dulu, karena program di laptop tidak memindai kode." },
+  { p = "Ini berlaku untuk HP ke HP dan laptop ke HP. Dari HP ke laptop, buka Receive di srsendd pada laptop lalu pilih laptop itu di bagian Di sekitar pada HP, atau salin tiketnya ke laptop, karena program di laptop tidak memindai kode." },
   { h = "Kalau tidak tersambung" },
   { items = [
     "Matikan VPN di kedua perangkat.",
