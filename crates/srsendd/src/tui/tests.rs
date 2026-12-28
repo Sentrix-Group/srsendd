@@ -1190,3 +1190,41 @@ fn past_transfers_are_written_shown_switched_off_and_cleared() {
     assert!(h.cleared && !dir.join("history").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_receive_screen_shows_the_code_and_takes_the_ticket_of_a_sender_nearby() {
+    use super::near::Near;
+    let mut a = at(Screen::Recv);
+    // Not announced, for example without a network: nothing about it, the field works.
+    assert!(!text(&a, 80, 24).contains("on this network"));
+    a.on_near(Near::Visible);
+    a.on_near(Near::Code("0427".into()));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("Code 0427") && shown.contains("Compare it"),
+            "{shown}"
+        );
+    }
+    a.on_near(Near::Ended);
+    let shown = text(&a, 40, 20);
+    assert!(
+        !shown.contains("0427") && shown.contains("did not go on"),
+        "{shown}"
+    );
+    assert!(shown.contains("Keep this screen open"), "{shown}");
+    assert_eq!(a.screen, Screen::Recv);
+    // Away from the screen nothing is taken.
+    let mut home = app(true);
+    home.on_near(Near::Code("1111".into()));
+    assert_eq!(home.near_code, None);
+}
+
+#[tokio::test]
+async fn a_ticket_from_a_sender_nearby_starts_the_receive() {
+    use super::near::Near;
+    let mut a = at(Screen::Recv);
+    a.on_near(Near::Code("0427".into()));
+    a.on_near(Near::Ticket(TICKET.into()));
+    assert_eq!((a.screen, a.near_code.clone()), (Screen::Contact, None));
+}

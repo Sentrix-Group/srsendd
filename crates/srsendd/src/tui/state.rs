@@ -17,6 +17,7 @@ use tokio::task::JoinHandle;
 use super::browse::Browse;
 use super::history::{self, Past};
 use super::look::Look;
+use super::near::Near;
 use super::paths;
 use super::screens::SETTINGS;
 use super::settings::Settings;
@@ -104,6 +105,10 @@ pub struct App {
     /// Past transfers, newest first, read when their screen is opened.
     pub past: Vec<Past>,
     pub psel: usize,
+    /// Senders on the same network see this computer, see [`super::near`].
+    pub visible: bool,
+    /// The code to compare with a sender nearby who asked.
+    pub near_code: Option<String>,
     /// "Clear history" was done on this visit of Settings.
     pub cleared: bool,
     pub text_mode: bool,
@@ -178,6 +183,8 @@ impl App {
             past: Vec::new(),
             psel: 0,
             cleared: false,
+            visible: false,
+            near_code: None,
             input: String::new(),
             editing_dir: false,
             editing_name: false,
@@ -970,6 +977,26 @@ impl App {
                 self.start_receive(ticket);
             }
             _ => {}
+        }
+    }
+
+    /// What the announcement on the Receive screen said.
+    pub fn on_near(&mut self, said: Near) {
+        if self.screen != Screen::Recv {
+            return;
+        }
+        match said {
+            Near::Visible => self.visible = true,
+            Near::Code(code) => self.near_code = Some(code),
+            // The sender compared the code first, so this is the ticket it meant to give.
+            Near::Ticket(ticket) => {
+                self.near_code = None;
+                self.start_receive(ticket);
+            }
+            Near::Ended => {
+                self.near_code = None;
+                self.notice = Some("The sender did not go on.".into());
+            }
         }
     }
 
