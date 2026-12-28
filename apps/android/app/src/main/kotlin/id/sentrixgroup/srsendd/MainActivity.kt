@@ -476,6 +476,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                             size = if (offer != null) Format.bytes(offer.bytes) else "",
                             devices = Nearby.devices,
                             asked = Nearby.asked,
+                            failed = Nearby.failed,
                             onPick = { Nearby.ask(it) },
                             onQr = { showQr = true },
                             onBack = ::waitingBack,
