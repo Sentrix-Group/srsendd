@@ -141,6 +141,8 @@ fn a_default_receiver_does_not_look_and_one_with_mdns_does() {
 
 #[test]
 fn a_transfer_works_with_mdns_on_and_with_the_old_flag() {
+    // It announces itself, and the two tests above listen for silence.
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let s = Sandbox::new("mdns-flags");
     let src = s.file("src/a.bin", 3 * 1024 * 1024 + 7);
     let (send, ticket) = sender(&s, &["--mdns".as_ref(), src.as_os_str()]);
