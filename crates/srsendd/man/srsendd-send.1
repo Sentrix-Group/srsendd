@@ -1,0 +1,58 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH srsendd-send 1  "send " 
+.SH NAME
+srsendd\-send \- Offer files, folders or text, and print a ticket
+.SH SYNOPSIS
+\fBsrsendd send\fR [\fB\-\-text\fR] [\fB\-\-port\fR] [\fB\-\-no\-qr\fR] [\fB\-\-relay\fR] [\fB\-\-color\fR] [\fB\-\-mdns\fR] [\fB\-\-no\-port\-mapping\fR] [\fB\-\-name\fR] [\fB\-\-json\fR] [\fB\-v\fR|\fB\-\-verbose\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIPATH\fR] 
+.SH DESCRIPTION
+Offer files, folders or text, and print a ticket
+.SH OPTIONS
+.TP
+\fB\-\-text\fR [\fI<TEXT>\fR]
+Send a text message; without a value it is read from stdin
+.TP
+\fB\-\-port\fR \fI<UDP>\fR
+Listen on this UDP port, to allow it through a firewall
+.TP
+\fB\-\-no\-qr\fR
+Do not draw the ticket as a QR code
+.TP
+\fB\-\-relay\fR \fI<URL>\fR
+Use only this relay, "off" for none, or "n0" to also allow n0\*(Aqs public relays
+.TP
+\fB\-\-color\fR \fI<COLOR>\fR [default: auto]
+When to use color
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+auto: Only on a terminal that has not opted out
+.IP \(bu 2
+always: Always, except for JSON
+.IP \(bu 2
+never: Never
+.RE
+.TP
+\fB\-\-mdns\fR
+Announce and look up devices on the local network (mDNS)
+.TP
+\fB\-\-no\-port\-mapping\fR
+Do not ask the router to open a port (UPnP, NAT\-PMP, PCP)
+.TP
+\fB\-\-name\fR \fI<NAME>\fR
+What this device calls itself to the other side [default: the kind of computer]
+.TP
+\fB\-\-json\fR
+Print one JSON event per line
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Show more detail
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fIPATH\fR]
+Files and folders

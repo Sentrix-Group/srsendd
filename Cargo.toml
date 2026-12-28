@@ -41,6 +41,8 @@ socket2 = { version = "0.6", features = ["all"] }
 xattr = "1"
 # Command line.
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
+clap_mangen = "0.2"
 terminal_size = "0.4"
 # Website only.
 serde = { version = "1", features = ["derive"] }

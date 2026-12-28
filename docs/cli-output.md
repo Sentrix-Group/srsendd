@@ -118,7 +118,7 @@ Warnings go to stderr as plain text.
 
 | Event | Fields |
 |---|---|
-| `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` |
+| `offer` | `role` (`send`, `receive`), `files`, `total_bytes`, `text`, `entries` (top level: `name`, `folder`, `files`, `bytes`), and for a sender `ticket` and `link`, the `https://srsendd.com/r/#` address that opens the ticket on a phone or in a browser |
 | `peer` | `name`: what the other device calls itself, cleaned, at most 32 characters. Before `offer` on a receiver. Not sent for a device without a name (0.1.0) |
 | `waiting` | `attempt`: the sender has not answered yet |
 | `via_relay` | none: a second dial over the relay alone has started |
