@@ -39,6 +39,7 @@ else
             apps/android/app/src/main/res/drawable/*) add android site ;;
             # tests/release/cert.sh runs the certificate scripts of the app.
             apps/android/scripts/*) add android test ;;
+            apps/android/README.md) ;;
             apps/android/*) add android ;;
             fuzz/*) add fuzz ;;
             tests/* | deploy/relay/*) add test ;;
