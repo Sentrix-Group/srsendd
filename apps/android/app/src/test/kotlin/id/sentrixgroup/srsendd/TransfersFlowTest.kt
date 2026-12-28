@@ -309,6 +309,21 @@ class TransfersFlowTest {
     }
 
     @Test
+    fun anInstalledAppIsSentFromItsOwnPathUnderItsNameAndVersion() {
+        val apk = File(root, "base.apk").apply { writeBytes(ByteArray(1234)) }
+        val app = InstalledApp("My/App", "2.0", apk.path, apk.length(), split = false)
+        assertEquals("My_App 2.0.apk", Apps.fileName(app.label, app.version))
+        assertEquals("app.apk", Apps.fileName("", ""))
+        Transfers.addApp(app)
+        Transfers.addApp(app)
+        assertEquals(listOf("My_App 2.0.apk", "My_App 2.0-2.apk"), Transfers.picks.map { it.label })
+        val item = Transfers.picks.first().items.single()
+        assertEquals(1234L, item.size)
+        assertNull("no copy is made", item.temp)
+        assertEquals(listOf("Notes"), Apps.matching(listOf(app, InstalledApp("Notes", "1", "", 0, false)), " note ").map { it.label })
+    }
+
+    @Test
     fun leavingTheCameraWithoutAShotAddsNothingAndDeletesTheFolder() {
         for ((taken, bytes) in listOf(false to -1, false to 0, true to -1, true to 0, false to 10)) {
             val file = shot(bytes = bytes)

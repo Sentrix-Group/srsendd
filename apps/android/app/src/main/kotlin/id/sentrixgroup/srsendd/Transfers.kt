@@ -217,6 +217,20 @@ object Transfers {
         return true
     }
 
+    /** An installed app joins the list as its APK, read straight from where the system keeps it. */
+    fun addApp(app: InstalledApp) {
+        val file = File(app.path)
+        val name = freeName(Apps.fileName(app.label, app.version))
+        val item = Item(name, file.length(), file.lastModified() / 1000, mime = "application/vnd.android.package-archive") {
+            try {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
+            } catch (_: Exception) {
+                -1
+            }
+        }
+        picks = picks + Pick(name, false, listOf(item))
+    }
+
     /** Two shots in one second have one name: the later one gets a number. */
     private fun freeName(name: String): String {
         val taken = picks.map { it.label }.toSet()

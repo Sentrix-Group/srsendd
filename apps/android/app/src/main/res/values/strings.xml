@@ -322,4 +322,8 @@
     <string name="compare_code">Compare it with the sender</string>
     <string name="visible_as">Visible as %1$s. Keep this screen open.</string>
     <string name="offer_code">Code %1$s</string>
+    <string name="add_app">Add an app</string>
+    <string name="search">Search</string>
+    <string name="loading_apps">Reading the apps…</string>
+    <string name="app_split">Made of several parts, cannot be sent yet</string>
 </resources>
