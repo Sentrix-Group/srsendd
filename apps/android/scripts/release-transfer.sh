@@ -35,6 +35,8 @@ fail() {
   echo
   echo "--- the app's log (it never logs a ticket)"
   adb logcat -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL|UnsatisfiedLink|NoSuchMethod|ClassNotFound|srsendd' | grep -v 'dat=' | scrub | tail -40 || true
+  echo "--- the emulator's network"
+  adb shell ip route get 10.0.2.2 2> /dev/null | head -n1 | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g' || true
   echo "--- the command line"
   cat "$work"/*.err "$work"/recv.out 2>/dev/null | grep -v '"ticket"' | scrub | tail -15 || true
   exit 1
@@ -74,7 +76,9 @@ start() { # the rest of an "am start" line
 }
 a_ticket() { case "$1" in ''|*[!A-Za-z0-9]*) return 1 ;; esac; }
 
-# The command line sends, the app receives.
+# The command line sends, the app receives. With "keep" the file stays, for send.
+kept=
+kept_sum=
 receive() {
   local name="r8-receive-$$.bin" want got="" ticket=""
   head -c 300000 /dev/urandom > "$work/$name"
@@ -91,7 +95,8 @@ receive() {
   # As a tapped link gives it: the link is in the field of the Paste page.
   start "-a android.intent.action.VIEW -d 'https://srsendd.com/r/#$ticket'"
   # "Open" asks the sender what it offers, "Receive" accepts it.
-  wait_for "Receive" 30 "Open" || fail "receive: no offer on the screen"
+  # The page that waits for the sender is called "Receive" too: only the offer has "Decline".
+  wait_for "Decline" 30 "Open" || fail "receive: no offer on the screen"
   wait_for "Complete and undamaged." 60 "Receive" || fail "receive: the app did not say the transfer is complete"
   for _ in $(seq 30); do
     got=$(adb exec-out "cat /sdcard/Download/srsendd/$name" 2> /dev/null | sha256sum | cut -d' ' -f1)
@@ -101,19 +106,23 @@ receive() {
   [ "$got" = "$want" ] || fail "receive: the saved file is not the file that was sent"
   kill "$sender" 2> /dev/null || true
   sender=
-  adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
+  if [ "${1:-}" = keep ]; then
+    kept=$name
+    kept_sum=$want
+  else
+    adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
+  fi
   echo "ok   the release build received a file from the command line, the hash matches"
 }
 
 # The app sends, the command line receives.
 send() {
-  local name="r8-send-$$.bin" want got id="" listed="" link ticket zxing
-  head -c 300000 /dev/urandom > "$work/$name"
-  want=$(sha256sum "$work/$name" | cut -d' ' -f1)
-  # A file of the system's download collection, shared the way a file manager shares it.
-  adb push "$work/$name" "/sdcard/Download/$name" > /dev/null
-  # A file pushed by adb is not listed until the system has scanned it.
-  adb shell "content call --uri content://media --method scan_file --arg /storage/emulated/0/Download/$name" > /dev/null 2>&1 || true
+  local name want got id="" listed="" link ticket zxing
+  # The app shares a file it received itself: that one it may read. The shell
+  # cannot give it leave to read a file of another owner.
+  receive keep
+  name=$kept
+  want=$kept_sum
   for _ in $(seq 30); do
     listed=$(adb shell "content query --uri content://media/external/downloads --projection _id:_display_name" 2>&1 | tr -d '\r' || true)
     id=$(printf '%s\n' "$listed" | grep -F "_display_name=$name" | sed -n 's/.*_id=\([0-9][0-9]*\).*/\1/p' | head -n1 || true)
@@ -122,7 +131,7 @@ send() {
   done
   [ -n "$id" ] || printf '%s\n' "--- what the system lists" "$listed" | tail -n 20
   [ -n "$id" ] || fail "send: the system does not list the file to share"
-  start "-a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/$id --grant-read-uri-permission"
+  start "-a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/downloads/$id"
   # The list of devices nearby comes first, the QR code is behind its button.
   wait_for "Waiting for the receiver" 30 "Show QR and link" || fail "send: the app did not offer the file"
   # The link is not text on the screen, the QR code is: read it from a picture of the screen.
@@ -142,7 +151,7 @@ send() {
   "$bin" recv "$ticket" --out "$work/got" --yes > "$work/recv.out" 2>&1 || fail "send: the command line did not receive"
   got=$(sha256sum "$work/got/$name" 2> /dev/null | cut -d' ' -f1)
   [ "$got" = "$want" ] || fail "send: the received file is not the file the app sent"
-  adb shell "rm -f /sdcard/Download/$name" > /dev/null 2>&1 || true
+  adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
   echo "ok   the release build sent a file to the command line, the hash matches"
 }
 
