@@ -7,8 +7,9 @@
 #   update-test.sh A.apk B.apk C.apk DEBUG.apk NIGHTLY_A.apk NIGHTLY_B.apk
 #
 # Expected: C, the debug build, the nightly build and an old build are all
-# refused and the installed version stays; B is installed without anyone
-# touching the screen. Then the nightly build, installed beside the normal app:
+# refused and the installed version stays; a check that only looks says that B
+# is out and downloads nothing; B is installed after Android asked and its own
+# button was pressed. Then the nightly build, installed beside the normal app:
 # it refuses the normal APK and a nightly release that is not a pre-release,
 # and updates from NA to NB. Before that, the reasons a check or a download
 # can fail for: the log names each and the Version row in Settings says it.
@@ -115,7 +116,7 @@ wait_ready
 # install packages (the one-time "install unknown apps" permission). The system
 # only takes a name as the installer when that package exists, so the app is
 # installed once and then installed again with its own name: this is the state
-# after its first update, the only one in which no tap is needed.
+# after its first update.
 setup() { # file, the release information it reads
   adb install -r "$1" > /dev/null
   adb install -r -i "$pkg" "$1" > /dev/null
@@ -172,13 +173,32 @@ no_apk_left() { # the app is opened, and deletes the download it was updated fro
   fail "a downloaded APK is still there after the update: $left"
 }
 
-check() { # starts the app, which turns updates on and checks at once
+# Android asks before it installs: press its own button until the version changes.
+press_install() {
+  local at
+  for _ in $(seq 90); do
+    [ "$(code_of)" != "$start" ] && return 0
+    at=$(screen | python3 -c '
+import re, sys
+ui = sys.stdin.read()
+box = r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\""
+m = re.search(r"resource-id=\"android:id/button1\"[^>]*" + box, ui) or re.search(r"text=\"(?i:update|install)\"[^>]*package=\"[^\"]*packageinstaller\"[^>]*" + box, ui)
+print("%d %d" % ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else "")')
+    # shellcheck disable=SC2086
+    if [ -n "$at" ]; then adb shell input tap $at; fi
+    sleep 2
+  done
+}
+
+check() { # [look]: starts the app, which turns the check on and updates at once, or only looks
   # Stop it first: the run before may still be trying again, and its line
   # would land in the log after it was emptied.
   adb shell am force-stop "$pkg"
   adb logcat -c
   local out pid=""
-  out=$(adb shell am start -W -n "$pkg/$normal.MainActivity" --ez srsendd.update_test true 2>&1 | tr -d '\r') || fail "am start failed: $out"
+  local look=()
+  [ -z "${1:-}" ] || look=(--ez srsendd.update_look true)
+  out=$(adb shell am start -W -n "$pkg/$normal.MainActivity" --ez srsendd.update_test true "${look[@]}" 2>&1 | tr -d '\r') || fail "am start failed: $out"
   case "$out" in
     *"Status: ok"*) ;;
     *) fail "the app did not start: $out" ;;
@@ -263,17 +283,24 @@ refused "an older build" "$after" "$A" 'Not\|Wrong'
 # The nightly build is another application, with another key: not for the normal app.
 refused "the nightly build" "$next" "$NB" OtherPackage
 
+# A check that only looks: it says that the version is out, and downloads nothing.
+publish "$next" "$B"
+check look
+wait_log "a newer version is out: told, nothing downloaded" 60 || fail "a check that only looks did not say that $next is out"
+if logged "handing"; then fail "a check that only looks handed a file to the installer"; fi
+kept=$(adb shell "run-as $pkg sh -c 'ls cache/updates 2>/dev/null'" | tr -d '\r' | grep -E '\.(apk|part)$' || true)
+[ -z "$kept" ] || fail "a check that only looks downloaded: $kept"
+[ "$(code_of)" = "$start" ] || fail "a check that only looks changed the installed version"
+shown "srsendd $next is out" || fail "Settings does not say that $next is out"
+echo "ok   a check that only looks said that $next is out and downloaded nothing"
+
 # The real update: same package, same key, newer. Its download is cut short
 # once, after 300000 bytes: the next try asks for the rest only, and the whole
 # file still has to match its hash to be installed.
-publish "$next" "$B"
 [ "$(stat -c %s "$B")" -gt 600000 ] || fail "the APK is too small to cut its download"
 mode cut 1 300000
 check
-for _ in $(seq 90); do
-  [ "$(code_of)" != "$start" ] && break
-  sleep 2
-done
+press_install
 mode ""
 now=$(code_of)
 [ "$now" != "$start" ] || fail "the update was not installed"
@@ -281,7 +308,7 @@ logged "the download continues at 300000 bytes" || fail "the download that was c
 echo "ok   a download that was cut short continued at 300000 bytes"
 want=$(( start + 100 ))
 [ "$now" = "$want" ] || fail "versionCode is $now, wanted $want"
-echo "ok   updated from $start to $now with no one touching the screen"
+echo "ok   updated from $start to $now after Android asked"
 # The app is still ours, with the same data folder and signer.
 [ -n "$(adb shell dumpsys package "$pkg" | grep "installerPackageName=$pkg")" ] && echo "ok   still installed by itself"
 adb shell "run-as $pkg ls files" > /dev/null && echo "ok   the app data is still there"
@@ -319,13 +346,10 @@ expect_refusal "a build nightly.json does not name" WrongVersion
 # The real nightly update: NA to NB.
 publish_nightly 2 "$NB"
 check
-for _ in $(seq 90); do
-  [ "$(code_of)" != "$start" ] && break
-  sleep 2
-done
+press_install
 now=$(code_of)
 [ "$now" = 2 ] || fail "the nightly versionCode is $now, wanted 2"
-echo "ok   the nightly build updated from $start to $now with no one touching the screen"
+echo "ok   the nightly build updated from $start to $now after Android asked"
 no_apk_left
 echo "ok   no downloaded APK is left after the nightly update"
 [ "$(pkg=$normal; code_of)" = "$normal_code" ] || fail "the nightly update changed the normal app"

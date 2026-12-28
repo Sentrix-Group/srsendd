@@ -211,6 +211,19 @@ class UpdatePolicyTest {
     }
 
     @Test
+    fun aVersionIsToldOnceAndTheNextOneAgain() {
+        assertTrue(UpdatePolicy.tells(null, "0.2.1"))
+        assertFalse(UpdatePolicy.tells("0.2.1", "0.2.1"))
+        assertTrue(UpdatePolicy.tells("0.2.1", "0.2.2"))
+    }
+
+    @Test
+    fun whatIsNewIsOnThePageOfTheRelease() {
+        assertEquals("https://github.com/Sentrix-Group/srsendd/releases/tag/v0.2.1", UpdatePolicy.notesOf(UpdatePolicy.Channel.Release, "0.2.1"))
+        assertEquals("https://github.com/Sentrix-Group/srsendd/releases/tag/nightly", UpdatePolicy.notesOf(UpdatePolicy.Channel.Nightly, "0.2.0-nightly.7+abc1234"))
+    }
+
+    @Test
     fun otherFilesAreLeftAlone() {
         assertEquals(emptyList<String>(), stale("notes.txt" to null, nothingNewer = true))
     }

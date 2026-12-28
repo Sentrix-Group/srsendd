@@ -49,6 +49,13 @@ object UpdatePolicy {
     fun channelOf(ownPackage: String): Channel =
         if (ownPackage.endsWith(NIGHTLY_SUFFIX)) Channel.Nightly else Channel.Release
 
+    /** The page that says what a release brought. */
+    fun notesOf(channel: Channel, version: String): String = "https://github.com/Sentrix-Group/srsendd/releases/tag/" +
+        if (channel == Channel.Release) "v$version" else NIGHTLY_TAG
+
+    /** Whether to send a notification about [version]: one for each. */
+    fun tells(told: String?, version: String): Boolean = told != version
+
     /** Where a channel reads what the newest build is. */
     fun endpointOf(channel: Channel): String = when (channel) {
         Channel.Release -> "$RELEASES/latest"
