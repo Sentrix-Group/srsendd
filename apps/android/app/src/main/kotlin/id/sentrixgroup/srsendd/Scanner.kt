@@ -1,5 +1,6 @@
 package id.sentrixgroup.srsendd
 
+import android.view.ScaleGestureDetector
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -30,9 +31,16 @@ object Scanning {
         answer ?: (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
 }
 
-/** The camera preview, looking for a QR code. Calls [onText] once, with its text. */
+/** The zoom after a pinch: the zoom before times the pinch, within what the camera can do. */
+fun zoomAfter(now: Float, pinch: Float, min: Float, max: Float): Float = (now * pinch).coerceIn(min, max)
+
+/**
+ * The camera preview, looking for a QR code. Calls [onText] once, with the text
+ * of a srsendd code, and [onWrong] each time it sees another code, whose text
+ * goes nowhere. Two fingers zoom, within what the camera can do.
+ */
 @Composable
-fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
+fun CameraScanner(modifier: Modifier, onWrong: () -> Unit = {}, onText: (String) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val description = stringResource(R.string.camera_view)
@@ -72,8 +80,10 @@ fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
                                 buffer.get(luminance, row * width, width)
                             }
                             val text = QrCode.decode(luminance, width, height)
-                            if (text != null && Transfers.ticketIn(text) != null && found.compareAndSet(false, true)) {
-                                ContextCompat.getMainExecutor(context).execute { onText(text) }
+                            if (text != null && Transfers.ticketIn(text) != null) {
+                                if (found.compareAndSet(false, true)) ContextCompat.getMainExecutor(context).execute { onText(text) }
+                            } else if (text != null) {
+                                ContextCompat.getMainExecutor(context).execute(onWrong)
                             }
                         }
                     } finally {
@@ -82,8 +92,22 @@ fun CameraScanner(modifier: Modifier, onText: (String) -> Unit) {
                 }
                 provider.unbindAll()
                 try {
-                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                    val camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                     Scanning.on = true
+                    // It starts at 1x each time.
+                    camera.cameraControl.setZoomRatio(1f)
+                    val pinch = ScaleGestureDetector(
+                        context,
+                        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                                val zoom = camera.cameraInfo.zoomState.value ?: return true
+                                camera.cameraControl.setZoomRatio(zoomAfter(zoom.zoomRatio, detector.scaleFactor, zoom.minZoomRatio, zoom.maxZoomRatio))
+                                return true
+                            }
+                        },
+                    )
+                    @Suppress("ClickableViewAccessibility")
+                    view.setOnTouchListener { _, event -> pinch.onTouchEvent(event) }
                 } catch (_: IllegalArgumentException) {
                     // No camera on the back: the box stays dark, and a link can still be pasted.
                 }

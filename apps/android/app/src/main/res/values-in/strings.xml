@@ -46,6 +46,10 @@
     <string name="receive_text">Scan kode QR dari pengirim, atau tempel linknya.</string>
     <string name="scan_qr">Scan kode QR</string>
     <string name="scan_hint">Arahkan ke QR pengirim</string>
+    <string name="scan_gallery">Dari galeri</string>
+    <string name="scan_wrong_code">Ini bukan QR srsendd</string>
+    <string name="scan_no_code_in_picture">Tidak ada QR srsendd di gambar ini</string>
+    <string name="paste">Tempel</string>
     <string name="paste_label">Link dari pengirim</string>
     <string name="open">Buka</string>
     <string name="link_hint">https://…</string>
