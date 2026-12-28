@@ -51,6 +51,18 @@ pub mod kind {
     pub const PEER: i32 = 16;
     /// Sender: the device that was connected is gone.
     pub const LEFT: i32 = 17;
+    /// Nearby, sender: the receivers found. `extra` has one line for each, id, a tab, name.
+    pub const NEAR_LIST: i32 = 30;
+    /// Nearby, both sides: the code to compare, in `text`.
+    pub const NEAR_CODE: i32 = 31;
+    /// Nearby, receiver: the sender confirmed. `text` is the ticket.
+    pub const NEAR_TICKET: i32 = 32;
+    /// Nearby, sender: the ticket was handed over.
+    pub const NEAR_SENT: i32 = 33;
+    /// Nearby, both sides: this request ended with nothing handed over. `text` says why.
+    pub const NEAR_ENDED: i32 = 34;
+    /// Nearby, both sides: it could not start or has stopped. `text` says why.
+    pub const NEAR_CLOSED: i32 = 35;
     /// The transfer ended well. `a` files, `b` bytes, `extra` the bytes moved.
     pub const DONE: i32 = 20;
     /// The transfer ended otherwise. `a` is a [`failure`], `text` the message.
@@ -107,10 +119,27 @@ struct Transfer {
     hold: Option<srsendd_core::Hold>,
 }
 
+/// What the sender's page says while it looks for receivers.
+enum Order {
+    /// The person tapped the device with this id.
+    Ask(String),
+    /// The codes are the same: hand this ticket over.
+    Same(String),
+    /// The codes differ.
+    Differ,
+}
+
+/// A nearby search or announcement, as far as the app can reach it.
+struct Near {
+    stop: watch::Sender<bool>,
+    orders: mpsc::UnboundedSender<Order>,
+}
+
 /// What a front end can ask of running transfers.
 pub struct Engine {
     runtime: tokio::runtime::Runtime,
     transfers: Mutex<HashMap<i64, Transfer>>,
+    near: Mutex<HashMap<i64, Near>>,
     next: AtomicI64,
     changes: NetworkChanges,
     /// What this device calls itself in the transfers that start from now on.
@@ -132,6 +161,7 @@ impl Engine {
                 .build()
                 .expect("a runtime"),
             transfers: Mutex::new(HashMap::new()),
+            near: Mutex::new(HashMap::new()),
             next: AtomicI64::new(1),
             changes: NetworkChanges::new(),
             name: Mutex::new(None),
@@ -342,6 +372,64 @@ impl Engine {
         }
     }
 
+    fn near<F, Fut>(self: &Arc<Self>, run: F) -> i64
+    where
+        F: FnOnce(i64, watch::Receiver<bool>, mpsc::UnboundedReceiver<Order>) -> Fut,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let handle = self.next.fetch_add(1, Ordering::Relaxed);
+        let (stop, stopped) = watch::channel(false);
+        let (orders, inbox) = mpsc::unbounded_channel();
+        self.near
+            .lock()
+            .expect("near")
+            .insert(handle, Near { stop, orders });
+        let work = run(handle, stopped, inbox);
+        let engine = Arc::clone(self);
+        self.runtime.spawn(async move {
+            work.await;
+            engine.near.lock().expect("near").remove(&handle);
+        });
+        handle
+    }
+
+    /// Announces this device to senders on the same network until
+    /// [`Engine::near_stop`]. Returns the handle.
+    pub fn near_visible(self: &Arc<Self>, callback: Arc<dyn Callback>) -> i64 {
+        let name = self.name().unwrap_or_default();
+        self.near(move |handle, stop, _orders| visible(handle, name, stop, callback))
+    }
+
+    /// Looks for receivers on the same network until [`Engine::near_stop`].
+    /// Returns the handle.
+    pub fn near_find(self: &Arc<Self>, callback: Arc<dyn Callback>) -> i64 {
+        self.near(move |handle, stop, orders| find(handle, stop, orders, callback))
+    }
+
+    fn order(&self, handle: i64, order: Order) {
+        if let Some(n) = self.near.lock().expect("near").get(&handle) {
+            let _ = n.orders.send(order);
+        }
+    }
+
+    /// Sender: the person tapped the device with this id.
+    pub fn near_ask(&self, handle: i64, id: String) {
+        self.order(handle, Order::Ask(id));
+    }
+
+    /// Sender: the person compared the codes. With `ticket` they are the same
+    /// and it is handed over; without, nothing is.
+    pub fn near_answer(&self, handle: i64, ticket: Option<String>) {
+        self.order(handle, ticket.map_or(Order::Differ, Order::Same));
+    }
+
+    /// Ends a search or an announcement.
+    pub fn near_stop(&self, handle: i64) {
+        if let Some(n) = self.near.lock().expect("near").get(&handle) {
+            let _ = n.stop.send(true);
+        }
+    }
+
     /// The network changed: every transfer looks for new paths.
     pub fn network_changed(&self) {
         self.changes.changed();
@@ -357,6 +445,110 @@ impl Default for Engine {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn near_event(kind: i32, text: impl Into<String>) -> Flat {
+    Flat {
+        kind,
+        text: Some(text.into()),
+        ..Flat::default()
+    }
+}
+
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    while !*stop.borrow() {
+        if stop.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// The receiver's side of nearby: announce, show each code, pass the ticket on.
+async fn visible(
+    handle: i64,
+    name: String,
+    mut stop: watch::Receiver<bool>,
+    callback: Arc<dyn Callback>,
+) {
+    let mut seen = match srsendd_core::nearby::visible(&name).await {
+        Ok(seen) => seen,
+        Err(e) => return callback.event(handle, near_event(kind::NEAR_CLOSED, e.to_string())),
+    };
+    loop {
+        let asked = tokio::select! {
+            () = stopped(&mut stop) => break,
+            asked = seen.asked() => asked,
+        };
+        let Some(asked) = asked else { break };
+        callback.event(handle, near_event(kind::NEAR_CODE, asked.code.clone()));
+        let ticket = tokio::select! {
+            () = stopped(&mut stop) => break,
+            ticket = asked.ticket() => ticket,
+        };
+        match ticket {
+            Ok(ticket) => callback.event(handle, near_event(kind::NEAR_TICKET, ticket)),
+            Err(e) => callback.event(handle, near_event(kind::NEAR_ENDED, e.to_string())),
+        }
+    }
+    seen.close().await;
+    callback.event(handle, near_event(kind::NEAR_CLOSED, ""));
+}
+
+/// The sender's side of nearby: list the receivers, ask one, hand the ticket over.
+async fn find(
+    handle: i64,
+    mut stop: watch::Receiver<bool>,
+    mut orders: mpsc::UnboundedReceiver<Order>,
+    callback: Arc<dyn Callback>,
+) {
+    let mut finder = match srsendd_core::nearby::finder().await {
+        Ok(finder) => finder,
+        Err(e) => return callback.event(handle, near_event(kind::NEAR_CLOSED, e.to_string())),
+    };
+    // The code on the screen, until the person has answered.
+    let mut shown = None;
+    loop {
+        tokio::select! {
+            () = stopped(&mut stop) => break,
+            list = finder.changed() => {
+                let Some(list) = list else { break };
+                let lines: String = list.iter().map(|d| format!("{}\t{}\n", d.id, d.name)).collect();
+                callback.event(handle, Flat { kind: kind::NEAR_LIST, extra: Some(lines), ..Flat::default() });
+            }
+            order = orders.recv() => match order {
+                None => break,
+                Some(Order::Ask(id)) => {
+                    // The page may be left while the other device is asked.
+                    let asked = tokio::select! {
+                        () = stopped(&mut stop) => break,
+                        asked = finder.ask(&id) => asked,
+                    };
+                    match asked {
+                    Ok(code) => {
+                        callback.event(handle, near_event(kind::NEAR_CODE, code.code.clone()));
+                        shown = Some(code);
+                    }
+                    Err(e) => callback.event(handle, near_event(kind::NEAR_ENDED, e.to_string())),
+                    }
+                }
+                Some(Order::Same(ticket)) => {
+                    let Some(code) = shown.take() else { continue };
+                    match code.confirm(&ticket).await {
+                        Ok(()) => callback.event(handle, near_event(kind::NEAR_SENT, "")),
+                        Err(e) => callback.event(handle, near_event(kind::NEAR_ENDED, e.to_string())),
+                    }
+                }
+                Some(Order::Differ) => {
+                    if let Some(code) = shown.take() {
+                        code.differ();
+                    }
+                }
+            },
+        }
+    }
+    drop(shown);
+    finder.close().await;
+    callback.event(handle, near_event(kind::NEAR_CLOSED, ""));
 }
 
 fn to_i64(n: u64) -> i64 {
@@ -518,6 +710,44 @@ mod tests {
             }
             assert_ne!(flat.kind, kind::FAILED, "{flat:?}");
         }
+    }
+
+    /// Nearby through the bridge: the sender finds the receiver, both get one
+    /// code, and the ticket arrives only after the sender said "same".
+    #[test]
+    fn nearby_hands_a_ticket_over_after_the_code() {
+        // Made up: it has the form of a ticket and is nobody's.
+        let ticket = "srs2endpointabcdefghijklmnopqrstuvwxyz234567";
+        let engine = Arc::new(Engine::new());
+        engine.set_name(Some("Budi's phone".to_string()));
+        let (rcb, receiver_events) = collector();
+        let receiver = engine.near_visible(rcb);
+        let (scb, sender_events) = collector();
+        let sender = engine.near_find(scb);
+        let list = next(&sender_events, kind::NEAR_LIST).extra.unwrap();
+        let (id, name) = list.lines().next().unwrap().split_once('\t').unwrap();
+        assert_eq!(name, "Budi's phone");
+        engine.near_ask(sender, id.to_string());
+        let code = next(&sender_events, kind::NEAR_CODE).text.unwrap();
+        assert_eq!(next(&receiver_events, kind::NEAR_CODE).text.unwrap(), code);
+        // "Different": the receiver hears that it ended, and gets no ticket.
+        engine.near_answer(sender, None);
+        next(&receiver_events, kind::NEAR_ENDED);
+        // Again, after the pause that follows a refusal: now "same".
+        std::thread::sleep(Duration::from_secs(4));
+        engine.near_ask(sender, id.to_string());
+        next(&sender_events, kind::NEAR_CODE);
+        next(&receiver_events, kind::NEAR_CODE);
+        engine.near_answer(sender, Some(ticket.to_string()));
+        assert_eq!(
+            next(&receiver_events, kind::NEAR_TICKET).text.unwrap(),
+            ticket
+        );
+        next(&sender_events, kind::NEAR_SENT);
+        engine.near_stop(sender);
+        engine.near_stop(receiver);
+        next(&sender_events, kind::NEAR_CLOSED);
+        next(&receiver_events, kind::NEAR_CLOSED);
     }
 
     /// A text goes from one handle to another with no relay and no discovery:

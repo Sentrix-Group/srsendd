@@ -10,6 +10,7 @@ mod endpoint;
 mod error;
 mod event;
 mod inbound;
+pub mod nearby;
 mod recv;
 mod resume;
 mod send;
