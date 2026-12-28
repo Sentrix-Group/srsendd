@@ -56,7 +56,7 @@ class PixelsTest {
     fun iconsHaveNoSeamsAtAnyDensity() {
         val white = Color.White
         for (density in densities) {
-            for ((name, rows) in listOf("photo" to Icons.photo, "folder" to Icons.folder, "clock" to Icons.clock, "disk" to Icons.disk, "wifi" to Icons.wifi, "hand" to Icons.hand, "camera" to Icons.camera)) {
+            for ((name, rows) in listOf("photo" to Icons.photo, "folder" to Icons.folder, "apps" to Icons.apps, "clock" to Icons.clock, "disk" to Icons.disk, "wifi" to Icons.wifi, "hand" to Icons.hand, "camera" to Icons.camera)) {
                 this.density.floatValue = density
                 art.value = { PixelIcon(rows, white, 96.dp) }
                 compose.waitForIdle()

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full screen: "History" lists past transfers: which way, the name, the size, the day and how it ended. Never a ticket or the content of a text. At most 100, in a file only you can read; Settings turns it off and clears it.
 - Full screen: the Send screen lists the folder. Arrows move, Enter or Right opens a folder, Backspace or Left goes up, Space chooses, and a path can still be typed. Clicks and the wheel work; "Mouse" in Settings turns them off.
 - Command line: `srsendd check-update`, and an "Updates" row in the Settings of the full screen, ask GitHub whether a newer version is out. Only when you ask, and nothing is installed.
-- Android, the build from GitHub: "Add an app" sends an installed app as its APK. Apps made of several parts are listed but cannot be sent yet.
+- Android, the build from GitHub: "Apps" on the Home page and "+ Add an app" on the check page send an installed app as its APK. Apps made of several parts are listed but cannot be sent yet.
 - Android: Nearby. A phone with the Receive page open shows itself to senders on the same Wi-Fi or hotspot. The sender picks it from a list, both compare a four digit code, and the transfer starts without a QR code or a link.
 - Command line: `srsendd completions <shell>` prints completions for bash, zsh, fish, elvish and powershell, and the Linux and macOS archives carry man pages.
 - Command line: with `--json` the sender's `offer` also has `link`, the address that opens the ticket on a phone or in a browser.
