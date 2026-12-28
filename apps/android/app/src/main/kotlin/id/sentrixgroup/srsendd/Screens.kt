@@ -83,13 +83,19 @@ fun Frame(
     FullWidth(Modifier.background(Colors.Bg)) {
         Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             header()
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = if (center) Arrangement.Center else Arrangement.Top,
-                content = body,
-            )
-            if (footer != null) {
-                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp), content = footer)
+            // The footer is measured first: on a small screen it scrolls and the body gives way.
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = if (center) Arrangement.Center else Arrangement.Top,
+                    content = body,
+                )
+                if (footer != null) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                        content = footer,
+                    )
+                }
             }
             tabs?.invoke()
         }
@@ -220,6 +226,7 @@ fun HomeScreen(
     onTab: (Tab) -> Unit,
     onHistory: () -> Unit = {},
     onCamera: () -> Unit = {},
+    onApps: (() -> Unit)? = null,
 ) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
@@ -231,6 +238,7 @@ fun HomeScreen(
             ChoiceRow(Icons.photo, stringResource(R.string.photos_videos), onPhotos)
             ChoiceRow(Icons.camera, stringResource(R.string.camera), onCamera, Modifier.testTag("choice-camera"))
             ChoiceRow(Icons.folder, stringResource(R.string.folder), onFolder)
+            if (onApps != null) ChoiceRow(Icons.apps, stringResource(R.string.apps), onApps, Modifier.testTag("choice-apps"))
             ChoiceRow(Icons.text, stringResource(R.string.text), onText, Modifier.testTag("choice-text"))
         },
     ) {
@@ -366,7 +374,7 @@ fun CheckScreen(
                         }
                         if (onApp != null) item {
                             T(
-                                stringResource(R.string.add_app),
+                                stringResource(R.string.add_app_row),
                                 Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("check-app").focusRing().clickable(role = Role.Button, onClick = onApp)
                                     .padding(top = 15.dp),
                                 weight = FontWeight.Bold,

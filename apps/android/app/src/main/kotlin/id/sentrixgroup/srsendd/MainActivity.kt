@@ -420,6 +420,9 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         }
     }
 
+    // From Home the app list has nothing to go back to on the check page.
+    fun appsBack() = if (Transfers.picks.isEmpty() && !Transfers.reading) Page.Home else Page.Check
+
     fun openHistory() {
         historyFrom = if (page == Page.Receive) Page.Receive else Page.Home
         page = Page.History
@@ -694,7 +697,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Paste -> Page.Receive
-            Page.Apps -> Page.Check
+            Page.Apps -> appsBack()
             Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.About -> Page.Settings
@@ -763,7 +766,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         )
     }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory)
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory, onApps = Dist.apps?.let { { page = Page.Apps } })
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -796,7 +799,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             }
             AppsScreen(
                 apps = apps,
-                onBack = { page = Page.Check },
+                onBack = { page = appsBack() },
                 onPick = {
                     Transfers.addApp(it)
                     page = Page.Check
