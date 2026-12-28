@@ -332,7 +332,7 @@
     <string-array name="whats_new">
         <item>Di sekitar: pilih perangkat lain dari daftar saat keduanya di Wi-Fi atau hotspot yang sama.</item>
         <item>Scan kode QR dari gambar di galeri.</item>
-        <item>Terima dimulai dengan pilihan: scan atau tempel.</item>
-        <item>Aplikasi jauh lebih kecil.</item>
+        <item>Saat menerima, Anda bisa pilih scan atau tempel link.</item>
+        <item>Ukuran aplikasi jauh lebih kecil.</item>
     </string-array>
 </resources>
