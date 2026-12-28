@@ -67,7 +67,7 @@ Only use the commands on this page and on srsendd.com. Checksums, the Windows Fi
 
 ## Use
 
-**On a phone:** choose what to send, then pick the other phone under Nearby, or let it scan the QR code or open the link. For Nearby, the other phone has the Receive page open on the same Wi-Fi.
+**On a phone:** choose what to send, then let the other phone scan the QR code or open the link. From 0.2.0 you can also pick the other phone under Nearby, when it has the Receive page open on the same Wi-Fi. Nearby is in the nightly build now.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/Sentrix-Group/srsendd/main/assets/web/screens/android-home.png" width="24%" alt="Choose what to send.">
