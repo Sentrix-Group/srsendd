@@ -27,6 +27,8 @@ check "android logo" "site android" apps/android/app/src/main/res/drawable/logo.
 check "nightly workflow" "site" .github/workflows/nightly.yml
 check "android manifest" "site android" apps/android/app/src/main/AndroidManifest.xml
 check "android scripts" "test android" apps/android/scripts/cert-of.sh
+check "android readme" "" apps/android/README.md
+check "android readme and code" "android" apps/android/README.md apps/android/app/build.gradle.kts
 check "fuzz" "fuzz" fuzz/Cargo.lock
 check "tests" "test" tests/tui/transfer.py deploy/relay/budget.sh
 check "crates" "$all" crates/srsendd-core/src/send.rs
