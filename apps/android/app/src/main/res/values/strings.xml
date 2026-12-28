@@ -50,6 +50,10 @@
     <string name="receive_text">Scan the sender\'s QR code, or paste the link.</string>
     <string name="scan_qr">Scan QR code</string>
     <string name="scan_hint">Point at the sender\'s QR</string>
+    <string name="scan_gallery">From gallery</string>
+    <string name="scan_wrong_code">Not a srsendd QR</string>
+    <string name="scan_no_code_in_picture">No srsendd QR in this picture</string>
+    <string name="paste">Paste</string>
     <string name="paste_label">Link from the sender</string>
     <string name="open">Open</string>
     <string name="link_hint">https://…</string>
