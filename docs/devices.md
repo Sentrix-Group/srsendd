@@ -27,6 +27,8 @@ says what checks it, so a row never claims more than that.
 | From one Wi-Fi to another during a transfer | it went on | 25 Dec 2026, 0.1.0 |
 | From mobile data to Wi-Fi during a transfer | did not work in 0.1.0, not tested again since | |
 | Over a phone's hotspot | works (tested by the owner, no speed noted) | |
+| Xiaomi phone to Huawei tablet with Nearby, same Wi-Fi, direct, codes compared, sender's screen off | 1.1 GB in 24 s, 45 MB/s | 28 Dec 2026, nightly build |
+| Nearby over a hotspot, and from a phone to a laptop | not tested yet | |
 
 ## Browsers
 
@@ -56,7 +58,7 @@ to Chromium, Firefox and WebKit.
 | Situation | Path | What to expect |
 | --- | --- | --- |
 | Same network | direct through the ticket's addresses, or relay | Fastest. Works with no internet access when the ticket carries a reachable address. |
-| Same Wi-Fi or hotspot, with Nearby in the app | direct, found on the LAN | The sender picks the receiver from a list and both compare a four digit code. Not tried on real phones yet. |
+| Same Wi-Fi or hotspot, with Nearby in the app | direct, found on the LAN | The sender picks the receiver from a list and both compare a four digit code. Tested from phone to tablet on the same Wi-Fi. Not tested yet over a hotspot or from a phone to a laptop. |
 | Same network, with `--mdns` on both sides, mDNS allowed | direct, found on the LAN | The ticket's addresses are not needed. mDNS is off by default. |
 | Different networks, one side with an open NAT | direct after hole punching | The relay is only used to start. |
 | Both sides behind strict or double NAT | relay | Tested with two NATs in `crates/srsendd-e2e/net/cgnat.sh`. Slower than direct. |
