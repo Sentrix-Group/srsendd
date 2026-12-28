@@ -17,7 +17,8 @@ check() { # label, wanted jobs, files...
     fi
 }
 check "light" "" docs/usage.md README.md LICENSE-MIT deny.toml install.sh tests/install/run.sh \
-    licenses/a.crates .github/workflows/slow.yml .github/dependabot.yml .github/ISSUE_TEMPLATE/bug.yml
+    licenses/a.crates .github/workflows/slow.yml .github/dependabot.yml .github/ISSUE_TEMPLATE/bug.yml \
+    fastlane/metadata/android/id/full_description.txt
 check "site only" "site" CHANGELOG.md assets/web/a.png deploy/contact/worker.mjs .github/workflows/pages.yml
 check "site texts" "site browser" web/content/en.toml web/static/site.css
 check "site code" "site browser clippy test msrv" web/site-gen/src/lib.rs xtask/src/main.rs
