@@ -1,29 +1,9 @@
 name: macos
 
-# The macOS tests have a workflow of their own. GitHub often has no macOS runner
-# to give, and a job that never starts would turn ci red. Here a missing runner
-# shows as a cancelled or queued run of this workflow only; a failing test still
-# shows as failed.
+# The macOS tests have a workflow of their own, started by hand on main before a
+# release (docs/releasing.md). GitHub often has no macOS runner to give, and a
+# job that never starts would leave a red mark on a commit that no test failed on.
 on:
-  push:
-    branches: [main]
-    # What the tests read. The site tests are part of the workspace.
-    paths:
-      - "crates/**"
-      - "web/**"
-      - "xtask/**"
-      - "assets/**"
-      - "apps/android/app/src/main/res/drawable/**"
-      - "apps/android/app/src/main/AndroidManifest.xml"
-      - ".github/workflows/nightly.yml"
-      - "CHANGELOG.md"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".cargo/**"
-      - ".github/workflows/macos.yml"
-  schedule:
-    - cron: "17 4 * * 1"
   workflow_dispatch:
 
 permissions:
