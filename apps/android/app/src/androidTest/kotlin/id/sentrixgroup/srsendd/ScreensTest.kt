@@ -344,6 +344,7 @@ class ScreensTest {
         }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
         }
+        shot("whats-new") { WhatsNewScreen(apps = true) {} }
         shot("about", then = {
             compose.onNodeWithTag("set-version").assertHasNoClickAction()
             compose.onNodeWithTag("version", useUnmergedTree = true).assertTextEquals("0.1.0")

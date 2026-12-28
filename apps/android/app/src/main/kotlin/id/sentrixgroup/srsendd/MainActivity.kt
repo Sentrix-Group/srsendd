@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses }
+private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses, WhatsNew }
 
 private sealed interface View {
     data object Waiting : View
@@ -172,7 +172,12 @@ private fun InFront(start: () -> Unit) {
 @Composable
 private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val context = LocalContext.current
-    var page by rememberSaveable { mutableStateOf(Page.Home) }
+    // "What's new" opens by itself only at a normal start: never over a link, a share or a transfer.
+    var page by rememberSaveable {
+        val calm = incoming.isEmpty() && Transfers.current == null && Transfers.picks.isEmpty() && !Transfers.reading
+        mutableStateOf(if (calm && WhatsNew.opensNow(context)) Page.WhatsNew else Page.Home)
+    }
+    var whatsNewFrom by rememberSaveable { mutableStateOf(Page.Home) }
     var asking by rememberSaveable { mutableStateOf(false) }
     // "Let another device receive" while a transfer runs: asked first.
     var freeing by rememberSaveable { mutableStateOf(false) }
@@ -699,6 +704,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Paste -> Page.Receive
+            Page.WhatsNew -> whatsNewFrom
             Page.Apps -> appsBack()
             Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
@@ -870,6 +876,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 },
                 onFeedback = { feedbackDialog = true },
                 onAbout = { page = Page.About },
+                onWhatsNew = {
+                    whatsNewFrom = Page.Settings
+                    page = Page.WhatsNew
+                },
                 onTab = ::goTab,
                 sounds = Prefs.sounds,
                 onSounds = { Prefs.chooseSounds(it) },
@@ -885,6 +895,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 },
             )
         }
+        Page.WhatsNew -> WhatsNewScreen(apps = Dist.apps != null, onClose = { page = whatsNewFrom })
         Page.About -> AboutScreen(
             version = versionText(context),
             onBack = { page = Page.Settings },

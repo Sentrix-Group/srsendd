@@ -986,6 +986,7 @@ fn the_update_row_checks_only_after_enter_and_says_what_it_found() {
             vec![
                 "Version 9.9.9 is out. To install it, run:",
                 "https://github.com/Sentrix-Group/srsendd/releases/latest",
+                "What is new: https://github.com/Sentrix-Group/srsendd/releases/tag/",
             ],
         ),
         (

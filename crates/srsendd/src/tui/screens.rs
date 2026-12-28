@@ -1293,7 +1293,11 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             ),
             Update::Said(Ok(Found::Newer(v))) => (
                 format!("Version {v} is out. To install it, run:"),
-                Some(crate::update::INSTALL.to_string()),
+                Some(format!(
+                    "{}\n{}",
+                    crate::update::INSTALL,
+                    crate::update::notes(v)
+                )),
             ),
             Update::Said(Err(why)) => ("No answer.".to_string(), Some(why.clone())),
         };
@@ -1310,12 +1314,14 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
         s.put(5, q, &shorten(hint, (s.w - 5) as usize), MU, false, None);
         s.rule(3, q + 1 + gap, s.w - 6);
         if let Some(more) = more.filter(|_| app.ssel == 5) {
-            for (i, line) in wrap(&more, (s.w - 8).max(8) as usize)
-                .iter()
-                .take(4)
+            let width = (s.w - 8).max(8) as usize;
+            for (i, line) in more
+                .lines()
+                .flat_map(|l| wrap(l, width))
+                .take(6)
                 .enumerate()
             {
-                s.put(3, q + 2 + 2 * gap + i as i32, line, TX, false, None);
+                s.put(3, q + 2 + 2 * gap + i as i32, &line, TX, false, None);
             }
             return;
         }
