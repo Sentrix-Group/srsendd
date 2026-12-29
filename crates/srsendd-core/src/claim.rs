@@ -217,8 +217,18 @@ impl Claims {
     }
 
     /// The holder declined or finished: nobody holds the transfer any more.
-    pub(crate) fn end(&self) {
-        self.state().owner = None;
+    /// From a device that does not hold it, nothing changes.
+    pub(crate) fn end(&self, token: Option<Token>) {
+        let mut s = self.state();
+        if s.owner.as_ref().is_some_and(|o| Some(o.token) == token) {
+            s.owner = None;
+        }
+    }
+
+    /// Whether a device has accepted the transfer, with a token or without.
+    pub(crate) fn taken(&self) -> bool {
+        let s = self.state();
+        s.owner.is_some() || s.nameless > 0
     }
 
     /// The sender takes the transfer back at once. The running session of the
@@ -316,7 +326,13 @@ mod tests {
     fn ending_it_frees_it_at_once() {
         let c = claims();
         c.bind(Some(A), false).unwrap();
-        c.end();
+        // Not by a device that does not hold it.
+        c.end(Some(B));
+        c.end(None);
+        assert!(c.taken());
+        assert!(matches!(c.check(Some(B)), Check::Busy));
+        c.end(Some(A));
+        assert!(!c.taken());
         assert!(matches!(c.check(Some(B)), Check::Free));
     }
 

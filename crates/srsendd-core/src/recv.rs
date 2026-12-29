@@ -1305,7 +1305,7 @@ impl Writer {
 
     /// Checks the root against the bytes on disk.
     fn finish(&self, mut open: Open, root: Hash, ready: &mut Vec<Ready>) -> Result<(), Error> {
-        let Item::File { size, mtime, .. } = &self.offer.items[open.item] else {
+        let Item::File { size, .. } = &self.offer.items[open.item] else {
             return Err(out_of_order());
         };
         // No chunk records here: the file is renamed within one checkpoint
@@ -1313,7 +1313,8 @@ impl Writer {
         open.records.clear();
         open.file.sync_all().map_err(disk)?;
         let mut actual = Root::new();
-        let mut buf = vec![0; CHUNK];
+        // As large as the first chunk: a small file needs no room for a whole one.
+        let mut buf = vec![0; chunk_len(*size, 0)];
         for index in 0..chunk_count(*size) {
             let buf = &mut buf[..chunk_len(*size, index)];
             at::read_exact(&open.file, buf, index * CHUNK as u64).map_err(disk)?;
@@ -1326,7 +1327,6 @@ impl Writer {
                 open.place.name
             )));
         }
-        set_mtime(&open.file, *mtime);
         ready.push(Ready {
             item: open.item,
             place: open.place,
@@ -1363,6 +1363,13 @@ impl Writer {
                     Warned::NotMarked,
                     format!("{path}: could not mark as downloaded: {e}"),
                 ));
+            }
+            // The sender's date, after the mark: on Windows writing the mark
+            // changes the date. Not a reason to fail when it cannot be set.
+            if let Item::File { mtime, .. } = &self.offer.items[r.item]
+                && let Ok(file) = r.place.open(&part, false)
+            {
+                set_mtime(&file, *mtime);
             }
             r.place.commit(&part, &name).map_err(disk)?;
             let size = self.offer.items[r.item].size();

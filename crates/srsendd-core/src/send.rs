@@ -351,6 +351,13 @@ async fn serve_until_done(
                 let last_left = reached.connected && present.fetch_sub(1, SeqCst) == 1;
                 match result {
                     Ok(done) => return Ok(done),
+                    // A device that only saw the offer said no while another
+                    // has the transfer: that one goes on.
+                    Err(Error::Declined) if claims.taken() => {
+                        if last_left {
+                            let _ = events.send(Event::Left);
+                        }
+                    }
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
                     // Another device was turned away, or the holder was
                     // released: the transfer is as it was before, waiting.
@@ -589,7 +596,7 @@ fn kick_or_bound(claims: &Claims, token: Option<Token>, result: &Result<Done, Er
     match result {
         // Finished or declined: nobody holds it any more.
         Ok(_) | Err(Error::Declined | Error::Verify(_)) => {
-            claims.end();
+            claims.end(token);
             false
         }
         _ => token.is_some(),

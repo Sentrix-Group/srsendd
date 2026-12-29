@@ -36,10 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android, the build from GitHub: the app updates only when you ask. The daily check and "Check for updates" only look; a newer version is shown with a notification, a line on Home and an "Update" button in Settings, and Android asks before every install. The switch is now "Tell me about updates".
 - Android, the build from GitHub: the list of apps shows at once. Icons come in as the rows appear, and opening the page again does not read everything anew.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
+- Receiving many small files is faster.
 
 ### Fixed
 
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
+- A device that only looked at the offer and said no does not end a transfer that another device is receiving.
+- Windows: a received file keeps the date of the original. Before, it got the date of the day it arrived.
 - Android: what the engine has to say during a transfer is in the app's own words and language. Without internet the log says "No internet: direct connection only". Before, it showed an English line of the command line.
 - Android: with the phone in light mode, the clock and the icons of the status bar are light on the dark app. Before, they were black on black.
 - Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
