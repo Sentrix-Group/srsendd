@@ -353,6 +353,24 @@ fn a_fixed_port_is_used_and_a_taken_one_is_reported() {
     assert_eq!(send.finish().0, 0);
 }
 
+#[test]
+fn a_received_file_keeps_the_date_of_the_source() {
+    let s = Sandbox::new("date");
+    let src = s.file("src/old.bin", 10);
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let file = std::fs::File::options().write(true).open(&src).unwrap();
+    file.set_modified(old).unwrap();
+    drop(file);
+    let (_send, ticket) = sender(&s, &[src.as_os_str()]);
+    let (code, out) = receiver(&s, &ticket, &[]).tap_yes().finish();
+    assert_eq!(code, 0, "{out}");
+    let got = std::fs::metadata(s.path("out/old.bin"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(got, old);
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn received_files_are_marked_as_downloaded() {

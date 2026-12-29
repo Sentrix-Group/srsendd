@@ -1251,6 +1251,80 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A device that only saw the offer says no while another device is
+    /// receiving: that device gets everything, and the sender ends well.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_no_from_another_device_does_not_end_a_running_transfer() {
+        use std::io::Write;
+        let dir = empty_folder(&format!("srsendd-other-no-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let body: Vec<u8> = (0..16 * 1024 * 1024)
+            .map(|i| (i % 251) as u8 ^ (i >> 16) as u8)
+            .collect();
+        let file = dir.join("big.bin");
+        std::fs::File::create(&file)
+            .unwrap()
+            .write_all(&body)
+            .unwrap();
+
+        // Through a relay with little room, so that the transfer lasts.
+        let (_up, url) = relay_server().await;
+        let speed = Arc::new(std::sync::atomic::AtomicU64::new(1024 * 1024));
+        let url = narrow(&url, speed.clone()).await;
+        let config = SendConfig {
+            release: Default::default(),
+            hold: Default::default(),
+            content: Content::Paths(vec![file.clone()]),
+            name: None,
+            relay: Relay::Default,
+            port: None,
+            network: Network::default(),
+            changes: None,
+        };
+        let (sink, mut sent) = mpsc::unbounded_channel();
+        let (_stop, stopped) = watch::channel(false);
+        let sender = tokio::spawn(send_on(relay_only(&[&url]), config, sink, stopped));
+        let ticket = loop {
+            if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
+                break ticket;
+            }
+        };
+        // The other device gets the offer and does not answer yet.
+        let mut other = receiving(relay_only(&[&url]), ticket.clone());
+        let answer = loop {
+            if let Event::Offer { reply, .. } = other.events.recv().await.unwrap() {
+                break reply;
+            }
+        };
+        let mut receiver = receiving(relay_only(&[&url]), ticket);
+        let before = loop {
+            match receiver.events.recv().await.unwrap() {
+                Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                Event::Progress { done, .. } if done > 0 => break done,
+                _ => {}
+            }
+        };
+        assert!(before < body.len() as u64, "it was over before the no");
+
+        answer.send(false).unwrap();
+        let said_no = tokio::time::timeout(Duration::from_secs(30), other.done)
+            .await
+            .expect("the other device did not end");
+        assert!(matches!(said_no.unwrap(), Err(Error::Declined)));
+
+        speed.store(1 << 40, std::sync::atomic::Ordering::Relaxed);
+        let done = tokio::time::timeout(Duration::from_secs(120), async {
+            while receiver.events.recv().await.is_some() {}
+            receiver.done.await.unwrap()
+        })
+        .await
+        .expect("the transfer did not go on after the no");
+        done.unwrap();
+        sender.await.unwrap().unwrap();
+        assert!(std::fs::read(receiver.out.join("big.bin")).unwrap() == body);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What a transfer that started on the relay showed while a direct path came up.
     struct Moved {
         /// Each path the receiver showed, and whether the direct path was open by then.
