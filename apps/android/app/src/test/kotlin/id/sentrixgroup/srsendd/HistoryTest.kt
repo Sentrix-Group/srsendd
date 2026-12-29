@@ -179,4 +179,76 @@ class HistoryTest {
         assertEquals(listOf("photos"), e.paths)
         assertEquals(listOf("photos"), e.names)
     }
+
+    @Test
+    fun aHistoryOfVersionTwoIsStillRead() {
+        java.io.DataOutputStream(file.outputStream()).use { out ->
+            out.writeInt(2)
+            out.writeInt(1)
+            out.writeLong(7)
+            out.writeBoolean(false)
+            out.writeInt(16)
+            out.writeLong(300)
+            out.writeLong(1_000)
+            out.writeInt(Outcome.Done.ordinal)
+            out.writeBoolean(false)
+            out.writeInt(2)
+            out.writeUTF("a.jpg")
+            out.writeUTF("b.jpg")
+            out.writeInt(1)
+            out.writeUTF("a.jpg")
+            out.writeUTF("Budi")
+        }
+        History.use(file)
+        val e = History.entries.single()
+        assertEquals(listOf("a.jpg", "b.jpg"), e.names)
+        assertEquals("Budi", e.peer)
+        // What it does not have is left out.
+        assertEquals(null, e.route)
+        assertEquals(0L, e.millis)
+        assertTrue(e.list.isEmpty())
+        // The count is of the files, not of the names that were kept.
+        assertEquals("a.jpg" to 15, History.title(e))
+    }
+
+    @Test
+    fun routeDurationAndTheFilesComeBackAndAtMostTwoHundredAreKept() {
+        val s = Session(sending = false)
+        s.offer = Summary(250, 2500, false, List(250) { TopEntry("f$it.jpg", false, 1, 10) })
+        s.phase = Phase.Done
+        val made = History.entryFor(s, Outcome.Done, list = List(250) { Listed("f$it.jpg", 10L + it) })!!
+        assertEquals(History.LIST, made.list.size)
+        assertEquals(250, made.files)
+        History.add(HistoryEntry(made.id, false, made.names, 250, 2500, made.at, Outcome.Done, false, made.paths, "Budi", Session.Route.Relay, 61_000, made.list))
+        History.use(file)
+        val e = History.entries.single()
+        assertEquals(Session.Route.Relay, e.route)
+        assertEquals(61_000L, e.millis)
+        assertEquals(200, e.list.size)
+        assertEquals("f199.jpg" to 209L, e.list.last().let { it.name to it.bytes })
+        assertEquals("f0.jpg" to 249, History.title(e))
+    }
+
+    @Test
+    fun withoutAListWhatWasOfferedStandsInAndATextHasNone() {
+        val s = Session(sending = true)
+        s.offer = Summary(12, 120, false, listOf(TopEntry("photos", true, 12, 120)))
+        val e = History.entryFor(s, Outcome.Failed)!!
+        assertEquals(listOf("photos" to 120L), e.list.map { it.name to it.bytes })
+        // One folder: its name alone.
+        assertEquals("photos" to 0, History.title(e))
+        val t = Session(sending = false)
+        t.offer = Summary(1, 21, true, emptyList())
+        t.receivedText = "secret"
+        assertTrue(History.entryFor(t, Outcome.Done)!!.list.isEmpty())
+    }
+
+    @Test
+    fun daysAreCountedWhereThePersonIs() {
+        val zone = java.time.ZoneId.of("Asia/Jakarta")
+        val at = java.time.ZonedDateTime.of(2026, 12, 29, 0, 30, 0, 0, zone).toInstant().toEpochMilli()
+        // Half an hour after midnight in Jakarta is still the day before in UTC.
+        assertEquals(1L, History.dayOf(at, zone) - History.dayOf(at - 3_600_000, zone))
+        assertEquals(0L, History.dayOf(at, java.time.ZoneOffset.UTC) - History.dayOf(at - 3_600_000, java.time.ZoneOffset.UTC))
+    }
 }
