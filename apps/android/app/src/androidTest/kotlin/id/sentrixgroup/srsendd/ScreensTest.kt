@@ -310,11 +310,9 @@ class ScreensTest {
         }
         // Settings of the build that updates itself: "Check for updates" checks, and says what it found.
         var checks = 0
-        fun updates(on: Boolean, status: Int, allow: Boolean = false) =
-            UpdatesRow(on, localized.getString(status, "0.1.1"), allow, {}, { checks++ }, {})
+        fun updates(on: Boolean, status: Int) = UpdatesRow(on, localized.getString(status, "0.1.1"), {}, { checks++ })
         shot("settings-updates-off", then = {
             compose.onNodeWithTag("set-check").performScrollTo()
-            assertTrue(compose.onAllNodesWithTag("updates-allow").fetchSemanticsNodes().isEmpty())
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.updates_idle))
             // The daily check is off, and a tap on "Check for updates" still checks.
             compose.onNodeWithTag("set-check").performClick()
@@ -329,16 +327,10 @@ class ScreensTest {
         }) {
             SettingsScreen(
                 localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {},
-                updates = UpdatesRow(true, localized.getString(R.string.updates_out, "0.2.1"), false, {}, {}, {}, out = true),
+                updates = UpdatesRow(true, localized.getString(R.string.updates_out, "0.2.1"), {}, {}, out = true),
             )
         }
-        shot("settings-updates-allow", then = {
-            compose.onNodeWithTag("updates-allow").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
-        }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
-        }
-        // An update that did not work says why: the longest of the reasons.
+        // A check that did not work says why: the longest of the reasons.
         shot("settings-update-failed", then = {
             compose.onNodeWithTag("set-check").performScrollTo()
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()

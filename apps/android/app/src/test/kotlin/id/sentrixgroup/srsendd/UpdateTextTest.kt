@@ -17,8 +17,6 @@ class UpdateTextTest {
         assertEquals(R.string.updates_failed_server, updateFailureText(UpdateFailure.NoAnswer))
         assertEquals(R.string.updates_failed_limit, updateFailureText(UpdateFailure.TooMany))
         assertEquals(R.string.updates_failed_mismatch, updateFailureText(UpdateFailure.NoMatch))
-        assertEquals(R.string.updates_failed_install, updateFailureText(UpdateFailure.NotInstalled))
-        assertEquals(R.string.updates_failed_space, updateFailureText(UpdateFailure.NoSpace))
         assertEquals(R.string.updates_failed, updateFailureText(UpdateFailure.Other))
         assertEquals(R.string.updates_failed, updateFailureText(null))
     }

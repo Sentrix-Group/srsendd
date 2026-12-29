@@ -147,10 +147,8 @@ fun PixelSwitch(on: Boolean) {
 class UpdatesRow(
     val enabled: Boolean,
     val status: String,
-    val needsPermission: Boolean,
     val onToggle: (Boolean) -> Unit,
     val onCheck: () -> Unit,
-    val onAllow: () -> Unit,
     val out: Boolean = false,
     val onUpdate: () -> Unit = {},
     val onNotes: () -> Unit = {},
@@ -263,9 +261,6 @@ fun SettingsScreen(
                     Modifier.heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = updates.onNotes).testTag("updates-notes").padding(horizontal = 4.dp, vertical = 12.dp),
                     color = Colors.Gold,
                 )
-            }
-            if (updates.needsPermission) {
-                OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
             }
             GroupEnd()
         }
@@ -410,19 +405,6 @@ fun NoMailDialog(address: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
             T(address, Modifier.padding(top = 4.dp, bottom = 22.dp).testTag("feedback-address"), size = 16.sp, weight = FontWeight.Medium)
             PrimaryButton(stringResource(R.string.feedback_copy), onCopy, Modifier.padding(bottom = 10.dp).testTag("feedback-copy"))
             OutlineButton(stringResource(R.string.close), onDismiss, Modifier.padding(bottom = 10.dp).fillMaxWidth().testTag("feedback-close"))
-        }
-    }
-}
-
-/** How the install of a received app stands. Closed while it runs, it comes back with the answer. */
-@Composable
-fun InstallDialog(state: InstallState, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
-        ) {
-            T(stringResource(state.text), Modifier.padding(bottom = 22.dp).testTag("install-text"), size = 18.sp, weight = FontWeight.Bold, lineHeight = 1.3f)
-            OutlineButton(stringResource(R.string.close), onClose, Modifier.fillMaxWidth().testTag("install-close"))
         }
     }
 }

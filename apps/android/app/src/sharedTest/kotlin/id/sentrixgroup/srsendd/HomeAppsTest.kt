@@ -77,18 +77,12 @@ class HomeAppsTest {
     }
 
     @Test
-    fun theInstallDialogSaysHowItStandsAndOnlyABuildWithAListInstalls() {
-        assertEquals(Dist.apps != null, Dist.installer != null)
-        var closed = 0
-        for (state in InstallState.entries) {
-            compose.runOnUiThread { compose.activity.setContent { InstallDialog(state) { closed++ } } }
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("install-text").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("install-text").assertTextEquals(compose.activity.getString(state.text))
-        }
-        compose.onNodeWithTag("install-close").performClick()
-        assertEquals(1, closed)
+    fun aReceivedAppOpensItsFolderAndSaysThatItIsInstalledFromThere() {
+        for (name in listOf("Maps.apk", "Maps.APKS")) assertEquals(name, true, isAppFile(name))
+        for (name in listOf("Maps.apk.txt", "apk", null)) assertEquals("$name", false, isAppFile(name))
+        compose.runOnUiThread { compose.activity.setContent { DoneScreen(true, 1, emptyList(), null, true, {}, {}, {}, appFile = true) } }
+        compose.onNodeWithTag("app-file-hint").assertTextEquals(compose.activity.getString(R.string.app_file_hint))
+        compose.onNodeWithTag("open-file").assertTextEquals(compose.activity.getString(R.string.open_folder))
     }
 
     @Test

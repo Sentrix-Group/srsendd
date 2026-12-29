@@ -31,7 +31,7 @@ class UpdateOutTest {
         var checks = 0
         var updates = 0
         var notes = 0
-        settings(UpdatesRow(true, line, false, {}, { checks++ }, {}, out = true, onUpdate = { updates++ }, onNotes = { notes++ }))
+        settings(UpdatesRow(true, line, {}, { checks++ }, out = true, onUpdate = { updates++ }, onNotes = { notes++ }))
         compose.onNodeWithTag("updates-status", useUnmergedTree = true).performScrollTo().assertTextEquals(line)
         assertEquals(0, updates)
         compose.onNodeWithTag("updates-notes").performScrollTo().performClick()
@@ -44,7 +44,7 @@ class UpdateOutTest {
 
     @Test
     fun withNothingNewerThereIsNoButton() {
-        settings(UpdatesRow(true, context.getString(R.string.updates_up_to_date), false, {}, {}, {}))
+        settings(UpdatesRow(true, context.getString(R.string.updates_up_to_date), {}, {}))
         compose.onNodeWithTag("set-check").performScrollTo()
         compose.onAllNodesWithTag("updates-update").assertCountEquals(0)
         compose.onAllNodesWithTag("updates-notes").assertCountEquals(0)

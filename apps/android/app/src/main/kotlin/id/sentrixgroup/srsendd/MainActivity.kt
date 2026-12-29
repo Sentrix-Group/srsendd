@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         android.util.Log.i("srsendd-update", "update test: turning the check on and queueing one")
         Dist.updates?.let {
             it.choose(this, true)
-            if (intent.getBooleanExtra("srsendd.update_look", false)) it.checkNow(this) else it.update(this)
+            if (intent.getBooleanExtra("srsendd.update_open", false)) openUpdate(this, it) else it.checkNow(this)
         }
     }
 
@@ -215,7 +215,6 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Transfers.busy = false
         }
     }
-    Dist.installer?.let { installer -> installer.state?.let { InstallDialog(it, installer::dismiss) } }
     Transfers.unreadable?.let {
         UnreadableDialog(
             names = it.names,
@@ -619,6 +618,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
+                    appFile = session.files == 1L && isAppFile(session.publishedNames.singleOrNull()),
                     onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published, session.publishedNames.singleOrNull()) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
@@ -895,12 +895,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     UpdatesRow(
                         enabled = u.enabled,
                         status = updateStatus(context, u),
-                        needsPermission = u.state == UpdateState.NeedsPermission,
                         onToggle = { u.choose(context, it) },
                         onCheck = { u.checkNow(context) },
-                        onAllow = { u.allowInstalls(context) },
                         out = u.state == UpdateState.Available,
-                        onUpdate = { u.update(context) },
+                        onUpdate = { openUpdate(context, u) },
                         onNotes = { u.notesUrl?.let { openLink(context, it) } },
                     )
                 },
@@ -1087,16 +1085,27 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
     }
 }
 
+/** An app as a file: the system installs it, and not when this app asks. */
+internal fun isAppFile(name: String?): Boolean =
+    name != null && (name.endsWith(".apk", ignoreCase = true) || name.endsWith(".apks", ignoreCase = true))
+
+/** "Update": the APK of the version found opens in the browser. */
+private fun openUpdate(context: Context, u: SelfUpdate) {
+    val url = u.apkUrl ?: return
+    android.util.Log.i("srsendd-update", "opening $url")
+    openLink(context, url)
+}
+
 /** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
 private fun openPublished(context: Context, uris: List<Uri>, name: String?) {
     if (uris.size != 1) {
         openFolder(context, "")
         return
     }
-    // An app of several parts: the system installer takes it and asks the person.
-    val installer = Dist.installer
-    if (installer != null && name?.endsWith(".apks", ignoreCase = true) == true) {
-        installer.install(context, uris[0])
+    // The system does not open an app file from this app: the person installs it from the folder.
+    if (isAppFile(name)) {
+        openFolder(context, "")
+        Toast.makeText(context, R.string.app_file_hint, Toast.LENGTH_LONG).show()
         return
     }
     val intent = Intent(Intent.ACTION_VIEW)
@@ -1117,6 +1126,10 @@ private fun openPublished(context: Context, uris: List<Uri>, name: String?) {
 internal fun openPick(context: Context, pick: Pick) {
     val item = if (pick.folder) null else pick.items.singleOrNull()
     val uri = item?.uri ?: return
+    if (isAppFile(item.path)) {
+        Toast.makeText(context, R.string.app_file_no_open, Toast.LENGTH_LONG).show()
+        return
+    }
     val intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(uri, item.mime ?: "*/*")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1143,10 +1156,6 @@ private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.stat
     UpdateState.Checking -> context.getString(R.string.updates_checking)
     UpdateState.UpToDate -> context.getString(R.string.updates_up_to_date)
     UpdateState.Available -> context.getString(R.string.updates_out, u.version ?: "")
-    UpdateState.Downloading -> context.getString(R.string.updates_downloading, u.version ?: "")
-    UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
-    UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
-    UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
     UpdateState.Failed -> context.getString(updateFailureText(u.failure))
 }
 
