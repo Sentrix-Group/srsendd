@@ -30,6 +30,8 @@ cap-fs-ext = "4"
 cap-std = "4"
 iroh = "=1.7.0"
 iroh-mdns-address-lookup = "=0.6.1"
+swarm-discovery = "=0.6.6"
+data-encoding = "2"
 iroh-tickets = "=1.0.0"
 # The Android app talks to srsendd-core through this. UniFFI is MPL-2.0, which
 # deny.toml does not allow.

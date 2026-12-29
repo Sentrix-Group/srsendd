@@ -4,10 +4,11 @@
 //!
 //! Each side uses an endpoint of its own with a new key, no relay and no port
 //! mapping. The receiver announces a name over mDNS while it is [`visible`];
-//! the sender only listens. Anybody on the network can announce any name, so
+//! the sender only listens. Both use every IPv4 network of the device. Anybody on the network can announce any name, so
 //! the name proves nothing: the code does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
@@ -15,20 +16,22 @@ use std::time::{Duration, Instant};
 use iroh::endpoint::{
     Connection, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, VarInt, presets,
 };
-use iroh::endpoint_info::UserData;
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode};
-use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr};
 use srsendd_proto::name;
 use srsendd_proto::nearby::{
     ALPN, COMPARE_SECS, HELLO, MAX_DEVICES, MAX_TICKET, NONCE, TICKET, code, commitment,
 };
+use swarm_discovery::{Discoverer, DropGuard, IpClass, Peer};
 use tokio::sync::mpsc;
-use tokio_stream::{Stream, StreamExt};
 
 use crate::error::{Error, failed, lost};
 
 /// Not "srsendd": that is the service of `--mdns`, which finds a transfer.
 const SERVICE: &str = "srsendd-near";
+/// Where the name stands in the mDNS answer.
+const NAME: &str = "user-data";
+/// How often the networks of this device are looked at again.
+const LOOK: Duration = Duration::from_secs(2);
 /// One small message of the handover.
 const STEP: Duration = Duration::from_secs(10);
 const COMPARE: Duration = Duration::from_secs(COMPARE_SECS);
@@ -77,6 +80,86 @@ async fn read32(recv: &mut RecvStream) -> Result<[u8; NONCE], Error> {
     Ok(bytes)
 }
 
+// ---- mDNS ------------------------------------------------------------------
+
+/// What mDNS heard: the id of a device as text, and what it said.
+type Heard = (String, Peer);
+
+/// The id as mDNS carries it.
+fn mdns_id(id: EndpointId) -> String {
+    data_encoding::BASE32_NOPAD
+        .encode(id.as_bytes())
+        .to_ascii_lowercase()
+}
+
+/// mDNS on every IPv4 network of this device. With the default route alone a
+/// VPN hides the Wi-Fi. With a `name` the addresses of `ep` are announced.
+/// Dropping the task ends it.
+fn mdns(
+    ep: &Endpoint,
+    name: Option<String>,
+    heard: mpsc::Sender<Heard>,
+) -> Result<tokio::task::JoinHandle<()>, Error> {
+    let no = |e: &dyn std::fmt::Display| failed("cannot use the local network", e);
+    let guard = Discoverer::new_interactive(SERVICE.to_string(), mdns_id(ep.id()))
+        .with_ip_class(IpClass::Auto)
+        // When nobody reads, what was heard is dropped. It is said again soon.
+        .with_callback(move |id, peer| drop(heard.try_send((id.to_string(), peer.clone()))))
+        .spawn(&tokio::runtime::Handle::current())
+        .map_err(|e| no(&e))?;
+    let announce = name.is_some();
+    if let Some(name) = name {
+        guard
+            .set_txt_attribute(NAME.to_string(), Some(name))
+            .map_err(|e| no(&e))?;
+    }
+    let ep = ep.clone();
+    Ok(tokio::spawn(async move {
+        let mut known = BTreeSet::new();
+        loop {
+            let now: BTreeSet<SocketAddr> = ep.addr().ip_addrs().copied().collect();
+            if now != known {
+                follow(&guard, &known, &now, announce);
+                known = now;
+            }
+            tokio::time::sleep(LOOK).await;
+        }
+    }))
+}
+
+/// Brings mDNS from the addresses it knows to the ones this device has now.
+fn follow(
+    guard: &DropGuard,
+    old: &BTreeSet<SocketAddr>,
+    new: &BTreeSet<SocketAddr>,
+    announce: bool,
+) {
+    let v4 = |set: &BTreeSet<SocketAddr>| -> BTreeSet<Ipv4Addr> {
+        set.iter()
+            .filter_map(|a| match a.ip() {
+                IpAddr::V4(ip) => Some(ip),
+                IpAddr::V6(_) => None,
+            })
+            .collect()
+    };
+    let (before, after) = (v4(old), v4(new));
+    for gone in before.difference(&after) {
+        guard.remove_interface_v4(*gone);
+    }
+    for added in after.difference(&before) {
+        guard.add_interface_v4(*added);
+    }
+    if announce {
+        // Not `remove_all`: it would take the name away too.
+        for gone in old.difference(new) {
+            guard.remove_addr(gone.ip());
+        }
+        for addr in new {
+            guard.add(addr.port(), vec![addr.ip()]);
+        }
+    }
+}
+
 // ---- The receiver ---------------------------------------------------------
 
 /// A receiver that announces itself. Dropping it ends the announcement.
@@ -85,26 +168,27 @@ pub struct Visible {
     ep: Endpoint,
     asked: mpsc::Receiver<Asked>,
     task: tokio::task::JoinHandle<()>,
+    mdns: tokio::task::JoinHandle<()>,
 }
 
 /// Announces this device under `name` on the local network.
 pub async fn visible(name: &str) -> Result<Visible, Error> {
     let name = name::device(name).unwrap_or_else(|| crate::device_name().to_string());
-    let data = UserData::try_from(name).map_err(|e| failed("cannot announce the name", e))?;
     let ep = builder()
         .alpns(vec![ALPN.to_vec()])
-        .user_data_for_address_lookup(data)
-        .address_lookup(
-            MdnsAddressLookup::builder()
-                .service_name(SERVICE)
-                .advertise(true),
-        )
         .bind()
         .await
         .map_err(|e| failed("cannot open the network", e))?;
+    // A receiver does not look at what the others say.
+    let mdns = mdns(&ep, Some(name), mpsc::channel(1).0)?;
     let (tx, asked) = mpsc::channel(1);
     let task = tokio::spawn(listen(ep.clone(), tx));
-    Ok(Visible { ep, asked, task })
+    Ok(Visible {
+        ep,
+        asked,
+        task,
+        mdns,
+    })
 }
 
 impl Visible {
@@ -117,6 +201,7 @@ impl Visible {
     /// Ends the announcement and tells a sender that is still there.
     pub async fn close(self) {
         self.task.abort();
+        self.mdns.abort();
         self.ep.close().await;
     }
 
@@ -129,6 +214,7 @@ impl Visible {
 impl Drop for Visible {
     fn drop(&mut self) {
         self.task.abort();
+        self.mdns.abort();
     }
 }
 
@@ -262,8 +348,15 @@ async fn read_ticket(recv: &mut RecvStream) -> Result<String, Error> {
 /// A sender that listens for receivers. It announces nothing.
 pub struct Finder {
     ep: Endpoint,
-    events: Box<dyn Stream<Item = DiscoveryEvent> + Send + Sync + Unpin>,
+    heard: mpsc::Receiver<Heard>,
+    mdns: tokio::task::JoinHandle<()>,
     seen: BTreeMap<EndpointId, (String, EndpointAddr)>,
+}
+
+impl Drop for Finder {
+    fn drop(&mut self) {
+        self.mdns.abort();
+    }
 }
 
 impl std::fmt::Debug for Finder {
@@ -278,18 +371,12 @@ pub async fn finder() -> Result<Finder, Error> {
         .bind()
         .await
         .map_err(|e| failed("cannot open the network", e))?;
-    let mdns = MdnsAddressLookup::builder()
-        .service_name(SERVICE)
-        .advertise(false)
-        .build(ep.id())
-        .map_err(|e| failed("cannot listen on the local network", e))?;
-    let events = Box::new(mdns.subscribe().await);
-    ep.address_lookup()
-        .map_err(|e| failed("cannot listen on the local network", e))?
-        .add(mdns);
+    let (tx, heard) = mpsc::channel(64);
+    let mdns = mdns(&ep, None, tx)?;
     Ok(Finder {
         ep,
-        events,
+        heard,
+        mdns,
         seen: BTreeMap::new(),
     })
 }
@@ -300,25 +387,26 @@ impl Finder {
     pub async fn changed(&mut self) -> Option<Vec<Device>> {
         loop {
             let before = self.list();
-            match self.events.next().await? {
-                DiscoveryEvent::Discovered { endpoint_info, .. } => {
-                    let id = endpoint_info.endpoint_id;
-                    let named = endpoint_info
-                        .data
-                        .user_data()
-                        .and_then(|d| name::device(d.as_ref()));
-                    // Without a name it is not one of ours.
-                    let Some(named) = named else { continue };
-                    if self.seen.len() >= MAX_DEVICES && !self.seen.contains_key(&id) {
-                        continue;
-                    }
-                    self.seen
-                        .insert(id, (named, endpoint_info.into_endpoint_addr()));
+            let (id, peer) = self.heard.recv().await?;
+            let Some(id) = endpoint_id(&id) else { continue };
+            if id == self.ep.id() {
+                continue;
+            }
+            if peer.is_expiry() {
+                self.seen.remove(&id);
+            } else {
+                let named = peer.txt_attribute(NAME).flatten().and_then(name::device);
+                // Without a name it is not one of ours.
+                let Some(named) = named else { continue };
+                if self.seen.len() >= MAX_DEVICES && !self.seen.contains_key(&id) {
+                    continue;
                 }
-                DiscoveryEvent::Expired { endpoint_id } => {
-                    self.seen.remove(&endpoint_id);
-                }
-                _ => continue,
+                let addrs = peer
+                    .addrs()
+                    .iter()
+                    .map(|(ip, port)| TransportAddr::Ip(SocketAddr::new(*ip, *port)));
+                self.seen
+                    .insert(id, (named, EndpointAddr::from_parts(id, addrs)));
             }
             let now = self.list();
             if now != before {
@@ -376,8 +464,17 @@ impl Finder {
 
     /// Stops listening.
     pub async fn close(self) {
+        self.mdns.abort();
         self.ep.close().await;
     }
+}
+
+/// The endpoint id that an mDNS name stands for.
+fn endpoint_id(text: &str) -> Option<EndpointId> {
+    let bytes = data_encoding::BASE32_NOPAD
+        .decode(text.to_ascii_uppercase().as_bytes())
+        .ok()?;
+    EndpointId::from_bytes(&bytes.try_into().ok()?).ok()
 }
 
 /// The code the sender's screen shows. Dropping it says "different".
@@ -552,6 +649,18 @@ mod tests {
         let addr = receiver.addr();
         receiver.close().await;
         assert!(sender.ask_at(addr).await.is_err());
+    }
+
+    #[test]
+    fn the_id_goes_into_mdns_and_comes_back() {
+        let id = iroh::SecretKey::generate().public();
+        let text = mdns_id(id);
+        assert_eq!(text.len(), 52);
+        assert_eq!(text, text.to_ascii_lowercase());
+        assert_eq!(endpoint_id(&text), Some(id));
+        for bad in ["", "abc", "not base32!", &text[1..]] {
+            assert_eq!(endpoint_id(bad), None, "{bad}");
+        }
     }
 
     /// The two find each other over mDNS, as two phones on one Wi-Fi do.
