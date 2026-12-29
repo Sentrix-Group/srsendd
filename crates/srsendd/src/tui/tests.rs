@@ -132,7 +132,7 @@ fn at(screen: Screen) -> App {
     a
 }
 
-const ALL: [Screen; 11] = [
+const ALL: [Screen; 12] = [
     Screen::Home,
     Screen::Send,
     Screen::Link,
@@ -144,6 +144,7 @@ const ALL: [Screen; 11] = [
     Screen::Problem,
     Screen::Settings,
     Screen::History,
+    Screen::Text,
 ];
 
 #[test]
@@ -267,10 +268,11 @@ fn names_and_text_from_the_other_side_cannot_act_on_the_terminal() {
     for row in rows(&t) {
         assert!(!row.chars().any(|c| c.is_control()), "{row:?}");
     }
-    let mut a = at(Screen::Done);
-    a.received_text = Some("hello\x1b[2J\x07".into());
+    let mut a = at(Screen::Text);
+    a.reading = "hello\x1b[2J\x07\r\nnext\u{202e}line".into();
     for row in rows(&draw(&a, 80, 24)) {
         assert!(!row.chars().any(|c| c.is_control()), "{row:?}");
+        assert!(!row.contains('\u{202e}'), "{row:?}");
     }
 }
 
@@ -1202,8 +1204,10 @@ fn the_receive_screen_shows_the_code_and_takes_the_ticket_of_a_sender_nearby() {
     a.on_near(Near::Code("0427".into()));
     for (w, h) in SIZES {
         let shown = text(&a, w, h);
+        // Large: the top row of 0, 4, 2 and 7 in blocks.
+        assert!(shown.contains("██████  ██  ██  ██████  ██████"), "{shown}");
         assert!(
-            shown.contains("Code 0427") && shown.contains("Compare it"),
+            shown.contains("Is it the same on the other device?"),
             "{shown}"
         );
     }
@@ -1228,4 +1232,171 @@ async fn a_ticket_from_a_sender_nearby_starts_the_receive() {
     a.on_near(Near::Code("0427".into()));
     a.on_near(Near::Ticket(TICKET.into()));
     assert_eq!((a.screen, a.near_code.clone()), (Screen::Contact, None));
+}
+
+/// A text of three long lines and forty short ones, with bytes a terminal acts on.
+fn long_text() -> String {
+    let mut text = String::from("First line of the note.\r\n\r\n");
+    text.push_str(&"word ".repeat(40));
+    text.push_str("\n\x1b[2Jred\tend\n");
+    for i in 1..=40 {
+        text.push_str(&format!("row {i}\n"));
+    }
+    text
+}
+
+fn received(text: &str, dir: &std::path::Path) -> App {
+    let mut a = at(Screen::Move);
+    a.role = Role::Recv;
+    a.summary.text = true;
+    a.settings.dir = dir.to_path_buf();
+    a.config = Some(dir.join("config"));
+    a.on_event(Event::Text(text.to_string()));
+    a.finished(Ok(Done {
+        files: 0,
+        bytes: text.len() as u64,
+        moved: text.len() as u64,
+    }));
+    a
+}
+
+#[test]
+fn a_received_text_is_read_whole_with_its_lines_and_scrolls() {
+    let dir = scratch("text-read");
+    for (w, h) in SIZES {
+        let mut a = received(&long_text(), &dir);
+        a.narrow = w < 80;
+        assert_eq!(a.screen, Screen::Text);
+        let shown = rows(&draw(&a, w, h));
+        let all = shown.join("\n");
+        // Its own lines, each from the left edge of the text, and no box over them.
+        let first = shown
+            .iter()
+            .position(|r| r.contains("First line of the note."))
+            .unwrap();
+        assert!(shown[first + 1].trim().is_empty(), "{all}");
+        assert!(
+            shown[first + 2].trim_start().starts_with("word word"),
+            "{all}"
+        );
+        // A broken line goes on at the left edge, without the space it was broken at.
+        let edge = |r: &String| r.find("word");
+        assert_eq!(edge(&shown[first + 3]), edge(&shown[first + 2]), "{all}");
+        assert!(!all.contains("Route") && !all.contains("row 40"), "{all}");
+        for row in &shown {
+            assert!(!row.chars().any(|c| c.is_control()), "{row:?}");
+        }
+        // Down to the end and no further, then back up.
+        for _ in 0..200 {
+            a.on_key(key(KeyCode::Down));
+        }
+        let end = text(&a, w, h);
+        assert!(
+            end.contains("row 40") && !end.contains("First line"),
+            "{end}"
+        );
+        a.on_key(key(KeyCode::PageUp));
+        a.on_key(key(KeyCode::Up));
+        assert!(!text(&a, w, h).contains("row 40"));
+        a.on_key(key(KeyCode::Esc));
+        assert_eq!(a.screen, Screen::Home);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_received_text_is_copied_and_saved_as_it_was_sent() {
+    let dir = scratch("text-save");
+    let sent = long_text();
+    let mut a = received(&sent, &dir);
+    a.on_key(key(KeyCode::Char('c')));
+    for (w, h) in SIZES {
+        assert!(text(&a, w, h).contains("Copied"));
+    }
+    assert_eq!(a.reading, sent);
+    // Saved twice: two files, both the text as it was sent, nothing written over.
+    std::fs::write(dir.join("srsendd-text.txt"), "mine").unwrap();
+    a.on_key(key(KeyCode::Char('s')));
+    a.on_key(key(KeyCode::Char('s')));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("srsendd-text.txt")).unwrap(),
+        "mine"
+    );
+    for n in 1..=2 {
+        let saved = std::fs::read_to_string(dir.join(format!("srsendd-text ({n}).txt")));
+        assert_eq!(saved.unwrap(), sent);
+    }
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("Saved: ") && !shown.contains("Copied"),
+            "{shown}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_received_text_opens_again_from_history_until_the_program_ends() {
+    let dir = scratch("text-again");
+    let mut a = received("see you at 7", &dir);
+    a.on_key(key(KeyCode::Esc));
+    a.on_key(key(KeyCode::Char('4')));
+    for (w, h) in SIZES {
+        assert!(text(&a, w, h).contains("Enter read"), "{}", text(&a, w, h));
+    }
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        (a.screen, a.reading.as_str()),
+        (Screen::Text, "see you at 7")
+    );
+    a.on_key(key(KeyCode::Esc));
+    assert_eq!(a.screen, Screen::History);
+    // The text was never written, so a new start has the row and not the text.
+    let file = std::fs::read_to_string(dir.join("config/history")).unwrap();
+    assert!(!file.contains("see you"), "{file}");
+    let mut b = app(true);
+    b.config = a.config.clone();
+    b.on_key(key(KeyCode::Char('4')));
+    assert_eq!(b.past.len(), 1);
+    assert!(!text(&b, 80, 24).contains("Enter read"));
+    b.on_key(key(KeyCode::Enter));
+    assert_eq!(b.screen, Screen::History);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_was_ticked_is_cleared_after_a_send_and_kept_after_a_failure() {
+    let dir = scratch("ticked");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), "a").unwrap();
+    let ticked = |a: &App| a.browse.as_ref().unwrap().chosen.len();
+    let start = || {
+        let mut a = at(Screen::Move);
+        let mut b = super::browse::Browse::at(dir.clone());
+        b.toggle();
+        a.browse = Some(b);
+        assert_eq!(ticked(&a), 1);
+        a
+    };
+    let done = Done {
+        files: 1,
+        bytes: 1,
+        moved: 1,
+    };
+    let mut a = start();
+    a.finished(Ok(done));
+    assert_eq!((a.screen, ticked(&a)), (Screen::Done, 0));
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!((a.screen, ticked(&a)), (Screen::Send, 0));
+    for (w, h) in SIZES {
+        assert!(!text(&a, w, h).contains("chosen"), "{}", text(&a, w, h));
+    }
+    let mut a = start();
+    a.finished(Err(srsendd_core::Error::Failed("the disk is full".into())));
+    assert_eq!(ticked(&a), 1);
+    let mut a = start();
+    a.finished(Err(srsendd_core::Error::Cancelled));
+    assert_eq!(ticked(&a), 1);
+    let _ = std::fs::remove_dir_all(&dir);
 }

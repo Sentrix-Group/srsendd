@@ -189,6 +189,8 @@ where
             check = Some(tokio::spawn(crate::update::check()));
         }
         app.look();
+        let size = terminal.size().map_err(Into::into)?;
+        app.narrow = Canvas::pick(size.width, size.height).is_some_and(|c| c.narrow);
         terminal
             .draw(|f| render(app, f.area(), f.buffer_mut(), depth))
             .map_err(Into::into)?;

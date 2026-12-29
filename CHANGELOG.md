@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android: "See all versions" on the What's new page lists every release with its lines. It works without internet.
 - Full screen: while the Receive screen is open, a phone on the same network can pick this computer under "Nearby". Both show a code to compare, then the transfer starts without a link.
 - Full screen: "History" lists past transfers: which way, the name, the size, the day and how it ended. Never a ticket or the content of a text. At most 100, in a file only you can read; Settings turns it off and clears it.
 - Full screen: the Send screen lists the folder. Arrows move, Enter or Right opens a folder, Backspace or Left goes up, Space chooses, and a path can still be typed. Clicks and the wheel work; "Mouse" in Settings turns them off.
@@ -28,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Android: the question about updates is shorter: "Tell you about new versions?".
+- Full screen: the Nearby code is shown in large digits, with the question whether the other device shows the same.
 - Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
 - The relay example answers 410 to a name that is not its own.
 - Android: the APK is much smaller. It carries only the code for 64-bit ARM phones (arm64), and the code and resources nothing uses are left out.
@@ -42,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Android: "Open folder" opens Download/srsendd. Before, it opened the list of downloads.
 - Android: "Let another device receive" is not shown when the device was picked under Nearby.
+- Full screen: a text you receive can be read whole. It has a screen of its own with its line breaks, Up and Down scroll, `c` copies it and `s` saves it as a .txt in the receive folder. History opens it again until srsendd is closed.
+- Full screen: after a send is done, the Send screen starts with nothing chosen. Before, the old files were still ticked.
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
 - Nearby finds the other device also when a VPN or Cloudflare WARP is on, and when the Wi-Fi changes while the page is open. Before, only the network of the default route was asked.
 - A device that only looked at the offer and said no does not end a transfer that another device is receiving.

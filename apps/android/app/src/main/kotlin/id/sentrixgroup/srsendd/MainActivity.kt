@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses, WhatsNew }
+private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses, WhatsNew, AllVersions }
 
 private sealed interface View {
     data object Waiting : View
@@ -708,6 +708,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Paste -> Page.Receive
             Page.WhatsNew -> whatsNewFrom
+            Page.AllVersions -> Page.WhatsNew
             Page.Apps -> appsBack()
             Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
@@ -904,7 +905,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 },
             )
         }
-        Page.WhatsNew -> WhatsNewScreen(apps = Dist.apps != null, onClose = { page = whatsNewFrom })
+        Page.WhatsNew -> WhatsNewScreen(apps = Dist.apps != null, onAll = { page = Page.AllVersions }, onClose = { page = whatsNewFrom })
+        Page.AllVersions -> AllVersionsScreen(apps = Dist.apps != null, onBack = { page = Page.WhatsNew })
         Page.About -> AboutScreen(
             version = versionText(context),
             onBack = { page = Page.Settings },
