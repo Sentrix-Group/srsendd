@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android: "Open folder" opens Download/srsendd. Before, it opened the list of downloads.
+- Android: "Let another device receive" is not shown when the device was picked under Nearby.
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
 - Nearby finds the other device also when a VPN or Cloudflare WARP is on, and when the Wi-Fi changes while the page is open. Before, only the network of the default route was asked.
 - A device that only looked at the offer and said no does not end a transfer that another device is receiving.
