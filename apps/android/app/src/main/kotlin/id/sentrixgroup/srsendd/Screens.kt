@@ -354,6 +354,8 @@ fun CheckScreen(
     onCamera: () -> Unit = {},
     onApp: (() -> Unit)? = null,
     preparing: Boolean = false,
+    /** Not 0: the photo picker gave back as many as it lets a person pick at once, this many. */
+    pickedMost: Int = 0,
 ) {
     val files = picks.sumOf { it.files }.toLong()
     val bytes = picks.sumOf { it.bytes }
@@ -371,6 +373,9 @@ fun CheckScreen(
                                     color = Colors.Body,
                                     size = 14.sp,
                                 ) }
+                        }
+                        if (pickedMost > 0) {
+                            item { T(stringResource(R.string.pick_limit, pickedMost), Modifier.padding(top = 12.dp).testTag("pick-limit"), color = Colors.Body, size = 13.sp) }
                         }
                         item {
                             T(

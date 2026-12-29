@@ -285,11 +285,14 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    // The photo picker gave back as many as the system lets a person pick at once: the check screen says so.
+    var pickedMost by rememberSaveable { mutableStateOf(0) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         Transfers.addUris(context, it)
         if (it.isNotEmpty()) page = Page.Check
     }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) {
+        pickedMost = if (it.size == pickLimit()) it.size else 0
         Transfers.addUris(context, it)
         if (it.isNotEmpty()) page = Page.Check
     }
@@ -817,6 +820,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onCamera = { shotDialog = true },
                 onApp = Dist.apps?.let { { page = Page.Apps } },
                 preparing = Transfers.preparing,
+                pickedMost = if (Transfers.picks.isEmpty()) 0 else pickedMost,
             )
         }
         Page.Apps -> {
@@ -1034,6 +1038,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         )
     }
 }
+
+/** How many photos and videos the system's picker gives at once, or null where it cannot be asked. */
+internal fun pickLimit(): Int? =
+    if (android.os.Build.VERSION.SDK_INT >= 33) android.provider.MediaStore.getPickImagesMaxLimit() else null
 
 /** How long a transfer took, in the largest two units. */
 @Composable

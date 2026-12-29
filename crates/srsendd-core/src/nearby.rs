@@ -24,6 +24,7 @@ use srsendd_proto::nearby::{
 use swarm_discovery::{Discoverer, DropGuard, IpClass, Peer};
 use tokio::sync::mpsc;
 
+use crate::endpoint::{self, Follow, NetworkChanges};
 use crate::error::{Error, failed, lost};
 
 /// Not "srsendd": that is the service of `--mdns`, which finds a transfer.
@@ -32,6 +33,8 @@ const SERVICE: &str = "srsendd-near";
 const NAME: &str = "user-data";
 /// How often the networks of this device are looked at again.
 const LOOK: Duration = Duration::from_secs(2);
+/// How long a second try listens for the devices before it asks again.
+const AGAIN: Duration = Duration::from_secs(5);
 /// One small message of the handover.
 const STEP: Duration = Duration::from_secs(10);
 const COMPARE: Duration = Duration::from_secs(COMPARE_SECS);
@@ -116,7 +119,17 @@ fn mdns(
     let ep = ep.clone();
     Ok(tokio::spawn(async move {
         let mut known = BTreeSet::new();
+        let mut networks = None;
         loop {
+            // Android does not tell the endpoint that a network came or went,
+            // and a hotspot that is switched on is no news to the app either.
+            let here = local_v4().await;
+            if networks
+                .replace(here.clone())
+                .is_some_and(|before| before != here)
+            {
+                ep.network_change().await;
+            }
             let now: BTreeSet<SocketAddr> = ep.addr().ip_addrs().copied().collect();
             if now != known {
                 follow(&guard, &known, &now, announce);
@@ -125,6 +138,17 @@ fn mdns(
             tokio::time::sleep(LOOK).await;
         }
     }))
+}
+
+/// The IPv4 addresses the system has now, asked from the system itself.
+async fn local_v4() -> BTreeSet<Ipv4Addr> {
+    let state = netwatch::interfaces::State::new().await;
+    let all = state.interfaces.values().flat_map(|i| i.addrs());
+    all.filter_map(|net| match net.addr() {
+        IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
+        _ => None,
+    })
+    .collect()
 }
 
 /// Brings mDNS from the addresses it knows to the ones this device has now.
@@ -169,10 +193,12 @@ pub struct Visible {
     asked: mpsc::Receiver<Asked>,
     task: tokio::task::JoinHandle<()>,
     mdns: tokio::task::JoinHandle<()>,
+    _follow: Follow,
 }
 
-/// Announces this device under `name` on the local network.
-pub async fn visible(name: &str) -> Result<Visible, Error> {
+/// Announces this device under `name` on the local network. `changes` is
+/// how a front end says that the network changed.
+pub async fn visible(name: &str, changes: Option<&NetworkChanges>) -> Result<Visible, Error> {
     let name = name::device(name).unwrap_or_else(|| crate::device_name().to_string());
     let ep = builder()
         .alpns(vec![ALPN.to_vec()])
@@ -184,6 +210,7 @@ pub async fn visible(name: &str) -> Result<Visible, Error> {
     let (tx, asked) = mpsc::channel(1);
     let task = tokio::spawn(listen(ep.clone(), tx));
     Ok(Visible {
+        _follow: endpoint::follow(&ep, changes),
         ep,
         asked,
         task,
@@ -351,6 +378,7 @@ pub struct Finder {
     heard: mpsc::Receiver<Heard>,
     mdns: tokio::task::JoinHandle<()>,
     seen: BTreeMap<EndpointId, (String, EndpointAddr)>,
+    _follow: Follow,
 }
 
 impl Drop for Finder {
@@ -365,8 +393,9 @@ impl std::fmt::Debug for Finder {
     }
 }
 
-/// Starts to listen for receivers on the local network.
-pub async fn finder() -> Result<Finder, Error> {
+/// Starts to listen for receivers on the local network. `changes` is how a
+/// front end says that the network changed.
+pub async fn finder(changes: Option<&NetworkChanges>) -> Result<Finder, Error> {
     let ep = builder()
         .bind()
         .await
@@ -374,6 +403,7 @@ pub async fn finder() -> Result<Finder, Error> {
     let (tx, heard) = mpsc::channel(64);
     let mdns = mdns(&ep, None, tx)?;
     Ok(Finder {
+        _follow: endpoint::follow(&ep, changes),
         ep,
         heard,
         mdns,
@@ -387,32 +417,37 @@ impl Finder {
     pub async fn changed(&mut self) -> Option<Vec<Device>> {
         loop {
             let before = self.list();
-            let (id, peer) = self.heard.recv().await?;
-            let Some(id) = endpoint_id(&id) else { continue };
-            if id == self.ep.id() {
-                continue;
-            }
-            if peer.is_expiry() {
-                self.seen.remove(&id);
-            } else {
-                let named = peer.txt_attribute(NAME).flatten().and_then(name::device);
-                // Without a name it is not one of ours.
-                let Some(named) = named else { continue };
-                if self.seen.len() >= MAX_DEVICES && !self.seen.contains_key(&id) {
-                    continue;
-                }
-                let addrs = peer
-                    .addrs()
-                    .iter()
-                    .map(|(ip, port)| TransportAddr::Ip(SocketAddr::new(*ip, *port)));
-                self.seen
-                    .insert(id, (named, EndpointAddr::from_parts(id, addrs)));
-            }
+            let heard = self.heard.recv().await?;
+            self.take(heard);
             let now = self.list();
             if now != before {
                 return Some(now);
             }
         }
+    }
+
+    /// Puts what one device said over mDNS into the list.
+    fn take(&mut self, (id, peer): Heard) {
+        let Some(id) = endpoint_id(&id) else { return };
+        if id == self.ep.id() {
+            return;
+        }
+        if peer.is_expiry() {
+            self.seen.remove(&id);
+            return;
+        }
+        let named = peer.txt_attribute(NAME).flatten().and_then(name::device);
+        // Without a name it is not one of ours.
+        let Some(named) = named else { return };
+        if self.seen.len() >= MAX_DEVICES && !self.seen.contains_key(&id) {
+            return;
+        }
+        let addrs = peer
+            .addrs()
+            .iter()
+            .map(|(ip, port)| TransportAddr::Ip(SocketAddr::new(*ip, *port)));
+        self.seen
+            .insert(id, (named, EndpointAddr::from_parts(id, addrs)));
     }
 
     fn list(&self) -> Vec<Device> {
@@ -428,13 +463,36 @@ impl Finder {
         list
     }
 
-    /// Asks the device with this id and agrees on a code with it.
-    pub async fn ask(&self, id: &str) -> Result<Code, Error> {
-        let found = self.seen.iter().find(|(seen, _)| seen.to_string() == id);
-        let Some((_, (_, addr))) = found else {
-            return Err(Error::Failed("that device is gone".to_string()));
+    /// Asks the device with this id and agrees on a code with it. When that
+    /// fails, the network is looked at again and the device is asked once more.
+    pub async fn ask(&mut self, id: &str) -> Result<Code, Error> {
+        let first = match self.addr_of(id) {
+            Some(addr) => self.ask_at(addr).await,
+            None => Err(Error::Failed("that device is gone".to_string())),
         };
-        self.ask_at(addr.clone()).await
+        let Err(first) = first else { return first };
+        self.ep.network_change().await;
+        // Until the device says where it is now, or for a few seconds.
+        let _ = tokio::time::timeout(AGAIN, async {
+            while let Some(heard) = self.heard.recv().await {
+                let it = endpoint_id(&heard.0).is_some_and(|e| e.to_string() == id)
+                    && !heard.1.is_expiry();
+                self.take(heard);
+                if it {
+                    break;
+                }
+            }
+        })
+        .await;
+        match self.addr_of(id) {
+            Some(addr) => self.ask_at(addr).await,
+            None => Err(first),
+        }
+    }
+
+    fn addr_of(&self, id: &str) -> Option<EndpointAddr> {
+        let found = self.seen.iter().find(|(seen, _)| seen.to_string() == id);
+        found.map(|(_, (_, addr))| addr.clone())
     }
 
     async fn ask_at(&self, addr: EndpointAddr) -> Result<Code, Error> {
@@ -534,8 +592,8 @@ mod tests {
 
     async fn pair() -> (Visible, Finder) {
         (
-            visible("Budi's phone").await.unwrap(),
-            finder().await.unwrap(),
+            visible("Budi's phone", None).await.unwrap(),
+            finder(None).await.unwrap(),
         )
     }
 
@@ -568,7 +626,7 @@ mod tests {
         let (mut receiver, sender) = pair().await;
         let first = sender.ask_at(receiver.addr()).await.unwrap();
         let asked = receiver.asked().await.unwrap();
-        let other = finder().await.unwrap();
+        let other = finder(None).await.unwrap();
         assert!(other.ask_at(receiver.addr()).await.is_err());
         // The first is not disturbed by it.
         let waiting = tokio::spawn(asked.ticket());
@@ -594,7 +652,7 @@ mod tests {
         let ep = builder().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
         let addr = ep.addr();
         let cheater = tokio::spawn(cheat(ep));
-        let sender = finder().await.unwrap();
+        let sender = finder(None).await.unwrap();
         let e = sender.ask_at(addr).await.unwrap_err();
         assert!(e.to_string().contains("did not keep"), "{e}");
         cheater.await.unwrap();
@@ -604,8 +662,8 @@ mod tests {
     async fn somebody_in_the_middle_gives_two_different_codes() {
         // The sender picks the one in the middle, who asks the real receiver.
         let (mut real, sender) = pair().await;
-        let mut middle = visible("Budi's phone").await.unwrap();
-        let to_real = finder().await.unwrap();
+        let mut middle = visible("Budi's phone", None).await.unwrap();
+        let to_real = finder(None).await.unwrap();
         let senders = sender.ask_at(middle.addr()).await.unwrap();
         let _held = middle.asked().await.unwrap();
         let _forward = to_real.ask_at(real.addr()).await.unwrap();
@@ -618,8 +676,8 @@ mod tests {
     async fn long_names_and_large_messages_are_cut_or_refused() {
         // A long name with a line break and a direction mark is cleaned and cut.
         let long = format!("A\u{202E}\n{}", "x".repeat(500));
-        let mut receiver = visible(&long).await.unwrap();
-        let sender = finder().await.unwrap();
+        let mut receiver = visible(&long, None).await.unwrap();
+        let sender = finder(None).await.unwrap();
         // A ticket that is too long is not sent at all.
         let code = sender.ask_at(receiver.addr()).await.unwrap();
         let asked = receiver.asked().await.unwrap();
@@ -666,8 +724,8 @@ mod tests {
     /// The two find each other over mDNS, as two phones on one Wi-Fi do.
     #[tokio::test]
     async fn two_endpoints_meet_on_one_machine() {
-        let mut sender = finder().await.unwrap();
-        let mut receiver = visible("  Budi's\u{202E}  phone ").await.unwrap();
+        let mut sender = finder(None).await.unwrap();
+        let mut receiver = visible("  Budi's\u{202E}  phone ", None).await.unwrap();
         // The other tests announce themselves at the same time, so it looks for its own.
         let id = receiver.addr().id.to_string();
         let found = tokio::time::timeout(Duration::from_secs(20), async {
@@ -688,5 +746,28 @@ mod tests {
         code.confirm(TICKET_TEXT).await.unwrap();
         assert_eq!(waiting.await.unwrap().unwrap(), TICKET_TEXT);
         assert!(sender.ask("nobody").await.is_err());
+    }
+
+    /// As after a change of network: the list still has the device, at an
+    /// address where it no longer is. The second try asks it where it is now.
+    #[tokio::test]
+    async fn a_device_at_an_old_address_is_asked_again_at_its_new_one() {
+        let mut sender = finder(None).await.unwrap();
+        let mut receiver = visible("Budi's phone", None).await.unwrap();
+        let id = receiver.addr().id;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !sender.seen.contains_key(&id) {
+                sender.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("the receiver was not found over mDNS");
+        let nowhere = TransportAddr::Ip("127.0.0.1:9".parse().unwrap());
+        let old = EndpointAddr::from_parts(id, [nowhere]);
+        sender.seen.get_mut(&id).unwrap().1 = old.clone();
+        // Without the second try this is all there is.
+        assert!(sender.ask_at(old).await.is_err());
+        let code = sender.ask(&id.to_string()).await.unwrap();
+        assert_eq!(code.code, receiver.asked().await.unwrap().code);
     }
 }
