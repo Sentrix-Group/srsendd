@@ -249,12 +249,14 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                     sampleDone = a
                 }
                 if (a != done || movedAt == 0L) movedAt = now
+                if (a != done) Awake.moved()
                 done = a
                 total = b
             }
-            Native.WAITING -> {}
+            Native.WAITING -> Awake.release()
             Native.VIA_RELAY -> {}
             Native.RECONNECTING -> {
+                Awake.release()
                 reconnecting = a.toInt().coerceAtLeast(1)
                 speed = 0.0
                 sampleAt = 0L
@@ -267,6 +269,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.TEXT -> receivedText = text
             Native.WARNING -> if (text != null) log += Entry.Warning(a.toInt(), text)
             Native.LEFT -> if (accepted) {
+                Awake.release()
                 away = true
                 speed = 0.0
                 sampleAt = 0L
@@ -274,6 +277,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.OTHER_DEVICE_TRIED -> otherTried++
             // The transfer was freed: it waits for any device again.
             Native.RELEASED -> {
+                Awake.release()
                 away = false
                 otherTried = 0
                 accepted = false
@@ -308,6 +312,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     private var endedOnce = false
 
     private fun ended() {
+        Awake.release()
         if (endedOnce) return
         endedOnce = true
         endedAt = System.currentTimeMillis()
