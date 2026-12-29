@@ -38,6 +38,8 @@ pub enum Screen {
     Problem,
     Settings,
     History,
+    /// A text that was received, to read.
+    Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +149,16 @@ pub struct App {
     pub started: Option<Instant>,
     pub finished: Option<(Done, Duration)>,
     pub received_text: Option<String>,
+    /// The texts received since the program started, by the time in History. Never written.
+    pub texts: Vec<(u64, String)>,
+    /// The text on the Text screen, its first row shown, and what was done with it.
+    pub reading: String,
+    pub rtop: usize,
+    pub rnote: Option<String>,
+    /// Where Esc goes from the Text screen.
+    rback: Screen,
+    /// The narrow layout is drawn. Set before each draw.
+    pub narrow: bool,
     pub trouble: Option<Trouble>,
     pub saved: PathBuf,
     /// Said on the home screen after something stopped.
@@ -216,6 +228,12 @@ impl App {
             started: None,
             finished: None,
             received_text: None,
+            texts: Vec::new(),
+            reading: String::new(),
+            rtop: 0,
+            rnote: None,
+            rback: Screen::Home,
+            narrow: false,
             trouble: None,
             saved: PathBuf::new(),
             note: None,
@@ -467,7 +485,7 @@ impl App {
     /// The transfer's task ended with this result.
     /// Writes the transfer that just ended to the history, if that is on. A
     /// receive that never saw an offer has nothing to write.
-    fn remember(&self, result: &str) {
+    fn remember(&self, result: &str, when: u64) {
         let Some(dir) = self.config.as_ref().filter(|_| self.settings.history) else {
             return;
         };
@@ -484,7 +502,7 @@ impl App {
         history::add(
             dir,
             Past {
-                when: history::now(),
+                when,
                 sent: self.role == Role::Send,
                 result: result.to_string(),
                 bytes: self.summary.bytes,
@@ -499,12 +517,14 @@ impl App {
         self.release = None;
         self.start = None;
         self.offer_reply = None;
-        self.remember(match &result {
+        let when = history::now();
+        let how = match &result {
             Ok(_) => "done",
             Err(Error::Declined) => "declined",
             Err(Error::Cancelled | Error::Stopped) => "stopped",
             Err(_) => "failed",
-        });
+        };
+        self.remember(how, when);
         let name = self.names.first().cloned().unwrap_or_default();
         match result {
             Ok(done) => {
@@ -535,7 +555,18 @@ impl App {
                         .push(format!("Saved in: {}", self.saved.display()));
                 }
                 self.outcome.code = 0;
-                self.go(Screen::Done);
+                if self.role == Role::Send {
+                    // Sent: the next visit of Send starts with nothing ticked.
+                    if let Some(b) = self.browse.as_mut() {
+                        b.chosen.clear();
+                    }
+                    self.go(Screen::Done);
+                } else if let Some(text) = self.received_text.clone() {
+                    self.texts.push((when, text.clone()));
+                    self.read(text, Screen::Home);
+                } else {
+                    self.go(Screen::Done);
+                }
             }
             Err(Error::Declined) if self.role == Role::Send && !self.stopping => {
                 self.trouble(Trouble::Declined)
@@ -695,9 +726,15 @@ impl App {
                 _ => {}
             },
             Screen::Settings => self.key_settings(key),
+            Screen::Text => self.key_text(key),
             Screen::History => {
                 let last = self.past.len().saturating_sub(1);
                 match key.code {
+                    KeyCode::Enter => {
+                        if let Some(text) = self.past_text().map(str::to_string) {
+                            self.read(text, Screen::History);
+                        }
+                    }
                     KeyCode::Up => self.psel = self.psel.saturating_sub(1),
                     KeyCode::Down => self.psel = (self.psel + 1).min(last),
                     KeyCode::PageUp => self.psel = self.psel.saturating_sub(10),
@@ -706,6 +743,48 @@ impl App {
                     _ => {}
                 }
             }
+        }
+    }
+
+    /// The text of the marked row of History, while this program still has it.
+    pub fn past_text(&self) -> Option<&str> {
+        let p = self.past.get(self.psel).filter(|p| !p.sent)?;
+        let found = self.texts.iter().find(|(when, _)| *when == p.when)?;
+        Some(&found.1)
+    }
+
+    /// Opens the Text screen with `text`. Esc goes to `back`.
+    fn read(&mut self, text: String, back: Screen) {
+        self.reading = text;
+        self.rtop = 0;
+        self.rnote = None;
+        self.rback = back;
+        self.go(Screen::Text);
+    }
+
+    fn key_text(&mut self, key: KeyEvent) {
+        let rows = super::screens::text_rows(self.narrow);
+        let last = super::screens::text_lines(&self.reading, self.narrow)
+            .len()
+            .saturating_sub(rows);
+        match key.code {
+            KeyCode::Up => self.rtop = self.rtop.saturating_sub(1),
+            KeyCode::Down => self.rtop = (self.rtop + 1).min(last),
+            KeyCode::PageUp => self.rtop = self.rtop.saturating_sub(rows),
+            KeyCode::PageDown => self.rtop = (self.rtop + rows).min(last),
+            KeyCode::Char('c' | 'C') => {
+                super::clip::copy(&self.reading);
+                self.rnote = Some("Copied".into());
+            }
+            KeyCode::Char('s' | 'S') => {
+                self.rnote = Some(match save_text(&self.settings.dir, &self.reading) {
+                    Ok(path) => format!("Saved: {}", path.display()),
+                    Err(e) => format!("Not saved: {e}"),
+                });
+            }
+            KeyCode::Enter | KeyCode::Esc => self.go(self.rback),
+            KeyCode::Char('q' | 'Q') => self.quit = true,
+            _ => {}
         }
     }
 
@@ -872,6 +951,10 @@ impl App {
                 let last = self.past.len().saturating_sub(1) as i32;
                 self.psel = (self.psel as i32 + turn).clamp(0, last) as usize;
             }
+            Screen::Text if turn != 0 => self.key_text(KeyEvent::new(
+                if turn < 0 { KeyCode::Up } else { KeyCode::Down },
+                KeyModifiers::NONE,
+            )),
             Screen::Home => {
                 if let Some(i) =
                     super::screens::home_row(y, narrow, self.settings.color && !self.no_color)
@@ -987,7 +1070,10 @@ impl App {
         }
         match said {
             Near::Visible => self.visible = true,
-            Near::Code(code) => self.near_code = Some(code),
+            Near::Code(code) => {
+                self.near_code = Some(code);
+                self.notice = None;
+            }
             // The sender compared the code first, so this is the ticket it meant to give.
             Near::Ticket(ticket) => {
                 self.near_code = None;
@@ -1137,4 +1223,32 @@ impl App {
     pub fn shutdown(&mut self) {
         self.stop_transfer();
     }
+}
+
+/// Writes a received text into `dir` as a new .txt file. A file that is
+/// there is never written over: the name gets a number.
+fn save_text(dir: &std::path::Path, text: &str) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    for n in 0..1000 {
+        let name = if n == 0 {
+            "srsendd-text.txt".to_string()
+        } else {
+            format!("srsendd-text ({n}).txt")
+        };
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(text.as_bytes())?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("too many saved texts"))
 }
