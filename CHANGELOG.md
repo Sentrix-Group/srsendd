@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
+- Nearby finds the other device also when a VPN or Cloudflare WARP is on, and when the Wi-Fi changes while the page is open. Before, only the network of the default route was asked.
 - A device that only looked at the offer and said no does not end a transfer that another device is receiving.
 - Windows: a received file keeps the date of the original. Before, it got the date of the day it arrived.
 - macOS: receiving many small files no longer stops with "Too many open files".
