@@ -597,10 +597,19 @@ fun DoneScreen(
 fun Facts(facts: List<Pair<String, String>>) {
     Panel {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            // With large text a long label leaves no room beside it: the value goes below.
+            val roomy = LocalDensity.current.fontScale <= 1.3f
             for ((k, v) in facts) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("fact"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    T(k, color = Colors.Body)
-                    T(v, Modifier.weight(1f), align = TextAlign.End)
+                if (roomy) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("fact"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        T(k, color = Colors.Body)
+                        T(v, Modifier.weight(1f), align = TextAlign.End)
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("fact")) {
+                        T(k, color = Colors.Body)
+                        T(v)
+                    }
                 }
             }
         }

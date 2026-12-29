@@ -138,6 +138,22 @@ class HistoryPageTest {
     }
 
     @Test
+    fun withLargeTextAFactHasItsValueBelowItsLabel() {
+        shown.value = { 
+            val entry = HistoryEntry(9, false, listOf("a.txt"), 1, 3, now, Outcome.Done, false, listOf("a.txt"), "Budi", Session.Route.WiFi, 1_000, emptyList())
+            HistoryDetailsScreen(entry, listOf("Perangkat lain" to "Google Pixel 8"), {}, null, null)
+        }
+        start()
+        fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        fontScale.value = 1f
+        compose.waitForIdle()
+        assertEquals("beside it", top("Perangkat lain"), top("Google Pixel 8"))
+        fontScale.value = 2f
+        compose.waitForIdle()
+        assertTrue("below it", top("Google Pixel 8") > top("Perangkat lain"))
+    }
+
+    @Test
     fun detailsShowTheFactsAndEveryFileThatWasKept() {
         val files = List(History.LIST) { Listed("trip/IMG_$it.jpg", 1_000_000L + it) }
         val full = HistoryEntry(9, false, listOf("trip"), 250, 250_000_000, now, Outcome.Done, false, listOf("trip"), "Budi", Session.Route.WiFi, 61_000, files)
