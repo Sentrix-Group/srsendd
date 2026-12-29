@@ -24,6 +24,7 @@ cap-std.workspace = true
 iroh.workspace = true
 iroh-mdns-address-lookup.workspace = true
 swarm-discovery.workspace = true
+netwatch.workspace = true
 data-encoding.workspace = true
 iroh-tickets.workspace = true
 rustls = { version = "0.23", default-features = false }

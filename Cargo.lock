@@ -3940,6 +3940,7 @@ dependencies = [
  "iroh-mdns-address-lookup",
  "iroh-relay",
  "iroh-tickets",
+ "netwatch",
  "redb",
  "reliakit-backoff",
  "reliakit-bulkhead",

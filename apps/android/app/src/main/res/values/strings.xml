@@ -17,6 +17,7 @@
 
     <!-- Check, text -->
     <string name="check_title">Check first</string>
+    <string name="pick_limit">Android lets you pick %1$d at a time. Tap + to add more.</string>
     <string name="add_file">+ Add file</string>
     <string name="camera">Camera</string>
     <string name="camera_photo">Photo</string>
