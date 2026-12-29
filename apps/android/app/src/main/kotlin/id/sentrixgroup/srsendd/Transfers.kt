@@ -369,8 +369,8 @@ object Transfers {
     }
 
     /** Writes the end of [s] to the history (which skips it when the history is off). */
-    private fun remember(s: Session, published: List<String> = emptyList()) {
-        History.entryFor(s, History.outcomeOf(s), published)?.let { History.add(it) }
+    private fun remember(s: Session, published: List<String> = emptyList(), list: List<Listed> = emptyList()) {
+        History.entryFor(s, History.outcomeOf(s), published, list)?.let { History.add(it) }
     }
 
     /** Publishes what a finished receive left, off the main thread. */
@@ -385,7 +385,8 @@ object Transfers {
             }
             onMain {
                 session.publishedNames = done.map { it.name }
-                remember(session, session.publishedNames)
+                session.publishedList = done.map { Listed(it.name, it.bytes) }
+                remember(session, session.publishedNames, session.publishedList)
                 session.published = done.mapNotNull { it.uri }
                 session.publishing = false
             }
@@ -635,7 +636,8 @@ object Transfers {
             override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
         currentItems = items
-        session.onEnded = { remember(it) }
+        val sent = items.filter { it.size >= 0 }.map { Listed(it.path, it.size) }
+        session.onEnded = { remember(it, list = sent) }
         session.onCue = { cue(it) }
         // Started on mobile data: the person chose that, and is not asked.
         session.mobileAllowed = Link.cellular

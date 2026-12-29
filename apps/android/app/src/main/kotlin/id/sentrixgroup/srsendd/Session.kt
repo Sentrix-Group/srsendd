@@ -63,6 +63,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     var handle = 0L
 
+    /** The sender gave the ticket to a device it picked nearby: there is no other device to let in. */
+    var nearby by mutableStateOf(false)
+
     /** What the other device calls itself, once it said so. Anybody can claim any name. */
     var peer by mutableStateOf<String?>(null)
 
@@ -149,6 +152,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     /** Their names below Download/srsendd, also for files whose URI is not known. */
     var publishedNames by mutableStateOf<List<String>>(emptyList())
+
+    /** The same files with their sizes, for the list on the Done screen. */
+    var publishedList by mutableStateOf<List<Listed>>(emptyList())
 
     /** Finished files, as the core names them (relative to the folder it received into). */
     val received = mutableStateListOf<String>()

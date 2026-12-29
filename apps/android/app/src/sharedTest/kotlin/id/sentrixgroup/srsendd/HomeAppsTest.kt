@@ -94,4 +94,20 @@ class HomeAppsTest {
         compose.runOnUiThread { compose.activity.setContent { CheckScreen(picks, false, {}, {}, {}, {}) } }
         compose.waitUntil(10_000) { !there("check-app") }
     }
+
+    @Test
+    fun theCheckPageSaysWhenThePickerGaveAsManyAsItAllows() {
+        val picks = listOf(Pick("a.jpg", false, listOf(Item("a.jpg", 3, 0) { -1 })))
+        compose.runOnUiThread { compose.activity.setContent { CheckScreen(picks, false, {}, {}, {}, {}, pickedMost = 100) } }
+        shows("pick-limit")
+        compose.onNodeWithTag("pick-limit").assertTextEquals(compose.activity.getString(R.string.pick_limit, 100))
+        assertEquals("Android lets you pick 100 at a time. Tap + to add more.", compose.activity.getString(R.string.pick_limit, 100))
+        val indonesian = compose.activity.createConfigurationContext(
+            android.content.res.Configuration(compose.activity.resources.configuration).apply { setLocale(java.util.Locale("id")) },
+        )
+        assertEquals("Android membatasi 100 sekali pilih. Ketuk + untuk menambah.", indonesian.getString(R.string.pick_limit, 100))
+        // Fewer than the most: no line.
+        compose.runOnUiThread { compose.activity.setContent { CheckScreen(picks, false, {}, {}, {}, {}) } }
+        compose.waitUntil(10_000) { !there("pick-limit") }
+    }
 }

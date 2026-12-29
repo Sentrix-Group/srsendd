@@ -288,9 +288,19 @@ class SettingsTest {
         }
         compose.onNodeWithTag("history-note").assertIsDisplayed()
         assertEquals(2, compose.onAllNodesWithTag("history-entry").fetchSemanticsNodes().size)
+        // The X asks first. No keeps it, yes deletes it.
         compose.onAllNodesWithTag("history-delete")[0].performClick()
+        compose.onNodeWithTag("history-delete-no").performClick()
+        assertEquals(2, History.entries.size)
+        compose.onAllNodesWithTag("history-delete")[0].performClick()
+        compose.onNodeWithTag("history-delete-yes").performClick()
         assertEquals(1, compose.onAllNodesWithTag("history-entry").fetchSemanticsNodes().size)
         assertEquals(1, History.entries.size)
+        // A tap on the entry opens its details, and back returns to the list.
+        compose.onNodeWithTag("history-entry").performClick()
+        compose.onNodeWithTag("details-name").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("history-entry").assertIsDisplayed()
     }
 
     @Test

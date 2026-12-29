@@ -80,6 +80,7 @@ impl Default for NetworkChanges {
 }
 
 /// Passes network changes to an endpoint until dropped.
+#[derive(Debug)]
 pub(crate) struct Follow(Option<tokio::task::JoinHandle<()>>);
 
 impl Drop for Follow {

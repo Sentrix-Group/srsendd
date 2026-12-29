@@ -165,6 +165,36 @@ class NearbyTest {
     }
 
     @Test
+    fun letAnotherDeviceReceiveIsOnlyThereWithoutNearby() {
+        // The device was picked nearby: no button.
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            offering(scenario)
+            aDeviceAndItsCode()
+            compose.onNodeWithTag("code-same").performClick()
+            engine.transfer!!.onEvent(1, Native.CONNECTED, null, null, 0, 0)
+            instrumentation.waitForIdleSync()
+            shows("stop")
+            gone("free")
+        }
+        instrumentation.runOnMainSync { Transfers.clear() }
+        // A QR code or a link: the button is there.
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            offering(scenario)
+            engine.transfer!!.onEvent(1, Native.CONNECTED, null, null, 0, 0)
+            instrumentation.waitForIdleSync()
+            shows("free")
+        }
+    }
+
+    @Test
+    fun theFolderIsOpenedWithoutAGrant() {
+        val intent = folderIntent("holiday")
+        assertEquals("content://com.android.externalstorage.documents/document/primary%3ADownload%2Fsrsendd%2Fholiday", intent.dataString)
+        assertEquals("vnd.android.document/directory", intent.type)
+        assertEquals(0, intent.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    @Test
     fun differentSendsNothingAndGoesBackToTheList() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             offering(scenario)

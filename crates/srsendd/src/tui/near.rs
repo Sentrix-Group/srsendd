@@ -19,7 +19,7 @@ pub enum Near {
 pub fn show(name: String) -> (mpsc::UnboundedReceiver<Near>, JoinHandle<()>) {
     let (say, said) = mpsc::unbounded_channel();
     let task = tokio::spawn(async move {
-        let Ok(mut seen) = srsendd_core::nearby::visible(&name).await else {
+        let Ok(mut seen) = srsendd_core::nearby::visible(&name, None).await else {
             return;
         };
         let _ = say.send(Near::Visible);
