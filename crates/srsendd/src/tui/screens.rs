@@ -96,6 +96,111 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// The rows of a received text: its own line breaks, long lines broken at a
+/// space where there is one. Nothing in them can act on the terminal.
+pub fn text_lines(text: &str, narrow: bool) -> Vec<String> {
+    let width = if narrow { 34 } else { 74 };
+    let mut out = Vec::new();
+    for line in text.replace("\r\n", "\n").split('\n') {
+        let safe = srsendd_proto::name::escape(&line.replace('\t', "    "), false);
+        let mut row = String::new();
+        let mut used = 0;
+        for word in safe.split_inclusive(' ') {
+            let wide = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+            if used > 0 && used + word.trim_end().chars().map(wide).sum::<usize>() > width {
+                out.push(std::mem::take(&mut row));
+                used = 0;
+            }
+            for c in word.chars() {
+                // A word longer than a row is cut where the row ends.
+                if used + wide(c) > width {
+                    out.push(std::mem::take(&mut row));
+                    used = 0;
+                    // The space the row was broken at is not shown.
+                    if c == ' ' {
+                        continue;
+                    }
+                }
+                row.push(c);
+                used += wide(c);
+            }
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// How many rows of a text its screen shows.
+pub fn text_rows(narrow: bool) -> usize {
+    if narrow { 11 } else { 15 }
+}
+
+/// A received text with nothing around it: read, scroll, copy, save.
+fn reading(app: &App, s: &mut Surface, n: bool) {
+    frame(
+        s,
+        "Receive",
+        &[
+            ("↑↓", "scroll"),
+            ("c", "copy"),
+            ("s", "save"),
+            ("Esc", "back"),
+            ("q", "quit"),
+        ],
+        false,
+        false,
+    );
+    let lines = text_lines(&app.reading, n);
+    let rows = text_rows(n);
+    let top = app.rtop.min(lines.len().saturating_sub(rows));
+    s.put(3, 4, "✓ Received a text", GR, true, None);
+    if lines.len() > rows {
+        let part = format!("{}-{} of {}", top + 1, top + rows, lines.len());
+        s.right(s.w - 3, 4, &part, MU, false);
+    }
+    for (i, line) in lines.iter().skip(top).take(rows).enumerate() {
+        s.put(3, 6 + i as i32, line, TX, false, None);
+    }
+    if let Some(note) = &app.rnote {
+        let note = srsendd_proto::name::escape(note, false);
+        s.put(
+            3,
+            s.h - 3,
+            &shorten(&note, (s.w - 6) as usize),
+            GR,
+            false,
+            None,
+        );
+    }
+}
+
+/// Four digits as large as the screen allows, three by five blocks each.
+fn big_code(s: &mut Surface, x: i32, y: i32, code: &str) {
+    const FONT: [[u8; 5]; 10] = [
+        [0b111, 0b101, 0b101, 0b101, 0b111],
+        [0b010, 0b110, 0b010, 0b010, 0b111],
+        [0b111, 0b001, 0b111, 0b100, 0b111],
+        [0b111, 0b001, 0b111, 0b001, 0b111],
+        [0b101, 0b101, 0b111, 0b001, 0b001],
+        [0b111, 0b100, 0b111, 0b001, 0b111],
+        [0b111, 0b100, 0b111, 0b101, 0b111],
+        [0b111, 0b001, 0b001, 0b001, 0b001],
+        [0b111, 0b101, 0b111, 0b101, 0b111],
+        [0b111, 0b101, 0b111, 0b001, 0b111],
+    ];
+    let digits = code.chars().filter_map(|c| c.to_digit(10));
+    for (i, d) in digits.enumerate() {
+        for (row, bits) in FONT[d as usize].iter().enumerate() {
+            for col in 0..3 {
+                if bits & (0b100 >> col) != 0 {
+                    let at = x + i as i32 * 8 + col * 2;
+                    s.put(at, y + row as i32, "██", GO, false, None);
+                }
+            }
+        }
+    }
+}
+
 fn frame(s: &mut Surface, crumb: &str, keys: &[(&str, &str)], bare: bool, tag: bool) {
     if !bare {
         if s.color {
@@ -188,6 +293,7 @@ pub fn draw(app: &App, s: &mut Surface, cv: Canvas) {
         Screen::Problem => problem(app, s),
         Screen::Settings => settings(app, s, n),
         Screen::History => past(app, s, n),
+        Screen::Text => reading(app, s, n),
     }
 }
 
@@ -642,8 +748,9 @@ fn recv(app: &App, s: &mut Surface) {
     }
     let room = (s.w - 6) as usize;
     if let Some(code) = &app.near_code {
-        s.put(3, 12, &format!("Code {code}"), GO, true, None);
-        s.put(3, 13, "Compare it with the sender.", TX, false, None);
+        s.put(3, 10, "A device nearby wants to send.", TX, false, None);
+        big_code(s, 3, 11, code);
+        s.put(3, 17, "Is it the same on the other device?", TX, true, None);
     } else if app.visible {
         let name = srsendd_proto::name::escape(&app.settings.device_name(), false);
         let line = format!("Or pick \"{name}\" on a phone on this network.");
@@ -1059,18 +1166,6 @@ fn done(app: &App, s: &mut Surface, n: bool) {
         s.put(x, y + 3 + i as i32, a, MU, false, None);
         s.put(x + 10, y + 3 + i as i32, b, TX, false, None);
     }
-    if let Some(text) = &app.received_text {
-        let body: String = srsendd_proto::name::escape(text, true)
-            .chars()
-            .take(((s.w - 6) * 2) as usize)
-            .collect();
-        let at = y + 3 + rows.len() as i32 + 1;
-        for (i, line) in wrap(&body, (s.w - 6) as usize).iter().take(2).enumerate() {
-            if at + (i as i32) < s.h - 3 {
-                s.put(3, at + i as i32, line, TX, false, None);
-            }
-        }
-    }
 }
 
 fn problem(app: &App, s: &mut Surface) {
@@ -1137,13 +1232,11 @@ fn problem(app: &App, s: &mut Surface) {
 
 /// Past transfers, newest first: the day, which way, the name, the size and how it ended.
 fn past(app: &App, s: &mut Surface, n: bool) {
-    frame(
-        s,
-        "History",
-        &[("↑↓", "move"), ("Esc", "back")],
-        false,
-        false,
-    );
+    let mut keys = vec![("↑↓", "move"), ("Esc", "back")];
+    if app.past_text().is_some() {
+        keys.insert(1, ("Enter", "read"));
+    }
+    frame(s, "History", &keys, false, false);
     if app.past.is_empty() {
         s.put(3, 5, "No transfers yet.", MU, false, None);
         return;
