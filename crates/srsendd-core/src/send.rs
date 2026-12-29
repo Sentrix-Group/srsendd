@@ -578,11 +578,13 @@ async fn serve_inner(
             return turn_away(conn, &mut tx, msg::reason::RELEASED, Error::Released).await;
         }
     }
+    // A session counts for its device once that device holds the transfer.
+    let own = kick.is_some();
     let result = serve_offer(
         conn, tx, rx, entries, events, claims, token, kick, reports, accepted, sent,
     )
     .await;
-    if kick_or_bound(claims, token, &result) {
+    if kick_or_bound(claims, token, &result) && (own || reached.accepted) {
         claims.left(token);
     }
     if token.is_none() && reached.accepted {

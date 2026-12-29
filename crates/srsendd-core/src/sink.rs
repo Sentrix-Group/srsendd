@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
+use srsendd_proto::limits::MAX_COMPONENT;
 use srsendd_proto::name::PART_SUFFIX;
 
 /// Longest part of the final component that goes in front of the hash and suffix.
@@ -78,7 +79,13 @@ impl Place {
             let candidate = if n == 0 {
                 self.name.clone()
             } else {
-                format!("{stem} ({n}){ext}")
+                // A long name gives up the end of its stem, so that the new one still fits.
+                let end = format!(" ({n}){ext}");
+                let mut keep = stem.len().min(MAX_COMPONENT.saturating_sub(end.len()));
+                while !stem.is_char_boundary(keep) {
+                    keep -= 1;
+                }
+                format!("{}{end}", &stem[..keep])
             };
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
@@ -255,6 +262,24 @@ mod tests {
         assert_eq!(place.reserve().unwrap(), "a.tar (1).gz");
         assert_eq!(place.reserve().unwrap(), "a.tar (2).gz");
         assert_eq!(std::fs::read(d.join("x/a.tar.gz")).unwrap(), b"mine");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_second_file_with_a_long_name_gets_a_name_that_fits() {
+        let d = temp("long-twice");
+        let out = Output::create(&d).unwrap();
+        // 255 bytes, and the cut falls inside a character.
+        let name = format!("{}.txt", "é".repeat(125) + "a");
+        assert_eq!(name.len(), 255);
+        let place = out.place(&name).unwrap();
+        assert_eq!(place.reserve().unwrap(), name);
+        let second = place.reserve().unwrap();
+        assert!(
+            second.len() <= 255 && second.ends_with(" (1).txt"),
+            "{second}"
+        );
+        assert!(d.join(&second).is_file());
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -359,6 +359,16 @@ impl Peer {
 /// it, announcing progress messages if asked to. The endpoint is returned so
 /// that it stays open.
 pub async fn dial(ticket: &str, announce: bool) -> (Endpoint, Session) {
+    let ext = if announce {
+        Ext::from([(msg::hello::PROGRESS, vec![1])])
+    } else {
+        Ext::new()
+    };
+    dial_with(ticket, ext).await
+}
+
+/// [`dial`] with a greeting that carries these extensions.
+pub async fn dial_with(ticket: &str, ext: Ext) -> (Endpoint, Session) {
     let Ok(srsendd_proto::ticket::Parsed::Current(address)) = srsendd_proto::ticket::parse(ticket)
     else {
         panic!("not a version 2 ticket");
@@ -376,11 +386,6 @@ pub async fn dial(ticket: &str, announce: bool) -> (Endpoint, Session) {
     let conn = endpoint.connect(addr, ALPN).await.unwrap();
     let (tx, rx) = conn.open_bi().await.unwrap();
     let mut session = Session { conn, tx, rx };
-    let ext = if announce {
-        Ext::from([(msg::hello::PROGRESS, vec![1])])
-    } else {
-        Ext::new()
-    };
     session
         .send(&Control::Hello {
             version: VERSION,
