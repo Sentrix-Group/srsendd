@@ -159,7 +159,7 @@
     <string name="open_settings">Buka pengaturan</string>
     <string name="paste_link">Tempel link</string>
     <string name="notfound_title">Perangkat tidak ketemu</string>
-    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
+    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau link baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
     <string name="cancelled_title">Dibatalkan</string>
     <string name="cancelled_text">Pihak lain menghentikan transfer.</string>
     <string name="damaged_title">Isi tidak cocok</string>
@@ -281,7 +281,7 @@
     <string name="contacting_title">Menghubungi pengirim</string>
     <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
     <string name="contacting_slow_title">Belum ada jawaban</string>
-    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
+    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau link baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
 
     <!-- Pembaruan (hanya build GitHub) -->
     <string name="set_updates">Beri tahu kalau ada pembaruan</string>
@@ -306,7 +306,7 @@
     <string name="busy_title">Pengirim sedang sibuk</string>
     <string name="busy_text">Pengirim sedang mengirim ke perangkat lain. Minta pengirim membebaskannya, atau tunggu sampai selesai.</string>
     <string name="released_title">Diambil perangkat lain</string>
-    <string name="released_text">Pengirim memberikan kiriman ini ke perangkat lain. Minta kode atau tautan baru.</string>
+    <string name="released_text">Pengirim memberikan kiriman ini ke perangkat lain. Minta kode atau link baru.</string>
     <string name="other_tried">Perangkat lain mencoba kiriman ini dan ditolak.</string>
     <string name="free_for_other">Biarkan perangkat lain menerima</string>
     <string name="free_question">Biarkan perangkat lain menerima?</string>

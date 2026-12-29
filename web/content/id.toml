@@ -206,8 +206,8 @@ q = "Seberapa besar yang bisa dikirim?"
 a = "Dengan aplikasi Android atau command line: 1 TB dan 100.000 file dan folder dalam satu kali kirim. Dari aplikasi web: 5 GiB dan 1.000 file. Sambungan langsung tidak dijatah. Lewat relay ada jatah harian supaya adil untuk semua orang; di atas itu kiriman tetap jalan, tetapi lebih pelan. Saat menerima di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
 
 [[faq.items]]
-q = "Aman tidak membagikan link atau kode QR-nya?"
-a = "Perlakukan seperti kata sandi, dan berikan hanya kepada orang yang memang harus menerima filenya. Siapa pun yang menerimanya lebih dulu akan mendapat file itu, dan perangkat kedua ditolak. Link itu juga memuat alamat jaringan Anda, jadi jangan dipasang di tempat umum."
+q = "Aman tidak membagikan tautan atau kode QR-nya?"
+a = "Perlakukan seperti kata sandi, dan berikan hanya kepada orang yang memang harus menerima filenya. Siapa pun yang menerimanya lebih dulu akan mendapat file itu, dan perangkat kedua ditolak. Tautan itu juga memuat alamat jaringan Anda, jadi jangan dipasang di tempat umum."
 
 [[faq.items]]
 q = "Bagaimana kalau sambungannya terputus?"
