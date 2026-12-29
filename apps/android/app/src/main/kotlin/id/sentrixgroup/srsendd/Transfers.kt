@@ -151,6 +151,7 @@ object Transfers {
     /** Remembers the application context: a transfer can outlive the screen. */
     fun init(context: Context) {
         app = context.applicationContext
+        Awake.init(context)
         val root = File(context.cacheDir, "send")
         sendRoot = root
         shotRoot = Shots.root(context)
@@ -743,6 +744,7 @@ object Transfers {
     /** Stops and forgets the session but keeps what "Kirim lagi" needs. */
     private fun drop() {
         mobileQuestion = null
+        Awake.release()
         current?.let { engine.stop(it.handle) }
         current = null
         currentItems = emptyList()

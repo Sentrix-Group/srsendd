@@ -535,6 +535,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 code = Nearby.agreed?.takeIf { it.first === session }?.second,
             )
             View.Moving -> {
+                KeepScreenOn(Awake.on)
                 // Looked at once a second: no event comes while nothing moves.
                 val stalled by produceState(false, session) {
                     while (true) {
