@@ -143,4 +143,66 @@ class WhatsNewTest {
         compose.onNodeWithTag("whats-new-ok").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, closed)
     }
+
+    @Test
+    fun seeAllVersionsOpensTheListAndBackReturns() {
+        open()
+        shows("whats-new-ok")
+        compose.onNodeWithTag("whats-new-all").performScrollTo().performClick()
+        shows("version-title")
+        compose.onNodeWithText(context.getString(R.string.all_versions)).assertExists()
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        shows("whats-new-ok")
+    }
+
+    @Test
+    fun allVersionsAreListedNewestFirstInBothLanguagesAlsoWithLargeText() {
+        open()
+        val indonesian = context.createConfigurationContext(
+            android.content.res.Configuration(context.resources.configuration).apply { setLocale(java.util.Locale("id")) },
+        )
+        for ((strings, december) in listOf(context to "December", indonesian to "Desember")) {
+            for (fontScale in listOf(1f, 2f)) {
+                for (apps in listOf(true, false)) {
+                    scenario!!.onActivity {
+                        it.setContent {
+                            CompositionLocalProvider(
+                                androidx.compose.ui.platform.LocalContext provides strings,
+                                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                            ) {
+                                Box(Modifier.size(320.dp, 480.dp)) { AllVersionsScreen(apps = apps) {} }
+                            }
+                        }
+                    }
+                    shows("version-title")
+                    val titles = compose.onAllNodesWithTag("version-title").fetchSemanticsNodes().map {
+                        it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+                    }
+                    // This release has no date yet. The older ones have theirs.
+                    assertEquals(listOf("0.2.0", "0.1.1, 27 $december 2026", "0.1.0, 24 $december 2026"), titles)
+                    val now = strings.resources.getStringArray(R.array.whats_new).size + if (apps) 1 else 0
+                    compose.onAllNodesWithTag("whats-new-line").assertCountEquals(now + 5 + 2)
+                    val about = compose.onAllNodes(androidx.compose.ui.test.hasText(strings.getString(R.string.whats_new_apps)))
+                    assertEquals(apps, about.fetchSemanticsNodes().isNotEmpty())
+                    // The last line of the oldest release can be reached.
+                    val last = strings.resources.getStringArray(R.array.version_0_1_0).last()
+                    compose.onNodeWithText(last).performScrollTo().assertIsDisplayed()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theUpdateQuestionIsShortInBothLanguages() {
+        val indonesian = context.createConfigurationContext(
+            android.content.res.Configuration(context.resources.configuration).apply { setLocale(java.util.Locale("id")) },
+        )
+        assertEquals("Tell you about new versions?", context.getString(R.string.updates_question_title))
+        assertEquals("Beri tahu kalau ada versi baru?", indonesian.getString(R.string.updates_question_title))
+        for (strings in listOf(context, indonesian)) {
+            assertEquals(3, strings.getString(R.string.updates_question_text).count { it == '.' })
+        }
+        assertEquals(listOf("Yes, tell me", "Not now"), listOf(R.string.updates_yes, R.string.updates_no).map(context::getString))
+        assertEquals(listOf("Ya, beri tahu", "Nanti saja"), listOf(R.string.updates_yes, R.string.updates_no).map(indonesian::getString))
+    }
 }
