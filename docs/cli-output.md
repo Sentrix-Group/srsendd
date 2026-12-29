@@ -123,6 +123,7 @@ Warnings go to stderr as plain text.
 | `waiting` | `attempt`: the sender has not answered yet |
 | `via_relay` | none: a second dial over the relay alone has started |
 | `accepted` | `resumed_bytes` |
+| `reconnecting` | `attempt`: a receiver lost the connection and tries again |
 | `other_device_tried` | none: a sender turned another device away |
 | `released` | none: a sender freed the transfer and waits for any device again |
 | `progress` | `done_bytes`, `total_bytes`, `path` (`direct`, `relay` or `null`) |
