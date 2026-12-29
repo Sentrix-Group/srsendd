@@ -552,6 +552,13 @@ async function sweepLeftovers(type, label) {
     const a = await open(type, noPickers);
     await a.page.goto(`${origin}/app/`);
     await a.page.evaluate(async () => {
+      // This page sweeps too when it starts. Both folders are locked while they
+      // are made, so that it cannot delete one that is half written.
+      const hold = (name) => new Promise((held) => {
+        navigator.locks.request(`srsendd-session-${name}`, () => new Promise((free) => held(free)));
+      });
+      const freeDead = await hold("dead");
+      await hold("live");
       const top = await navigator.storage.getDirectory();
       const root = await top.getDirectoryHandle("srsendd-receive", { create: true });
       for (const name of ["dead", "live"]) {
@@ -561,7 +568,7 @@ async function sweepLeftovers(type, label) {
         await w.write("x");
         await w.close();
       }
-      navigator.locks.request("srsendd-session-live", () => new Promise(() => {}));
+      freeDead();
     });
     const b = await a.context.newPage();
     await b.goto(`${origin}/app/`);

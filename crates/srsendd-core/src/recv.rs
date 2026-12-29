@@ -76,8 +76,9 @@ const HAVE_PER_FRAME: usize = 1000;
 /// Data is made durable and recorded at least this often.
 const CHECKPOINT_BYTES: u64 = 64 * 1024 * 1024;
 const CHECKPOINT_TIME: Duration = Duration::from_secs(5);
-/// Verified files are renamed into place at least this often.
-const BATCH_FILES: usize = 256;
+/// Verified files are renamed into place at least this often. Each one waiting
+/// keeps its folder open, and macOS allows 256 open files.
+const BATCH_FILES: usize = 64;
 
 /// A transfer through the relay alone looks for a direct connection after 2, 4,
 /// 8, 16 and 32 s, and then every minute.
