@@ -9,6 +9,9 @@ import java.io.File
 
 enum class Outcome { Done, Cancelled, Failed }
 
+/** One file of a transfer: its name or path as the person knows it, and its size. */
+class Listed(val name: String, val bytes: Long)
+
 /**
  * One line of the history. It says what moved and how it ended, nothing that
  * could be used to repeat or follow it: no ticket, no link, no address, no
@@ -29,6 +32,11 @@ class HistoryEntry(
     val paths: List<String>,
     /** What the other device called itself, if it said so. */
     val peer: String? = null,
+    /** How it travelled, and how long the data took in milliseconds. Entries from before have neither. */
+    val route: Session.Route? = null,
+    val millis: Long = 0,
+    /** The files with their sizes, at most [History.LIST]. Received and done: paths below Download/srsendd. */
+    val list: List<Listed> = emptyList(),
 )
 
 /** The history kept in a file in the app's private storage (excluded from backup). */
@@ -37,10 +45,11 @@ object History {
     const val NAMES = 5
     private const val NAME_LENGTH = 200
     private const val PATHS = 50
-    private const val VERSION = 2
+    const val LIST = 200
+    private const val PATH_LENGTH = 1000
 
-    /** Files of this version have no name of the other device. */
-    private const val VERSION_NO_PEER = 1
+    /** Version 1 has no name of the other device. Version 2 has no route, duration and file list. */
+    private const val VERSION = 3
 
     var entries by mutableStateOf<List<HistoryEntry>>(emptyList())
         private set
@@ -78,7 +87,7 @@ object History {
     }
 
     /** What to record for [s], or null when there is nothing to say about it. */
-    fun entryFor(s: Session, outcome: Outcome, published: List<String> = emptyList()): HistoryEntry? {
+    fun entryFor(s: Session, outcome: Outcome, published: List<String> = emptyList(), list: List<Listed> = emptyList()): HistoryEntry? {
         val offer = s.offer ?: return null
         val text = offer.text
         val top = published.map { it.substringBefore('/') }.distinct()
@@ -93,8 +102,28 @@ object History {
             text = text,
             paths = if (s.sending) emptyList() else top.take(PATHS),
             peer = s.peer,
+            route = s.route,
+            millis = s.tookMillis(),
+            // Without a list of the files, what was offered at the top level stands in.
+            list = when {
+                text -> emptyList()
+                list.isNotEmpty() -> list
+                else -> offer.top.map { Listed(it.name, it.bytes) }
+            }.take(LIST).map { Listed(it.name.take(PATH_LENGTH), it.bytes) },
         )
     }
+
+    /**
+     * The name that stands for [e] and how many more files there are. One name
+     * alone is one file or one folder. The count is of the files, not of the
+     * names that were kept.
+     */
+    fun title(e: HistoryEntry): Pair<String, Int> =
+        e.names.firstOrNull().orEmpty() to if (e.names.size > 1) (e.files - 1).coerceAtLeast(1) else 0
+
+    /** The day of [at] where the person is, as a number that grows by one a day. */
+    fun dayOf(at: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long =
+        java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toEpochDay()
 
     private var last = 0L
 
@@ -133,6 +162,13 @@ object History {
                     out.writeInt(e.paths.size)
                     e.paths.forEach { out.writeUTF(it) }
                     out.writeUTF(e.peer.orEmpty())
+                    out.writeInt(e.route?.let { it.ordinal + 1 } ?: 0)
+                    out.writeLong(e.millis)
+                    out.writeInt(e.list.size)
+                    for (f in e.list) {
+                        out.writeUTF(f.name)
+                        out.writeLong(f.bytes)
+                    }
                 }
             }
             if (!temp.renameTo(target)) {
@@ -149,7 +185,7 @@ object History {
         return try {
             DataInputStream(source.inputStream().buffered()).use { input ->
                 val version = input.readInt()
-                if (version != VERSION && version != VERSION_NO_PEER) return emptyList()
+                if (version !in 1..VERSION) return emptyList()
                 val count = input.readInt()
                 List(count.coerceIn(0, LIMIT)) {
                     val id = input.readLong()
@@ -161,8 +197,12 @@ object History {
                     val text = input.readBoolean()
                     val names = List(input.readInt().coerceIn(0, NAMES)) { input.readUTF() }
                     val paths = List(input.readInt().coerceIn(0, PATHS)) { input.readUTF() }
-                    val peer = if (version == VERSION) DeviceName.clean(input.readUTF()) else null
-                    HistoryEntry(id, sent, names, files, bytes, at, outcome, text, paths, peer)
+                    val peer = if (version >= 2) DeviceName.clean(input.readUTF()) else null
+                    if (version < 3) return@List HistoryEntry(id, sent, names, files, bytes, at, outcome, text, paths, peer)
+                    val route = Session.Route.entries.getOrNull(input.readInt() - 1)
+                    val millis = input.readLong()
+                    val list = List(input.readInt().coerceIn(0, LIST)) { Listed(input.readUTF(), input.readLong()) }
+                    HistoryEntry(id, sent, names, files, bytes, at, outcome, text, paths, peer, route, millis, list)
                 }
             }
         } catch (_: Exception) {

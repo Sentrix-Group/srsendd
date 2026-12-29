@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Android, History: the entries stand under their day, with the first name, how many more files there are, the time and how it ended. A tap opens a page with the details and the files; a received file opens from there. The X asks before it deletes.
+- Android: after several files were received, the Done screen lists them, and a tap opens one.
 - Android: the question about updates is shorter: "Tell you about new versions?".
 - Full screen: the Nearby code is shown in large digits, with the question whether the other device shows the same.
 - Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
@@ -43,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android, History: the number after a name is the number of files. Before, 16 files could show as "+3 more".
 - Android: "Open folder" opens Download/srsendd. Before, it opened the list of downloads.
 - Android: "Let another device receive" is not shown when the device was picked under Nearby.
 - Full screen: a text you receive can be read whole. It has a screen of its own with its line breaks, Up and Down scroll, `c` copies it and `s` saves it as a .txt in the receive folder. History opens it again until srsendd is closed.
