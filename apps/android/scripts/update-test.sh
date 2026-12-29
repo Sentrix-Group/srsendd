@@ -161,20 +161,28 @@ check() { # starts the app, which turns the check on and checks at once
   done
   fail "the app did not begin a check within 90 s"
 }
-# The check found a newer version: the app says so, also after it was closed,
-# and "Update" opens the APK of that version. Nothing is downloaded or installed.
-out_and_opened() { # label, the line in Settings, the address
+# The check found a newer version: the log and Settings say so.
+out() { # label, the line in Settings
   wait_log "a newer version is out" 60 || fail "$1: the check did not say that a newer version is out"
   shown "$2" || fail "$1: Settings does not say \"$2\""
+  echo "ok   $1: \"$2\""
+}
+# "Update" opens the APK of that version, also after the app was closed.
+# Nothing is downloaded or installed. The browser it opened is closed again.
+opened() { # label, the address
   adb shell am force-stop "$pkg"
   adb logcat -c
   adb shell am start -W -n "$pkg/$normal.MainActivity" --ez srsendd.update_test true --ez srsendd.update_open true > /dev/null 2>&1 || fail "$1: the app did not start"
-  wait_log "opening $3" 30 || fail "$1: Update did not open $3"
-  local kept
-  kept=$(adb shell "run-as $pkg sh -c 'ls cache/updates 2>/dev/null'" | tr -d '\r')
+  wait_log "opening $2" 30 || fail "$1: Update did not open $2"
+  local kept browser
+  # The folder is not there when nothing was ever downloaded: ls then fails.
+  kept=$(adb shell "run-as $pkg sh -c 'ls cache/updates 2>/dev/null'" | tr -d '\r' || true)
   [ -z "$kept" ] || fail "$1: something was downloaded: $kept"
   [ "$(code_of)" = "$start" ] || fail "$1: the installed version changed"
-  echo "ok   $1: \"$2\", and Update opens $3"
+  adb shell input keyevent KEYCODE_HOME || true
+  browser=$(adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -d https://github.com/ 2>/dev/null | tr -d '\r' | tail -1 | cut -d/ -f1 || true)
+  case "$browser" in *.*) adb shell am force-stop "$browser" || true ;; esac
+  echo "ok   $1: Update opens $2"
 }
 
 setup "$A" latest.json
@@ -214,10 +222,9 @@ again=$(adb logcat -d -s srsendd-update:V | grep -c "trying again" || true)
 if logged "failed:"; then fail "two errors and then an answer: it said failed"; fi
 echo "ok   two errors of the server, then an answer: the check went on"
 mode ""
-downloads=https://github.com/Sentrix-Group/srsendd/releases/download
 publish "$next" "$B"
 check
-out_and_opened "the normal app" "srsendd $next is out" "$downloads/v$next/srsendd-$next-android.apk"
+out "the normal app" "srsendd $next is out"
 normal_code=$start
 
 # ---- The nightly build, beside the normal app.
@@ -239,10 +246,16 @@ reason "a nightly.json that does not match" NoMatch "The file did not match. Try
 
 publish_nightly 2 "$NB"
 check
-out_and_opened "the nightly build" "srsendd $cur-nightly.2+abc1234 is out" "$downloads/nightly/srsendd-nightly-android.apk"
+out "the nightly build" "srsendd $cur-nightly.2+abc1234 is out"
+
+# Update, last: it puts a browser on the screen.
+downloads=https://github.com/Sentrix-Group/srsendd/releases/download
+opened "the nightly build" "$downloads/nightly/srsendd-nightly-android.apk"
+pkg=$normal
+start=$normal_code
+opened "the normal app" "$downloads/v$next/srsendd-$next-android.apk"
 
 # The normal app has nothing to tell any more, for the tests after this one.
-pkg=$normal
 publish "$cur" "$A"
 check
 wait_log "nothing newer" 60 || fail "the normal app did not check again"
