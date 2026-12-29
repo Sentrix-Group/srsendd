@@ -38,6 +38,8 @@ pub(crate) fn closed_as_stored(conn: &Connection) -> bool {
 
 /// How long the sender gets to answer the dial.
 const CONNECT: Duration = Duration::from_secs(30);
+/// Entries per resume frame, well under the frame limit.
+const HAVE_PER_FRAME: usize = 1000;
 
 /// Where the page puts what arrives. Each method may return a promise; the
 /// receiver waits for it, so a slow disk slows the transfer down instead of
@@ -510,9 +512,10 @@ impl Receiver {
                 })
                 .collect()
         };
-        if !have.is_empty() {
+        // In parts, so that many files still fit the frame limit.
+        for part in have.chunks(HAVE_PER_FRAME) {
             let resume = Control::Resume {
-                have,
+                have: part.to_vec(),
                 ext: Ext::new(),
             };
             write_frame(&mut self.tx, &resume).await?;

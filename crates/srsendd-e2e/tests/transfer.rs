@@ -125,6 +125,41 @@ fn text_is_printed_escaped_and_written_nowhere() {
 }
 
 #[test]
+fn a_text_from_windows_is_shown_without_its_line_end_bytes() {
+    let s = Sandbox::new("text-crlf");
+    let (send, ticket) = sender(&s, &["--text".as_ref(), "one\r\ntwo".as_ref()]);
+    let (code, out) = receiver(&s, &ticket, &[]).tap_yes().finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("one\ntwo"), "{out:?}");
+    assert!(!out.contains("\\u{d}"), "{out:?}");
+    assert_eq!(send.finish().0, 0);
+}
+
+/// macOS allows a program 256 open files unless it asks for more. The test
+/// runner asks for more, so the receiver is started under the small limit.
+#[cfg(unix)]
+#[test]
+fn many_small_files_arrive_with_few_open_files_allowed() {
+    let s = Sandbox::new("few-open");
+    for i in 0..600 {
+        s.file(&format!("src/many/f{i:03}.bin"), 10);
+    }
+    let dir = s.path("src/many");
+    let (send, ticket) = sender(&s, &[dir.as_os_str()]);
+    let mut c = std::process::Command::new("sh");
+    c.args(["-c", "ulimit -Sn 256 && exec \"$@\"", "sh"])
+        .arg(bin())
+        .args(["--relay", "off"])
+        .env("SRSENDD_DATA_DIR", s.path("data"))
+        .args(["recv", &ticket, "--yes", "--out"])
+        .arg(s.path("out"));
+    let (code, out) = Running::start(c).finish();
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(send.finish().0, 0);
+    assert_eq!(std::fs::read_dir(s.path("out/many")).unwrap().count(), 600);
+}
+
+#[test]
 fn json_output_is_one_event_per_line_without_ansi() {
     let s = Sandbox::new("json");
     let src = s.file("src/a.bin", 1000);

@@ -207,6 +207,47 @@ async fn freeing_it_also_ends_a_receiver_that_sent_no_token() {
     assert_eq!(code, 0, "{out}");
 }
 
+/// A device that had the offer on two connections and accepted on one still
+/// holds the transfer when the other connection ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_holder_keeps_it_when_another_of_its_connections_ends() {
+    use srsendd_proto::msg::{CLAIM_LEN, Control, Ext, hello};
+    let s = Sandbox::new("one-two-connections");
+    let src = s.file("src/a.bin", SIZE);
+    let mut c = s.command();
+    c.env("SRSENDD_RESUME_WAIT_SECS", "1")
+        .arg("-v")
+        .arg("send")
+        .arg(&src);
+    let send = Running::start(c);
+    let out = send.wait_for("Waiting for a receiver.");
+    let ticket = out
+        .lines()
+        .find(|l| l.starts_with("srs2endpoint"))
+        .unwrap()
+        .to_string();
+    let token = || Ext::from([(hello::CLAIM, vec![7; CLAIM_LEN])]);
+    // The first connection reads the offer and does not answer.
+    let (_first, mut idle) = common::dial_with(&ticket, token()).await;
+    assert!(matches!(idle.read().await, Some(Control::Hello { .. })));
+    assert!(matches!(idle.read().await, Some(Control::Offer { .. })));
+    // The second accepts and the data flows.
+    let (_second, mut held) = common::dial_with(&ticket, token()).await;
+    let (_, mut stream) = held.accept_all().await;
+    let mut some = vec![0; 1024 * 1024];
+    stream.read_exact(&mut some).await.unwrap();
+    idle.conn.close(0u32.into(), b"");
+    // Longer than the sender waits for a holder that is away.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let other = receiver_of(&s, "b", &ticket, &["--yes"]);
+    let (code, out) = tokio::task::spawn_blocking(move || other.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 5, "{out}");
+    assert!(out.contains(BUSY), "{out}");
+    drop(send);
+}
+
 #[test]
 fn two_receivers_that_both_see_the_offer_do_not_both_get_it() {
     let s = Sandbox::new("one-both");

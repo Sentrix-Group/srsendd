@@ -520,7 +520,8 @@ impl Ui {
         }
         if let Some(body) = text {
             self.section("Text");
-            self.out(&escape(&body, true));
+            // A text from Windows ends its lines with "\r\n".
+            self.out(&escape(&body.replace("\r\n", "\n"), true));
         }
         self.section("Result");
         let what = if done.files == 0 && done.bytes > 0 {

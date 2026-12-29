@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
 - A device that only looked at the offer and said no does not end a transfer that another device is receiving.
 - Windows: a received file keeps the date of the original. Before, it got the date of the day it arrived.
+- macOS: receiving many small files no longer stops with "Too many open files".
+- The web app: a transfer of more than about 1500 files goes on after the connection was lost. Before, it ended for good.
+- A second file with a very long name gets a name that fits. Before, the transfer stopped with "cannot write".
+- A received text that was written on Windows is shown without "\u{d}" at the end of each line.
 - Android: what the engine has to say during a transfer is in the app's own words and language. Without internet the log says "No internet: direct connection only". Before, it showed an English line of the command line.
 - Android: with the phone in light mode, the clock and the icons of the status bar are light on the dark app. Before, they were black on black.
 - Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
