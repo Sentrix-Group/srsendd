@@ -63,7 +63,10 @@ environment. Nobody else, and no tool, ever needs to see the file.
    shows it under "What is new", and there is no draft without it.
    Update the "What's new" lines of the Android app in both languages
    (`whats_new`, `whats_new_apps` and `whats_new_for` in `values/strings.xml`,
-   the first two also in `values-in/strings.xml`). Merge that into `main` the usual way.
+   the first two also in `values-in/strings.xml`). The old lines do not go away:
+   they move to the "All versions" list with the date of their release (a
+   `version_x_y_z` array and a `version_x_y_z_date` string in both files, and a
+   row at the top of `OLDER` in `WhatsNew.kt`). Merge that into `main` the usual way.
 2. **Actions > macos > Run workflow**, on `main`, and wait until it is green. The Mac
    tests run only this way: GitHub often has no Mac to give, so they are not started
    by a push. A run that stays in the queue or is cancelled tested nothing: start it again.
