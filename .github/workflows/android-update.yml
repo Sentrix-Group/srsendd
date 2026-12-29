@@ -95,7 +95,9 @@ jobs:
           target: google_apis
           profile: pixel_5
           disable-animations: true
+          # A window like "Pixel Launcher isn't responding" covers the app and takes its focus.
           script: |
+            adb shell settings put global hide_error_dialogs 1
             apps/android/scripts/update-test.sh ${{ runner.temp }}/a/srsendd-*-android.apk ${{ runner.temp }}/b/srsendd-*-android.apk ${{ runner.temp }}/na/srsendd-nightly-android.apk ${{ runner.temp }}/nb/srsendd-nightly-android.apk
             apps/android/scripts/release-transfer.sh target/release/srsendd receive
             apps/android/scripts/soft-test.sh "the R8 build sends a file" 300 apps/android/scripts/release-transfer.sh target/release/srsendd send
