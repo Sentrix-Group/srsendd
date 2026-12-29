@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Android, History: the entries stand under their day, with the first name, how many more files there are, the time and how it ended. A tap opens a page with the details and the files; a received file opens from there. The X asks before it deletes.
+- Android: after several files were received, the Done screen lists them, and a tap opens one.
 - Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
 - The relay example answers 410 to a name that is not its own.
 - Android: the APK is much smaller. It carries only the code for 64-bit ARM phones (arm64), and the code and resources nothing uses are left out.
@@ -40,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android, History: the number after a name is the number of files. Before, 16 files could show as "+3 more".
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
 - Nearby finds the other device also when a VPN or Cloudflare WARP is on, and when the Wi-Fi changes while the page is open. Before, only the network of the default route was asked.
 - A device that only looked at the offer and said no does not end a transfer that another device is receiving.

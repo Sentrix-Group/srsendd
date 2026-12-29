@@ -546,6 +546,8 @@ fun DoneScreen(
     onFinish: () -> Unit,
     onOpened: () -> Unit = {},
     appFile: Boolean = false,
+    files: List<Listed> = emptyList(),
+    onOpenFile: ((Listed) -> Unit)? = null,
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
@@ -584,13 +586,21 @@ fun DoneScreen(
                 T(Format.safe(text), Modifier.padding(16.dp).testTag("received-text"))
             }
         }
-        Panel {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                for ((k, v) in facts) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        T(k, color = Colors.Body)
-                        T(v, Modifier.weight(1f), align = TextAlign.End)
-                    }
+        Facts(facts)
+        // Several files: each can be opened from here.
+        if (received && count > 1) FileList(files, 0, onOpenFile)
+    }
+}
+
+/** A panel of facts about a transfer: what each is, and its value. */
+@Composable
+fun Facts(facts: List<Pair<String, String>>) {
+    Panel {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            for ((k, v) in facts) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("fact"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    T(k, color = Colors.Body)
+                    T(v, Modifier.weight(1f), align = TextAlign.End)
                 }
             }
         }

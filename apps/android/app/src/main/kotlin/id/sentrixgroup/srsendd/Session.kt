@@ -150,6 +150,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** Their names below Download/srsendd, also for files whose URI is not known. */
     var publishedNames by mutableStateOf<List<String>>(emptyList())
 
+    /** The same files with their sizes, for the list on the Done screen. */
+    var publishedList by mutableStateOf<List<Listed>>(emptyList())
+
     /** Finished files, as the core names them (relative to the folder it received into). */
     val received = mutableStateListOf<String>()
     val log = mutableStateListOf<Entry>()

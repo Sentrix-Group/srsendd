@@ -144,7 +144,7 @@ object Storage {
     }
 
     /** A finished file now in Download: its name below Download/srsendd and, when known, its URI. */
-    class Published(val name: String, val uri: Uri?)
+    class Published(val name: String, val uri: Uri?, val bytes: Long = 0)
 
     /**
      * Puts each finished file into Download/srsendd and removes it from
@@ -188,7 +188,7 @@ object Storage {
             latch.countDown()
         }
         latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
-        return moved.map { (name, file) -> Published(name, uris[file.path]) }
+        return moved.map { (name, file) -> Published(name, uris[file.path], file.length()) }
     }
 
     private fun copyIn(context: Context, file: File, folder: String): Published? {
@@ -200,6 +200,7 @@ object Storage {
         }
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        val bytes = file.length()
         return try {
             resolver.openOutputStream(uri)!!.use { output -> file.inputStream().use { it.copyTo(output) } }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
@@ -207,7 +208,7 @@ object Storage {
             // MediaStore renames a name that is taken ("a (1).txt"): report the name it kept.
             val kept = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: file.name
-            Published(folder + kept, uri)
+            Published(folder + kept, uri, bytes)
         } catch (_: Exception) {
             resolver.delete(uri, null, null)
             null

@@ -43,6 +43,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.produceState
@@ -108,7 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses, WhatsNew }
+private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Details, Licenses, WhatsNew }
 
 private sealed interface View {
     data object Waiting : View
@@ -206,6 +208,9 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     var licenceQuery by rememberSaveable { mutableStateOf("") }
     var historyOffDialog by rememberSaveable { mutableStateOf(false) }
     var clearAllDialog by rememberSaveable { mutableStateOf(false) }
+    // The entry of the history that is open, and the one the X asks about.
+    var detailsOf by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
     val session = Transfers.current
 
     // A share or a ticket that arrived while a transfer runs does not replace it; say so once.
@@ -599,14 +604,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     session.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
                     val took = session.tookMillis()
                     if (took > 0) {
-                        val (h, m, s) = Format.parts(took)
-                        add(
-                            stringResource(R.string.fact_time) to when {
-                                h > 0 -> stringResource(R.string.time_taken_hours, h, m)
-                                m > 0 -> stringResource(R.string.time_taken_minutes, m, s)
-                                else -> stringResource(R.string.time_taken_seconds, s)
-                            },
-                        )
+                        add(stringResource(R.string.fact_time) to tookText(took))
                         val average = Format.average(session.bytes, took)
                         if (average > 0) add(stringResource(R.string.fact_average) to stringResource(R.string.speed, Format.bytes(average)))
                     }
@@ -623,6 +621,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                     onOpened = { Alerts.opened(session) },
+                    files = session.publishedList,
+                    onOpenFile = { openReceived(context, it.name) },
                 )
             }
             is View.Problem -> {
@@ -712,6 +712,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.About -> Page.Settings
+            Page.Details -> Page.History
             Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.About
             Page.Home -> Page.Home
         }
@@ -765,6 +766,16 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 historyOffDialog = false
             },
             onKeep = { historyOffDialog = false },
+        )
+    }
+    History.entries.firstOrNull { it.id == deleting }?.let { entry ->
+        DeleteEntryDialog(
+            entry,
+            onYes = {
+                History.delete(entry.id)
+                deleting = null
+            },
+            onNo = { deleting = null },
         )
     }
     if (clearAllDialog) {
@@ -960,10 +971,38 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         Page.History -> HistoryScreen(
             entries = History.entries,
             onBack = { page = historyFrom },
-            onOpen = { openEntry(context, it) },
-            onDelete = { History.delete(it.id) },
+            onOpen = {
+                detailsOf = it.id
+                page = Page.Details
+            },
+            onDelete = { deleting = it.id },
             onClearAll = { clearAllDialog = true },
         )
+        Page.Details -> {
+            val entry = History.entries.firstOrNull { it.id == detailsOf }
+            if (entry == null) {
+                // Deleted while it was open.
+                LaunchedEffect(Unit) { page = Page.History }
+            } else {
+                val received = !entry.sent
+                val facts = buildList {
+                    add(stringResource(R.string.fact_contents) to whatText(entry.files.toLong(), entry.text))
+                    add(stringResource(R.string.fact_when) to remember(entry.at) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(entry.at)) })
+                    entry.peer?.let { add(stringResource(R.string.fact_device) to Format.safe(it)) }
+                    add(stringResource(R.string.fact_size) to Format.bytes(entry.bytes))
+                    entry.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
+                    if (entry.millis > 0) add(stringResource(R.string.fact_time) to tookText(entry.millis))
+                    if (received && !entry.text) add(stringResource(R.string.fact_location) to Storage.SHOWN_FOLDER)
+                }
+                HistoryDetailsScreen(
+                    entry = entry,
+                    facts = facts,
+                    onBack = { page = Page.History },
+                    onOpenFile = if (received && entry.outcome == Outcome.Done) ({ openReceived(context, it.name) }) else null,
+                    onOpenFolder = if (received && !entry.text) ({ openFolder(context, folderOf(entry)) }) else null,
+                )
+            }
+        }
         Page.Camera -> ProblemScreen(
             barTitle = stringResource(if (cameraFrom == Page.Receive) R.string.receive_title else R.string.camera),
             view = ProblemView(
@@ -991,6 +1030,17 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 }
             },
         )
+    }
+}
+
+/** How long a transfer took, in the largest two units. */
+@Composable
+private fun tookText(millis: Long): String {
+    val (h, m, s) = Format.parts(millis)
+    return when {
+        h > 0 -> stringResource(R.string.time_taken_hours, h, m)
+        m > 0 -> stringResource(R.string.time_taken_minutes, m, s)
+        else -> stringResource(R.string.time_taken_seconds, s)
     }
 }
 
@@ -1218,20 +1268,17 @@ private fun openFolder(context: Context, below: String) {
     }
 }
 
-/** A received entry opens its file, or its folder when there are several; says so if it is gone. */
-private fun openEntry(context: Context, entry: HistoryEntry) {
-    val there = entry.paths.filter { Storage.exists(context, it) }
-    if (there.isEmpty()) {
-        Toast.makeText(context, R.string.history_gone, Toast.LENGTH_LONG).show()
-        return
-    }
-    val single = entry.files == 1 && there.size == 1
-    val uri = if (single) Storage.uriOf(context, there[0]) else null
-    if (uri != null) {
-        openPublished(context, listOf(uri), there[0])
-    } else {
-        // One folder received opens that folder; anything else opens Download/srsendd.
-        val folder = there.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()
-        openFolder(context, folder)
+/** One received file, named below Download/srsendd, opens in its app; says so if it is gone. */
+private fun openReceived(context: Context, name: String) {
+    val uri = Storage.uriOf(context, name)
+    when {
+        uri != null -> openPublished(context, listOf(uri), name)
+        // There, but the system does not know it as a file to open: its folder shows it.
+        File(Storage.downloads(), name).exists() -> openFolder(context, name.substringBeforeLast('/', ""))
+        else -> Toast.makeText(context, R.string.history_gone, Toast.LENGTH_LONG).show()
     }
 }
+
+/** One folder received opens that folder; anything else opens Download/srsendd. */
+private fun folderOf(entry: HistoryEntry): String =
+    entry.paths.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()
