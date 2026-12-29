@@ -68,7 +68,8 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("mobile-question", "device-name-dialog", "moving-cancel", "language", "history-clear", "history-delete-question", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
+        val dialog = name in setOf("mobile-question", "update-question", "device-name-dialog", "moving-cancel", "language", "history-clear", "history-delete-question", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
+
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -361,6 +362,8 @@ class ScreensTest {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
         }
         shot("whats-new") { WhatsNewScreen(apps = true) {} }
+        shot("all-versions") { AllVersionsScreen(apps = true) {} }
+        shot("update-question") { UpdateQuestionDialog {} }
         shot("about", then = {
             compose.onNodeWithTag("set-version").assertHasNoClickAction()
             compose.onNodeWithTag("version", useUnmergedTree = true).assertTextEquals("0.1.0")

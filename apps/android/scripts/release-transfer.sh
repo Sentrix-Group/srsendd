@@ -53,7 +53,7 @@ print("%d %d" % ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if 
   adb shell input tap $at
 }
 # Waits for a text on the screen. On the way it answers what stands before it:
-# the question about updates of a first start, the question about mobile data
+# the question about updates of a first start (also its older words), the question about mobile data
 # when the emulator falls off Wi-Fi, and the texts given after the first.
 wait_for() { # text, tries of about 3 s, texts to tap...
   local want=$1 tries=$2 ui t
@@ -61,7 +61,7 @@ wait_for() { # text, tries of about 3 s, texts to tap...
   for _ in $(seq "$tries"); do
     ui=$(screen)
     case "$ui" in *"text=\"$want\""*) return 0 ;; esac
-    for t in "No, not now" "Continue on mobile data" "$@"; do
+    for t in "Not now" "No, not now" "Continue on mobile data" "$@"; do
       tap "$t" "$ui" && break
     done
     sleep 2

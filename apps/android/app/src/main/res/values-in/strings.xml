@@ -285,10 +285,10 @@
     <!-- Pembaruan (hanya build GitHub) -->
     <string name="set_updates">Beri tahu kalau ada pembaruan</string>
     <string name="set_updates_hint">Sekali sehari, lewat Wi-Fi</string>
-    <string name="updates_question_title">Beri tahu kalau ada pembaruan?</string>
-    <string name="updates_question_text">Sekali sehari, lewat Wi-Fi, srsendd mencari versi yang lebih baru di GitHub dan memberi tahu Anda kalau ada. Tidak ada yang diunduh atau dipasang: Perbarui membuka versi baru di browser Anda. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
+    <string name="updates_question_title">Beri tahu kalau ada versi baru?</string>
+    <string name="updates_question_text">srsendd mengecek GitHub sekali sehari lewat Wi-Fi. Anda yang memilih kapan mengunduhnya. Tidak ada data Anda yang dikirim.</string>
     <string name="updates_yes">Ya, beri tahu</string>
-    <string name="updates_no">Tidak, nanti saja</string>
+    <string name="updates_no">Nanti saja</string>
     <string name="updates_idle">Ketuk untuk cek versi baru</string>
     <string name="updates_checking">Memeriksa</string>
     <string name="updates_up_to_date">Ini versi terbaru</string>
@@ -341,5 +341,21 @@
         <item>Scan kode QR dari gambar di galeri.</item>
         <item>Saat menerima, Anda bisa pilih scan atau tempel link.</item>
         <item>Ukuran aplikasi jauh lebih kecil.</item>
+    </string-array>
+    <string name="whats_new_all">Lihat semua versi</string>
+    <string name="all_versions">Semua versi</string>
+    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
+    <string name="version_0_1_1_date">27 Desember 2026</string>
+    <string-array name="version_0_1_1">
+        <item>Ambil foto atau video di layar Kirim, lalu kirim.</item>
+        <item>Ketuk foto atau video untuk melihatnya sebelum dikirim.</item>
+        <item>Kalau Wi-Fi terputus, srsendd bertanya dulu sebelum memakai data seluler.</item>
+        <item>Ada bunyi saat file masuk dan saat kiriman selesai.</item>
+        <item>Kirim masukan lewat Pengaturan.</item>
+    </string-array>
+    <string name="version_0_1_0_date">24 Desember 2026</string>
+    <string-array name="version_0_1_0">
+        <item>Rilis pertama: kirim file dan teks lewat kode QR atau link.</item>
+        <item>Kiriman berlanjut dari titik terakhir setelah koneksi terputus.</item>
     </string-array>
 </resources>

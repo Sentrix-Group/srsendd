@@ -298,10 +298,10 @@
     <!-- Updates (GitHub build only) -->
     <string name="set_updates">Tell me about updates</string>
     <string name="set_updates_hint">Once a day, on Wi-Fi</string>
-    <string name="updates_question_title">Tell you about updates?</string>
-    <string name="updates_question_text">Once a day, on Wi-Fi, srsendd looks on GitHub for a newer version of itself and tells you when there is one. It downloads and installs nothing: Update opens the new version in your browser. Nothing else is sent. You can turn this off in Settings.</string>
+    <string name="updates_question_title">Tell you about new versions?</string>
+    <string name="updates_question_text">srsendd checks GitHub once a day over Wi-Fi. You decide when to download. None of your data is sent.</string>
     <string name="updates_yes">Yes, tell me</string>
-    <string name="updates_no">No, not now</string>
+    <string name="updates_no">Not now</string>
     <string name="updates_idle">Tap to check for a new version</string>
     <string name="updates_checking">Checking</string>
     <string name="updates_up_to_date">This is the latest version</string>
@@ -355,5 +355,21 @@
         <item>Scan a QR code from a picture in your gallery.</item>
         <item>When you receive, choose to scan a code or paste a link.</item>
         <item>The app is much smaller.</item>
+    </string-array>
+    <string name="whats_new_all">See all versions</string>
+    <string name="all_versions">All versions</string>
+    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
+    <string name="version_0_1_1_date">27 December 2026</string>
+    <string-array name="version_0_1_1">
+        <item>Take a photo or video on the Send screen and send it.</item>
+        <item>Tap a photo or video to look at it before you send.</item>
+        <item>If Wi-Fi drops, srsendd asks before it uses mobile data.</item>
+        <item>A sound when files come in and when a transfer is done.</item>
+        <item>Send feedback from Settings.</item>
+    </string-array>
+    <string name="version_0_1_0_date">24 December 2026</string>
+    <string-array name="version_0_1_0">
+        <item>First release: send files and text with a QR code or a link.</item>
+        <item>A transfer continues where it stopped after a lost connection.</item>
     </string-array>
 </resources>
