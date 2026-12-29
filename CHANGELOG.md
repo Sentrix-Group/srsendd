@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full screen: the Send screen lists the folder. Arrows move, Enter or Right opens a folder, Backspace or Left goes up, Space chooses, and a path can still be typed. Clicks and the wheel work; "Mouse" in Settings turns them off.
 - Command line: `srsendd check-update`, and an "Updates" row in the Settings of the full screen, ask GitHub whether a newer version is out. Only when you ask, and nothing is installed.
 - Android, the build from GitHub: "Apps" on the Home page and "+ Add an app" on the check page send an installed app as its APK. An app made of several parts is sent as one `.apks` file.
-- Android, the build from GitHub: a received `.apks` file is installed when you tap it. Android asks each time, and nothing is installed by itself.
+- Android: for a received app (`.apk` or `.apks`), "Open" shows the folder Download/srsendd, and you install it from there.
 - Android: Nearby. A phone with the Receive page open shows itself to senders on the same Wi-Fi or hotspot. The sender picks it from a list, both compare a four digit code, and the transfer starts without a QR code or a link.
 - Command line: `srsendd completions <shell>` prints completions for bash, zsh, fish, elvish and powershell, and the Linux and macOS archives carry man pages.
 - Command line: with `--json` the sender's `offer` also has `link`, the address that opens the ticket on a phone or in a browser.
@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: the APK is much smaller. It carries only the code for 64-bit ARM phones (arm64), and the code and resources nothing uses are left out.
 - Android: Receive starts with a choice, "Scan QR code" or "Paste a link". The camera is on only while scanning.
 - Android: the Scan page reads a code from a picture in the gallery, zooms with two fingers and says when a code is not from srsendd. The Paste page has a "Paste" button.
-- Android, the build from GitHub: the app updates only when you ask. The daily check and "Check for updates" only look; a newer version is shown with a notification, a line on Home and an "Update" button in Settings, and Android asks before every install. The switch is now "Tell me about updates".
+- Android, the build from GitHub: the app installs nothing any more and no longer has the permission to install apps. The daily check and "Check for updates" only look; a newer version is shown with a notification, a line on Home and an "Update" button in Settings, which opens the APK of that version in the browser. The switch is now "Tell me about updates".
 - Android, the build from GitHub: the list of apps shows at once. Icons come in as the rows appear, and opening the page again does not read everything anew.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
 - Receiving many small files is faster.
@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A received text that was written on Windows is shown without "\u{d}" at the end of each line.
 - Android: what the engine has to say during a transfer is in the app's own words and language. Without internet the log says "No internet: direct connection only". Before, it showed an English line of the command line.
 - Android: with the phone in light mode, the clock and the icons of the status bar are light on the dark app. Before, they were black on black.
-- Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
+- Android: an update that an older version of the app downloaded is deleted. Before, the files stayed in the cache.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.
 - Receiving: a sender that says nothing after a reconnect, or sends no data after the offer was accepted, is given up after 30 seconds and the transfer connects again. Before, the receiver waited without a limit.

@@ -2,27 +2,19 @@ package id.sentrixgroup.srsendd
 
 import android.content.Context
 
-/** Where the self update stands, for the Settings screen. */
+/** Where the update check stands, for the Settings screen. */
 enum class UpdateState {
     /** Nothing has happened yet, or the check is off. */
     Idle,
     Checking,
     UpToDate,
-    Downloading,
 
-    /** A newer version is out. Nothing is downloaded until the person taps Update. */
+    /** A newer version is out. "Update" opens its APK in the browser. */
     Available,
-
-    /** A newer build is downloaded and checked; it installs when no transfer is running. */
-    Waiting,
-
-    /** The person has to allow this app to install updates, once, in the system settings. */
-    NeedsPermission,
-    Installing,
     Failed,
 }
 
-/** Why an update did not work, as far as the app can tell. */
+/** Why a check did not work, as far as the app can tell. */
 enum class UpdateFailure {
     /** GitHub could not be reached: no network, no name, no answer in time. */
     NoConnection,
@@ -33,33 +25,25 @@ enum class UpdateFailure {
     /** GitHub says no for now: too many requests (HTTP 403 or 429). */
     TooMany,
 
-    /** The download is not the file the release names, or not a newer build of this app with this app's key. */
+    /** The release information is not what its checksum list names. */
     NoMatch,
-
-    /** The system did not install it, or the person said no. */
-    NotInstalled,
-
-    /** The phone's storage is too full for the download. */
-    NoSpace,
 
     /** Anything else. */
     Other,
 }
 
-/** The line Settings shows for a failed update. */
+/** The line Settings shows for a failed check. */
 fun updateFailureText(failure: UpdateFailure?): Int = when (failure) {
     UpdateFailure.NoConnection -> R.string.updates_failed_connection
     UpdateFailure.NoAnswer -> R.string.updates_failed_server
     UpdateFailure.TooMany -> R.string.updates_failed_limit
     UpdateFailure.NoMatch -> R.string.updates_failed_mismatch
-    UpdateFailure.NotInstalled -> R.string.updates_failed_install
-    UpdateFailure.NoSpace -> R.string.updates_failed_space
     UpdateFailure.Other, null -> R.string.updates_failed
 }
 
 /**
- * What the app needs from the self update. Only the GitHub build has one
- * ([Dist.updates]); the store build has no updater code at all.
+ * What the app needs from the update check. Only the GitHub build has one
+ * ([Dist.updates]); the store build has none.
  */
 interface SelfUpdate {
     /** Whether the person said yes to the daily check. Off until they do. */
@@ -85,15 +69,9 @@ interface SelfUpdate {
     /** Where to read what the version found brought. */
     val notesUrl: String?
 
-    /** Checks now because the person asked: also when the daily check is off. It only looks. */
+    /** The APK of the version found: "Update" opens it in the browser. */
+    val apkUrl: String?
+
+    /** Checks now because the person asked: also when the daily check is off. */
     fun checkNow(context: Context)
-
-    /** Downloads the version found, checks it and hands it to the system, which asks the person. */
-    fun update(context: Context)
-
-    /** A transfer ended: a waiting update may install. */
-    fun onIdle(context: Context)
-
-    /** Opens the system screen where the person lets this app install updates. */
-    fun allowInstalls(context: Context)
 }

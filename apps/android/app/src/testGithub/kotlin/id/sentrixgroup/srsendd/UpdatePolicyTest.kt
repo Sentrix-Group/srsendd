@@ -1,7 +1,6 @@
 package id.sentrixgroup.srsendd
 
 import id.sentrixgroup.srsendd.UpdatePolicy.Channel
-import id.sentrixgroup.srsendd.UpdatePolicy.Refusal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,54 +9,6 @@ import org.junit.Test
 
 class UpdatePolicyTest {
     private val me = "id.sentrixgroup.srsendd"
-    private val key = setOf("aa".repeat(32))
-
-    private fun judge(
-        pkg: String? = me,
-        code: Long = 10_100,
-        signers: Set<String> = key,
-        own: Long = 10_000,
-        ownSigners: Set<String> = key,
-        expected: Long = 10_100,
-    ) = UpdatePolicy.judge(me, own, ownSigners, pkg, code, signers, expected)
-
-    @Test
-    fun aNewerBuildOfThisAppSignedByTheSameKeyIsAccepted() {
-        assertNull(judge())
-    }
-
-    @Test
-    fun anotherPackageIsRefused() {
-        assertEquals(Refusal.OtherPackage, judge(pkg = "com.example.other"))
-        assertEquals(Refusal.OtherPackage, judge(pkg = null))
-        // The debug build is another package than the release build.
-        assertEquals(Refusal.OtherPackage, judge(pkg = "$me.debug"))
-    }
-
-    @Test
-    fun anotherSignerIsRefusedAndSoIsNoSigner() {
-        assertEquals(Refusal.OtherSigner, judge(signers = setOf("bb".repeat(32))))
-        assertEquals(Refusal.OtherSigner, judge(signers = emptySet()))
-        assertEquals(Refusal.OtherSigner, judge(signers = key + "bb".repeat(32)))
-        assertEquals(Refusal.OtherSigner, judge(ownSigners = emptySet()))
-    }
-
-    @Test
-    fun aLowerOrEqualVersionCodeIsRefused() {
-        assertEquals(Refusal.NotNewer, judge(code = 10_000, expected = 10_000))
-        assertEquals(Refusal.NotNewer, judge(code = 9_900, expected = 9_900))
-    }
-
-    @Test
-    fun anApkThatIsNotTheVersionOfTheReleaseIsRefused() {
-        assertEquals(Refusal.WrongVersion, judge(code = 10_200, expected = 10_100))
-    }
-
-    @Test
-    fun theReasonsAreInOrderPackageFirstThenSignerThenVersion() {
-        assertEquals(Refusal.OtherPackage, judge(pkg = "x", signers = emptySet(), code = 1))
-        assertEquals(Refusal.OtherSigner, judge(signers = emptySet(), code = 1))
-    }
 
     @Test
     fun theVersionCodeIsTheOneGradleAndTheScriptMake() {
@@ -148,28 +99,6 @@ class UpdatePolicyTest {
     }
 
     @Test
-    fun aNightlyBuildUpdatesOnlyToANewerNightlyOfTheSameKey() {
-        val nightlyKey = setOf("cc".repeat(32))
-        fun judgeNightly(pkg: String? = nightly, code: Long = 43, signers: Set<String> = nightlyKey, expected: Long = 43) =
-            UpdatePolicy.judge(nightly, 42, nightlyKey, pkg, code, signers, expected)
-        assertNull(judgeNightly())
-        // The normal app is another package, whatever its version and key.
-        assertEquals(Refusal.OtherPackage, judgeNightly(pkg = me, code = 10_100, signers = key, expected = 10_100))
-        assertEquals(Refusal.OtherPackage, judgeNightly(pkg = me, signers = nightlyKey))
-        assertEquals(Refusal.OtherSigner, judgeNightly(signers = key))
-        assertEquals(Refusal.NotNewer, judgeNightly(code = 42, expected = 42))
-        assertEquals(Refusal.NotNewer, judgeNightly(code = 41, expected = 41))
-        // Not the build nightly.json names.
-        assertEquals(Refusal.WrongVersion, judgeNightly(code = 44, expected = 43))
-    }
-
-    @Test
-    fun theNormalAppRefusesANightlyBuild() {
-        assertEquals(Refusal.OtherPackage, judge(pkg = nightly))
-        assertEquals(Refusal.OtherPackage, judge(pkg = nightly, signers = setOf("cc".repeat(32)), code = 43, expected = 43))
-    }
-
-    @Test
     fun theHashComesFromTheLineOfTheRightFile() {
         val a = "a".repeat(64)
         val b = "B".repeat(64)
@@ -180,36 +109,6 @@ class UpdatePolicyTest {
         assertNull(UpdatePolicy.hashFor("", "x"))
     }
 
-    private fun stale(vararg files: Pair<String, Long?>, waiting: String? = null, nothingNewer: Boolean = false) =
-        UpdatePolicy.stale(files.map { UpdatePolicy.Kept(it.first, it.second) }, 10_100, waiting, nothingNewer)
-
-    @Test
-    fun theInstalledAndOlderDownloadsAreDeleted() {
-        assertEquals(
-            listOf("srsendd-0.1.1-android.apk", "srsendd-0.1.0-android.apk"),
-            stale("srsendd-0.1.1-android.apk" to 10_100L, "srsendd-0.1.0-android.apk" to 10_000L, "srsendd-0.1.2-android.apk" to 10_200L),
-        )
-    }
-
-    @Test
-    fun aDownloadThatCannotBeReadIsDeleted() {
-        assertEquals(listOf("srsendd-nightly-android.apk"), stale("srsendd-nightly-android.apk" to null))
-    }
-
-    @Test
-    fun theDownloadThatWaitsForATransferStays() {
-        assertEquals(emptyList<String>(), stale("srsendd-0.1.2-android.apk" to 10_200L, waiting = "srsendd-0.1.2-android.apk"))
-        // Also when it could not be read just now.
-        assertEquals(emptyList<String>(), stale("srsendd-0.1.2-android.apk" to null, waiting = "srsendd-0.1.2-android.apk"))
-    }
-
-    @Test
-    fun whatWasKeptOfADownloadStaysWhileItCanContinue() {
-        val part = "srsendd-0.1.2-android.apk.0123456789abcdef.part" to null
-        assertEquals(emptyList<String>(), stale(part))
-        assertEquals(listOf(part.first), stale(part, nothingNewer = true))
-    }
-
     @Test
     fun aVersionIsToldOnceAndTheNextOneAgain() {
         assertTrue(UpdatePolicy.tells(null, "0.2.1"))
@@ -218,13 +117,20 @@ class UpdatePolicyTest {
     }
 
     @Test
-    fun whatIsNewIsOnThePageOfTheRelease() {
-        assertEquals("https://github.com/Sentrix-Group/srsendd/releases/tag/v0.2.1", UpdatePolicy.notesOf(UpdatePolicy.Channel.Release, "0.2.1"))
-        assertEquals("https://github.com/Sentrix-Group/srsendd/releases/tag/nightly", UpdatePolicy.notesOf(UpdatePolicy.Channel.Nightly, "0.2.0-nightly.7+abc1234"))
+    fun updateOpensTheApkOfTheVersionFound() {
+        assertEquals(
+            "https://github.com/Sentrix-Group/srsendd/releases/download/v0.2.1/srsendd-0.2.1-android.apk",
+            UpdatePolicy.apkOf(UpdatePolicy.Channel.Release, "0.2.1"),
+        )
+        assertEquals(
+            "https://github.com/Sentrix-Group/srsendd/releases/download/nightly/srsendd-nightly-android.apk",
+            UpdatePolicy.apkOf(UpdatePolicy.Channel.Nightly, "0.2.0-nightly.7+abc1234"),
+        )
     }
 
     @Test
-    fun otherFilesAreLeftAlone() {
-        assertEquals(emptyList<String>(), stale("notes.txt" to null, nothingNewer = true))
+    fun whatIsNewIsOnThePageOfTheRelease() {
+        assertEquals("https://github.com/Sentrix-Group/srsendd/releases/tag/v0.2.1", UpdatePolicy.notesOf(UpdatePolicy.Channel.Release, "0.2.1"))
+        assertEquals("https://github.com/Sentrix-Group/srsendd/releases/tag/nightly", UpdatePolicy.notesOf(UpdatePolicy.Channel.Nightly, "0.2.0-nightly.7+abc1234"))
     }
 }

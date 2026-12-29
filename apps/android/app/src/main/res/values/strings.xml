@@ -146,6 +146,8 @@
     <string name="open_folder">Open folder</string>
     <string name="finish">Done</string>
     <string name="no_app_for_file">No app can open this file.</string>
+    <string name="app_file_hint">This is an app. You install it from the folder Download/srsendd.</string>
+    <string name="app_file_no_open">An app file cannot be opened here.</string>
     <string name="publishing">Saving to Download…</string>
 
     <!-- Problems -->
@@ -284,31 +286,22 @@
     <string name="set_updates">Tell me about updates</string>
     <string name="set_updates_hint">Once a day, on Wi-Fi</string>
     <string name="updates_question_title">Tell you about updates?</string>
-    <string name="updates_question_text">Once a day, on Wi-Fi, srsendd looks on GitHub for a newer version of itself and tells you when there is one. It downloads and installs nothing until you tap Update. Nothing else is sent. You can turn this off in Settings.</string>
+    <string name="updates_question_text">Once a day, on Wi-Fi, srsendd looks on GitHub for a newer version of itself and tells you when there is one. It downloads and installs nothing: Update opens the new version in your browser. Nothing else is sent. You can turn this off in Settings.</string>
     <string name="updates_yes">Yes, tell me</string>
     <string name="updates_no">No, not now</string>
-    <string name="updates_allow">Allow installing updates</string>
     <string name="updates_idle">Tap to check for a new version</string>
     <string name="updates_checking">Checking</string>
     <string name="updates_up_to_date">This is the latest version</string>
-    <string name="updates_downloading">Downloading %1$s</string>
-    <string name="updates_waiting">%1$s is ready and installs when no transfer is running</string>
-    <string name="updates_needs_permission">%1$s is ready. Allow this app to install updates, once, to continue</string>
-    <string name="updates_installing">Installing %1$s</string>
-    <string name="updates_failed">The update did not work. It will try again</string>
+    <string name="updates_failed">The check did not work. It will try again</string>
     <string name="updates_failed_connection">No connection. It will try again</string>
     <string name="updates_failed_server">GitHub did not answer. It will try again</string>
     <string name="updates_failed_limit">Too many requests to GitHub. Try again later</string>
-    <string name="updates_failed_mismatch">The file did not match. Nothing was installed</string>
-    <string name="updates_failed_install">The install was refused or cancelled</string>
-    <string name="updates_failed_space">Not enough free storage for the update. Free some space, then tap to check again</string>
+    <string name="updates_failed_mismatch">The file did not match. Try again later</string>
     <string name="updates_channel">Updates</string>
     <string name="updates_out">srsendd %1$s is out</string>
     <string name="updates_out_text">Open Settings in srsendd to update</string>
     <string name="updates_update">Update</string>
     <string name="updates_notes">See what is new</string>
-    <string name="updates_ready_title">Update ready</string>
-    <string name="updates_ready_text">Tap to install srsendd %1$s</string>
     <string name="busy_title">The sender is busy</string>
     <string name="busy_text">The sender is already sending to another device. Ask the sender to free it, or wait until it is done.</string>
     <string name="released_title">Taken by another device</string>
@@ -338,20 +331,12 @@
     <string name="search">Search</string>
     <string name="loading_apps">Reading the apps…</string>
     <string name="preparing_app">Preparing the app…</string>
-    <string name="install_installing">Installing the app…</string>
-    <string name="install_done">The app is installed.</string>
-    <string name="install_not_app">This file is not an app.</string>
-    <string name="install_no_fit">This app does not fit this phone.</string>
-    <string name="install_no_room">There is not enough room to install it.</string>
-    <string name="install_conflict">Another version of this app is installed and cannot be replaced.</string>
-    <string name="install_failed">The app could not be installed.</string>
-    <string name="install_allow">Allow srsendd to install apps, then tap again.</string>
     <!-- "What's new": change these for each release, see docs/releasing.md. -->
     <string name="whats_new_for" translatable="false">0.2.0</string>
     <string name="whats_new_title">What\'s new in %1$s</string>
     <string name="set_whats_new">What\'s new</string>
     <string name="whats_new_ok">OK</string>
-    <string name="whats_new_apps">Send an installed app, and install one you received.</string>
+    <string name="whats_new_apps">Send an installed app to another phone.</string>
     <string-array name="whats_new">
         <item>Nearby: pick the other device from a list when both are on the same Wi-Fi or hotspot.</item>
         <item>Scan a QR code from a picture in your gallery.</item>

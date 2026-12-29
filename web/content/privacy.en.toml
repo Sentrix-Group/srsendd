@@ -1,6 +1,6 @@
 title = "Privacy"
 description = "What srsendd, its relays and this website see and keep."
-updated = "Last updated: 26 December 2026"
+updated = "Last updated: 29 December 2026"
 back = "Back to srsendd"
 intro = "PT Sentrix Teknologi Digital (\"we\") is the controller for srsendd, its relays and this website. Contact:"
 contact = "hello@sentrixgroup.id"
@@ -32,13 +32,14 @@ items = [
 title = "The Android app"
 text = [
   "The app uses the same engine as the command line tool, so the sections above and below apply to it too.",
-  "The build published on GitHub can update itself. It asks once, and it does nothing until you say yes. You can turn it off in Settings at any time. When it is on, once a day and only on an unmetered network (Wi-Fi), the app asks GitHub for the latest release of srsendd (api.github.com) and, when there is a newer one, downloads the APK and its checksums from GitHub. GitHub sees your IP address and an app name in the request, as for any download; the app sends no device id, no account and no list of your files. The APK is checked against the published SHA-256 hash and installed only if it is this app, signed with the same key as the installed one, and has a higher version number. It installs only when no transfer is running. On Android 12 and later it installs without a tap when this app installed the previous version, and Android asks you once to allow the app to install updates. On Android 10 and 11 Android asks for a tap each time.",
+  "The build published on GitHub can look for a newer version of itself. It asks once, and it does nothing until you say yes. You can turn it off in Settings at any time. When it is on, once a day and only on an unmetered network (Wi-Fi), the app asks GitHub for the latest release of srsendd (api.github.com). GitHub sees your IP address and an app name in the request, as for any download; the app sends no device id, no account and no list of your files.",
+  "Versions 0.1.0 and 0.1.1 also downloaded the newer APK from GitHub, checked it against the published SHA-256 hash, its signing key and its version number, and installed it when no transfer was running.",
   "From version 0.1.1, \"Check for updates\" in Settings asks GitHub in the same way, at once, also on mobile data and also when updates are off.",
-  "From version 0.2.0 the app only tells you. The daily check and \"Check for updates\" ask GitHub in the same way and download nothing. When there is a newer version the app shows a notification, a line on its first page and an Update button in Settings. Only when you tap Update does it download the APK and check it as above, and Android asks you before it installs, every time.",
-  "Builds made for an app store have no update code and no permission to install apps.",
+  "From version 0.2.0 the app only tells you. The daily check and \"Check for updates\" ask GitHub in the same way and download nothing. When there is a newer version the app shows a notification, a line on its first page and an Update button in Settings. Update opens the APK of that version in your browser, and you install it there. The app installs nothing and has no permission to install apps.",
+  "Builds made for an app store have no update check.",
   "Nearby, in versions after 0.1.1: while the Receive page is open, the phone shows its device name and local addresses to the devices on the same Wi-Fi or hotspot, and the page where you choose a receiver listens for such phones. This stops when you leave the page or the app. Nothing of it goes to a server.",
   "\"Add an app\", in versions after 0.1.1 of the build published on GitHub, reads the list of apps that have an icon on your home screen, so that you can pick one to send. The list stays on the phone. Builds made for an app store do not have it.",
-  "A received app made of several parts (a file ending in .apks), in versions after 0.1.1 of the build published on GitHub, is installed only when you tap it, and Android asks you each time. Nothing is installed by itself.",
+  "A received app (a file ending in .apk or .apks) is never installed by srsendd. \"Open\" shows the folder Download/srsendd, and you install it from there.",
 ]
 items = [
 ]

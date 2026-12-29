@@ -90,10 +90,9 @@ environment. Nobody else, and no tool, ever needs to see the file.
    the commit the workflow ran on.
 
 Installed apps of the GitHub build check for the new release once a day (if the
-person agreed). From 0.2.0 they only say that it is out. When the person taps
-Update, the app downloads it, verifies the hash from `SHA256SUMS` and that
-the package, the signing key and the version are what they must be, and hands it
-to Android, which asks the person, when no transfer is running. The version must be a plain `vMAJOR.MINOR.PATCH`;
+person agreed). From 0.2.0 they only say that it is out. Update opens the
+APK of the release in the browser, and the person installs it there. The app
+installs nothing. The version must be a plain `vMAJOR.MINOR.PATCH`;
 drafts and pre-releases are ignored.
 
 ## crates.io
@@ -128,11 +127,10 @@ not see it. Nobody makes this tag or release by hand.
   and versionName of the APK, and the commit) and the licences.
 - The nightly app is another application, `id.sentrixgroup.srsendd.nightly`,
   named "srsendd Nightly", with a purple icon background. It installs beside the
-  normal app. It updates itself only from the `nightly` release, which has to
-  be marked as a pre-release, and takes the versionCode from `nightly.json`;
-  the checks of the hash, the package, the signer and the version are the same
-  as for the normal app. The normal app never takes a nightly build, and the
-  nightly app never takes a release.
+  normal app. It looks for a newer build only in the `nightly` release, which
+  has to be marked as a pre-release, and takes the versionCode from
+  `nightly.json`, which has to be the file `SHA256SUMS` names. The normal app
+  never looks at a nightly build, and the nightly app never at a release.
 - It is signed with its own key, not the release key. The key is in the
   environment `nightly` (only the branch `develop`, no reviewer) as the secrets
   `NIGHTLY_KEYSTORE` (base64 of the keystore) and `NIGHTLY_KEYSTORE_PASSWORD`
@@ -154,11 +152,9 @@ not see it. Nobody makes this tag or release by hand.
 
 ## What the CI checks without the real key
 
-`android-update` makes its own throwaway keys, builds three versions, and on an
-emulator checks that: a newer build with the same key is installed without anyone
-touching the screen; a newer build with another key, another package, and an
-older build are all refused and the installed version stays. The same run builds
-two nightly builds with a throwaway key: the normal app refuses the nightly
-build, the nightly build refuses the normal APK and a nightly release that is
-not a pre-release, nightly A updates to nightly B, and both apps stay installed
-side by side.
+`android-update` makes its own throwaway keys, builds two versions of the normal
+app and two nightly builds, and on an emulator checks that: a check says that
+the newer version is out and downloads nothing, Update opens the APK of that
+version, and the installed version stays. The nightly build also refuses a
+nightly release that is not a pre-release. Every APK that `release-apk.sh`
+builds is refused when it asks for a permission to install packages.
