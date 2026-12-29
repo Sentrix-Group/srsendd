@@ -96,6 +96,7 @@ object Nearby : Native.Listener {
     fun same(ticket: String) {
         if (handle == 0L || code == null || confirmed) return
         confirmed = true
+        Transfers.current?.nearby = true
         Transfers.engine.nearAnswer(handle, ticket)
     }
 

@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android: "Open folder" opens Download/srsendd. Before, it opened the list of downloads.
+- Android: "Let another device receive" is not shown when the device was picked under Nearby.
 - Full screen: a text you receive can be read whole. It has a screen of its own with its line breaks, Up and Down scroll, `c` copies it and `s` saves it as a .txt in the receive folder. History opens it again until srsendd is closed.
 - Full screen: after a send is done, the Send screen starts with nothing chosen. Before, the old files were still ticked.
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.

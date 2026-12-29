@@ -500,7 +500,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     copied = copied,
                     linkOut = linkOut,
                     otherTried = session.otherTried,
-                    onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
+                    onFree = if (session.otherTried > 0 && !session.nearby) ({ Transfers.release() }) else null,
                     onBack = ::waitingBack,
                     onCopy = {
                         if (link != null) {
@@ -557,7 +557,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         Hint.Nearby -> stringResource(R.string.nearby_hint)
                         Hint.None -> null
                     },
-                    onFree = if (session.sending) ({ freeing = true }) else null,
+                    onFree = if (session.sending && !session.nearby) ({ freeing = true }) else null,
                 )
             }
             // Nothing has moved yet, so there is nothing to ask about: both close at
@@ -1203,14 +1203,21 @@ private fun openNotificationSettings(context: Context) {
     }
 }
 
-/** Opens Download/srsendd (or a folder below it) in the files app, or the downloads list. */
-private fun openFolder(context: Context, below: String) {
+/**
+ * What shows Download/srsendd (or a folder below it) in the files app. It
+ * grants nothing: the folder is not this app's to grant, and with a grant
+ * flag Android refuses the start.
+ */
+internal fun folderIntent(below: String): Intent {
     val path = "Download/srsendd" + if (below.isEmpty()) "" else "/$below"
     val document = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$path")
-    val view = Intent(Intent.ACTION_VIEW).setDataAndType(document, "vnd.android.document/directory")
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return Intent(Intent.ACTION_VIEW).setDataAndType(document, "vnd.android.document/directory").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+
+/** Opens Download/srsendd (or a folder below it) in the files app, or the downloads list. */
+private fun openFolder(context: Context, below: String) {
     try {
-        context.startActivity(view)
+        context.startActivity(folderIntent(below))
     } catch (_: Exception) {
         try {
             context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
