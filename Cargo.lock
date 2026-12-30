@@ -3909,6 +3909,7 @@ dependencies = [
  "ratatui",
  "reqwest",
  "rqrr",
+ "rustix",
  "rustls",
  "srsendd-core",
  "srsendd-proto",
