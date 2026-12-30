@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A received file has the date it was received, on every system, so it stands with the newest files. Before, it kept the date it had on the sender. The content is not touched: a date stored inside the file stays.
+
 ### Fixed
 
 - The route shown during and after a transfer follows a move between the internet and the local network. Before, it could say "internet" to the end on one Wi-Fi network.
