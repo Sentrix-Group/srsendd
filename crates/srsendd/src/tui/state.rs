@@ -252,6 +252,14 @@ impl App {
         self.notice = None;
     }
 
+    /// Moves on because of the other side. A question that is open stays open, so
+    /// that Y keeps its meaning.
+    fn follow(&mut self, screen: Screen) {
+        let ask = self.ask_stop;
+        self.go(screen);
+        self.ask_stop = ask;
+    }
+
     /// Reads the paths in the field again if the line changed. Called before a
     /// draw, so that drawing never reads the disk.
     pub fn look(&mut self) {
@@ -424,7 +432,7 @@ impl App {
                 self.total = summary.bytes;
                 self.summary = summary;
                 self.offer_reply = Some(reply);
-                self.go(Screen::Offer);
+                self.follow(Screen::Offer);
             }
             Event::Accepted { resumed } => {
                 self.accepted = true;
@@ -433,7 +441,7 @@ impl App {
                 self.done = resumed;
                 self.meter = Meter::default();
                 if self.screen != Screen::Move {
-                    self.go(Screen::Move);
+                    self.follow(Screen::Move);
                 }
             }
             Event::Path(p) => {

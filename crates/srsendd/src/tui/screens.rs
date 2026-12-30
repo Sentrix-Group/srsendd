@@ -582,6 +582,7 @@ fn qr_modules(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
 }
 
 const ASK_STOP: &str = "Stop this transfer?";
+const ASK_KEYS: &[(&str, &str)] = &[("Y", "yes, stop"), ("N", "no, go on")];
 
 fn link(app: &App, s: &mut Surface, n: bool) {
     let keys: &[(&str, &str)] = if app.ask_stop {
@@ -760,7 +761,12 @@ fn recv(app: &App, s: &mut Surface) {
 }
 
 fn contact(app: &App, s: &mut Surface) {
-    frame(s, "Receive", &[("Esc", "cancel")], false, false);
+    let keys: &[(&str, &str)] = if app.ask_stop {
+        ASK_KEYS
+    } else {
+        &[("Esc", "cancel")]
+    };
+    frame(s, "Receive", keys, false, false);
     s.put(
         3,
         6,
@@ -770,7 +776,7 @@ fn contact(app: &App, s: &mut Surface) {
         None,
     );
     if app.ask_stop {
-        s.put(3, 9, "Stop this transfer?", OR, true, None);
+        s.put(3, 9, ASK_STOP, OR, true, None);
     }
 }
 
@@ -779,16 +785,19 @@ fn path_text(p: &Path) -> String {
 }
 
 fn offer(app: &App, s: &mut Surface, n: bool) {
-    frame(
-        s,
-        "Receive",
-        &[("Y", "accept"), ("N", "decline")],
-        false,
-        false,
-    );
+    let keys: &[(&str, &str)] = if app.ask_stop {
+        ASK_KEYS
+    } else {
+        &[("Y", "accept"), ("N", "decline")]
+    };
+    frame(s, "Receive", keys, false, false);
     let r = if n { s.w - 3 } else { 56 };
     let t = if n { 4 } else { 5 };
-    s.put(3, t, "Accept these files?", TX, true, None);
+    if app.ask_stop {
+        s.put(3, t, ASK_STOP, OR, true, None);
+    } else {
+        s.put(3, t, "Accept these files?", TX, true, None);
+    }
     // What the sender calls itself. Anybody can claim any name.
     if let Some(peer) = &app.peer {
         // The narrow screen has no room for the word before the longest name.
@@ -868,7 +877,11 @@ fn offer(app: &App, s: &mut Surface, n: bool) {
         s.put(11, base + 3, &dir, TX, false, None);
     }
     let b = base + if n { 6 } else { 5 };
-    let (acc, dec) = (" Y  Accept ", " N  Decline ");
+    let (acc, dec) = if app.ask_stop {
+        (" Y  Stop ", " N  Go on ")
+    } else {
+        (" Y  Accept ", " N  Decline ")
+    };
     s.put(3, b, acc, BG, true, Some(GO));
     s.put(5 + acc.chars().count() as i32, b, dec, TX, false, Some(DIM));
     s.put(
@@ -911,7 +924,7 @@ const NEARBY_DIRECT: &str = "Close by? Use the same Wi-Fi.";
 
 fn moving(app: &App, s: &mut Surface, n: bool) {
     let keys: &[(&str, &str)] = if app.ask_stop {
-        &[("Y", "yes, stop"), ("N", "no, go on")]
+        ASK_KEYS
     } else if app.role == Role::Send {
         &[("f", "free it"), ("Esc", "stop")]
     } else {
