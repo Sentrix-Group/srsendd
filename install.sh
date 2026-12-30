@@ -13,10 +13,15 @@
 # SHA256SUMS (an https URL, a file:// URL, or a local path). SRSENDD_VERSION
 # (for example 0.1.0) picks a release instead of the latest. SRSENDD_INSTALL_DIR
 # picks the folder. SRSENDD_NO_PATH=1 leaves your shell files alone.
+#
+# The copy in the nightly pre-release says `channel=nightly`: it installs the
+# newest nightly build as `srsendd-nightly`, beside `srsendd`.
 set -eu
+channel=stable
 
 repo="Sentrix-Group/srsendd"
 dir="${SRSENDD_INSTALL_DIR:-$HOME/.local/bin}"
+if [ "$channel" = nightly ]; then name=srsendd-nightly other=srsendd; else name=srsendd other=srsendd-nightly; fi
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
@@ -39,6 +44,7 @@ case "$os/$arch" in
   *) die "no build for $os $arch (there are Linux and macOS on x86_64 and arm64, and Windows through install.ps1)" ;;
 esac
 no_mac="there is no macOS build in 0.1.0; it comes in 0.1.1. Until then, use the web app in a browser: https://srsendd.com/app/"
+[ "$channel" != nightly ] || no_mac="there is no nightly build for macOS yet"
 if [ "$os" = Darwin ]; then
   case "${SRSENDD_VERSION:-}" in 0.1.0 | v0.1.0) die "$no_mac" ;; esac
 fi
@@ -46,6 +52,8 @@ archive="srsendd-$target.tar.gz"
 
 if [ -n "${SRSENDD_BASE_URL:-}" ]; then
   base="$SRSENDD_BASE_URL"
+elif [ "$channel" = nightly ]; then
+  base="https://github.com/$repo/releases/download/nightly"
 elif [ -n "${SRSENDD_VERSION:-}" ]; then
   base="https://github.com/$repo/releases/download/v${SRSENDD_VERSION#v}"
 else
@@ -100,11 +108,11 @@ chmod 755 "$tmp/x/srsendd"
 
 mkdir -p "$dir"
 had=0
-[ -f "$dir/srsendd" ] && had=1
+[ -f "$dir/$name" ] && had=1
 # Replaced in one move, so that a running copy or a failure never leaves half a file.
-cp "$tmp/x/srsendd" "$dir/.srsendd.new.$$"
-mv -f "$dir/.srsendd.new.$$" "$dir/srsendd"
-if [ "$had" = 1 ]; then say "Updated $dir/srsendd"; else say "Installed $dir/srsendd"; fi
+cp "$tmp/x/srsendd" "$dir/.$name.new.$$"
+mv -f "$dir/.$name.new.$$" "$dir/$name"
+if [ "$had" = 1 ]; then say "Updated $dir/$name"; else say "Installed $dir/$name"; fi
 
 # PATH: only when the folder is not there already, and the lines are added once.
 marker="# added by the srsendd installer"
@@ -126,18 +134,19 @@ case ":$PATH:" in
       done
       [ -z "$touched" ] || say "Added $dir to your PATH in:$touched (open a new terminal, or run: export PATH=\"$dir:\$PATH\")"
     else
-      say "Add $dir to your PATH to type srsendd anywhere."
+      say "Add $dir to your PATH to type $name anywhere."
     fi
     ;;
 esac
 
-"$dir/srsendd" --version 2> /dev/null || true
+"$dir/$name" --version 2> /dev/null || true
 say ""
-say "Done. Type srsendd in a new terminal."
-say "To uninstall: rm \"$dir/srsendd\""
+say "Done. Type $name in a new terminal."
+say "To uninstall: rm \"$dir/$name\""
 # Only the files that carry the lines, from this run or an earlier one.
 marked=""
 for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
   if grep -qF "$marker" "$rc" 2> /dev/null; then marked="$marked $rc"; fi
 done
-[ -z "$marked" ] || say "and delete the two lines after '$marker' from:$marked"
+# The other one still needs them.
+[ -z "$marked" ] || [ -f "$dir/$other" ] || say "and delete the two lines after '$marker' from:$marked"

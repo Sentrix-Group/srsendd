@@ -211,52 +211,106 @@ fn the_whole_link_is_on_the_send_screen_in_every_size() {
     }
 }
 
-#[test]
-fn the_qr_code_is_drawn_only_where_it_fits_and_it_scans() {
-    use rqrr::PreparedImage;
-    // 80x24 and 40x20 are too small for a real ticket's code.
-    assert!(text(&at(Screen::Link), 80, 24).contains("Enlarge the window for a QR code."));
-    let a = at(Screen::Link);
-    let link = a.link().unwrap();
-    let side = crate::qr::columns(&link).unwrap() as u16;
-    let (w, h) = (side + 50, side / 2 + 8);
-    let t = draw(&a, w, h);
-    let shown = rows(&t).join("\n");
-    assert!(shown.contains("Scan the code"), "{shown}");
-    // Read the picture back from the cells: upper and lower half of each cell are pixels.
+/// What a scanner reads from the cells of a drawn screen: the upper and lower
+/// half of each cell are pixels.
+fn scan(t: &Terminal<TestBackend>) -> Option<String> {
     let buf = t.backend().buffer();
-    let lum = |c: Color| match c {
+    let light = |c: Color| match c {
         Color::Rgb(r, g, b) => u32::from(r) + u32::from(g) + u32::from(b) > 3 * 128,
         _ => false,
     };
-    let (mut px, mut width, mut height) = (Vec::new(), usize::from(w), usize::from(h) * 2);
-    px.resize(width * height, 255u8);
-    for y in 0..h {
-        for x in 0..w {
+    let (width, height) = (
+        usize::from(buf.area.width),
+        usize::from(buf.area.height) * 2,
+    );
+    // What is not code is the dark ground of the terminal, so the code has only its own quiet zone.
+    let mut px = vec![0u8; width * height];
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
             let cell = &buf[(x, y)];
             if cell.symbol() == "▀" {
-                px[(usize::from(y) * 2) * width + usize::from(x)] =
-                    if lum(cell.fg) { 255 } else { 0 };
-                px[(usize::from(y) * 2 + 1) * width + usize::from(x)] =
-                    if lum(cell.bg) { 255 } else { 0 };
+                let at = usize::from(y) * 2 * width + usize::from(x);
+                px[at] = if light(cell.fg) { 255 } else { 0 };
+                px[at + width] = if light(cell.bg) { 255 } else { 0 };
             }
         }
     }
-    // A scanner wants one pixel per module at least; scale each pixel to 3x3.
-    let k = 3;
-    let mut big = vec![255u8; width * k * height * k];
-    for y in 0..height * k {
-        for x in 0..width * k {
-            big[y * width * k + x] = px[(y / k) * width + x / k];
-        }
-    }
-    width *= k;
-    height *= k;
-    let mut img = PreparedImage::prepare_from_greyscale(width, height, |x, y| big[y * width + x]);
+    // A scanner wants more than one pixel a module.
+    let k = 4;
+    let mut img = rqrr::PreparedImage::prepare_from_greyscale(width * k, height * k, |x, y| {
+        px[(y / k) * width + x / k]
+    });
     let grids = img.detect_grids();
-    assert_eq!(grids.len(), 1, "one code on the screen");
-    let (_, content) = grids[0].decode().unwrap();
-    assert_eq!(content, link);
+    (grids.len() == 1).then(|| grids[0].decode().unwrap().1)
+}
+
+/// The Send screen of a sender with our relays and these addresses. All made up.
+fn link_from(addrs: &[&str]) -> App {
+    let mut a = at(Screen::Link);
+    a.ticket = Some(srsendd_proto::ticket::encode(
+        &srsendd_proto::ticket::Address {
+            id: core::array::from_fn(|i| (i * 37 + 11) as u8),
+            addrs: addrs.iter().map(|a| a.parse().unwrap()).collect(),
+            relays: srsendd_proto::ticket::DEFAULT_RELAYS
+                .iter()
+                .map(|r| r.to_string())
+                .collect(),
+        },
+    ));
+    a
+}
+
+#[test]
+fn the_qr_code_scans_in_small_windows_too() {
+    let two = ["192.0.2.10:51000", "198.51.100.7:51000"];
+    let four = [&two[..], &["203.0.113.9:51000", "[2001:db8::7]:51000"]].concat();
+    // The first size of Windows Terminal, the classic 80 by 24, and a narrow one.
+    for (addrs, w, h) in [
+        (&two[..], 120, 40),
+        (&two[..], 120, 30),
+        (&two[..], 100, 28),
+        (&two[..], 80, 24),
+        (&two[..], 60, 34),
+        (&two[..], 45, 32),
+        (&four[..], 120, 30),
+    ] {
+        let a = link_from(addrs);
+        let link = a.link().unwrap();
+        let t = draw(&a, w, h);
+        let shown = rows(&t).join("\n");
+        let read = scan(&t).unwrap_or_else(|| panic!("no code at {w}x{h}\n{shown}"));
+        // Perhaps in capitals, which is the same ticket to every version.
+        let ticket = |l: &str| match srsendd_proto::ticket::parse(l.split_once('#').unwrap().1) {
+            Ok(srsendd_proto::ticket::Parsed::Current(address)) => address,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(ticket(&read), ticket(&link), "{w}x{h}");
+        assert!(read.starts_with("https://srsendd.com/r/#srs2endpoint"));
+        assert!(shown.contains("Scan the code"), "{shown}");
+        assert!(shown.contains("copy link"), "{shown}");
+        assert!(shown.contains("Waiting for the other device"), "{shown}");
+        // The link is whole, or it says how to get it.
+        let whole: String = rows(&t)
+            .iter()
+            .map(|r| r.replace('▀', "").trim().to_string())
+            .collect();
+        assert!(
+            whole.contains(&link) || shown.contains("press c to copy"),
+            "{w}x{h}\n{shown}"
+        );
+    }
+    // Too small for any code.
+    assert!(scan(&draw(&link_from(&two), 80, 20)).is_none());
+    assert!(text(&link_from(&two), 80, 20).contains("Enlarge the window for a QR code."));
+}
+
+#[test]
+fn a_large_window_keeps_the_easiest_code() {
+    let a = at(Screen::Link);
+    let link = a.link().unwrap();
+    let side = crate::qr::columns(&link).unwrap() as u16;
+    let t = draw(&a, side + 50, side / 2 + 8);
+    assert_eq!(scan(&t).as_deref(), Some(link.as_str()));
 }
 
 #[test]

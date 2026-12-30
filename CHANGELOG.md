@@ -10,17 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Android: received files go into a folder for the day, such as Download/srsendd/2026-12-30, and "Open folder" opens it, also from History. "A folder for each day" in Settings turns it off. Files that are already there are not moved.
+- The nightly build of the command line has its own install command and installs as `srsendd-nightly`, beside `srsendd`, on Linux and Windows. See docs/install.md.
 
 ### Changed
 
 - A received file has the date it was received, on every system, so it stands with the newest files. Before, it kept the date it had on the sender. The content is not touched: a date stored inside the file stays.
 - The Indonesian text of the Android app, the web app and the website reads more naturally and uses the same words for the same thing.
+- Full screen: the QR code on the Send screen also shows in smaller windows, such as the first size of Windows Terminal and 80 by 24. It is drawn smaller, or below the link in a narrow window.
 
 ### Fixed
 
 - Command line: `srsendd send ... &` goes on in the background on Linux and macOS. Before, it stopped before there was a link.
 - Android: a receive that was stopped to ask about mobile data goes on after a quick answer, or when Wi-Fi is back at once. Before, it could stay stopped.
 - Android: "Done" comes when the received files are in Download, not before. When some could not be put there, for example because the storage is full, the screen says how many and offers to try again. Before, nothing said so.
+- Android: "Open file" gives a picture, a video or a sound to other apps with the address they expect. On a Xiaomi phone the gallery showed another picture.
 - Android: two picked files with one name no longer make the send fail. The same file is in the list once, and another file with a taken name gets a new one, such as "photo (1).jpg".
 - Web app: a file name or a text that no receiver takes is refused before there is a link. Before, the page kept saying that it tried again.
 - The route shown during and after a transfer follows a move between the internet and the local network. Before, it could say "internet" to the end on one Wi-Fi network.

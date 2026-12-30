@@ -61,6 +61,21 @@ class PublishTest {
         if (Storage.canMove(context)) assertEquals("2026-12-30", Storage.folderOf(listOf(one.name)))
     }
 
+    /** The address a gallery gets for a received picture is that picture. */
+    @Test
+    fun aPictureIsFoundAmongThePictures() {
+        val picture = android.graphics.Bitmap.createBitmap(3, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        val file = staged("probe.png", "")
+        file.outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        val one = Storage.publish(context, under = "").single()
+        val uri = requireNotNull(Storage.uriOf(context, one.name))
+        val media = Storage.mediaUri(uri, context.contentResolver.getType(uri))
+        assertTrue("among the pictures: $media", "/images/" in media.toString())
+        assertEquals("image/png", context.contentResolver.getType(media))
+        val shown = context.contentResolver.openInputStream(media).use { android.graphics.BitmapFactory.decodeStream(it) }
+        assertEquals(3 to 2, shown.width to shown.height)
+    }
+
     @Test
     fun theRoomNeededDependsOnTheWay() {
         val bytes = 1000L

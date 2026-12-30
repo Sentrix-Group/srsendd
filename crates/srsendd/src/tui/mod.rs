@@ -80,12 +80,9 @@ fn depth() -> Depth {
 /// when the terminal is too small for it.
 fn place(app: &App, area: Rect) -> Option<(Rect, Canvas)> {
     let canvas = Canvas::pick(area.width, area.height)?;
-    // A big terminal with room for the QR code gives the link screen all of it.
-    let (w, h, narrow) = if app.screen == state::Screen::Link
-        && !canvas.narrow
-        && (area.width > 80 || area.height > 24)
-    {
-        (i32::from(area.width), i32::from(area.height), false)
+    // The link screen gets all of the terminal, for the QR code.
+    let (w, h, narrow) = if app.screen == state::Screen::Link {
+        (i32::from(area.width), i32::from(area.height), canvas.narrow)
     } else {
         (canvas.w, canvas.h, canvas.narrow)
     };
