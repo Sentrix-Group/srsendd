@@ -143,22 +143,40 @@ object Storage {
         return if (rel.isEmpty() || rel == ".") "" else rel.replace(File.separatorChar, '/') + "/"
     }
 
+    private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
+
+    /** The folder for what arrives today, such as "2026-12-30/"; "" when the person turned that off. */
+    fun dayFolder(day: java.time.LocalDate = java.time.LocalDate.now()): String = if (Prefs.dayFolders) "$day/" else ""
+
+    /** [name] without the folder of the day it is in. */
+    fun withoutDay(name: String): String = if (DAY.matches(name.substringBefore('/', ""))) name.substringAfter('/') else name
+
+    /** What the person reads as the place of [names]: with the day when they are all in the folder of one. */
+    fun shownFolder(names: List<String>): String {
+        val top = names.map { it.substringBefore('/') }.distinct().singleOrNull()
+        return if (top != null && DAY.matches(top)) "$SHOWN_FOLDER/$top" else SHOWN_FOLDER
+    }
+
+    /** The one folder below Download/srsendd that holds all of [names], or "" for Download/srsendd itself. */
+    fun folderOf(names: List<String>): String =
+        names.map { it.substringBefore('/') }.distinct().singleOrNull()?.takeIf { File(downloads(), it).isDirectory }.orEmpty()
+
     /** A finished file now in Download: its name below Download/srsendd and, when known, its URI. */
     class Published(val name: String, val uri: Uri?, val bytes: Long = 0)
 
     /**
-     * Puts each finished file into Download/srsendd and removes it from
+     * Puts each finished file into [under] in Download/srsendd and removes it from
      * staging: a move where [canMove], a copy through MediaStore otherwise or
      * when a move fails. A file that cannot be published stays staged and is
      * tried again at the next start.
      */
-    fun publish(context: Context, files: List<File> = pending(context)): List<Published> {
+    fun publish(context: Context, files: List<File> = pending(context), under: String = dayFolder()): List<Published> {
         val root = staging(context)
         val out = ArrayList<Published>()
         val moved = ArrayList<Pair<String, File>>()
         val direct = canMove(context)
         for (file in files) {
-            val folder = relativeFolder(root, file)
+            val folder = under + relativeFolder(root, file)
             if (direct) {
                 try {
                     val target = moveInto(file, File(downloads(), folder))

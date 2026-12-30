@@ -210,6 +210,8 @@
     <string name="set_sounds">Suara</string>
     <string name="set_sounds_hint">Diam kalau HP dalam mode senyap</string>
     <string name="set_location">Lokasi file</string>
+    <string name="set_day_folders">Folder per hari</string>
+    <string name="set_day_folders_hint">File yang diterima masuk ke folder bertanggal, misalnya 2026-12-30</string>
     <string name="set_history">Simpan riwayat</string>
     <string name="set_privacy">Privasi</string>
     <string name="set_licenses">Lisensi open source</string>

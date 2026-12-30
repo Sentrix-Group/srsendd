@@ -223,6 +223,8 @@
     <string name="set_sounds">Sounds</string>
     <string name="set_sounds_hint">Silent when your phone is silent</string>
     <string name="set_location">File location</string>
+    <string name="set_day_folders">A folder for each day</string>
+    <string name="set_day_folders_hint">Received files go into a folder with the date, such as 2026-12-30</string>
     <string name="set_history">Keep history</string>
     <string name="set_privacy">Privacy</string>
     <string name="set_licenses">Open source licenses</string>
