@@ -11,7 +11,12 @@
 # local path) holding srsendd-x86_64-pc-windows-msvc.zip and SHA256SUMS;
 # $env:SRSENDD_VERSION picks a release; $env:SRSENDD_INSTALL_DIR picks the folder;
 # $env:SRSENDD_NO_PATH = "1" leaves your PATH alone.
+#
+# The copy in the nightly pre-release says $channel = "nightly": it installs the
+# newest nightly build as srsendd-nightly, in its own folder, beside srsendd.
 $ErrorActionPreference = "Stop"
+$channel = "stable"
+if ($channel -eq "nightly") { $name = "srsendd-nightly" } else { $name = "srsendd" }
 Set-StrictMode -Version 2
 
 function Fail($message) {
@@ -33,9 +38,10 @@ if ($arch -ne "AMD64" -and $arch -ne "ARM64") {
 }
 
 if ($env:SRSENDD_INSTALL_DIR) { $dir = $env:SRSENDD_INSTALL_DIR }
-else { $dir = Join-Path $env:LOCALAPPDATA "Programs\srsendd" }
+else { $dir = Join-Path $env:LOCALAPPDATA "Programs\$name" }
 
 if ($env:SRSENDD_BASE_URL) { $base = $env:SRSENDD_BASE_URL }
+elseif ($channel -eq "nightly") { $base = "https://github.com/$repo/releases/download/nightly" }
 elseif ($env:SRSENDD_VERSION) { $base = "https://github.com/$repo/releases/download/v$($env:SRSENDD_VERSION.TrimStart('v'))" }
 else { $base = "https://github.com/$repo/releases/latest/download" }
 
@@ -77,18 +83,18 @@ try {
     if (-not (Test-Path -LiteralPath $exe)) { Fail "the archive has no srsendd.exe" }
 
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $target = Join-Path $dir "srsendd.exe"
+    $target = Join-Path $dir "$name.exe"
     $had = Test-Path -LiteralPath $target
     # A running copy cannot be overwritten, but it can be renamed away.
-    $new = Join-Path $dir "srsendd.exe.new"
+    $new = Join-Path $dir "$name.exe.new"
     Copy-Item -LiteralPath $exe -Destination $new -Force
     if ($had) {
-        $old = Join-Path $dir "srsendd.exe.old"
+        $old = Join-Path $dir "$name.exe.old"
         Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
         Move-Item -LiteralPath $target -Destination $old -Force
     }
     Move-Item -LiteralPath $new -Destination $target -Force
-    Remove-Item -LiteralPath (Join-Path $dir "srsendd.exe.old") -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $dir "$name.exe.old") -Force -ErrorAction SilentlyContinue
     if ($had) { Write-Host "Updated $target" } else { Write-Host "Installed $target" }
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -109,11 +115,11 @@ if ($env:SRSENDD_NO_PATH -ne "1") {
     # This window too.
     if (($env:Path -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $dir.TrimEnd('\')) { $env:Path = "$env:Path;$dir" }
 } else {
-    Write-Host "Add $dir to your PATH to type srsendd anywhere."
+    Write-Host "Add $dir to your PATH to type $name anywhere."
 }
 
-try { & (Join-Path $dir "srsendd.exe") --version } catch {}
+try { & (Join-Path $dir "$name.exe") --version } catch {}
 Write-Host ""
-Write-Host "Done. Type srsendd in a new terminal."
+Write-Host "Done. Type $name in a new terminal."
 Write-Host "To uninstall: delete the folder $dir"
 Write-Host "and remove it from your PATH (Settings > System > About > Advanced system settings > Environment Variables > Path)."

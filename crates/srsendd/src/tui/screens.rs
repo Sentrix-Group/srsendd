@@ -572,13 +572,56 @@ fn sizes(look: &Look) -> String {
     out
 }
 
-/// The QR code of the link as pixels, if the canvas has room for it.
-fn qr_modules(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
-    let grid = crate::qr::modules(link)?;
+/// The QR code of the link as pixels, the largest that has room beside the text.
+fn qr_beside(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
+    crate::qr::sizes(link).find(|grid| {
+        let side = grid.len() as i32;
+        // Room for the text on the left, and for the line above the keys.
+        side + 36 <= s.w && (side + 1) / 2 + 3 <= s.h
+    })
+}
+
+/// The first row of [`stacked`] that the link and the code share.
+const STACK: i32 = 7;
+
+/// The same for a window that is too narrow for that: the code goes below the
+/// link, which keeps one row or more.
+fn qr_below(s: &Surface, link: &str) -> Option<Vec<Vec<bool>>> {
+    crate::qr::sizes(link).find(|grid| {
+        let side = grid.len() as i32;
+        side <= s.w && STACK + 1 + (side + 1) / 2 + 2 <= s.h
+    })
+}
+
+fn paint(s: &mut Surface, grid: &[Vec<bool>], left: i32, top: i32) {
+    for (j, row) in grid.iter().enumerate() {
+        for (i, &dark) in row.iter().enumerate() {
+            s.px(left + i as i32, top + j as i32, if dark { BG } else { TX });
+        }
+    }
+}
+
+/// The link with the code below it. The link is cut before the code is left out.
+fn stacked(s: &mut Surface, link: &str, grid: &[Vec<bool>]) {
     let side = grid.len() as i32;
-    let rows = (side + 1) / 2;
-    // Room for the text on the left (at least 40 columns) and the rows between the header and the keys.
-    (side + 3 + 40 <= s.w && rows + 4 <= s.h).then_some(grid)
+    let last = s.h - 2 - (side + 1) / 2;
+    let rows = wrap(link, (s.w - 4).max(10) as usize);
+    let room = (last - STACK).max(1) as usize;
+    let mut y = STACK;
+    if rows.len() > room {
+        for line in rows.iter().take(room - 1) {
+            s.put(2, y, line, TX, false, None);
+            y += 1;
+        }
+        s.put(2, y, "… press c to copy the whole link", OR, false, None);
+        y += 1;
+    } else {
+        for line in &rows {
+            s.put(2, y, line, TX, false, None);
+            y += 1;
+        }
+    }
+    paint(s, grid, (s.w - side) / 2, y.min(last) * 2);
 }
 
 const ASK_STOP: &str = "Stop this transfer?";
@@ -604,7 +647,7 @@ fn link(app: &App, s: &mut Surface, n: bool) {
         );
         return;
     };
-    let qr = qr_modules(s, &link);
+    let qr = qr_beside(s, &link);
     let copied = app
         .copied_at
         .is_some_and(|t| app.now.saturating_duration_since(t).as_secs() < 4);
@@ -624,7 +667,7 @@ fn link(app: &App, s: &mut Surface, n: bool) {
         } else if copied {
             s.put(x, y, "✓ Copied", GR, false, None);
         } else if app.other_tried > 0 {
-            let text = if n {
+            let text = if n || s.w < 62 {
                 "Another device tried. f frees it"
             } else {
                 "Another device tried. Press f to free the transfer for it."
@@ -641,7 +684,16 @@ fn link(app: &App, s: &mut Surface, n: bool) {
             );
         }
     };
-    if n {
+    if qr.is_none()
+        && let Some(grid) = qr_below(s, &link)
+    {
+        let room = (s.w - 4).max(8) as usize;
+        s.put(2, 4, &shorten(&name_of(app), room), TX, true, None);
+        status(s, 5, 2);
+        s.put(2, 6, "Scan the code, or send this link:", GO, true, None);
+        return stacked(s, &link, &grid);
+    }
+    if n && qr.is_none() {
         // A small window: everything is packed so that the whole link fits.
         s.put(2, 4, &shorten(&name_of(app), 36), TX, true, None);
         s.put(2, 5, &meta_of(app), MU, false, None);
@@ -654,6 +706,17 @@ fn link(app: &App, s: &mut Surface, n: bool) {
         }
         if rows.len() > room {
             s.put(2, 7, "Cut short here: press c to copy", OR, true, None);
+        }
+        let below = 9 + rows.len() as i32;
+        if below < s.h - 2 {
+            s.put(
+                2,
+                below,
+                "Enlarge the window for a QR code.",
+                MU,
+                false,
+                None,
+            );
         }
         return;
     }
@@ -675,15 +738,7 @@ fn link(app: &App, s: &mut Surface, n: bool) {
     s.put(3, t + 1, &meta_of(app), MU, false, None);
     let mut y = t + 3;
     if let Some(grid) = &qr {
-        for (j, row) in grid.iter().enumerate() {
-            for (i, &dark) in row.iter().enumerate() {
-                s.px(
-                    s.w - side - 2 + i as i32,
-                    2 + j as i32,
-                    if dark { BG } else { TX },
-                );
-            }
-        }
+        paint(s, grid, s.w - side - 2, 2);
         s.put(3, y, "Scan the code", GO, true, None);
         s.put(3, y + 1, "or send this link:", MU, false, None);
         y += 3;
