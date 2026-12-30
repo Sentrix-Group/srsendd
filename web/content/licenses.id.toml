@@ -1,13 +1,13 @@
 title = "Lisensi open source"
 description = "Perangkat lunak pihak ketiga di situs dan aplikasi web srsendd, beserta lisensinya."
 intro = [
-  "srsendd berlisensi MIT atau Apache-2.0, sesuai pilihan Anda. Halaman ini mendaftar crate dan font open source yang ada di dalam berkas WebAssembly serta font yang diunduh situs dan aplikasi web ini ke peramban Anda, lengkap dengan teks lisensi yang disertakan masing-masing.",
+  "srsendd berlisensi MIT atau Apache-2.0, sesuai pilihan Anda. Halaman ini mendaftar crate dan font open source yang ada di dalam file WebAssembly serta font yang diunduh situs dan aplikasi web ini ke browser Anda, lengkap dengan teks lisensi yang disertakan masing-masing.",
   "Teks lisensi ditampilkan seperti yang ditulis penciptanya, dalam bahasa Inggris, dan tidak diterjemahkan.",
 ]
 back = "Kembali ke srsendd"
 search = "Cari paket"
 packages = "Paket"
-no_file = "tidak menyertakan berkas lisensi"
+no_file = "tidak menyertakan file lisensi"
 repository = "repositori"
 text_of = "Teks lisensi untuk"
 to_list = "Kembali ke daftar"

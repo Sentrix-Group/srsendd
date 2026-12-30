@@ -1,14 +1,14 @@
 srsendd mengirim foto, video, file, dan folder langsung dari satu perangkat ke perangkat lain.
 
-Di Wi-Fi yang sama, srsendd bekerja tanpa internet. Jika berjauhan, srsendd bekerja lewat internet. Jika kedua perangkat tidak bisa saling terhubung langsung, sebuah relay meneruskan datanya. Semuanya dienkripsi end-to-end, jadi relay tidak bisa membacanya.
+Di Wi-Fi yang sama, srsendd bekerja tanpa internet. Jika berjauhan, srsendd bekerja lewat internet. Jika kedua perangkat tidak bisa saling terhubung langsung, relay meneruskan datanya. Semuanya dienkripsi dari ujung ke ujung, jadi relay tidak bisa membacanya.
 
 1. Pilih yang ingin Anda kirim.
 2. Pilih perangkat di sekitar, tampilkan kode QR, atau bagikan link.
 3. Penerima melihat apa yang akan datang, lalu menerimanya.
 
-* Tidak ada yang disimpan sebelum penerima menerima.
+* Tidak ada yang disimpan sebelum penerima setuju.
 * Transfer yang terputus dilanjutkan dari tempat berhentinya.
 * Setiap file diperiksa saat tiba.
 * Tanpa akun, tanpa iklan, tanpa pelacakan.
-* Juga di terminal pada Linux, macOS, dan Windows, serta di browser web.
+* Tersedia juga di terminal Linux, macOS, dan Windows, serta di browser.
 * Sumber terbuka: MIT atau Apache-2.0.

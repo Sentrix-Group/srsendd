@@ -237,7 +237,7 @@ async function receiveAcrossLanguages(type, label) {
     await page.goto(`${origin}/r/#${s.ticket}`);
     await page.waitForURL(/\/id\/r\/$/, { timeout: 30_000 });
     if (/srs\d/.test(page.url())) fail(where, `the ticket is in the address bar: ${page.url()}`);
-    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    await page.getByText("Jalur: relay").first().waitFor({ timeout: 60_000 });
     await page.getByRole("button", { name: /^Y\s*Terima$/ }).click();
     await page.getByText("VERIFIED").waitFor({ timeout: 120_000 });
     console.log(`ok   ${where}: id-ID opened /r/#ticket as /id/r/ and the transfer worked`);

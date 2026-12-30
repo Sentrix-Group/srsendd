@@ -54,9 +54,9 @@ Kalau transfer terputus, jalankan lagi perintah `recv` yang sama di sisi penerim
 
 ## Yang perlu Anda tahu
 
-- Saat pertama dijalankan, Windows bertanya soal akses jaringan. Izinkan untuk jaringan pribadi, misalnya Wi-Fi rumah.
+- Saat pertama dijalankan, Windows bertanya soal akses jaringan. Izinkan untuk jaringan privat, misalnya Wi-Fi rumah.
 - Di browser, data selalu lewat relay, jadi lebih lambat daripada aplikasi dan terminal. Jangan tutup atau muat ulang halaman selama transfer.
 - Aplikasi dan situs tersedia dalam bahasa Indonesia dan Inggris.
-- Belum ada aplikasi iPhone dan aplikasi desktop dengan jendela.
+- Aplikasi iPhone dan aplikasi desktop dengan jendela belum ada.
 
 Lisensi: MIT atau Apache-2.0, pilih salah satu.

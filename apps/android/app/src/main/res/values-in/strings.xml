@@ -32,7 +32,7 @@
     <string name="waiting_title">Siap dikirim</string>
     <string name="waiting">Menunggu penerima</string>
     <string name="waiting_hint">Scan kode ini atau kirim linknya. Bisa dibuka di browser, tanpa aplikasi.</string>
-    <string name="faster_wifi">Lebih cepat kalau satu WiFi.</string>
+    <string name="faster_wifi">Lebih cepat kalau satu Wi-Fi.</string>
     <string name="copy_link">Salin link</string>
     <string name="copied">Tersalin</string>
     <string name="share">Bagikan</string>
@@ -71,10 +71,10 @@
     <string name="receiving">Menerima</string>
     <string name="sending">Mengirim</string>
     <string name="waiting_accept">Menunggu perangkat lain menerima</string>
-    <string name="waiting_back">Perangkat lain hilang. Menunggu sampai tersambung lagi.</string>
+    <string name="waiting_back">Perangkat lain terputus. Menunggu sampai tersambung lagi.</string>
     <string name="waiting_accept_named">Menunggu %1$s menerima</string>
     <string name="mobile_question_title">Lanjut pakai data seluler?</string>
-    <string name="mobile_question_text">Sisa %1$s. Ponsel ini tidak lagi di Wi-Fi, jadi transfer dihentikan. Yang sudah sampai tetap tersimpan. Transfer lanjut sendiri kalau Wi-Fi kembali dalam 5 menit.</string>
+    <string name="mobile_question_text">Sisa %1$s. HP ini tidak lagi di Wi-Fi, jadi transfer dihentikan. Yang sudah sampai tetap tersimpan. Transfer lanjut sendiri kalau Wi-Fi kembali dalam 5 menit.</string>
     <string name="mobile_continue">Lanjut pakai data seluler</string>
     <string name="mobile_stop">Berhenti</string>
     <string name="nearby_hint">Sedang bersebelahan? Pakai aplikasi di kedua perangkat dan Wi-Fi yang sama, jauh lebih cepat.</string>
@@ -99,9 +99,9 @@
     <string name="lost_title">Koneksi putus</string>
     <string name="lost_text">Yang sudah masuk aman, jadi tidak mulai dari nol.</string>
     <string name="lost_title_no_network">Tidak ada jaringan</string>
-    <string name="lost_text_no_network">Ponsel ini tidak terhubung ke apa pun. Nyalakan Wi-Fi atau data seluler, lalu transfer lanjut sendiri. Yang sudah masuk aman.</string>
+    <string name="lost_text_no_network">HP ini tidak terhubung ke apa pun. Nyalakan Wi-Fi atau data seluler, lalu transfer lanjut sendiri. Yang sudah masuk aman.</string>
     <string name="lost_title_no_answer">Perangkat lain tidak menjawab</string>
-    <string name="lost_text_no_answer">Ponsel ini online, tetapi perangkat lain tidak menjawab. Pastikan perangkat itu menyala dan srsendd masih terbuka di sana, lalu coba lagi. Yang sudah masuk aman.</string>
+    <string name="lost_text_no_answer">HP ini online, tetapi perangkat lain tidak menjawab. Pastikan perangkat itu menyala dan srsendd masih terbuka di sana, lalu coba lagi. Yang sudah masuk aman.</string>
     <string name="lost_open_wifi">Buka pengaturan Wi-Fi</string>
     <string name="lost_try_again">Coba lagi</string>
     <string name="lost_trying_now">Mencoba sekarang. Perlu beberapa detik.</string>
@@ -161,12 +161,12 @@
     <string name="camera_text">Izinkan kamera untuk scan QR. Bisa juga tempel link tanpa kamera.</string>
     <string name="open_settings">Buka pengaturan</string>
     <string name="paste_link">Tempel link</string>
-    <string name="notfound_title">Perangkat tidak ketemu</string>
-    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau link baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
+    <string name="notfound_title">Perangkat tidak ditemukan</string>
+    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau srsendd di sana sudah ditutup. Kalau begitu, minta kode atau link baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
     <string name="cancelled_title">Dibatalkan</string>
     <string name="cancelled_text">Pihak lain menghentikan transfer.</string>
     <string name="damaged_title">Isi tidak cocok</string>
-    <string name="damaged_text">Ada file yang datang rusak dan tidak disimpan. Coba lagi.</string>
+    <string name="damaged_text">Ada file yang rusak saat diterima, jadi tidak disimpan. Coba lagi.</string>
     <string name="failed_title">Transfer gagal</string>
     <string name="failed_text">Ada yang salah. Coba lagi.</string>
     <string name="bad_link_title">Bukan link srsendd</string>
@@ -188,7 +188,7 @@
     <string name="notification_no_answer">Perangkat lain tidak menjawab.</string>
     <string name="notification_open">Buka</string>
     <string name="notification_cancel">Batalkan</string>
-    <string name="notification_timeout">Dihentikan Android setelah transfer panjang. Yang sudah masuk tetap tersimpan.</string>
+    <string name="notification_timeout">Android menghentikan transfer ini karena sudah berjalan lama. Yang sudah masuk tetap tersimpan.</string>
     <string name="alerts_channel_name">Kiriman masuk dan selesai</string>
     <string name="alert_failed">Kiriman tidak selesai. Buka srsendd untuk melihat sebabnya.</string>
     <string name="busy_toast">Masih ada transfer yang berjalan. Selesaikan atau batalkan dulu.</string>
@@ -204,7 +204,7 @@
     <string name="settings_title">Pengaturan</string>
     <string name="set_language">Bahasa</string>
     <string name="set_device_name">Nama perangkat</string>
-    <string name="device_name_text">Perangkat lain melihat nama ini. Kosongkan untuk memakai merek dan tipe ponsel ini.</string>
+    <string name="device_name_text">Perangkat lain melihat nama ini. Kosongkan untuk memakai merek dan tipe HP ini.</string>
     <string name="save">Simpan</string>
     <string name="lang_system">Ikut sistem</string>
     <string name="lang_id">Indonesia</string>
@@ -244,7 +244,7 @@
     <string name="history_delete_no">Tidak</string>
     <string name="history_delete_yes">Ya</string>
     <string name="details_title">Detail</string>
-    <string name="fact_what">Yang terjadi</string>
+    <string name="fact_what">Status</string>
     <string name="fact_when">Tanggal</string>
     <string name="fact_device">Perangkat lain</string>
     <string name="files_title">File</string>
@@ -258,14 +258,14 @@
     <string name="licenses_title">Lisensi open source</string>
     <string name="licenses_search">Cari paket</string>
     <string name="licenses_none">Tidak ada paket yang cocok.</string>
-    <string name="licenses_no_file">Paket ini tidak menyertakan berkas lisensi. Lisensinya disebut di atas.</string>
+    <string name="licenses_no_file">Paket ini tidak menyertakan file lisensi. Lisensinya disebut di atas.</string>
     <string name="set_group_general">Umum</string>
     <string name="set_group_files">File</string>
     <string name="set_group_updates">Pembaruan</string>
     <string name="set_group_more">Lainnya</string>
     <string name="set_check">Cek pembaruan</string>
     <string name="set_about_app">Tentang srsendd</string>
-    <string name="about_text">Kirim file langsung ke perangkat lain, di sebelah Anda atau di kota lain.</string>
+    <string name="about_text">Kirim file langsung ke perangkat lain, di dekat Anda atau di kota lain.</string>
     <string name="set_website">Situs web</string>
     <string name="set_source">Kode sumber</string>
     <string name="set_feedback">Kirim masukan</string>
@@ -286,7 +286,7 @@
     <string name="contacting_title">Menghubungi pengirim</string>
     <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
     <string name="contacting_slow_title">Belum ada jawaban</string>
-    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau link baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
+    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Mungkin pengirim sudah selesai atau menutup srsendd. Kalau begitu, minta kode atau link baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
 
     <!-- Pembaruan (hanya build GitHub) -->
     <string name="set_updates">Beri tahu kalau ada pembaruan</string>
@@ -309,7 +309,7 @@
     <string name="updates_update">Perbarui</string>
     <string name="updates_notes">Lihat yang baru</string>
     <string name="busy_title">Pengirim sedang sibuk</string>
-    <string name="busy_text">Pengirim sedang mengirim ke perangkat lain. Minta pengirim membebaskannya, atau tunggu sampai selesai.</string>
+    <string name="busy_text">Pengirim sedang mengirim ke perangkat lain. Minta pengirim membiarkan perangkat ini menerima, atau tunggu sampai selesai.</string>
     <string name="released_title">Diambil perangkat lain</string>
     <string name="released_text">Pengirim memberikan kiriman ini ke perangkat lain. Minta kode atau link baru.</string>
     <string name="other_tried">Perangkat lain mencoba kiriman ini dan ditolak.</string>
@@ -341,7 +341,7 @@
     <string name="whats_new_title">Yang baru di %1$s</string>
     <string name="set_whats_new">Yang baru</string>
     <string name="whats_new_ok">OK</string>
-    <string name="whats_new_apps">Kirim aplikasi yang terpasang ke ponsel lain.</string>
+    <string name="whats_new_apps">Kirim aplikasi yang terpasang ke HP lain.</string>
     <string-array name="whats_new">
         <item>Di sekitar: pilih perangkat lain dari daftar saat keduanya di Wi-Fi atau hotspot yang sama.</item>
         <item>Scan kode QR dari gambar di galeri.</item>
