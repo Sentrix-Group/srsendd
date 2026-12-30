@@ -182,8 +182,8 @@ object Storage {
     /**
      * Puts each finished file into [under] in Download/srsendd and removes it from
      * staging: a move where [canMove], a copy through MediaStore otherwise,
-     * when a move fails, or while [scanning] if there is room for a copy. A file that cannot be published stays staged and is
-     * tried again at the next start.
+     * when a move fails, or while [scanning] if there is room for a copy. A file
+     * that cannot be published stays staged and is tried again at the next start.
      */
     fun publish(context: Context, files: List<File> = pending(context), under: String = dayFolder()): List<Published> {
         val root = staging(context)

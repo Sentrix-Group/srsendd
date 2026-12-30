@@ -105,9 +105,10 @@ class PublishTest {
     @Test
     fun duringAScanAFileIsCopiedAndNothingStaysBehind() {
         Storage.scanning = { true }
-        staged("probe.txt", "copied")
+        // A name of its own: on API 29 the cleaning does not reach a copied file.
+        staged("copied.txt", "copied")
         val one = Storage.publish(context, under = "").single()
-        assertEquals("sub/probe.txt", one.name)
+        assertEquals("sub/copied.txt", one.name)
         assertEquals("copied", context.contentResolver.openInputStream(one.uri!!)!!.use { it.readBytes().decodeToString() })
         assertTrue("nothing left in staging", Storage.pending(context).isEmpty())
     }
