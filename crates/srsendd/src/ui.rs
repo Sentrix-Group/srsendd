@@ -316,7 +316,9 @@ impl Ui {
                 }
             }
             Event::Reconnecting { attempt } => {
-                if !self.json {
+                if self.json {
+                    self.json("reconnecting", vec![("attempt", u64::from(attempt).into())]);
+                } else {
                     let line = self
                         .palette
                         .warn(&format!("Connection lost. Reconnecting ({attempt})."));

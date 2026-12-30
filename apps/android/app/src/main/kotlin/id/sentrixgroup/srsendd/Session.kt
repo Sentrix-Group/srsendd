@@ -262,7 +262,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.WAITING -> Awake.release()
             Native.VIA_RELAY -> {}
             Native.RECONNECTING -> {
-                Awake.release()
+                Awake.waiting()
                 reconnecting = a.toInt().coerceAtLeast(1)
                 speed = 0.0
                 sampleAt = 0L
@@ -275,7 +275,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.TEXT -> receivedText = text
             Native.WARNING -> if (text != null) log += Entry.Warning(a.toInt(), text)
             Native.LEFT -> if (accepted) {
-                Awake.release()
+                Awake.waiting()
                 away = true
                 speed = 0.0
                 sampleAt = 0L

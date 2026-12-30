@@ -15,12 +15,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 
 /**
- * Keeps the phone and its Wi-Fi awake while data moves, and only then: with
- * the screen off Android slows both down. Every hold ends by itself after
- * [LIMIT]. Only moving data renews it, so it cannot stay on by mistake.
+ * Keeps the phone and its Wi-Fi awake while data moves and while a lost
+ * connection is tried again: with the screen off Android slows both down. The
+ * end of the transfer lets go. Should no end come, a hold ends after [WAIT].
  */
 object Awake {
+    /** The screen stays on this long after the last byte. */
     const val LIMIT = 30_000L
+
+    /** A little more than the time a transfer waits for the other device. */
+    const val WAIT = Session.CONTINUE_WINDOW_MS + 60_000L
 
     /** Data that keeps moving renews the hold this often, not with every event. */
     const val RENEW = 5_000L
@@ -48,8 +52,13 @@ object Awake {
     var on by mutableStateOf(false)
         private set
 
+    /** The locks are taken. */
+    internal var held = false
+        private set
+
     private var heldAt = 0L
-    private var cancel: (() -> Unit)? = null
+    private var cancelHold: (() -> Unit)? = null
+    private var cancelScreen: (() -> Unit)? = null
 
     fun init(context: Context) {
         locks = SystemLocks(context.applicationContext)
@@ -60,19 +69,39 @@ object Awake {
         val now = clock()
         if (on && now - heldAt < RENEW) return
         heldAt = now
-        locks?.hold(LIMIT)
+        hold()
         on = true
-        cancel?.invoke()
-        cancel = later(LIMIT) { release() }
+        cancelScreen?.invoke()
+        cancelScreen = later(LIMIT) { screenMayGoOff() }
     }
 
-    /** The transfer ended, or it waits for the other device. */
+    /** The connection was lost and the transfer can still go on by itself. The screen may go off. */
+    fun waiting() {
+        screenMayGoOff()
+        hold()
+    }
+
+    /** The transfer ended, or nobody is connected yet. */
     fun release() {
-        cancel?.invoke()
-        cancel = null
-        if (!on) return
-        on = false
+        screenMayGoOff()
+        cancelHold?.invoke()
+        cancelHold = null
+        if (!held) return
+        held = false
         locks?.release()
+    }
+
+    private fun hold() {
+        locks?.hold(WAIT)
+        held = true
+        cancelHold?.invoke()
+        cancelHold = later(WAIT) { release() }
+    }
+
+    private fun screenMayGoOff() {
+        cancelScreen?.invoke()
+        cancelScreen = null
+        on = false
     }
 }
 
