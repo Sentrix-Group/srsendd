@@ -15,6 +15,7 @@
     <string name="loading">Membaca file…</string>
 
     <string name="check_title">Cek dulu</string>
+    <string name="pick_limit">Android membatasi %1$d sekali pilih. Ketuk + untuk menambah.</string>
     <string name="add_file">+ Tambah file</string>
     <string name="camera">Kamera</string>
     <string name="camera_photo">Foto</string>
@@ -109,6 +110,11 @@
     <string name="lost_no_answer_attempts">tidak ada jawaban setelah %1$d percobaan</string>
     <string name="stopped_at">Berhenti di %1$d%%</string>
     <string name="reconnecting">menyambung lagi, percobaan %1$d</string>
+    <string name="warn_no_internet">Tanpa internet: hanya koneksi langsung</string>
+    <string name="warn_skipped">Ada yang bukan file, jadi tidak ikut dikirim</string>
+    <string name="warn_not_marked">Satu file tidak bisa ditandai sebagai unduhan</string>
+    <string name="warn_receiver_stopped">Penerima berhenti. Menunggu penerima kembali</string>
+    <string name="warn_receiver_lost">Koneksi ke penerima terputus. Masih menunggu</string>
     <string name="reconnect_now">Sambungkan sekarang</string>
 
     <string name="done_bar">Selesai</string>
@@ -131,6 +137,8 @@
     <string name="open_folder">Buka folder</string>
     <string name="finish">Selesai</string>
     <string name="no_app_for_file">Tidak ada aplikasi yang bisa membuka file ini.</string>
+    <string name="app_file_hint">Ini aplikasi. Anda memasangnya dari folder Download/srsendd.</string>
+    <string name="app_file_no_open">File aplikasi tidak bisa dibuka di sini.</string>
     <string name="publishing">Menyimpan ke Download…</string>
 
     <string name="close">Tutup</string>
@@ -151,7 +159,7 @@
     <string name="open_settings">Buka pengaturan</string>
     <string name="paste_link">Tempel link</string>
     <string name="notfound_title">Perangkat tidak ketemu</string>
-    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
+    <string name="notfound_text">Perangkat lain mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau link baru. Kalau masih mengirim dan tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama, atau nyalakan hotspot di satu perangkat lalu sambungkan yang lain ke sana.</string>
     <string name="cancelled_title">Dibatalkan</string>
     <string name="cancelled_text">Pihak lain menghentikan transfer.</string>
     <string name="damaged_title">Isi tidak cocok</string>
@@ -223,6 +231,19 @@
     <string name="outcome_cancelled">dibatalkan</string>
     <string name="outcome_failed">gagal</string>
     <string name="history_more">+%d lagi</string>
+    <string name="history_today">Hari ini</string>
+    <string name="history_yesterday">Kemarin</string>
+    <string name="history_text">Teks</string>
+    <string name="history_delete_question">Hapus dari riwayat?</string>
+    <string name="history_delete_note">Filenya tidak ikut dihapus.</string>
+    <string name="history_delete_no">Tidak</string>
+    <string name="history_delete_yes">Ya</string>
+    <string name="details_title">Detail</string>
+    <string name="fact_what">Yang terjadi</string>
+    <string name="fact_when">Tanggal</string>
+    <string name="fact_device">Perangkat lain</string>
+    <string name="files_title">File</string>
+    <string name="files_more">dan %1$d lagi</string>
     <string name="history_clear_question">Hapus semua riwayat?</string>
     <string name="history_clear_text">Hanya daftar ini yang dihapus. File yang sudah diterima tetap ada.</string>
     <string name="history_gone">File ini sudah dipindah atau dihapus.</string>
@@ -260,37 +281,32 @@
     <string name="contacting_title">Menghubungi pengirim</string>
     <string name="contacting_text">Mencari perangkat lain. Perlu beberapa detik.</string>
     <string name="contacting_slow_title">Belum ada jawaban</string>
-    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau tautan baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
+    <string name="contacting_slow_text">Minta pengirim membuka srsendd. Pengirim mungkin sudah selesai atau ditutup. Kalau begitu, minta kode atau link baru. Aplikasi masih mencoba. Kalau tidak ada internet, sambungkan kedua perangkat ke Wi-Fi yang sama atau hotspot.</string>
 
     <!-- Pembaruan (hanya build GitHub) -->
-    <string name="set_updates">Perbarui otomatis</string>
+    <string name="set_updates">Beri tahu kalau ada pembaruan</string>
     <string name="set_updates_hint">Sekali sehari, lewat Wi-Fi</string>
-    <string name="updates_question_title">Perbarui srsendd otomatis?</string>
-    <string name="updates_question_text">Sekali sehari srsendd mencari versi yang lebih baru di GitHub. Unduhannya hanya lewat Wi-Fi, dicek dulu bahwa ditandatangani kunci yang sama dengan aplikasi ini, dan dipasang hanya saat tidak ada transfer. Tidak ada data lain yang dikirim. Bisa dimatikan di Pengaturan.</string>
-    <string name="updates_yes">Ya, perbarui</string>
-    <string name="updates_no">Tidak, nanti saja</string>
-    <string name="updates_allow">Izinkan memasang pembaruan</string>
+    <string name="updates_question_title">Beri tahu kalau ada versi baru?</string>
+    <string name="updates_question_text">srsendd mengecek GitHub sekali sehari lewat Wi-Fi. Anda yang memilih kapan mengunduhnya. Tidak ada data Anda yang dikirim.</string>
+    <string name="updates_yes">Ya, beri tahu</string>
+    <string name="updates_no">Nanti saja</string>
     <string name="updates_idle">Ketuk untuk cek versi baru</string>
     <string name="updates_checking">Memeriksa</string>
     <string name="updates_up_to_date">Ini versi terbaru</string>
-    <string name="updates_downloading">Mengunduh %1$s</string>
-    <string name="updates_waiting">%1$s siap dan dipasang saat tidak ada transfer</string>
-    <string name="updates_needs_permission">%1$s siap. Izinkan aplikasi ini memasang pembaruan, sekali saja, untuk melanjutkan</string>
-    <string name="updates_installing">Memasang %1$s</string>
-    <string name="updates_failed">Pembaruan gagal. Akan dicoba lagi</string>
+    <string name="updates_failed">Pemeriksaan gagal. Akan dicoba lagi</string>
     <string name="updates_failed_connection">Tidak ada koneksi. Akan dicoba lagi</string>
     <string name="updates_failed_server">GitHub tidak menjawab. Akan dicoba lagi</string>
     <string name="updates_failed_limit">Terlalu banyak permintaan ke GitHub. Coba lagi nanti</string>
-    <string name="updates_failed_mismatch">File tidak cocok. Tidak ada yang dipasang</string>
-    <string name="updates_failed_install">Pemasangan ditolak atau dibatalkan</string>
-    <string name="updates_failed_space">Penyimpanan tidak cukup untuk pembaruan. Kosongkan sedikit ruang, lalu ketuk untuk memeriksa lagi</string>
+    <string name="updates_failed_mismatch">File tidak cocok. Coba lagi nanti</string>
     <string name="updates_channel">Pembaruan</string>
-    <string name="updates_ready_title">Pembaruan siap</string>
-    <string name="updates_ready_text">Ketuk untuk memasang srsendd %1$s</string>
+    <string name="updates_out">srsendd %1$s sudah ada</string>
+    <string name="updates_out_text">Buka Pengaturan di srsendd untuk memperbarui</string>
+    <string name="updates_update">Perbarui</string>
+    <string name="updates_notes">Lihat yang baru</string>
     <string name="busy_title">Pengirim sedang sibuk</string>
     <string name="busy_text">Pengirim sedang mengirim ke perangkat lain. Minta pengirim membebaskannya, atau tunggu sampai selesai.</string>
     <string name="released_title">Diambil perangkat lain</string>
-    <string name="released_text">Pengirim memberikan kiriman ini ke perangkat lain. Minta kode atau tautan baru.</string>
+    <string name="released_text">Pengirim memberikan kiriman ini ke perangkat lain. Minta kode atau link baru.</string>
     <string name="other_tried">Perangkat lain mencoba kiriman ini dan ditolak.</string>
     <string name="free_for_other">Biarkan perangkat lain menerima</string>
     <string name="free_question">Biarkan perangkat lain menerima?</string>
@@ -316,12 +332,31 @@
     <string name="search">Cari</string>
     <string name="loading_apps">Membaca aplikasi…</string>
     <string name="preparing_app">Menyiapkan aplikasi…</string>
-    <string name="install_installing">Memasang aplikasi…</string>
-    <string name="install_done">Aplikasi sudah terpasang.</string>
-    <string name="install_not_app">File ini bukan aplikasi.</string>
-    <string name="install_no_fit">Aplikasi ini tidak cocok untuk HP ini.</string>
-    <string name="install_no_room">Ruang tidak cukup untuk memasangnya.</string>
-    <string name="install_conflict">Versi lain aplikasi ini sudah terpasang dan tidak bisa diganti.</string>
-    <string name="install_failed">Aplikasi tidak bisa dipasang.</string>
-    <string name="install_allow">Izinkan srsendd memasang aplikasi, lalu ketuk lagi.</string>
+    <!-- "Yang baru": ganti untuk setiap rilis, lihat docs/releasing.md. -->
+    <string name="whats_new_title">Yang baru di %1$s</string>
+    <string name="set_whats_new">Yang baru</string>
+    <string name="whats_new_ok">OK</string>
+    <string name="whats_new_apps">Kirim aplikasi yang terpasang ke ponsel lain.</string>
+    <string-array name="whats_new">
+        <item>Di sekitar: pilih perangkat lain dari daftar saat keduanya di Wi-Fi atau hotspot yang sama.</item>
+        <item>Scan kode QR dari gambar di galeri.</item>
+        <item>Saat menerima, Anda bisa pilih scan atau tempel link.</item>
+        <item>Ukuran aplikasi jauh lebih kecil.</item>
+    </string-array>
+    <string name="whats_new_all">Lihat semua versi</string>
+    <string name="all_versions">Semua versi</string>
+    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
+    <string name="version_0_1_1_date">27 Desember 2026</string>
+    <string-array name="version_0_1_1">
+        <item>Ambil foto atau video di layar Kirim, lalu kirim.</item>
+        <item>Ketuk foto atau video untuk melihatnya sebelum dikirim.</item>
+        <item>Kalau Wi-Fi terputus, srsendd bertanya dulu sebelum memakai data seluler.</item>
+        <item>Ada bunyi saat file masuk dan saat kiriman selesai.</item>
+        <item>Kirim masukan lewat Pengaturan.</item>
+    </string-array>
+    <string name="version_0_1_0_date">24 Desember 2026</string>
+    <string-array name="version_0_1_0">
+        <item>Rilis pertama: kirim file dan teks lewat kode QR atau link.</item>
+        <item>Kiriman berlanjut dari titik terakhir setelah koneksi terputus.</item>
+    </string-array>
 </resources>

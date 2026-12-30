@@ -77,18 +77,12 @@ class HomeAppsTest {
     }
 
     @Test
-    fun theInstallDialogSaysHowItStandsAndOnlyABuildWithAListInstalls() {
-        assertEquals(Dist.apps != null, Dist.installer != null)
-        var closed = 0
-        for (state in InstallState.entries) {
-            compose.runOnUiThread { compose.activity.setContent { InstallDialog(state) { closed++ } } }
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("install-text").fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithTag("install-text").assertTextEquals(compose.activity.getString(state.text))
-        }
-        compose.onNodeWithTag("install-close").performClick()
-        assertEquals(1, closed)
+    fun aReceivedAppOpensItsFolderAndSaysThatItIsInstalledFromThere() {
+        for (name in listOf("Maps.apk", "Maps.APKS")) assertEquals(name, true, isAppFile(name))
+        for (name in listOf("Maps.apk.txt", "apk", null)) assertEquals("$name", false, isAppFile(name))
+        compose.runOnUiThread { compose.activity.setContent { DoneScreen(true, 1, emptyList(), null, true, {}, {}, {}, appFile = true) } }
+        compose.onNodeWithTag("app-file-hint").assertTextEquals(compose.activity.getString(R.string.app_file_hint))
+        compose.onNodeWithTag("open-file").assertTextEquals(compose.activity.getString(R.string.open_folder))
     }
 
     @Test
@@ -99,5 +93,21 @@ class HomeAppsTest {
         compose.onNodeWithTag("check-app").assertTextEquals(compose.activity.getString(R.string.add_app_row))
         compose.runOnUiThread { compose.activity.setContent { CheckScreen(picks, false, {}, {}, {}, {}) } }
         compose.waitUntil(10_000) { !there("check-app") }
+    }
+
+    @Test
+    fun theCheckPageSaysWhenThePickerGaveAsManyAsItAllows() {
+        val picks = listOf(Pick("a.jpg", false, listOf(Item("a.jpg", 3, 0) { -1 })))
+        compose.runOnUiThread { compose.activity.setContent { CheckScreen(picks, false, {}, {}, {}, {}, pickedMost = 100) } }
+        shows("pick-limit")
+        compose.onNodeWithTag("pick-limit").assertTextEquals(compose.activity.getString(R.string.pick_limit, 100))
+        assertEquals("Android lets you pick 100 at a time. Tap + to add more.", compose.activity.getString(R.string.pick_limit, 100))
+        val indonesian = compose.activity.createConfigurationContext(
+            android.content.res.Configuration(compose.activity.resources.configuration).apply { setLocale(java.util.Locale("id")) },
+        )
+        assertEquals("Android membatasi 100 sekali pilih. Ketuk + untuk menambah.", indonesian.getString(R.string.pick_limit, 100))
+        // Fewer than the most: no line.
+        compose.runOnUiThread { compose.activity.setContent { CheckScreen(picks, false, {}, {}, {}, {}) } }
+        compose.waitUntil(10_000) { !there("pick-limit") }
     }
 }

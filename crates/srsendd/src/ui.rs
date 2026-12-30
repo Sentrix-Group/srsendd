@@ -316,7 +316,9 @@ impl Ui {
                 }
             }
             Event::Reconnecting { attempt } => {
-                if !self.json {
+                if self.json {
+                    self.json("reconnecting", vec![("attempt", u64::from(attempt).into())]);
+                } else {
                     let line = self
                         .palette
                         .warn(&format!("Connection lost. Reconnecting ({attempt})."));
@@ -335,7 +337,7 @@ impl Ui {
                 }
             }
             Event::Text(body) => self.text = Some(body),
-            Event::Warning(message) => {
+            Event::Warning(_, message) => {
                 let message = escape(&message, false);
                 if self.json {
                     eprintln!("warning: {message}");
@@ -520,7 +522,8 @@ impl Ui {
         }
         if let Some(body) = text {
             self.section("Text");
-            self.out(&escape(&body, true));
+            // A text from Windows ends its lines with "\r\n".
+            self.out(&escape(&body.replace("\r\n", "\n"), true));
         }
         self.section("Result");
         let what = if done.files == 0 && done.bytes > 0 {

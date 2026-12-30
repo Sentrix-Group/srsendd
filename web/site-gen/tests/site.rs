@@ -2147,7 +2147,7 @@ fn the_site_has_its_page_list_its_feed_and_its_key() {
     }
 
     let feed = site_gen::feed().unwrap();
-    for version in ["0.1.0", "0.1.1"] {
+    for version in ["0.1.0", "0.1.1", "0.2.0"] {
         assert!(feed.contains(&format!("<title>srsendd {version}</title>")));
         assert!(feed.contains(&format!("/releases/tag/v{version}\"/>")));
     }

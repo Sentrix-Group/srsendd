@@ -120,6 +120,7 @@ fn check_update() -> ExitCode {
         Ok(update::Found::Newer(version)) => {
             println!("Version {version} is out. You have {}.", update::MINE);
             println!("To install it, run:\n  {}", update::INSTALL);
+            println!("{}", update::notes(&version));
             ExitCode::SUCCESS
         }
         Err(why) => {

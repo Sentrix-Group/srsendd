@@ -227,6 +227,8 @@ fun HomeScreen(
     onHistory: () -> Unit = {},
     onCamera: () -> Unit = {},
     onApps: (() -> Unit)? = null,
+    update: String? = null,
+    onUpdate: () -> Unit = {},
 ) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
@@ -245,7 +247,17 @@ fun HomeScreen(
         Box(Modifier.padding(bottom = 28.dp)) { Courier(moving = false, drifting = true) }
         TitleWithCursor(stringResource(R.string.home_title))
         Spacer(Modifier.height(10.dp))
-        T(stringResource(R.string.home_text), color = Colors.Body)
+        if (update == null) {
+            T(stringResource(R.string.home_text), color = Colors.Body)
+        } else {
+            // A newer version is out: one line that opens Settings, where the Update button is.
+            // It stands in place of the text, so that it is on the screen without scrolling.
+            T(
+                stringResource(R.string.updates_out, update),
+                Modifier.heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = onUpdate).testTag("home-update").padding(vertical = 12.dp),
+                color = Colors.Gold,
+            )
+        }
     }
 }
 
@@ -342,6 +354,8 @@ fun CheckScreen(
     onCamera: () -> Unit = {},
     onApp: (() -> Unit)? = null,
     preparing: Boolean = false,
+    /** Not 0: the photo picker gave back as many as it lets a person pick at once, this many. */
+    pickedMost: Int = 0,
 ) {
     val files = picks.sumOf { it.files }.toLong()
     val bytes = picks.sumOf { it.bytes }
@@ -359,6 +373,9 @@ fun CheckScreen(
                                     color = Colors.Body,
                                     size = 14.sp,
                                 ) }
+                        }
+                        if (pickedMost > 0) {
+                            item { T(stringResource(R.string.pick_limit, pickedMost), Modifier.padding(top = 12.dp).testTag("pick-limit"), color = Colors.Body, size = 13.sp) }
                         }
                         item {
                             T(

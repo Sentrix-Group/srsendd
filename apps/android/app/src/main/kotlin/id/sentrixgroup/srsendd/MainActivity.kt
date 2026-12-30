@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +43,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.produceState
@@ -59,20 +62,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is always dark: the icons of both bars stay light, also when the phone is in light mode.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         if (savedInstanceState == null) handle(intent)
         updateTest(intent)
         setContent { AppRoot(incoming, arrivals) }
     }
 
-    /** For the update test only: a debuggable build can be told to turn updates on and check at once. */
+    /** For the update test only: a debuggable build can be told to turn the check on and update at once, or only look. */
     private fun updateTest(intent: Intent?) {
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         if (intent?.getBooleanExtra("srsendd.update_test", false) != true) return
-        android.util.Log.i("srsendd-update", "update test: turning updates on and queueing a check")
+        android.util.Log.i("srsendd-update", "update test: turning the check on and queueing one")
         Dist.updates?.let {
             it.choose(this, true)
-            it.checkNow(this)
+            if (intent.getBooleanExtra("srsendd.update_open", false)) openUpdate(this, it) else it.checkNow(this)
         }
     }
 
@@ -105,7 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Licenses }
+private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Details, Licenses, WhatsNew, AllVersions }
 
 private sealed interface View {
     data object Waiting : View
@@ -172,7 +177,12 @@ private fun InFront(start: () -> Unit) {
 @Composable
 private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val context = LocalContext.current
-    var page by rememberSaveable { mutableStateOf(Page.Home) }
+    // "What's new" opens by itself only at a normal start: never over a link, a share or a transfer.
+    var page by rememberSaveable {
+        val calm = incoming.isEmpty() && Transfers.current == null && Transfers.picks.isEmpty() && !Transfers.reading
+        mutableStateOf(if (calm && WhatsNew.opensNow(context)) Page.WhatsNew else Page.Home)
+    }
+    var whatsNewFrom by rememberSaveable { mutableStateOf(Page.Home) }
     var asking by rememberSaveable { mutableStateOf(false) }
     // "Let another device receive" while a transfer runs: asked first.
     var freeing by rememberSaveable { mutableStateOf(false) }
@@ -198,6 +208,9 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     var licenceQuery by rememberSaveable { mutableStateOf("") }
     var historyOffDialog by rememberSaveable { mutableStateOf(false) }
     var clearAllDialog by rememberSaveable { mutableStateOf(false) }
+    // The entry of the history that is open, and the one the X asks about.
+    var detailsOf by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
     val session = Transfers.current
 
     // A share or a ticket that arrived while a transfer runs does not replace it; say so once.
@@ -207,7 +220,6 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Transfers.busy = false
         }
     }
-    Dist.installer?.let { installer -> installer.state?.let { InstallDialog(it, installer::dismiss) } }
     Transfers.unreadable?.let {
         UnreadableDialog(
             names = it.names,
@@ -273,11 +285,14 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    // The photo picker gave back as many as the system lets a person pick at once: the check screen says so.
+    var pickedMost by rememberSaveable { mutableStateOf(0) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         Transfers.addUris(context, it)
         if (it.isNotEmpty()) page = Page.Check
     }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) {
+        pickedMost = if (it.size == pickLimit()) it.size else 0
         Transfers.addUris(context, it)
         if (it.isNotEmpty()) page = Page.Check
     }
@@ -493,7 +508,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     copied = copied,
                     linkOut = linkOut,
                     otherTried = session.otherTried,
-                    onFree = if (session.otherTried > 0) ({ Transfers.release() }) else null,
+                    onFree = if (session.otherTried > 0 && !session.nearby) ({ Transfers.release() }) else null,
                     onBack = ::waitingBack,
                     onCopy = {
                         if (link != null) {
@@ -520,6 +535,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 code = Nearby.agreed?.takeIf { it.first === session }?.second,
             )
             View.Moving -> {
+                KeepScreenOn(Awake.on)
                 // Looked at once a second: no event comes while nothing moves.
                 val stalled by produceState(false, session) {
                     while (true) {
@@ -550,7 +566,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         Hint.Nearby -> stringResource(R.string.nearby_hint)
                         Hint.None -> null
                     },
-                    onFree = if (session.sending) ({ freeing = true }) else null,
+                    onFree = if (session.sending && !session.nearby) ({ freeing = true }) else null,
                 )
             }
             // Nothing has moved yet, so there is nothing to ask about: both close at
@@ -592,14 +608,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     session.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
                     val took = session.tookMillis()
                     if (took > 0) {
-                        val (h, m, s) = Format.parts(took)
-                        add(
-                            stringResource(R.string.fact_time) to when {
-                                h > 0 -> stringResource(R.string.time_taken_hours, h, m)
-                                m > 0 -> stringResource(R.string.time_taken_minutes, m, s)
-                                else -> stringResource(R.string.time_taken_seconds, s)
-                            },
-                        )
+                        add(stringResource(R.string.fact_time) to tookText(took))
                         val average = Format.average(session.bytes, took)
                         if (average > 0) add(stringResource(R.string.fact_average) to stringResource(R.string.speed, Format.bytes(average)))
                     }
@@ -611,10 +620,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     facts = facts,
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
+                    appFile = session.files == 1L && isAppFile(session.publishedNames.singleOrNull()),
                     onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published, session.publishedNames.singleOrNull()) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                     onOpened = { Alerts.opened(session) },
+                    files = session.publishedList,
+                    onOpenFile = { openReceived(context, it.name) },
                 )
             }
             is View.Problem -> {
@@ -699,10 +711,13 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         page = when (page) {
             Page.Camera -> cameraFrom
             Page.Scan, Page.Paste -> Page.Receive
+            Page.WhatsNew -> whatsNewFrom
+            Page.AllVersions -> Page.WhatsNew
             Page.Apps -> appsBack()
             Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
             Page.About -> Page.Settings
+            Page.Details -> Page.History
             Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.About
             Page.Home -> Page.Home
         }
@@ -745,7 +760,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             MobileDataDialog(Format.bytes(left), onContinue = { Transfers.continueOnMobile() }, onStop = { Transfers.stopOnMobile() })
         }
     }
-    // The GitHub build asks once whether it may update itself.
+    // The GitHub build asks once whether it may look for updates.
     Dist.updates?.let { u ->
         if (!u.asked) UpdateQuestionDialog { u.choose(context, it) }
     }
@@ -758,6 +773,16 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             onKeep = { historyOffDialog = false },
         )
     }
+    History.entries.firstOrNull { it.id == deleting }?.let { entry ->
+        DeleteEntryDialog(
+            entry,
+            onYes = {
+                History.delete(entry.id)
+                deleting = null
+            },
+            onNo = { deleting = null },
+        )
+    }
     if (clearAllDialog) {
         ClearHistoryDialog(
             onClear = {
@@ -768,7 +793,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         )
     }
     when (page) {
-        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory, onApps = Dist.apps?.let { { page = Page.Apps } })
+        Page.Home -> HomeScreen(onFiles = files, onPhotos = media, onFolder = folder, onText = { page = Page.Text }, onTab = ::goTab, onCamera = { shotDialog = true }, onHistory = ::openHistory, onApps = Dist.apps?.let { { page = Page.Apps } },
+            update = Dist.updates?.takeIf { it.state == UpdateState.Available }?.version,
+            onUpdate = { page = Page.Settings },
+        )
         Page.Text -> TextScreen(
             onBack = { page = Page.Home },
             onGo = { Transfers.sendText(it) },
@@ -793,18 +821,21 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onCamera = { shotDialog = true },
                 onApp = Dist.apps?.let { { page = Page.Apps } },
                 preparing = Transfers.preparing,
+                pickedMost = if (Transfers.picks.isEmpty()) 0 else pickedMost,
             )
         }
         Page.Apps -> {
-            // Read off the main thread: a phone can have hundreds of apps.
-            val apps by produceState<List<InstalledApp>?>(null) {
-                value = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
+            // Read off the main thread: a phone can have hundreds of apps. The list of
+            // last time stands meanwhile, and what was installed or removed since shows after.
+            LaunchedEffect(Unit) {
+                Apps.known = withContext(Dispatchers.IO) { Dist.apps?.list(context).orEmpty() }
             }
             AppsScreen(
-                apps = apps,
+                apps = Apps.known,
                 onBack = { page = appsBack() },
+                icon = Dist.apps?.let { lister -> { app, px -> lister.icon(context, app, px) } },
                 onPick = {
-                    Transfers.addApp(it)
+                    Transfers.addApp(Apps.picked(context, Dist.apps, it))
                     page = Page.Check
                 },
             )
@@ -870,6 +901,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 },
                 onFeedback = { feedbackDialog = true },
                 onAbout = { page = Page.About },
+                onWhatsNew = {
+                    whatsNewFrom = Page.Settings
+                    page = Page.WhatsNew
+                },
                 onTab = ::goTab,
                 sounds = Prefs.sounds,
                 onSounds = { Prefs.chooseSounds(it) },
@@ -877,14 +912,17 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     UpdatesRow(
                         enabled = u.enabled,
                         status = updateStatus(context, u),
-                        needsPermission = u.state == UpdateState.NeedsPermission,
                         onToggle = { u.choose(context, it) },
                         onCheck = { u.checkNow(context) },
-                        onAllow = { u.allowInstalls(context) },
+                        out = u.state == UpdateState.Available,
+                        onUpdate = { openUpdate(context, u) },
+                        onNotes = { u.notesUrl?.let { openLink(context, it) } },
                     )
                 },
             )
         }
+        Page.WhatsNew -> WhatsNewScreen(apps = Dist.apps != null, onAll = { page = Page.AllVersions }, onClose = { page = whatsNewFrom })
+        Page.AllVersions -> AllVersionsScreen(apps = Dist.apps != null, onBack = { page = Page.WhatsNew })
         Page.About -> AboutScreen(
             version = versionText(context),
             onBack = { page = Page.Settings },
@@ -940,10 +978,38 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         Page.History -> HistoryScreen(
             entries = History.entries,
             onBack = { page = historyFrom },
-            onOpen = { openEntry(context, it) },
-            onDelete = { History.delete(it.id) },
+            onOpen = {
+                detailsOf = it.id
+                page = Page.Details
+            },
+            onDelete = { deleting = it.id },
             onClearAll = { clearAllDialog = true },
         )
+        Page.Details -> {
+            val entry = History.entries.firstOrNull { it.id == detailsOf }
+            if (entry == null) {
+                // Deleted while it was open.
+                LaunchedEffect(Unit) { page = Page.History }
+            } else {
+                val received = !entry.sent
+                val facts = buildList {
+                    add(stringResource(R.string.fact_contents) to whatText(entry.files.toLong(), entry.text))
+                    add(stringResource(R.string.fact_when) to remember(entry.at) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(entry.at)) })
+                    entry.peer?.let { add(stringResource(R.string.fact_device) to Format.safe(it)) }
+                    add(stringResource(R.string.fact_size) to Format.bytes(entry.bytes))
+                    entry.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
+                    if (entry.millis > 0) add(stringResource(R.string.fact_time) to tookText(entry.millis))
+                    if (received && !entry.text) add(stringResource(R.string.fact_location) to Storage.SHOWN_FOLDER)
+                }
+                HistoryDetailsScreen(
+                    entry = entry,
+                    facts = facts,
+                    onBack = { page = Page.History },
+                    onOpenFile = if (received && entry.outcome == Outcome.Done) ({ openReceived(context, it.name) }) else null,
+                    onOpenFolder = if (received && !entry.text) ({ openFolder(context, folderOf(entry)) }) else null,
+                )
+            }
+        }
         Page.Camera -> ProblemScreen(
             barTitle = stringResource(if (cameraFrom == Page.Receive) R.string.receive_title else R.string.camera),
             view = ProblemView(
@@ -974,6 +1040,21 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     }
 }
 
+/** How many photos and videos the system's picker gives at once, or null where it cannot be asked. */
+internal fun pickLimit(): Int? =
+    if (android.os.Build.VERSION.SDK_INT >= 33) android.provider.MediaStore.getPickImagesMaxLimit() else null
+
+/** How long a transfer took, in the largest two units. */
+@Composable
+private fun tookText(millis: Long): String {
+    val (h, m, s) = Format.parts(millis)
+    return when {
+        h > 0 -> stringResource(R.string.time_taken_hours, h, m)
+        m > 0 -> stringResource(R.string.time_taken_minutes, m, s)
+        else -> stringResource(R.string.time_taken_seconds, s)
+    }
+}
+
 @Composable
 private fun routeName(route: Session.Route): String = stringResource(
     when (route) {
@@ -994,6 +1075,16 @@ private fun timeLeft(s: Session): String? {
     }
 }
 
+/** The app's words for a warning of the library, by its number (see `warned` in the Rust library). */
+internal fun warningText(what: Int): Int? = when (what) {
+    1 -> R.string.warn_no_internet
+    2 -> R.string.warn_skipped
+    3 -> R.string.warn_not_marked
+    4 -> R.string.warn_receiver_stopped
+    5 -> R.string.warn_receiver_lost
+    else -> null
+}
+
 @Composable
 private fun logLines(s: Session): List<Line> {
     val ok = stringResource(R.string.log_ok)
@@ -1004,6 +1095,8 @@ private fun logLines(s: Session): List<Line> {
     val relay = stringResource(R.string.route_relay)
     val lines = ArrayList<Line>()
     for (entry in s.log) {
+        // A warning the app has no words for is left out: the library's own are English, for a command line.
+        if (entry is Entry.Warning && warningText(entry.what) == null) continue
         lines += when (entry) {
             Entry.Connecting -> Line(connecting, ok, Colors.Green)
             is Entry.Route -> Line(
@@ -1018,7 +1111,8 @@ private fun logLines(s: Session): List<Line> {
             is Entry.Resumed -> Line(stringResource(R.string.log_resumed, Format.bytes(entry.bytes)), ok, Colors.Green)
             is Entry.File -> Line(Format.safe(entry.name), ok, Colors.Green)
             is Entry.Reconnecting -> Line(stringResource(R.string.reconnecting, entry.attempt), "", Colors.Text)
-            is Entry.Warning -> Line(Format.safe(entry.text), "", Colors.Orange)
+            // No internet is how a hotspot works, not a fault: a line like the others.
+            is Entry.Warning -> Line(stringResource(warningText(entry.what) ?: R.string.log_connecting), "", if (entry.what == 1) Colors.Text else Colors.Orange)
         }
     }
     if (s.phase == Phase.Running) {
@@ -1052,16 +1146,27 @@ internal fun problemViewFor(kind: Problem, s: Session): ProblemView {
     }
 }
 
+/** An app as a file: the system installs it, and not when this app asks. */
+internal fun isAppFile(name: String?): Boolean =
+    name != null && (name.endsWith(".apk", ignoreCase = true) || name.endsWith(".apks", ignoreCase = true))
+
+/** "Update": the APK of the version found opens in the browser. */
+private fun openUpdate(context: Context, u: SelfUpdate) {
+    val url = u.apkUrl ?: return
+    android.util.Log.i("srsendd-update", "opening $url")
+    openLink(context, url)
+}
+
 /** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
 private fun openPublished(context: Context, uris: List<Uri>, name: String?) {
     if (uris.size != 1) {
         openFolder(context, "")
         return
     }
-    // An app of several parts: the system installer takes it and asks the person.
-    val installer = Dist.installer
-    if (installer != null && name?.endsWith(".apks", ignoreCase = true) == true) {
-        installer.install(context, uris[0])
+    // The system does not open an app file from this app: the person installs it from the folder.
+    if (isAppFile(name)) {
+        openFolder(context, "")
+        Toast.makeText(context, R.string.app_file_hint, Toast.LENGTH_LONG).show()
         return
     }
     val intent = Intent(Intent.ACTION_VIEW)
@@ -1082,6 +1187,10 @@ private fun openPublished(context: Context, uris: List<Uri>, name: String?) {
 internal fun openPick(context: Context, pick: Pick) {
     val item = if (pick.folder) null else pick.items.singleOrNull()
     val uri = item?.uri ?: return
+    if (isAppFile(item.path)) {
+        Toast.makeText(context, R.string.app_file_no_open, Toast.LENGTH_LONG).show()
+        return
+    }
     val intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(uri, item.mime ?: "*/*")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1107,10 +1216,7 @@ private fun updateStatus(context: Context, u: SelfUpdate): String = when (u.stat
     UpdateState.Idle -> context.getString(R.string.updates_idle)
     UpdateState.Checking -> context.getString(R.string.updates_checking)
     UpdateState.UpToDate -> context.getString(R.string.updates_up_to_date)
-    UpdateState.Downloading -> context.getString(R.string.updates_downloading, u.version ?: "")
-    UpdateState.Waiting -> context.getString(R.string.updates_waiting, u.version ?: "")
-    UpdateState.NeedsPermission -> context.getString(R.string.updates_needs_permission, u.version ?: "")
-    UpdateState.Installing -> context.getString(R.string.updates_installing, u.version ?: "")
+    UpdateState.Available -> context.getString(R.string.updates_out, u.version ?: "")
     UpdateState.Failed -> context.getString(updateFailureText(u.failure))
 }
 
@@ -1156,14 +1262,21 @@ private fun openNotificationSettings(context: Context) {
     }
 }
 
-/** Opens Download/srsendd (or a folder below it) in the files app, or the downloads list. */
-private fun openFolder(context: Context, below: String) {
+/**
+ * What shows Download/srsendd (or a folder below it) in the files app. It
+ * grants nothing: the folder is not this app's to grant, and with a grant
+ * flag Android refuses the start.
+ */
+internal fun folderIntent(below: String): Intent {
     val path = "Download/srsendd" + if (below.isEmpty()) "" else "/$below"
     val document = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$path")
-    val view = Intent(Intent.ACTION_VIEW).setDataAndType(document, "vnd.android.document/directory")
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return Intent(Intent.ACTION_VIEW).setDataAndType(document, "vnd.android.document/directory").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+
+/** Opens Download/srsendd (or a folder below it) in the files app, or the downloads list. */
+private fun openFolder(context: Context, below: String) {
     try {
-        context.startActivity(view)
+        context.startActivity(folderIntent(below))
     } catch (_: Exception) {
         try {
             context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1173,20 +1286,17 @@ private fun openFolder(context: Context, below: String) {
     }
 }
 
-/** A received entry opens its file, or its folder when there are several; says so if it is gone. */
-private fun openEntry(context: Context, entry: HistoryEntry) {
-    val there = entry.paths.filter { Storage.exists(context, it) }
-    if (there.isEmpty()) {
-        Toast.makeText(context, R.string.history_gone, Toast.LENGTH_LONG).show()
-        return
-    }
-    val single = entry.files == 1 && there.size == 1
-    val uri = if (single) Storage.uriOf(context, there[0]) else null
-    if (uri != null) {
-        openPublished(context, listOf(uri), there[0])
-    } else {
-        // One folder received opens that folder; anything else opens Download/srsendd.
-        val folder = there.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()
-        openFolder(context, folder)
+/** One received file, named below Download/srsendd, opens in its app; says so if it is gone. */
+private fun openReceived(context: Context, name: String) {
+    val uri = Storage.uriOf(context, name)
+    when {
+        uri != null -> openPublished(context, listOf(uri), name)
+        // There, but the system does not know it as a file to open: its folder shows it.
+        File(Storage.downloads(), name).exists() -> openFolder(context, name.substringBeforeLast('/', ""))
+        else -> Toast.makeText(context, R.string.history_gone, Toast.LENGTH_LONG).show()
     }
 }
+
+/** One folder received opens that folder; anything else opens Download/srsendd. */
+private fun folderOf(entry: HistoryEntry): String =
+    entry.paths.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()

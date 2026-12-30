@@ -3,7 +3,7 @@ package id.sentrixgroup.srsendd
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 class SettingsTest {
     @get:Rule(order = 0) val permissions: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
 
+    // The v2 rule: what the licence pages read in the background is shown from the main thread, as in the app.
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
     private fun entry(id: Long, name: String, outcome: Outcome = Outcome.Done) =
@@ -69,6 +70,7 @@ class SettingsTest {
         compose.onNodeWithTag("device-name-text").assertIsDisplayed()
         // More than fits, with a line break: the field keeps 32 characters on one line.
         compose.onNodeWithTag("device-name-input").performTextInput("Kitchen tablet\n" + "x".repeat(40))
+        compose.stopsMoving { compose.onNodeWithTag("device-name-save") }
         compose.onNodeWithTag("device-name-save").performClick()
         val kept = "Kitchen tablet" + "x".repeat(18)
         compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(kept)
@@ -225,6 +227,7 @@ class SettingsTest {
         // A Rust crate: search it, open it, read its licence text.
         compose.onNodeWithTag("licence-search").performTextInput("iroh")
         waitFor("the row of iroh alone at the top") { rows("iroh") == 1 && rows("JetBrains Mono (font)") == 0 }
+        compose.stopsMoving { compose.onNode(hasTestTag("licence-row") and hasText("iroh")) }
         compose.onNode(hasTestTag("licence-row") and hasText("iroh")).performClick()
         waitFor("the licence text of iroh") { lineWith("license") }
         compose.onNodeWithTag("licence-name").assertIsDisplayed()
@@ -285,9 +288,19 @@ class SettingsTest {
         }
         compose.onNodeWithTag("history-note").assertIsDisplayed()
         assertEquals(2, compose.onAllNodesWithTag("history-entry").fetchSemanticsNodes().size)
+        // The X asks first. No keeps it, yes deletes it.
         compose.onAllNodesWithTag("history-delete")[0].performClick()
+        compose.onNodeWithTag("history-delete-no").performClick()
+        assertEquals(2, History.entries.size)
+        compose.onAllNodesWithTag("history-delete")[0].performClick()
+        compose.onNodeWithTag("history-delete-yes").performClick()
         assertEquals(1, compose.onAllNodesWithTag("history-entry").fetchSemanticsNodes().size)
         assertEquals(1, History.entries.size)
+        // A tap on the entry opens its details, and back returns to the list.
+        compose.onNodeWithTag("history-entry").performClick()
+        compose.onNodeWithTag("details-name").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("history-entry").assertIsDisplayed()
     }
 
     @Test

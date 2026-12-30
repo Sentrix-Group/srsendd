@@ -545,13 +545,17 @@ fun DoneScreen(
     onCopyText: () -> Unit,
     onFinish: () -> Unit,
     onOpened: () -> Unit = {},
+    appFile: Boolean = false,
+    files: List<Listed> = emptyList(),
+    onOpenFile: ((Listed) -> Unit)? = null,
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
         footer = {
             if (received && canOpen) {
-                // Several files are in one folder, and that is what opens.
-                PrimaryButton(stringResource(if (count > 1) R.string.open_folder else R.string.open_file), onOpen, Modifier.padding(bottom = 10.dp).testTag("open-file"))
+                // Several files are in one folder, and that is what opens. So does an app: it is installed from there.
+                if (appFile) T(stringResource(R.string.app_file_hint), Modifier.padding(bottom = 10.dp).testTag("app-file-hint"), color = Colors.Body)
+                PrimaryButton(stringResource(if (count > 1 || appFile) R.string.open_folder else R.string.open_file), onOpen, Modifier.padding(bottom = 10.dp).testTag("open-file"))
             }
             if (text != null) OutlineButton(stringResource(R.string.copy_text), onCopyText, Modifier.fillMaxWidth().padding(bottom = 10.dp))
             OutlineButton(stringResource(R.string.finish), onFinish, Modifier.fillMaxWidth().testTag("close"))
@@ -582,12 +586,29 @@ fun DoneScreen(
                 T(Format.safe(text), Modifier.padding(16.dp).testTag("received-text"))
             }
         }
-        Panel {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                for ((k, v) in facts) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Facts(facts)
+        // Several files: each can be opened from here.
+        if (received && count > 1) FileList(files, 0, onOpenFile)
+    }
+}
+
+/** A panel of facts about a transfer: what each is, and its value. */
+@Composable
+fun Facts(facts: List<Pair<String, String>>) {
+    Panel {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            // With large text a long label leaves no room beside it: the value goes below.
+            val roomy = LocalDensity.current.fontScale <= 1.3f
+            for ((k, v) in facts) {
+                if (roomy) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("fact"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         T(k, color = Colors.Body)
                         T(v, Modifier.weight(1f), align = TextAlign.End)
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).testTag("fact")) {
+                        T(k, color = Colors.Body)
+                        T(v)
                     }
                 }
             }

@@ -1,6 +1,6 @@
 title = "Privacy"
 description = "What srsendd, its relays and this website see and keep."
-updated = "Last updated: 26 December 2026"
+updated = "Last updated: 30 December 2026"
 back = "Back to srsendd"
 intro = "PT Sentrix Teknologi Digital (\"we\") is the controller for srsendd, its relays and this website. Contact:"
 contact = "hello@sentrixgroup.id"
@@ -20,8 +20,8 @@ title = "The command line tool"
 text = [
   "The receiver gets the names, sizes and modification times of what you offer, and the content once they accept. Both sides can learn each other's IP addresses. From 0.1.1 each side also sees the name the other device gives itself. By default that is the kind of device, such as the maker and model of a phone, \"Chrome on Windows\" or \"Linux computer\", never your own name or the name you gave the device. You can set another name; 0.1.0 sends none.",
   "A ticket holds a random ID made for that run, the relay addresses and your IP addresses, including your public and local network addresses. Anyone who has the ticket can receive what it offers. Share it like a password.",
-  "srsendd does not announce itself on the local network (mDNS), and does not look for senders there, unless you start the command line with --mdns. This is so from version 0.1.1. Version 0.1.0 announces itself on the local network while sending, and looks for the sender there while receiving; --no-mdns turns that off on the command line. One exception, in versions after 0.1.1: while the Receive screen of the full screen is open, it shows its device name and local addresses to the same network, so that a phone there can pick it. It may ask your router to open a port (UPnP, NAT-PMP, PCP); --no-port-mapping turns that off. --relay off changes neither.",
-  "From 0.2.0, srsendd check-update, and the \"Updates\" row in the Settings of the full screen when you press Enter there, ask github.com which release is the newest. GitHub sees your IP address and the name \"srsendd\" in the request. Nothing else is sent, nothing is downloaded or installed, and srsendd never asks by itself.",
+  "srsendd does not announce itself on the local network (mDNS), and does not look for senders there, unless you start the command line with --mdns. This is so from version 0.1.1. Version 0.1.0 announces itself on the local network while sending, and looks for the sender there while receiving; --no-mdns turns that off on the command line. One exception, from version 0.2.0: while the Receive screen of the full screen is open, it shows its device name and local addresses to the same network, so that a phone there can pick it. It may ask your router to open a port (UPnP, NAT-PMP, PCP); --no-port-mapping turns that off. --relay off changes neither.",
+  "srsendd check-update, and the \"Updates\" row in the Settings of the full screen when you press Enter there, ask github.com which release is the newest. GitHub sees your IP address and the name \"srsendd\" in the request. Nothing else is sent, nothing is downloaded or installed, and srsendd never asks by itself.",
   "srsendd uses your system's DNS servers. If they all fail, it can ask the public DNS services of Cloudflare, Google or Quad9.",
   "While receiving, srsendd records its progress on your device, including file paths, so that an interrupted transfer can continue. The record is removed when the transfer completes. After an interruption it stays, with the partial files.",
 ]
@@ -32,12 +32,14 @@ items = [
 title = "The Android app"
 text = [
   "The app uses the same engine as the command line tool, so the sections above and below apply to it too.",
-  "The build published on GitHub can update itself. It asks once, and it does nothing until you say yes. You can turn it off in Settings at any time. When it is on, once a day and only on an unmetered network (Wi-Fi), the app asks GitHub for the latest release of srsendd (api.github.com) and, when there is a newer one, downloads the APK and its checksums from GitHub. GitHub sees your IP address and an app name in the request, as for any download; the app sends no device id, no account and no list of your files. The APK is checked against the published SHA-256 hash and installed only if it is this app, signed with the same key as the installed one, and has a higher version number. It installs only when no transfer is running. On Android 12 and later it installs without a tap when this app installed the previous version, and Android asks you once to allow the app to install updates. On Android 10 and 11 Android asks for a tap each time.",
+  "The build published on GitHub can look for a newer version of itself. It asks once, and it does nothing until you say yes. You can turn it off in Settings at any time. When it is on, once a day and only on an unmetered network (Wi-Fi), the app asks GitHub for the latest release of srsendd (api.github.com). GitHub sees your IP address and an app name in the request, as for any download; the app sends no device id, no account and no list of your files.",
+  "Versions 0.1.0 and 0.1.1 also downloaded the newer APK from GitHub, checked it against the published SHA-256 hash, its signing key and its version number, and installed it when no transfer was running.",
   "From version 0.1.1, \"Check for updates\" in Settings asks GitHub in the same way, at once, also on mobile data and also when updates are off.",
-  "Builds made for an app store have no update code and no permission to install apps.",
-  "Nearby, in versions after 0.1.1: while the Receive page is open, the phone shows its device name and local addresses to the devices on the same Wi-Fi or hotspot, and the page where you choose a receiver listens for such phones. This stops when you leave the page or the app. Nothing of it goes to a server.",
-  "\"Add an app\", in versions after 0.1.1 of the build published on GitHub, reads the list of apps that have an icon on your home screen, so that you can pick one to send. The list stays on the phone. Builds made for an app store do not have it.",
-  "A received app made of several parts (a file ending in .apks), in versions after 0.1.1 of the build published on GitHub, is installed only when you tap it, and Android asks you each time. Nothing is installed by itself.",
+  "The app only tells you. The daily check and \"Check for updates\" ask GitHub in the same way and download nothing. When there is a newer version the app shows a notification, a line on its first page and an Update button in Settings. Update opens the APK of that version in your browser, and you install it there. The app installs nothing and has no permission to install apps.",
+  "Builds made for an app store have no update check.",
+  "Nearby, from version 0.2.0: while the Receive page is open, the phone shows its device name and local addresses to the devices on the same Wi-Fi or hotspot, and the page where you choose a receiver listens for such phones. This stops when you leave the page or the app. Nothing of it goes to a server.",
+  "\"Add an app\", in the build published on GitHub, reads the list of apps that have an icon on your home screen, so that you can pick one to send. The list stays on the phone. Builds made for an app store do not have it.",
+  "A received app (a file ending in .apk or .apks) is never installed by srsendd. \"Open\" shows the folder Download/srsendd, and you install it from there.",
 ]
 items = [
 ]

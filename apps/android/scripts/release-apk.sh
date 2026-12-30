@@ -119,8 +119,10 @@ dexdump=$(ls "$sdk"/build-tools/*/dexdump | sort -V | tail -1)
 # shellcheck disable=SC2086
 python3 "$root/apps/android/scripts/dex-check.py" "$dexdump" "$apk" $natives
 
-# The self update is in this build and the GitHub permission with it.
-"$aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES || { echo "the github build lacks the install permission"; exit 1; }
+# srsendd installs nothing: the permissions for that must not come back.
+case "$("$aapt2" dump permissions "$apk")" in
+  *REQUEST_INSTALL_PACKAGES* | *UPDATE_PACKAGES_WITHOUT_USER_ACTION*) echo "the APK may install packages"; exit 1 ;;
+esac
 
 mkdir -p "$out"
 cp "$apk" "$out/$file"

@@ -7,14 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
 ### Added
 
+- Android: "See all versions" on the What's new page lists every release with its lines. It works without internet.
 - Full screen: while the Receive screen is open, a phone on the same network can pick this computer under "Nearby". Both show a code to compare, then the transfer starts without a link.
 - Full screen: "History" lists past transfers: which way, the name, the size, the day and how it ended. Never a ticket or the content of a text. At most 100, in a file only you can read; Settings turns it off and clears it.
 - Full screen: the Send screen lists the folder. Arrows move, Enter or Right opens a folder, Backspace or Left goes up, Space chooses, and a path can still be typed. Clicks and the wheel work; "Mouse" in Settings turns them off.
 - Command line: `srsendd check-update`, and an "Updates" row in the Settings of the full screen, ask GitHub whether a newer version is out. Only when you ask, and nothing is installed.
 - Android, the build from GitHub: "Apps" on the Home page and "+ Add an app" on the check page send an installed app as its APK. An app made of several parts is sent as one `.apks` file.
-- Android, the build from GitHub: a received `.apks` file is installed when you tap it. Android asks each time, and nothing is installed by itself.
+- Android: for a received app (`.apk` or `.apks`), "Open" shows the folder Download/srsendd, and you install it from there.
 - Android: Nearby. A phone with the Receive page open shows itself to senders on the same Wi-Fi or hotspot. The sender picks it from a list, both compare a four digit code, and the transfer starts without a QR code or a link.
 - Command line: `srsendd completions <shell>` prints completions for bash, zsh, fish, elvish and powershell, and the Linux and macOS archives carry man pages.
 - Command line: with `--json` the sender's `offer` also has `link`, the address that opens the ticket on a phone or in a browser.
@@ -24,22 +27,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The command line tool is on crates.io: `cargo install srsendd --locked`.
 - Website: `/llms.txt`, an Atom feed of the releases at `/feed.xml`, and the list of pages is sent to IndexNow after each deployment.
 - Web app: speed and time left are shown, and the screen stays on while it receives.
+- Android: a page "What's new" opens once after an update to a new release, and any time from Settings. `check-update` and the "Updates" row give the address of the release notes, and a release starts with what is new.
 
 ### Changed
 
+- Android: when the photo picker gave back as many items as Android lets you pick at once, the check screen says so and that + adds more.
+- Android, History: the entries stand under their day, with the first name, how many more files there are, the time and how it ended. A tap opens a page with the details and the files; a received file opens from there. The X asks before it deletes.
+- Android: after several files were received, the Done screen lists them, and a tap opens one.
+- Android: the question about updates is shorter: "Tell you about new versions?".
+- Full screen: the Nearby code is shown in large digits, with the question whether the other device shows the same.
 - Website and README: the relay is named without its cities, and the address in the shared picture sits higher.
 - The relay example answers 410 to a name that is not its own.
 - Android: the APK is much smaller. It carries only the code for 64-bit ARM phones (arm64), and the code and resources nothing uses are left out.
 - Android: Receive starts with a choice, "Scan QR code" or "Paste a link". The camera is on only while scanning.
 - Android: the Scan page reads a code from a picture in the gallery, zooms with two fingers and says when a code is not from srsendd. The Paste page has a "Paste" button.
+- Android, the build from GitHub: the app installs nothing any more and no longer has the permission to install apps. The daily check and "Check for updates" only look; a newer version is shown with a notification, a line on Home and an "Update" button in Settings, which opens the APK of that version in the browser. The switch is now "Tell me about updates".
+- Android, the build from GitHub: the list of apps shows at once. Icons come in as the rows appear, and opening the page again does not read everything anew.
 - On Linux, macOS and Android, only the owner can read the token a receiver keeps for a transfer.
+- Receiving many small files is faster.
 
 ### Fixed
 
+- Full screen: when "Stop this transfer?" is open and the offer arrives, Y stops the transfer. Before, the question went away and Y accepted the files. Ctrl+C on the offer now shows that question too.
+- Web app: when the sender stops or fails while a browser receives, the page says so. Before, it tried to connect again until you pressed Stop.
+- Android: a transfer no longer gets slow when a phone locks its screen. While data moves the app keeps the phone awake, and the Wi-Fi too below Android 14, and the transfer page keeps the screen on. When the connection is lost, the phone stays awake while the app tries to connect again, and the screen may go off. All of it ends with the transfer. New permission: WAKE_LOCK.
+- Command line: with `--json` a receiver that lost the connection says `reconnecting` for each new attempt. Before, it said nothing.
+- Nearby keeps working when the Wi-Fi changes or a hotspot is switched on while its page is open. Before, the device was listed and a tap on it failed, or it was not found, until the app was started again. A tap that fails is tried once more.
+- Android, History: the number after a name is the number of files. Before, 16 files could show as "+3 more".
+- Android: "Open folder" opens Download/srsendd. Before, it opened the list of downloads.
+- Android: "Let another device receive" is not shown when the device was picked under Nearby.
+- Full screen: a text you receive can be read whole. It has a screen of its own with its line breaks, Up and Down scroll, `c` copies it and `s` saves it as a .txt in the receive folder. History opens it again until srsendd is closed.
+- Full screen: after a send is done, the Send screen starts with nothing chosen. Before, the old files were still ticked.
 - Android: the blinking cursor stands right after the last word of a title, and the QR code has sharp edges.
-- Android: the app deletes an update it has downloaded once it is installed. Before, the files stayed in the cache.
+- Nearby finds the other device also when a VPN or Cloudflare WARP is on, and when the Wi-Fi changes while the page is open. Before, only the network of the default route was asked.
+- A device that only looked at the offer and said no does not end a transfer that another device is receiving.
+- Windows: a received file keeps the date of the original. Before, it got the date of the day it arrived.
+- macOS: receiving many small files no longer stops with "Too many open files".
+- The web app: a transfer of more than about 1500 files goes on after the connection was lost. Before, it ended for good.
+- A second file with a very long name gets a name that fits. Before, the transfer stopped with "cannot write".
+- A received text that was written on Windows is shown without "\u{d}" at the end of each line.
+- Android: what the engine has to say during a transfer is in the app's own words and language. Without internet the log says "No internet: direct connection only". Before, it showed an English line of the command line.
+- Android: with the phone in light mode, the clock and the icons of the status bar are light on the dark app. Before, they were black on black.
+- Android: an update that an older version of the app downloaded is deleted. Before, the files stayed in the cache.
 - Web app: when the connection is lost while it receives, the page connects again and goes on from what it has.
 - "Let another device receive" now also works when a browser is receiving.
+- Receiving: a sender that says nothing after a reconnect, or sends no data after the offer was accepted, is given up after 30 seconds and the transfer connects again. Before, the receiver waited without a limit.
 - Android: after ten seconds without data the app says that it waits for the other device, not a speed and a time left.
 - Android and the full screen: the line about the same Wi-Fi now says to use the app on both devices.
 - Website: `favicon.ico` holds 32 and 48 pixels, as the pages say, and there is a 96 pixel icon.

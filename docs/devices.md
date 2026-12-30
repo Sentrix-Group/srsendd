@@ -9,9 +9,9 @@ says what checks it, so a row never claims more than that.
 | --- | --- | --- | --- |
 | Linux x86_64 | yes | CI on every pull request, end to end, and a real transfer through the full screen in a pseudo terminal | The main development system. |
 | Linux aarch64 | yes (release workflow) | built only | Static musl binary. |
-| macOS (Apple silicon, Intel) | yes (release workflow), from 0.1.1 | Only on GitHub's Macs (macos-15, Apple silicon), never on a Mac of ours. The tests run on each push to `main` when GitHub has a runner. A pull request that changes the installer builds both, checks their signatures after stripping, starts the Apple silicon build, starts the Intel build under Rosetta, and runs `install.sh` with an empty home folder and a new zsh | No real Intel Mac was tried, and no transfer was made by hand on a Mac. |
+| macOS (Apple silicon, Intel) | yes (release workflow), from 0.1.1 | Only on GitHub's Macs (macos-15, Apple silicon), never on a Mac of ours. The tests are started by hand on `main` before a release (the `macos` workflow), not by a push. A pull request that changes the installer builds both, checks their signatures after stripping, starts the Apple silicon build, starts the Intel build under Rosetta, and runs `install.sh` with an empty home folder and a new zsh | No real Intel Mac was tried, and no transfer was made by hand on a Mac. |
 | Windows x86_64 | yes | CI on every pull request, end to end, and a transfer into the full screen in a ConPTY | Reserved names (`CON`, `NUL`), trailing dots and long paths are covered by `names.rs`. |
-| Android app (`apps/android`) | yes, a debug APK in CI (a GitHub build that updates itself and a store build) | CI on emulators with Android 10 (API 29), 11 (API 30) and 16 (API 36), against the command line; the update on API 36; [by hand](#tested-by-hand), not in CI | Minimum Android 10. Sends and receives files, folders and text. |
+| Android app (`apps/android`) | yes, a debug APK in CI (a GitHub build that checks for updates and a store build) | CI on emulators with Android 10 (API 29), 11 (API 30) and 16 (API 36), against the command line; the update check on API 36; [by hand](#tested-by-hand), not in CI | Minimum Android 10. Sends and receives files, folders and text. |
 | Android with Termux | yes (aarch64 build in the release workflow) | by hand on a phone, not in CI | Narrow terminals get a shorter progress bar. |
 | iPhone and iPad | no | no | The web app sends and receives in Safari (tested in WebKit only, see below); there is no iOS app yet. |
 
@@ -58,7 +58,7 @@ to Chromium, Firefox and WebKit.
 | Situation | Path | What to expect |
 | --- | --- | --- |
 | Same network | direct through the ticket's addresses, or relay | Fastest. Works with no internet access when the ticket carries a reachable address. |
-| Same Wi-Fi or hotspot, with Nearby in the app | direct, found on the LAN | From 0.2.0. The sender picks the receiver from a list and both compare a four digit code. Tested from phone to tablet on the same Wi-Fi. Not tested yet over a hotspot or from a phone to a laptop. |
+| Same Wi-Fi or hotspot, with Nearby in the app | direct, found on the LAN | The sender picks the receiver from a list and both compare a four digit code. Tested from phone to tablet on the same Wi-Fi. Not tested yet over a hotspot or from a phone to a laptop. |
 | Same network, with `--mdns` on both sides, mDNS allowed | direct, found on the LAN | The ticket's addresses are not needed. mDNS is off by default. |
 | Different networks, one side with an open NAT | direct after hole punching | The relay is only used to start. |
 | Both sides behind strict or double NAT | relay | Tested with two NATs in `crates/srsendd-e2e/net/cgnat.sh`. Slower than direct. |

@@ -19,6 +19,11 @@ pub const INSTALL: &str = if cfg!(windows) {
     "curl -fsSL https://github.com/Sentrix-Group/srsendd/releases/latest/download/install.sh | sh"
 };
 
+/// Where the notes of a release are.
+pub fn notes(version: &str) -> String {
+    format!("What is new: https://github.com/Sentrix-Group/srsendd/releases/tag/v{version}")
+}
+
 /// What the check found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found {
@@ -96,6 +101,14 @@ pub async fn check() -> Result<Found, String> {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn the_notes_are_at_the_tag_of_the_release() {
+        assert_eq!(
+            notes("0.2.0"),
+            "What is new: https://github.com/Sentrix-Group/srsendd/releases/tag/v0.2.0"
+        );
+    }
 
     #[test]
     fn a_release_address_is_compared_with_this_version() {

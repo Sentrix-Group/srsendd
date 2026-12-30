@@ -218,6 +218,72 @@ async fn a_stalled_transfer_reconnects_and_resumes() {
     assert_eq!(std::fs::read(s.path("out/a")).unwrap(), data);
 }
 
+/// How long a test waits for the receiver to give up on a silent sender and dial again.
+const COMES_BACK: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A sender that takes the acceptance and then opens no data stream is dialled
+/// again, and the transfer finishes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sender_silent_after_the_accept_is_dialled_again() {
+    let s = Sandbox::new("silent-accept");
+    let data = noise(CHUNK + 100);
+    let peer = Peer::new().await;
+    let mut recv = receiver(&s, &peer.ticket, &[]);
+    let mut first = peer.accept().await;
+    let items: Vec<Item> = vec![file_item("a", data.len() as u64)];
+    first.offer(items.clone()).await;
+    recv.wait_for("Accept? [y/N]");
+    recv.answer("y");
+    assert_eq!(first.accepted().await, 0);
+    // No data stream: the receiver gives up after 30 s and comes back.
+    let mut second = tokio::time::timeout(COMES_BACK, peer.accept())
+        .await
+        .expect("the receiver waits for the data stream without a limit");
+    second.offer(items).await;
+    assert_eq!(second.accepted().await, 0);
+    let stream = second.chunks(&data, 0, 2).await;
+    second.complete(&data, stream).await;
+    let (code, out) = tokio::task::spawn_blocking(move || recv.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Reconnecting"), "{out}");
+    assert_eq!(std::fs::read(s.path("out/a")).unwrap(), data);
+}
+
+/// After a reconnect nobody is asked, so a sender that greets and then makes
+/// no offer is dialled again, and the transfer finishes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sender_silent_after_a_reconnect_is_dialled_again() {
+    let s = Sandbox::new("silent-offer");
+    let data = noise(2 * CHUNK + 100);
+    let peer = Peer::new().await;
+    let mut recv = receiver(&s, &peer.ticket, &[]);
+    let mut first = peer.accept().await;
+    let items: Vec<Item> = vec![file_item("a", data.len() as u64)];
+    first.offer(items.clone()).await;
+    recv.wait_for("Accept? [y/N]");
+    recv.answer("y");
+    assert_eq!(first.accepted().await, 0);
+    let _stream = first.chunks(&data, 0, 1).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    first.conn.close(0u32.into(), b"");
+    // Greets and says nothing more.
+    let _silent = peer.accept().await;
+    let mut third = tokio::time::timeout(COMES_BACK, peer.accept())
+        .await
+        .expect("the receiver waits for the offer without a limit");
+    third.offer(items).await;
+    let from = third.accepted().await as usize;
+    let stream = third.chunks(&data, from, 3 - from).await;
+    third.complete(&data, stream).await;
+    let (code, out) = tokio::task::spawn_blocking(move || recv.finish())
+        .await
+        .unwrap();
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(std::fs::read(s.path("out/a")).unwrap(), data);
+}
+
 /// Damaged data is refused before it is written.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chunk_that_does_not_match_its_hash_fails_verification() {

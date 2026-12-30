@@ -9,8 +9,8 @@ on:
 permissions:
   contents: read
 
-# macOS tests are in their own workflow (macos.yml), so that a missing runner does
-# not turn this one red.
+# macOS tests are in their own workflow (macos.yml), started by hand, so that a
+# missing runner does not turn this one red.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -476,7 +476,9 @@ jobs:
           heap-size: 512M
           profile: pixel_5
           disable-animations: true
+          # A window like "Pixel Launcher isn't responding" covers the app and takes its focus.
           script: |
+            adb shell settings put global hide_error_dialogs 1
             chmod +x target/release/srsendd apps/android/scripts/interop.sh apps/android/scripts/device-tests.sh
             adb install -r apps/android/app/build/outputs/apk/store/debug/app-store-debug.apk
             adb install -r apps/android/app/build/outputs/apk/androidTest/store/debug/app-store-debug-androidTest.apk

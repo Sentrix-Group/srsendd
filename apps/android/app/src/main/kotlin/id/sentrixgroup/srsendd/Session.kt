@@ -50,7 +50,8 @@ sealed interface Entry {
 
     class Reconnecting(val attempt: Int) : Entry
 
-    class Warning(val text: String) : Entry
+    /** [what] is the number the library knows it by; [text] is its English, for a test's report only. */
+    class Warning(val what: Int, val text: String) : Entry
 }
 
 /**
@@ -61,6 +62,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     enum class Route { WiFi, Internet, Relay }
 
     var handle = 0L
+
+    /** The sender gave the ticket to a device it picked nearby: there is no other device to let in. */
+    var nearby by mutableStateOf(false)
 
     /** What the other device calls itself, once it said so. Anybody can claim any name. */
     var peer by mutableStateOf<String?>(null)
@@ -148,6 +152,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     /** Their names below Download/srsendd, also for files whose URI is not known. */
     var publishedNames by mutableStateOf<List<String>>(emptyList())
+
+    /** The same files with their sizes, for the list on the Done screen. */
+    var publishedList by mutableStateOf<List<Listed>>(emptyList())
 
     /** Finished files, as the core names them (relative to the folder it received into). */
     val received = mutableStateListOf<String>()
@@ -248,12 +255,14 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                     sampleDone = a
                 }
                 if (a != done || movedAt == 0L) movedAt = now
+                if (a != done) Awake.moved()
                 done = a
                 total = b
             }
-            Native.WAITING -> {}
+            Native.WAITING -> Awake.release()
             Native.VIA_RELAY -> {}
             Native.RECONNECTING -> {
+                Awake.waiting()
                 reconnecting = a.toInt().coerceAtLeast(1)
                 speed = 0.0
                 sampleAt = 0L
@@ -264,8 +273,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 log += Entry.File(text)
             }
             Native.TEXT -> receivedText = text
-            Native.WARNING -> if (text != null) log += Entry.Warning(text)
+            Native.WARNING -> if (text != null) log += Entry.Warning(a.toInt(), text)
             Native.LEFT -> if (accepted) {
+                Awake.waiting()
                 away = true
                 speed = 0.0
                 sampleAt = 0L
@@ -273,6 +283,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.OTHER_DEVICE_TRIED -> otherTried++
             // The transfer was freed: it waits for any device again.
             Native.RELEASED -> {
+                Awake.release()
                 away = false
                 otherTried = 0
                 accepted = false
@@ -307,6 +318,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     private var endedOnce = false
 
     private fun ended() {
+        Awake.release()
         if (endedOnce) return
         endedOnce = true
         endedAt = System.currentTimeMillis()

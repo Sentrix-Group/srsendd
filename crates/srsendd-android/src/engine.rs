@@ -41,7 +41,7 @@ pub mod kind {
     pub const FILE_DONE: i32 = 11;
     /// A received text.
     pub const TEXT: i32 = 12;
-    /// Something to tell the user.
+    /// Something to tell the user. `a` says what, see `warned`; `text` is for a log only.
     pub const WARNING: i32 = 13;
     /// Sender: another device found the transfer and was turned away.
     pub const OTHER_DEVICE_TRIED: i32 = 14;
@@ -397,13 +397,15 @@ impl Engine {
     /// [`Engine::near_stop`]. Returns the handle.
     pub fn near_visible(self: &Arc<Self>, callback: Arc<dyn Callback>) -> i64 {
         let name = self.name().unwrap_or_default();
-        self.near(move |handle, stop, _orders| visible(handle, name, stop, callback))
+        let changes = self.changes.clone();
+        self.near(move |handle, stop, _orders| visible(handle, name, changes, stop, callback))
     }
 
     /// Looks for receivers on the same network until [`Engine::near_stop`].
     /// Returns the handle.
     pub fn near_find(self: &Arc<Self>, callback: Arc<dyn Callback>) -> i64 {
-        self.near(move |handle, stop, orders| find(handle, stop, orders, callback))
+        let changes = self.changes.clone();
+        self.near(move |handle, stop, orders| find(handle, changes, stop, orders, callback))
     }
 
     fn order(&self, handle: i64, order: Order) {
@@ -467,10 +469,11 @@ async fn stopped(stop: &mut watch::Receiver<bool>) {
 async fn visible(
     handle: i64,
     name: String,
+    changes: NetworkChanges,
     mut stop: watch::Receiver<bool>,
     callback: Arc<dyn Callback>,
 ) {
-    let mut seen = match srsendd_core::nearby::visible(&name).await {
+    let mut seen = match srsendd_core::nearby::visible(&name, Some(&changes)).await {
         Ok(seen) => seen,
         Err(e) => return callback.event(handle, near_event(kind::NEAR_CLOSED, e.to_string())),
     };
@@ -497,11 +500,12 @@ async fn visible(
 /// The sender's side of nearby: list the receivers, ask one, hand the ticket over.
 async fn find(
     handle: i64,
+    changes: NetworkChanges,
     mut stop: watch::Receiver<bool>,
     mut orders: mpsc::UnboundedReceiver<Order>,
     callback: Arc<dyn Callback>,
 ) {
-    let mut finder = match srsendd_core::nearby::finder().await {
+    let mut finder = match srsendd_core::nearby::finder(Some(&changes)).await {
         Ok(finder) => finder,
         Err(e) => return callback.event(handle, near_event(kind::NEAR_CLOSED, e.to_string())),
     };
@@ -549,6 +553,19 @@ async fn find(
     drop(shown);
     finder.close().await;
     callback.event(handle, near_event(kind::NEAR_CLOSED, ""));
+}
+
+/// The number the app knows a warning by. 0 is one it has no words for.
+fn warned(what: srsendd_core::Warned) -> i64 {
+    use srsendd_core::Warned;
+    match what {
+        Warned::NoRelay => 1,
+        Warned::Skipped => 2,
+        Warned::NotMarked => 3,
+        Warned::ReceiverStopped => 4,
+        Warned::ReceiverLost => 5,
+        _ => 0,
+    }
 }
 
 fn to_i64(n: u64) -> i64 {
@@ -605,9 +622,10 @@ fn flatten(event: Event) -> Option<Flat> {
             text: Some(text),
             ..Flat::default()
         }),
-        Event::Warning(text) => Some(Flat {
+        Event::Warning(what, text) => Some(Flat {
             kind: kind::WARNING,
             text: Some(text),
+            a: warned(what),
             ..Flat::default()
         }),
         Event::Debug(_) => None,
@@ -688,6 +706,20 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    /// The app has its words by these numbers: they must not move.
+    #[test]
+    fn every_warning_keeps_its_number() {
+        use srsendd_core::Warned;
+        let all = [
+            Warned::NoRelay,
+            Warned::Skipped,
+            Warned::NotMarked,
+            Warned::ReceiverStopped,
+            Warned::ReceiverLost,
+        ];
+        assert_eq!(all.map(warned), [1, 2, 3, 4, 5]);
+    }
 
     struct Collect(Mutex<std_mpsc::Sender<(i64, Flat)>>);
 

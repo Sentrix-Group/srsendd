@@ -231,7 +231,7 @@ a = "There is no account, no advertising and no analytics. A relay sees IP addre
 
 [[faq.items]]
 q = "How do I update?"
-a = "The Android app checks for a new version if you allow it. On a computer, run the install command again."
+a = "The Android app checks for a new version if you allow it. It tells you when one is out, and Update in Settings opens the new version in your browser. On a computer, run the install command again."
 
 [about]
 title = "About srsendd"
@@ -382,7 +382,7 @@ blocks = [
     ["Devices", "Android, Windows, and iPhone with some Android phones", "Android, Windows, macOS, Linux and browsers"],
     ["Distance", "Close by, Google suggests 5 meters at most", "One room or two cities"],
     ["Bluetooth", "Must be on", "Not needed"],
-    ["How you pick the receiver", "From a list of devices nearby", "A QR code or a link. From 0.2.0 also a list of devices on the same Wi-Fi"],
+    ["How you pick the receiver", "From a list of devices nearby", "A QR code or a link, or a list of devices on the same Wi-Fi"],
     ["On Windows", "An app with a window", "Terminal or browser"],
   ] },
   { p = "Use Quick Share if both devices are close together and both support it. On Android it is already installed." },
@@ -412,7 +412,7 @@ blocks = [
     "On the sending device, open srsendd and choose the files.",
     "On the receiving phone, open the srsendd app, choose Receive, scan the QR code and accept. Do not use the normal camera, because it may open a browser, which needs internet.",
   ] },
-  { p = "This works from phone to phone and from laptop to phone. From phone to laptop you have to copy the ticket to the laptop, because the program on the laptop does not scan codes. From 0.2.0 you can also open Receive in srsendd on the laptop and pick the laptop under Nearby on the phone." },
+  { p = "This works from phone to phone and from laptop to phone. From phone to laptop you have to copy the ticket to the laptop, because the program on the laptop does not scan codes. You can also open Receive in srsendd on the laptop and pick the laptop under Nearby on the phone." },
   { h = "If it does not connect" },
   { items = [
     "Turn off a VPN on both devices.",

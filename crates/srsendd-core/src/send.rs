@@ -18,7 +18,7 @@ use tokio::time::Instant;
 use crate::claim::{Check, Claims, Token};
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
-use crate::event::{Done, Event, Sink, Summary};
+use crate::event::{Done, Event, Sink, Summary, Warned};
 use crate::inbound::{Gate, plausible};
 use crate::sink::at;
 use crate::source::{self, Entry, Local, Source};
@@ -253,7 +253,7 @@ pub(crate) async fn send_on(
     .await
     .map_err(|e| failed("cannot read the files", e))??;
     for skipped in &source.skipped {
-        let _ = events.send(Event::Warning(skipped.clone()));
+        let _ = events.send(Event::Warning(Warned::Skipped, skipped.clone()));
     }
     let summary = Summary::of(source.entries.iter().map(|e| &e.item));
     let Source { entries, .. } = source;
@@ -351,6 +351,13 @@ async fn serve_until_done(
                 let last_left = reached.connected && present.fetch_sub(1, SeqCst) == 1;
                 match result {
                     Ok(done) => return Ok(done),
+                    // A device that only saw the offer said no while another
+                    // has the transfer: that one goes on.
+                    Err(Error::Declined) if claims.taken() => {
+                        if last_left {
+                            let _ = events.send(Event::Left);
+                        }
+                    }
                     Err(e @ (Error::Declined | Error::Cancelled | Error::Verify(_))) => return Err(e),
                     // Another device was turned away, or the holder was
                     // released: the transfer is as it was before, waiting.
@@ -368,11 +375,16 @@ async fn serve_until_done(
                             deadline = Some(Instant::now() + wait);
                         }
                         let line = waiting_line(&e, &reached, wait);
+                        let what = if reached.accepted && reached.peer_stopped {
+                            Warned::ReceiverStopped
+                        } else {
+                            Warned::ReceiverLost
+                        };
                         // A receiver dials two ways and drops the slower one, and
                         // one on a relay looks for a direct path: neither greets.
                         // A session this side ended to hold is no news either.
                         let _ = events.send(if reached.connected && !reached.held {
-                            Event::Warning(line)
+                            Event::Warning(what, line)
                         } else {
                             Event::Debug(line)
                         });
@@ -566,11 +578,13 @@ async fn serve_inner(
             return turn_away(conn, &mut tx, msg::reason::RELEASED, Error::Released).await;
         }
     }
+    // A session counts for its device once that device holds the transfer.
+    let own = kick.is_some();
     let result = serve_offer(
         conn, tx, rx, entries, events, claims, token, kick, reports, accepted, sent,
     )
     .await;
-    if kick_or_bound(claims, token, &result) {
+    if kick_or_bound(claims, token, &result) && (own || reached.accepted) {
         claims.left(token);
     }
     if token.is_none() && reached.accepted {
@@ -584,7 +598,7 @@ fn kick_or_bound(claims: &Claims, token: Option<Token>, result: &Result<Done, Er
     match result {
         // Finished or declined: nobody holds it any more.
         Ok(_) | Err(Error::Declined | Error::Verify(_)) => {
-            claims.end();
+            claims.end(token);
             false
         }
         _ => token.is_some(),

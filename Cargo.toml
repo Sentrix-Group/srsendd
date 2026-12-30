@@ -4,7 +4,7 @@ members = ["crates/*", "web/site-gen", "web/site-wasm", "xtask"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.91"
 license = "MIT OR Apache-2.0"
@@ -12,8 +12,8 @@ repository = "https://github.com/Sentrix-Group/srsendd"
 
 # Every dependency version lives here. Add one only when code uses it.
 [workspace.dependencies]
-srsendd-proto = { path = "crates/srsendd-proto", version = "0.1.1" }
-srsendd-core = { path = "crates/srsendd-core", version = "0.1.1" }
+srsendd-proto = { path = "crates/srsendd-proto", version = "0.2.0" }
+srsendd-core = { path = "crates/srsendd-core", version = "0.2.0" }
 blake3 = { version = "=1.8.9", default-features = false }
 reliakit-codec = { version = "=1.3.0", default-features = false, features = ["alloc"] }
 reliakit-derive = "=1.1.1"
@@ -30,6 +30,9 @@ cap-fs-ext = "4"
 cap-std = "4"
 iroh = "=1.7.0"
 iroh-mdns-address-lookup = "=0.6.1"
+swarm-discovery = "=0.6.6"
+netwatch = "=0.20.3"
+data-encoding = "2"
 iroh-tickets = "=1.0.0"
 # The Android app talks to srsendd-core through this. UniFFI is MPL-2.0, which
 # deny.toml does not allow.

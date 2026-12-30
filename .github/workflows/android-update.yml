@@ -1,7 +1,7 @@
-# The Android self update, end to end on an emulator: two builds of the GitHub
-# flavour signed with a throwaway key made here, a third with another key, two
-# nightly builds, and a local server in place of GitHub. The real release key
-# and the nightly key are never involved. The release build, which R8 has
+# The update check of the Android app, end to end on an emulator: two builds of
+# the GitHub flavour and two nightly builds signed with throwaway keys made
+# here, and a local server in place of GitHub. The real release key and the
+# nightly key are never involved. The release build, which R8 has
 # shrunk, also receives a file from the command line. Two tests are not proven
 # yet and do not fail the job: that build sends a file, and the APK as people
 # get it (arm64 only) receives one. The job summary says how they went.
@@ -63,7 +63,7 @@ jobs:
             keytool -genkeypair -keystore "$RUNNER_TEMP/key$n.jks" -storepass "$pw" -keypass "$pw" \
               -alias test -keyalg RSA -keysize 2048 -validity 2 -dname "CN=throwaway $n" > /dev/null 2>&1
           done
-      - name: Build P (as people get it), A (installed), B (newer), C (newer, other key) and two nightly builds
+      - name: Build P (as people get it), A (installed), B (newer) and two nightly builds
         run: |
           build() { # name, key number, code offset, nightly run number (empty for the normal app), "" for a build as people get it
             pw="PW$2"
@@ -78,15 +78,11 @@ jobs:
           build p 1 0 "" ""
           build a 1 0
           build b 1 100
-          build c 2 100
           # The nightly build has its own key, as the real one does.
           build na 2 0 1
           build nb 2 0 2
       - name: Build the command line that sends to the release build
         run: cargo build --locked --release -p srsendd
-      - name: Build a debug APK (another package) and its device tests
-        working-directory: apps/android
-        run: ./gradlew --no-daemon assembleGithubDebug assembleGithubDebugAndroidTest
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -99,9 +95,10 @@ jobs:
           target: google_apis
           profile: pixel_5
           disable-animations: true
+          # A window like "Pixel Launcher isn't responding" covers the app and takes its focus.
           script: |
-            apps/android/scripts/update-test.sh ${{ runner.temp }}/a/srsendd-*-android.apk ${{ runner.temp }}/b/srsendd-*-android.apk ${{ runner.temp }}/c/srsendd-*-android.apk apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk ${{ runner.temp }}/na/srsendd-nightly-android.apk ${{ runner.temp }}/nb/srsendd-nightly-android.apk
+            adb shell settings put global hide_error_dialogs 1
+            apps/android/scripts/update-test.sh ${{ runner.temp }}/a/srsendd-*-android.apk ${{ runner.temp }}/b/srsendd-*-android.apk ${{ runner.temp }}/na/srsendd-nightly-android.apk ${{ runner.temp }}/nb/srsendd-nightly-android.apk
             apps/android/scripts/release-transfer.sh target/release/srsendd receive
             apps/android/scripts/soft-test.sh "the R8 build sends a file" 300 apps/android/scripts/release-transfer.sh target/release/srsendd send
-            apps/android/scripts/install-answer-test.sh apps/android/app/build/outputs/apk/github/debug/app-github-debug.apk apps/android/app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
             apps/android/scripts/soft-test.sh "the arm64 APK as people get it receives a file" 420 apps/android/scripts/release-transfer.sh target/release/srsendd --published ${{ runner.temp }}/p/srsendd-*-android.apk receive

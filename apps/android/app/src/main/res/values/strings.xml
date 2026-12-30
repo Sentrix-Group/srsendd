@@ -17,6 +17,7 @@
 
     <!-- Check, text -->
     <string name="check_title">Check first</string>
+    <string name="pick_limit">Android lets you pick %1$d at a time. Tap + to add more.</string>
     <string name="add_file">+ Add file</string>
     <string name="camera">Camera</string>
     <string name="camera_photo">Photo</string>
@@ -117,6 +118,11 @@
     <string name="lost_no_answer_attempts">no answer after %1$d attempts</string>
     <string name="stopped_at">Stopped at %1$d%%</string>
     <string name="reconnecting">reconnecting, attempt %1$d</string>
+    <string name="warn_no_internet">No internet: direct connection only</string>
+    <string name="warn_skipped">Something that is not a file was left out</string>
+    <string name="warn_not_marked">A file could not be marked as downloaded</string>
+    <string name="warn_receiver_stopped">The receiver stopped. Waiting for it to come back</string>
+    <string name="warn_receiver_lost">The connection to the receiver was lost. Still waiting</string>
     <string name="reconnect_now">Reconnect now</string>
 
     <!-- Done -->
@@ -141,6 +147,8 @@
     <string name="open_folder">Open folder</string>
     <string name="finish">Done</string>
     <string name="no_app_for_file">No app can open this file.</string>
+    <string name="app_file_hint">This is an app. You install it from the folder Download/srsendd.</string>
+    <string name="app_file_no_open">An app file cannot be opened here.</string>
     <string name="publishing">Saving to Download…</string>
 
     <!-- Problems -->
@@ -236,6 +244,19 @@
     <string name="outcome_cancelled">cancelled</string>
     <string name="outcome_failed">failed</string>
     <string name="history_more">+%d more</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_text">Text</string>
+    <string name="history_delete_question">Delete this from the history?</string>
+    <string name="history_delete_note">The files stay where they are.</string>
+    <string name="history_delete_no">No</string>
+    <string name="history_delete_yes">Yes</string>
+    <string name="details_title">Details</string>
+    <string name="fact_what">What happened</string>
+    <string name="fact_when">Date</string>
+    <string name="fact_device">Other device</string>
+    <string name="files_title">Files</string>
+    <string name="files_more">and %1$d more</string>
     <string name="history_clear_question">Delete all history?</string>
     <string name="history_clear_text">Only this list is deleted. Files that were received stay where they are.</string>
     <string name="history_gone">This file was moved or deleted.</string>
@@ -276,30 +297,25 @@
     <string name="contacting_slow_text">Ask the sender to open srsendd. The sender may be done or closed. If so, ask for a new code or link. It is still trying. If there is no internet, connect both devices to the same Wi-Fi or a hotspot.</string>
 
     <!-- Updates (GitHub build only) -->
-    <string name="set_updates">Update automatically</string>
+    <string name="set_updates">Tell me about updates</string>
     <string name="set_updates_hint">Once a day, on Wi-Fi</string>
-    <string name="updates_question_title">Update srsendd automatically?</string>
-    <string name="updates_question_text">Once a day srsendd looks on GitHub for a newer version of itself. It downloads it only on Wi-Fi, checks that it is signed by the same key as this app, and installs it only when no transfer is running. Nothing else is sent. You can turn this off in Settings.</string>
-    <string name="updates_yes">Yes, update</string>
-    <string name="updates_no">No, not now</string>
-    <string name="updates_allow">Allow installing updates</string>
+    <string name="updates_question_title">Tell you about new versions?</string>
+    <string name="updates_question_text">srsendd checks GitHub once a day over Wi-Fi. You decide when to download. None of your data is sent.</string>
+    <string name="updates_yes">Yes, tell me</string>
+    <string name="updates_no">Not now</string>
     <string name="updates_idle">Tap to check for a new version</string>
     <string name="updates_checking">Checking</string>
     <string name="updates_up_to_date">This is the latest version</string>
-    <string name="updates_downloading">Downloading %1$s</string>
-    <string name="updates_waiting">%1$s is ready and installs when no transfer is running</string>
-    <string name="updates_needs_permission">%1$s is ready. Allow this app to install updates, once, to continue</string>
-    <string name="updates_installing">Installing %1$s</string>
-    <string name="updates_failed">The update did not work. It will try again</string>
+    <string name="updates_failed">The check did not work. It will try again</string>
     <string name="updates_failed_connection">No connection. It will try again</string>
     <string name="updates_failed_server">GitHub did not answer. It will try again</string>
     <string name="updates_failed_limit">Too many requests to GitHub. Try again later</string>
-    <string name="updates_failed_mismatch">The file did not match. Nothing was installed</string>
-    <string name="updates_failed_install">The install was refused or cancelled</string>
-    <string name="updates_failed_space">Not enough free storage for the update. Free some space, then tap to check again</string>
+    <string name="updates_failed_mismatch">The file did not match. Try again later</string>
     <string name="updates_channel">Updates</string>
-    <string name="updates_ready_title">Update ready</string>
-    <string name="updates_ready_text">Tap to install srsendd %1$s</string>
+    <string name="updates_out">srsendd %1$s is out</string>
+    <string name="updates_out_text">Open Settings in srsendd to update</string>
+    <string name="updates_update">Update</string>
+    <string name="updates_notes">See what is new</string>
     <string name="busy_title">The sender is busy</string>
     <string name="busy_text">The sender is already sending to another device. Ask the sender to free it, or wait until it is done.</string>
     <string name="released_title">Taken by another device</string>
@@ -329,12 +345,32 @@
     <string name="search">Search</string>
     <string name="loading_apps">Reading the apps…</string>
     <string name="preparing_app">Preparing the app…</string>
-    <string name="install_installing">Installing the app…</string>
-    <string name="install_done">The app is installed.</string>
-    <string name="install_not_app">This file is not an app.</string>
-    <string name="install_no_fit">This app does not fit this phone.</string>
-    <string name="install_no_room">There is not enough room to install it.</string>
-    <string name="install_conflict">Another version of this app is installed and cannot be replaced.</string>
-    <string name="install_failed">The app could not be installed.</string>
-    <string name="install_allow">Allow srsendd to install apps, then tap again.</string>
+    <!-- "What's new": change these for each release, see docs/releasing.md. -->
+    <string name="whats_new_for" translatable="false">0.2.0</string>
+    <string name="whats_new_title">What\'s new in %1$s</string>
+    <string name="set_whats_new">What\'s new</string>
+    <string name="whats_new_ok">OK</string>
+    <string name="whats_new_apps">Send an installed app to another phone.</string>
+    <string-array name="whats_new">
+        <item>Nearby: pick the other device from a list when both are on the same Wi-Fi or hotspot.</item>
+        <item>Scan a QR code from a picture in your gallery.</item>
+        <item>When you receive, choose to scan a code or paste a link.</item>
+        <item>The app is much smaller.</item>
+    </string-array>
+    <string name="whats_new_all">See all versions</string>
+    <string name="all_versions">All versions</string>
+    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
+    <string name="version_0_1_1_date">27 December 2026</string>
+    <string-array name="version_0_1_1">
+        <item>Take a photo or video on the Send screen and send it.</item>
+        <item>Tap a photo or video to look at it before you send.</item>
+        <item>If Wi-Fi drops, srsendd asks before it uses mobile data.</item>
+        <item>A sound when files come in and when a transfer is done.</item>
+        <item>Send feedback from Settings.</item>
+    </string-array>
+    <string name="version_0_1_0_date">24 December 2026</string>
+    <string-array name="version_0_1_0">
+        <item>First release: send files and text with a QR code or a link.</item>
+        <item>A transfer continues where it stopped after a lost connection.</item>
+    </string-array>
 </resources>

@@ -85,6 +85,24 @@ async fn a_sender_that_sends_less_than_it_offered_gives_no_finished_file() {
     assert!(!s.path("out/a").exists(), "{out}");
 }
 
+/// With `--json` a program is told about a lost connection as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn json_says_that_the_receiver_connects_again() {
+    let s = Sandbox::new("json-again");
+    let data = noise(CHUNK);
+    let peer = Peer::new().await;
+    let mut recv = receiver(&s, &peer.ticket, &["--json"]);
+    let mut session = peer.accept().await;
+    session.offer(vec![file_item("a", data.len() as u64)]).await;
+    recv.wait_for("Accept? [y/N]");
+    recv.answer("y");
+    session.accepted().await;
+    let mut stream = session.conn.open_uni().await.unwrap();
+    stream.write_all(&header(0)).await.unwrap();
+    let _ = stream.finish();
+    recv.wait_for("{\"schema_version\":1,\"event\":\"reconnecting\",\"attempt\":1}");
+}
+
 /// A data header naming an item the offer does not have.
 #[tokio::test(flavor = "multi_thread")]
 async fn data_for_an_item_that_was_not_offered_is_refused() {

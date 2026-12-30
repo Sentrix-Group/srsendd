@@ -68,7 +68,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("mobile-question", "device-name-dialog", "moving-cancel", "language", "history-clear", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
+        val dialog = name in setOf("mobile-question", "update-question", "device-name-dialog", "moving-cancel", "language", "history-clear", "history-delete-question", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -78,7 +78,8 @@ class ScreensTest {
             val text = r.layoutInput.text.text.take(30)
             // didOverflow* is true for every text here (the layouts are measured loosely), so ask the lines.
             // File names are cut on purpose: two lines at most, then an ellipsis.
-            val isName = text.contains(".jpg") || text.startsWith("big-video")
+            val tag = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+            val isName = text.contains(".jpg") || text.startsWith("big-video") || tag in setOf("history-name", "history-delete-name", "file-name")
             if (!isName && (0 until r.lineCount).any { r.isLineEllipsized(it) }) clipped += "$name: \"$text\" ends in an ellipsis"
             if (!dialog && n.boundsInRoot.right > rootRight + 1) clipped += "$name: \"$text\" sticks out of the screen"
         }
@@ -164,6 +165,7 @@ class ScreensTest {
         }
         scenario.onActivity { it.setContent { current.value() } }
         shot("home") { HomeScreen({}, {}, {}, {}, {}) }
+        shot("home-update") { HomeScreen({}, {}, {}, {}, {}, onApps = {}, update = "0.2.1") }
         shot("check") { CheckScreen(photos, false, {}, {}, {}, {}) }
         shot("text") { TextScreen({}, {}) }
         shot("waiting") { WaitingScreen(files(3), size, link, false, {}, {}, {}) }
@@ -271,6 +273,18 @@ class ScreensTest {
         }
         shot("history") { HistoryScreen(sampleHistory, {}, {}, {}, {}) }
         shot("history-empty") { HistoryScreen(emptyList(), {}, {}, {}, {}) }
+        shot("history-delete-question") {
+            HistoryScreen(sampleHistory, {}, {}, {}, {})
+            DeleteEntryDialog(sampleHistory[0], {}, {})
+        }
+        shot("history-details") {
+            val files = listOf(Listed("IMG_2041.jpg", 4_200_000), Listed("IMG_2042.jpg", 3_900_000), Listed("trip/notes.txt", 1_200))
+            HistoryDetailsScreen(
+                HistoryEntry(9, false, listOf("IMG_2041.jpg", "IMG_2042.jpg", "trip"), 3, 8_101_200, 1_766_400_000_000L, Outcome.Done, false, listOf("IMG_2041.jpg"), "Google Pixel 8", Session.Route.WiFi, 4_000, files),
+                listOf(localized.getString(R.string.fact_size) to "8.1 MB", localized.getString(R.string.fact_device) to "Google Pixel 8", localized.getString(R.string.fact_location) to Storage.SHOWN_FOLDER),
+                {}, {}, {},
+            )
+        }
         shot("history-clear") {
             HistoryScreen(sampleHistory, {}, {}, {}, {})
             ClearHistoryDialog({}, {})
@@ -309,11 +323,9 @@ class ScreensTest {
         }
         // Settings of the build that updates itself: "Check for updates" checks, and says what it found.
         var checks = 0
-        fun updates(on: Boolean, status: Int, allow: Boolean = false) =
-            UpdatesRow(on, localized.getString(status, "0.1.1"), allow, {}, { checks++ }, {})
+        fun updates(on: Boolean, status: Int) = UpdatesRow(on, localized.getString(status, "0.1.1"), {}, { checks++ })
         shot("settings-updates-off", then = {
             compose.onNodeWithTag("set-check").performScrollTo()
-            assertTrue(compose.onAllNodesWithTag("updates-allow").fetchSemanticsNodes().isEmpty())
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertTextEquals(localized.getString(R.string.updates_idle))
             // The daily check is off, and a tap on "Check for updates" still checks.
             compose.onNodeWithTag("set-check").performClick()
@@ -321,13 +333,17 @@ class ScreensTest {
         }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, updates = updates(false, R.string.updates_idle))
         }
-        shot("settings-updates-allow", then = {
-            compose.onNodeWithTag("updates-allow").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
+        // A newer version is out: the row says so, with the button and the link under it.
+        shot("settings-update-out", then = {
+            compose.onNodeWithTag("updates-notes").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("updates-update").assertIsDisplayed()
         }) {
-            SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {}, updates = updates(true, R.string.updates_needs_permission, allow = true))
+            SettingsScreen(
+                localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {},
+                updates = UpdatesRow(true, localized.getString(R.string.updates_out, "0.2.1"), {}, {}, out = true),
+            )
         }
-        // An update that did not work says why: the longest of the reasons.
+        // A check that did not work says why: the longest of the reasons.
         shot("settings-update-failed", then = {
             compose.onNodeWithTag("set-check").performScrollTo()
             compose.onNodeWithTag("updates-status", useUnmergedTree = true).assertIsDisplayed()
@@ -344,6 +360,9 @@ class ScreensTest {
         }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
         }
+        shot("whats-new") { WhatsNewScreen(apps = true) {} }
+        shot("all-versions") { AllVersionsScreen(apps = true) {} }
+        shot("update-question") { UpdateQuestionDialog {} }
         shot("about", then = {
             compose.onNodeWithTag("set-version").assertHasNoClickAction()
             compose.onNodeWithTag("version", useUnmergedTree = true).assertTextEquals("0.1.0")

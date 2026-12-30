@@ -1,25 +1,7 @@
 package id.sentrixgroup.srsendd
 
-/**
- * What an update must be before it is installed. Android itself refuses a
- * package signed by another key; this refuses it earlier and also refuses a
- * lower version and another package, with a reason that can be tested.
- */
+/** The rules of the update check: which release counts, and what it is called. */
 object UpdatePolicy {
-    enum class Refusal {
-        /** It is not this app. */
-        OtherPackage,
-
-        /** It is signed by a key that is not the one this app has, or by none. */
-        OtherSigner,
-
-        /** It is not a higher versionCode than the one installed. */
-        NotNewer,
-
-        /** It is not the version the release says it is. */
-        WrongVersion,
-    }
-
     /**
      * The versionCode of a plain MAJOR.MINOR.PATCH version: the number
      * build.gradle.kts and apps/android/scripts/version.py make. Null for
@@ -48,6 +30,17 @@ object UpdatePolicy {
     /** The channel of the app with this application id. */
     fun channelOf(ownPackage: String): Channel =
         if (ownPackage.endsWith(NIGHTLY_SUFFIX)) Channel.Nightly else Channel.Release
+
+    /** The page that says what a release brought. */
+    fun notesOf(channel: Channel, version: String): String = "https://github.com/Sentrix-Group/srsendd/releases/tag/" +
+        if (channel == Channel.Release) "v$version" else NIGHTLY_TAG
+
+    /** The APK of a version, for the browser. The nightly build has one address for all. */
+    fun apkOf(channel: Channel, version: String): String = "https://github.com/Sentrix-Group/srsendd/releases/download/" +
+        if (channel == Channel.Release) "v$version/srsendd-$version-android.apk" else "$NIGHTLY_TAG/$NIGHTLY_APK"
+
+    /** Whether to send a notification about [version]: one for each. */
+    fun tells(told: String?, version: String): Boolean = told != version
 
     /** Where a channel reads what the newest build is. */
     fun endpointOf(channel: Channel): String = when (channel) {
@@ -112,40 +105,6 @@ object UpdatePolicy {
         else -> UpdateFailure.Other
     }
 
-    /** Whether writing ended because the storage is full: the system says ENOSPC, "No space left on device". */
-    fun isNoSpace(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(8).any {
-        val said = it.message.orEmpty()
-        said.contains("ENOSPC") || said.contains("No space left", ignoreCase = true)
-    }
-
-    /** What a download does with the answer to its request, given the bytes it kept from an earlier try. */
-    enum class Resume {
-        /** The answer is the rest (or, with nothing kept, the whole file): write it after what is kept. */
-        Append,
-
-        /** The server sent the whole file again: what was kept is dropped, and the answer is written. */
-        Restart,
-
-        /** What was kept does not fit this file: it is dropped and the request is made again, from zero. */
-        Again,
-
-        /** The answer is an error. */
-        Fail,
-    }
-
-    /**
-     * [have] bytes are kept and the request asked for the rest ("Range: bytes=have-"),
-     * or [have] is 0 and it asked for everything. [contentRange] is the answer's
-     * Content-Range header.
-     */
-    fun resumeOf(have: Long, status: Int, contentRange: String?): Resume = when {
-        have <= 0 -> if (status == 200) Resume.Append else Resume.Fail
-        status == 200 -> Resume.Restart
-        status == 206 -> if (contentRange?.trim()?.startsWith("bytes $have-") == true) Resume.Append else Resume.Again
-        status == 416 -> Resume.Again
-        else -> Resume.Fail
-    }
-
     /** How long after the last check the app checks by itself when it is opened: the daily job did not run. */
     const val OVERDUE_MS = 36L * 60 * 60 * 1000
 
@@ -176,40 +135,4 @@ object UpdatePolicy {
             }
         }
     }
-
-    /** Null when the APK may be installed over this app, else the first reason it may not. */
-    fun judge(
-        ownPackage: String,
-        ownCode: Long,
-        ownSigners: Set<String>,
-        apkPackage: String?,
-        apkCode: Long,
-        apkSigners: Set<String>,
-        expectedCode: Long,
-    ): Refusal? = when {
-        apkPackage != ownPackage -> Refusal.OtherPackage
-        apkSigners.isEmpty() || ownSigners.isEmpty() || apkSigners != ownSigners -> Refusal.OtherSigner
-        apkCode <= ownCode -> Refusal.NotNewer
-        apkCode != expectedCode -> Refusal.WrongVersion
-        else -> null
-    }
-
-    /** A file in the folder of downloads: its name, and the versionCode of the APK in it (null: it cannot be read). */
-    class Kept(val name: String, val code: Long?)
-
-    /**
-     * The downloads that are of no use any more: an APK that is not newer than
-     * this app or cannot be read. The one that waits for a transfer to end
-     * ([waiting]) stays. What was kept of a download that was cut short stays as
-     * long as it can still continue: with [nothingNewer] it cannot.
-     */
-    fun stale(files: List<Kept>, ownCode: Long, waiting: String?, nothingNewer: Boolean): List<String> =
-        files.filter { f ->
-            when {
-                f.name == waiting -> false
-                f.name.endsWith(".part") -> nothingNewer
-                f.name.endsWith(".apk") -> f.code == null || f.code <= ownCode
-                else -> false
-            }
-        }.map { it.name }
 }

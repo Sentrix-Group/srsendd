@@ -20,7 +20,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::claim;
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
-use crate::event::{Done, Event, Sink, Summary};
+use crate::event::{Done, Event, Sink, Summary, Warned};
 use crate::resume::{Store, file_key};
 use crate::send::{progress, wait_stop};
 use crate::sink::{Output, Place, at, set_mtime};
@@ -76,8 +76,9 @@ const HAVE_PER_FRAME: usize = 1000;
 /// Data is made durable and recorded at least this often.
 const CHECKPOINT_BYTES: u64 = 64 * 1024 * 1024;
 const CHECKPOINT_TIME: Duration = Duration::from_secs(5);
-/// Verified files are renamed into place at least this often.
-const BATCH_FILES: usize = 256;
+/// Verified files are renamed into place at least this often. Each one waiting
+/// keeps its folder open, and macOS allows 256 open files.
+const BATCH_FILES: usize = 64;
 
 /// A transfer through the relay alone looks for a direct connection after 2, 4,
 /// 8, 16 and 32 s, and then every minute.
@@ -684,7 +685,10 @@ async fn agree(
         },
     )
     .await?;
-    let reports = match wire::read(&mut rx).await?.0 {
+    // Accepted before, so nobody is asked this time: a sender that says
+    // nothing is one that is gone, and the transfer dials again.
+    let patience = accepted.is_some().then_some(stall::GIVE_UP);
+    let reports = match wire::read_within(&mut rx, patience).await?.0 {
         Control::Hello { version, ext } if version == VERSION => {
             if let Some(name) = ext
                 .get(&msg::hello::NAME)
@@ -697,7 +701,7 @@ async fn agree(
         Control::Hello { version, .. } => return Err(wire::other_version(version, "sender")),
         _ => return Err(Error::Failed("the sender did not greet us".to_string())),
     };
-    let offer = read_offer(&mut rx).await?;
+    let offer = read_offer(&mut rx, patience).await?;
     let id = offer.id();
     match accepted {
         Some(agreed) if *agreed != id => {
@@ -813,9 +817,12 @@ async fn receive_accepted(
     Ok(done)
 }
 
-async fn read_offer(rx: &mut iroh::endpoint::RecvStream) -> Result<Offer, Error> {
+async fn read_offer(
+    rx: &mut iroh::endpoint::RecvStream,
+    patience: Option<Duration>,
+) -> Result<Offer, Error> {
     let refused = |e| failed("bad peer", e);
-    let (count, total_bytes) = match wire::read(rx).await?.0 {
+    let (count, total_bytes) = match wire::read_within(rx, patience).await?.0 {
         Control::Offer {
             count, total_bytes, ..
         } => (count, total_bytes),
@@ -828,7 +835,7 @@ async fn read_offer(rx: &mut iroh::endpoint::RecvStream) -> Result<Offer, Error>
     };
     let mut offer = OfferAssembler::new(count, total_bytes).map_err(refused)?;
     loop {
-        let (message, len) = wire::read(rx).await?;
+        let (message, len) = wire::read_within(rx, patience).await?;
         let Control::Items { items, .. } = message else {
             return Err(Error::Failed("the offer was cut short".to_string()));
         };
@@ -975,6 +982,10 @@ async fn receive_files(
         s = conn.accept_uni() => s.map_err(lost)?,
         e = conn.closed() => return Err(lost(e)),
         () = wait_stop(stop) => return Err(Error::Stopped),
+        // The sender opens it at once: one that does not is dialled again.
+        () = tokio::time::sleep(stall::GIVE_UP) => {
+            return Err(Error::Lost("the sender sent no data".to_string()));
+        }
     };
     let done = Arc::new(AtomicU64::new(plan.resumed));
     // What the front end is shown. After a move the part of a chunk that is
@@ -1295,7 +1306,7 @@ impl Writer {
 
     /// Checks the root against the bytes on disk.
     fn finish(&self, mut open: Open, root: Hash, ready: &mut Vec<Ready>) -> Result<(), Error> {
-        let Item::File { size, mtime, .. } = &self.offer.items[open.item] else {
+        let Item::File { size, .. } = &self.offer.items[open.item] else {
             return Err(out_of_order());
         };
         // No chunk records here: the file is renamed within one checkpoint
@@ -1303,7 +1314,8 @@ impl Writer {
         open.records.clear();
         open.file.sync_all().map_err(disk)?;
         let mut actual = Root::new();
-        let mut buf = vec![0; CHUNK];
+        // As large as the first chunk: a small file needs no room for a whole one.
+        let mut buf = vec![0; chunk_len(*size, 0)];
         for index in 0..chunk_count(*size) {
             let buf = &mut buf[..chunk_len(*size, index)];
             at::read_exact(&open.file, buf, index * CHUNK as u64).map_err(disk)?;
@@ -1316,7 +1328,6 @@ impl Writer {
                 open.place.name
             )));
         }
-        set_mtime(&open.file, *mtime);
         ready.push(Ready {
             item: open.item,
             place: open.place,
@@ -1349,9 +1360,17 @@ impl Writer {
                 .out
                 .mark_downloaded(&format!("{}{part}", r.place.folder))
             {
-                let _ = self.events.send(Event::Warning(format!(
-                    "{path}: could not mark as downloaded: {e}"
-                )));
+                let _ = self.events.send(Event::Warning(
+                    Warned::NotMarked,
+                    format!("{path}: could not mark as downloaded: {e}"),
+                ));
+            }
+            // The sender's date, after the mark: on Windows writing the mark
+            // changes the date. Not a reason to fail when it cannot be set.
+            if let Item::File { mtime, .. } = &self.offer.items[r.item]
+                && let Ok(file) = r.place.open(&part, false)
+            {
+                set_mtime(&file, *mtime);
             }
             r.place.commit(&part, &name).map_err(disk)?;
             let size = self.offer.items[r.item].size();

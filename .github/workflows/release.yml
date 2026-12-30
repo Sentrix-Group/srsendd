@@ -323,6 +323,8 @@ jobs:
           LEFT_OUT: ${{ steps.files.outputs.left_out }}
         run: |
           tag="v$VERSION"
+          # What is new, from CHANGELOG.md. Without that part there is no draft.
+          .github/scripts/changelog-part.sh "$VERSION" > new.md
           # The notes: what changed since the last release, with who did it.
           # Asking for them makes no tag.
           # With no release yet the call fails and writes the 404 body to stdout, so a failed
@@ -333,6 +335,10 @@ jobs:
           [ -z "$previous" ] || args+=(-f previous_tag_name="$previous")
           gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > notes.md
           {
+            echo "## What is new"
+            echo
+            cat new.md
+            echo
             echo "## Files and checks"
             echo
             echo "Check a download with \`sha256sum -c SHA256SUMS\`. The archives and the APK also carry a build attestation: \`gh attestation verify <file> -R $GITHUB_REPOSITORY\`."

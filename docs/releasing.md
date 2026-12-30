@@ -59,9 +59,18 @@ environment. Nobody else, and no tool, ever needs to see the file.
 1. Set the version once, in `[workspace.package]` of the root `Cargo.toml` (and
    `fuzz/Cargo.toml`). The Android versionName and versionCode follow from it:
    `python3 apps/android/scripts/version.py check` says whether everything agrees.
-   Move the `Unreleased` part of `CHANGELOG.md` under the new version. Merge that
-   into `main` the usual way.
-2. **Actions > release > Run workflow**, on `main`. The inputs:
+   Move the `Unreleased` part of `CHANGELOG.md` under the new version: the draft
+   shows it under "What is new", and there is no draft without it.
+   Update the "What's new" lines of the Android app in both languages
+   (`whats_new`, `whats_new_apps` and `whats_new_for` in `values/strings.xml`,
+   the first two also in `values-in/strings.xml`). The old lines do not go away:
+   they move to the "All versions" list with the date of their release (a
+   `version_x_y_z` array and a `version_x_y_z_date` string in both files, and a
+   row at the top of `OLDER` in `WhatsNew.kt`). Merge that into `main` the usual way.
+2. **Actions > macos > Run workflow**, on `main`, and wait until it is green. The Mac
+   tests run only this way: GitHub often has no Mac to give, so they are not started
+   by a push. A run that stays in the queue or is cancelled tested nothing: start it again.
+3. **Actions > release > Run workflow**, on `main`. The inputs:
 
    - `macos`: build for macOS. If GitHub has no macOS runner for you (the job sits
      in the queue), cancel the run and start it again with this off. The draft then
@@ -74,19 +83,19 @@ environment. Nobody else, and no tool, ever needs to see the file.
      default nothing is made then, because a release with a file silently absent is
      worse than none. The draft lists what is missing.
 
-3. Approve the environment when GitHub asks.
-4. Open **Releases**. The draft has: the CLI archives (each with its third-party
+4. Approve the environment when GitHub asks.
+5. Open **Releases**. The draft has: the CLI archives (each with its third-party
    licences), the signed APK, the licences of the app, `SHA256SUMS`, and generated
    notes that name every merged pull request and who made it, with a section for
    first-time contributors.
-5. Read it. Download the APK, check `sha256sum -c SHA256SUMS`, install it once on a
+6. Read it. Download the APK, check `sha256sum -c SHA256SUMS`, install it once on a
    phone. Then **Publish release**: that is the moment the tag `vX.Y.Z` is made, on
    the commit the workflow ran on.
 
 Installed apps of the GitHub build check for the new release once a day (if the
-person agreed), download it on Wi-Fi, verify the hash from `SHA256SUMS` and that
-the package, the signing key and the version are what they must be, and install it
-when no transfer is running. The version must be a plain `vMAJOR.MINOR.PATCH`;
+person agreed). They only say that it is out. Update opens the
+APK of the release in the browser, and the person installs it there. The app
+installs nothing. The version must be a plain `vMAJOR.MINOR.PATCH`;
 drafts and pre-releases are ignored.
 
 ## crates.io
@@ -121,11 +130,10 @@ not see it. Nobody makes this tag or release by hand.
   and versionName of the APK, and the commit) and the licences.
 - The nightly app is another application, `id.sentrixgroup.srsendd.nightly`,
   named "srsendd Nightly", with a purple icon background. It installs beside the
-  normal app. It updates itself only from the `nightly` release, which has to
-  be marked as a pre-release, and takes the versionCode from `nightly.json`;
-  the checks of the hash, the package, the signer and the version are the same
-  as for the normal app. The normal app never takes a nightly build, and the
-  nightly app never takes a release.
+  normal app. It looks for a newer build only in the `nightly` release, which
+  has to be marked as a pre-release, and takes the versionCode from
+  `nightly.json`, which has to be the file `SHA256SUMS` names. The normal app
+  never looks at a nightly build, and the nightly app never at a release.
 - It is signed with its own key, not the release key. The key is in the
   environment `nightly` (only the branch `develop`, no reviewer) as the secrets
   `NIGHTLY_KEYSTORE` (base64 of the keystore) and `NIGHTLY_KEYSTORE_PASSWORD`
@@ -147,11 +155,9 @@ not see it. Nobody makes this tag or release by hand.
 
 ## What the CI checks without the real key
 
-`android-update` makes its own throwaway keys, builds three versions, and on an
-emulator checks that: a newer build with the same key is installed without anyone
-touching the screen; a newer build with another key, another package, and an
-older build are all refused and the installed version stays. The same run builds
-two nightly builds with a throwaway key: the normal app refuses the nightly
-build, the nightly build refuses the normal APK and a nightly release that is
-not a pre-release, nightly A updates to nightly B, and both apps stay installed
-side by side.
+`android-update` makes its own throwaway keys, builds two versions of the normal
+app and two nightly builds, and on an emulator checks that: a check says that
+the newer version is out and downloads nothing, Update opens the APK of that
+version, and the installed version stays. The nightly build also refuses a
+nightly release that is not a pre-release. Every APK that `release-apk.sh`
+builds is refused when it asks for a permission to install packages.

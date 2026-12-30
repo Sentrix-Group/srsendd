@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -141,15 +142,17 @@ fun PixelSwitch(on: Boolean) {
 /**
  * The self update of Settings; only the GitHub build passes one. The switch
  * is the daily check. "Check for updates" checks when it is tapped, also with
- * the switch off, and shows [status] under its name.
+ * the switch off, and shows [status] under its name. When a newer version is
+ * [out], "Update" and the link to what is new stand under it.
  */
 class UpdatesRow(
     val enabled: Boolean,
     val status: String,
-    val needsPermission: Boolean,
     val onToggle: (Boolean) -> Unit,
     val onCheck: () -> Unit,
-    val onAllow: () -> Unit,
+    val out: Boolean = false,
+    val onUpdate: () -> Unit = {},
+    val onNotes: () -> Unit = {},
 )
 
 /**
@@ -203,6 +206,7 @@ fun SettingsScreen(
     updates: UpdatesRow? = null,
     sounds: Boolean = true,
     onSounds: (Boolean) -> Unit = {},
+    onWhatsNew: () -> Unit = {},
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
@@ -251,14 +255,20 @@ fun SettingsScreen(
                 arrow = false,
                 onClick = updates.onCheck,
             )
-            if (updates.needsPermission) {
-                OutlineButton(stringResource(R.string.updates_allow), updates.onAllow, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-allow"))
+            if (updates.out) {
+                OutlineButton(stringResource(R.string.updates_update), updates.onUpdate, Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("updates-update"))
+                T(
+                    stringResource(R.string.updates_notes),
+                    Modifier.heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = updates.onNotes).testTag("updates-notes").padding(horizontal = 4.dp, vertical = 12.dp),
+                    color = Colors.Gold,
+                )
             }
             GroupEnd()
         }
 
         GroupTitle(stringResource(R.string.set_group_more), "group-more")
         SettingRow(stringResource(R.string.set_feedback), Modifier.testTag("set-feedback"), hint = stringResource(R.string.set_feedback_hint), onClick = onFeedback)
+        SettingRow(stringResource(R.string.set_whats_new), Modifier.testTag("set-whats-new"), onClick = onWhatsNew)
         SettingRow(stringResource(R.string.set_about_app), Modifier.testTag("set-about"), onClick = onAbout)
         GroupEnd()
         Box(Modifier.height(18.dp))
@@ -400,19 +410,6 @@ fun NoMailDialog(address: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** How the install of a received app stands. Closed while it runs, it comes back with the answer. */
-@Composable
-fun InstallDialog(state: InstallState, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
-        ) {
-            T(stringResource(state.text), Modifier.padding(bottom = 22.dp).testTag("install-text"), size = 18.sp, weight = FontWeight.Bold, lineHeight = 1.3f)
-            OutlineButton(stringResource(R.string.close), onClose, Modifier.fillMaxWidth().testTag("install-close"))
-        }
-    }
-}
-
 /** Asked when the history is turned off: clear what is there? */
 @Composable
 fun HistoryOffDialog(onClear: () -> Unit, onKeep: () -> Unit) {
@@ -536,6 +533,7 @@ fun HistoryScreen(
     onOpen: (HistoryEntry) -> Unit,
     onDelete: (HistoryEntry) -> Unit,
     onClearAll: () -> Unit,
+    now: Long = System.currentTimeMillis(),
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.history_title), onBack) },
@@ -548,69 +546,157 @@ fun HistoryScreen(
             T(stringResource(R.string.history_empty), Modifier.fillMaxWidth().testTag("history-empty"), align = TextAlign.Center, color = Colors.Body)
         } else {
             T(stringResource(R.string.history_note), Modifier.padding(bottom = 12.dp).testTag("history-note"), size = 12.sp, color = Colors.Body)
-            for (entry in entries) HistoryRow(entry, onOpen, onDelete)
+            val today = History.dayOf(now)
+            var day = Long.MIN_VALUE
+            for (entry in entries) {
+                val its = History.dayOf(entry.at)
+                if (its != day) {
+                    day = its
+                    val label = when (today - its) {
+                        0L -> stringResource(R.string.history_today)
+                        1L -> stringResource(R.string.history_yesterday)
+                        else -> remember(its) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(entry.at)) }
+                    }
+                    T(label, Modifier.padding(top = 6.dp, bottom = 8.dp).testTag("history-day"), size = 13.sp, weight = FontWeight.Bold, color = Colors.Body)
+                }
+                HistoryRow(entry, onOpen, onDelete)
+            }
         }
     }
 }
 
+/** The first line of an entry: "Text", one name, or the first name and how many more files. */
+@Composable
+private fun entryName(entry: HistoryEntry): Pair<String, String?> {
+    if (entry.text) return stringResource(R.string.history_text) to null
+    val (name, more) = History.title(entry)
+    return Format.safe(name) to if (more > 0) stringResource(R.string.history_more, more) else null
+}
+
+@Composable
+private fun outcomeColor(o: Outcome) = when (o) {
+    Outcome.Done -> Colors.Green
+    Outcome.Cancelled -> Colors.Gold
+    Outcome.Failed -> Colors.Orange
+}
+
 @Composable
 private fun HistoryRow(entry: HistoryEntry, onOpen: (HistoryEntry) -> Unit, onDelete: (HistoryEntry) -> Unit) {
-    val what = when {
-        entry.text -> stringResource(R.string.one_text)
-        else -> {
-            val shown = entry.names.take(2).joinToString(", ") { Format.safe(it) }
-            val more = entry.names.size - 2
-            if (more > 0) shown + " " + stringResource(R.string.history_more, more) else shown
-        }
-    }
-    val date = remember(entry.at) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(entry.at)) }
+    val (name, more) = entryName(entry)
+    val time = remember(entry.at) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(entry.at)) }
     val meta = buildString {
         if (!entry.text) append(pluralStringResource(R.plurals.files, entry.files.coerceAtLeast(1), entry.files)).append("  ")
-        append(Format.bytes(entry.bytes)).append("  ").append(date)
+        append(Format.bytes(entry.bytes))
     }
     val direction = stringResource(if (entry.sent) R.string.history_sent else R.string.history_received)
-    val openable = !entry.sent && entry.outcome == Outcome.Done && entry.paths.isNotEmpty()
     val deleteLabel = stringResource(R.string.history_delete)
+    val roomy = LocalDensity.current.fontScale <= 1.3f
     Row(
         Modifier.fillMaxWidth().padding(bottom = 10.dp).background(Colors.Panel).border(1.dp, Colors.Dash).testTag("history-entry"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier.weight(1f).heightIn(min = 64.dp).focusRing()
-                .then(if (openable) Modifier.clickable(role = Role.Button) { onOpen(entry) } else Modifier)
+            Modifier.weight(1f).heightIn(min = 64.dp).focusRing().clickable(role = Role.Button) { onOpen(entry) }
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PixelIcon(if (entry.sent) Icons.up else Icons.down, Colors.Gold, 16.dp, Modifier.semantics { contentDescription = direction })
             Column(Modifier.weight(1f)) {
-                T(what, size = 15.sp, weight = FontWeight.Bold, maxLines = 2)
-                T(meta, size = 12.sp, color = Colors.Body)
-                entry.peer?.let {
-                    T(
-                        stringResource(if (entry.sent) R.string.history_to else R.string.history_from, Format.safe(it)),
-                        Modifier.testTag("history-peer"),
-                        size = 12.sp,
-                        color = Colors.Body,
-                    )
+                // A long name is cut. How many more there are is never cut.
+                Row {
+                    T(name, Modifier.weight(1f, fill = false).testTag("history-name"), size = 15.sp, weight = FontWeight.Bold, maxLines = 1)
+                    if (more != null) T(" $more", Modifier.testTag("history-more"), size = 15.sp, weight = FontWeight.Bold, maxLines = 1)
                 }
-                T(
-                    outcomeText(entry.outcome),
-                    size = 12.sp,
-                    weight = FontWeight.Bold,
-                    color = when (entry.outcome) {
-                        Outcome.Done -> Colors.Green
-                        Outcome.Cancelled -> Colors.Gold
-                        Outcome.Failed -> Colors.Orange
-                    },
-                )
+                T(meta, Modifier.testTag("history-meta"), size = 12.sp, color = Colors.Body)
+                // With large text there is no room at the right: the time and the end go below.
+                if (!roomy) {
+                    T(time, Modifier.testTag("history-time"), size = 12.sp, color = Colors.Body)
+                    T(outcomeText(entry.outcome), size = 12.sp, weight = FontWeight.Bold, color = outcomeColor(entry.outcome))
+                }
+            }
+            if (roomy) {
+                Column(horizontalAlignment = Alignment.End) {
+                    T(time, Modifier.testTag("history-time"), size = 12.sp, color = Colors.Body)
+                    T(outcomeText(entry.outcome), size = 12.sp, weight = FontWeight.Bold, color = outcomeColor(entry.outcome))
+                }
             }
         }
+        // Room around the X, so that a tap on the entry does not hit it.
         Box(
-            Modifier.size(52.dp).testTag("history-delete").focusRing().clickable(role = Role.Button) { onDelete(entry) }
+            Modifier.padding(start = 10.dp).size(56.dp).testTag("history-delete").focusRing().clickable(role = Role.Button) { onDelete(entry) }
                 .semantics { contentDescription = deleteLabel },
             contentAlignment = Alignment.Center,
         ) { Sprite(R.drawable.sprite_x_white, 16.dp, 16.dp) }
+    }
+}
+
+/** Asked before one entry goes. */
+@Composable
+fun DeleteEntryDialog(entry: HistoryEntry, onYes: () -> Unit, onNo: () -> Unit) {
+    val (name, more) = entryName(entry)
+    Dialog(onDismissRequest = onNo, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(R.string.history_delete_question), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(if (more != null) "$name $more" else name, Modifier.padding(top = 10.dp).testTag("history-delete-name"), weight = FontWeight.Bold, maxLines = 2)
+            T(stringResource(R.string.history_delete_note), Modifier.padding(top = 8.dp, bottom = 22.dp), color = Colors.Body)
+            OutlineButton(stringResource(R.string.history_delete_no), onNo, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("history-delete-no"))
+            PrimaryButton(stringResource(R.string.history_delete_yes), onYes, Modifier.testTag("history-delete-yes"))
+        }
+    }
+}
+
+/** The files of a transfer with their sizes. With [onOpen] a tap opens one. [more] were not kept. */
+@Composable
+fun FileList(files: List<Listed>, more: Int, onOpen: ((Listed) -> Unit)?) {
+    if (files.isEmpty()) return
+    T(stringResource(R.string.files_title), Modifier.padding(top = 18.dp, bottom = 8.dp), size = 13.sp, weight = FontWeight.Bold, color = Colors.Body)
+    Panel(Modifier.testTag("file-list")) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            for (file in files) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .then(if (onOpen != null) Modifier.focusRing().clickable(role = Role.Button) { onOpen(file) } else Modifier)
+                        .padding(vertical = 6.dp).testTag("file-row"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    T(Format.safe(file.name), Modifier.weight(1f).testTag("file-name"), maxLines = 2)
+                    T(Format.bytes(file.bytes), size = 12.sp, color = Colors.Body)
+                }
+            }
+            if (more > 0) T(stringResource(R.string.files_more, more), Modifier.padding(vertical = 10.dp).testTag("file-more"), color = Colors.Body)
+        }
+    }
+}
+
+/**
+ * One transfer of the history: what happened, the [facts] the entry has, and
+ * its files. [onOpenFile] and [onOpenFolder] are for what was received.
+ */
+@Composable
+fun HistoryDetailsScreen(
+    entry: HistoryEntry,
+    facts: List<Pair<String, String>>,
+    onBack: () -> Unit,
+    onOpenFile: ((Listed) -> Unit)?,
+    onOpenFolder: (() -> Unit)?,
+) {
+    val (name, more) = entryName(entry)
+    Frame(
+        header = { SubHeader(stringResource(R.string.details_title), onBack) },
+        footer = if (onOpenFolder == null) null else {
+            { PrimaryButton(stringResource(R.string.open_folder), onOpenFolder, Modifier.testTag("details-open-folder")) }
+        },
+    ) {
+        H1(if (more != null) "$name $more" else name, Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("details-name"), size = 22.sp)
+        T(stringResource(if (entry.sent) R.string.history_sent else R.string.history_received), Modifier.testTag("details-what"), color = Colors.Body)
+        T(outcomeText(entry.outcome), Modifier.padding(bottom = 18.dp), weight = FontWeight.Bold, color = outcomeColor(entry.outcome))
+        Facts(facts)
+        // Only a list that was cut at its limit is known to miss files.
+        FileList(entry.list, if (entry.list.size >= History.LIST) entry.files - entry.list.size else 0, onOpenFile)
     }
 }
 

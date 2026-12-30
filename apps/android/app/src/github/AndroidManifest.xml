@@ -1,11 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the GitHub build can install its own updates. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Android 12 and later: without this the system always asks for a tap, even for an app that installed itself before. -->
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- "Add an app" lists the apps that have an icon in the launcher, nothing more. -->
     <queries>
@@ -14,19 +8,4 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-
-    <application>
-        <!-- The job that downloads an update the person asked for shows a notification
-             and goes on when the app is left. Android 14 and later want the kind named. -->
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
-        <receiver
-            android:name=".InstallStatusReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".AppInstallReceiver"
-            android:exported="false" />
-    </application>
 </manifest>

@@ -1,6 +1,5 @@
 package id.sentrixgroup.srsendd
 
-import android.content.pm.PackageInstaller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -104,18 +103,5 @@ class ApkSetTest {
         assertEquals(1, ApkSet.entries(out.toByteArray()))
         assertNull(ApkSet.entries(ByteArray(21)))
         assertNull(ApkSet.entries(ByteArray(500)))
-    }
-
-    @Test
-    fun theAnswersOfTheSystemHaveTheirText() {
-        assertEquals(InstallState.Installed, InstallState.of(PackageInstaller.STATUS_SUCCESS))
-        assertNull("the person said no", InstallState.of(PackageInstaller.STATUS_FAILURE_ABORTED))
-        assertEquals(InstallState.NoFit, InstallState.of(PackageInstaller.STATUS_FAILURE_INCOMPATIBLE))
-        assertEquals(InstallState.NotAnApp, InstallState.of(PackageInstaller.STATUS_FAILURE_INVALID))
-        assertEquals(InstallState.NoRoom, InstallState.of(PackageInstaller.STATUS_FAILURE_STORAGE))
-        assertEquals(InstallState.Conflict, InstallState.of(PackageInstaller.STATUS_FAILURE_CONFLICT))
-        assertEquals(InstallState.Failed, InstallState.of(PackageInstaller.STATUS_FAILURE))
-        assertEquals(InstallState.Failed, InstallState.of(PackageInstaller.STATUS_FAILURE_BLOCKED))
-        assertTrue(InstallState.entries.map { it.text }.toSet().size == InstallState.entries.size)
     }
 }
