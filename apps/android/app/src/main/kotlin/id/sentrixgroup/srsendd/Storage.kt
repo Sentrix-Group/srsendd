@@ -131,6 +131,21 @@ object Storage {
         }
     }
 
+    /**
+     * Whether Android is looking through the storage, as after a restart. When
+     * it ends it forgets every file that was not where it looked, so a file
+     * moved meanwhile loses its owner and this app cannot open it any more. A
+     * file added meanwhile is safe. A test says its own.
+     */
+    internal var scanning: (Context) -> Boolean = ::scanRuns
+
+    internal fun scanRuns(context: Context): Boolean = try {
+        context.contentResolver.query(MediaStore.getMediaScannerUri(), null, null, null, null)
+            ?.use { it.moveToFirst() && !it.isNull(0) } ?: false
+    } catch (_: Exception) {
+        false
+    }
+
     /** Finished files waiting to be published (everything but partial files and the resume state). */
     fun pending(context: Context): List<File> {
         val root = staging(context)
@@ -166,9 +181,9 @@ object Storage {
 
     /**
      * Puts each finished file into [under] in Download/srsendd and removes it from
-     * staging: a move where [canMove], a copy through MediaStore otherwise or
-     * when a move fails. A file that cannot be published stays staged and is
-     * tried again at the next start.
+     * staging: a move where [canMove], a copy through MediaStore otherwise,
+     * when a move fails, or while [scanning] if there is room for a copy. A file
+     * that cannot be published stays staged and is tried again at the next start.
      */
     fun publish(context: Context, files: List<File> = pending(context), under: String = dayFolder()): List<Published> {
         val root = staging(context)
@@ -177,7 +192,7 @@ object Storage {
         val direct = canMove(context)
         for (file in files) {
             val folder = under + relativeFolder(root, file)
-            if (direct) {
+            if (direct && !(scanning(context) && free(root) > file.length())) {
                 try {
                     val target = moveInto(file, File(downloads(), folder))
                     moved += (folder + target.name) to target
