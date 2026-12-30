@@ -663,6 +663,31 @@ async function overTheLimit(type, label) {
   }
 }
 
+// What no receiver would take is refused before there is a link.
+async function refusedAtOnce(type, label) {
+  const where = `${label} refuses a bad name and a long text at once`;
+  try {
+    const { context, page } = await open(type, noPickers);
+    await page.goto(`${origin}/app/`);
+    await page.locator("#pick-files").setInputFiles({ name: "a:b.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+    await page.getByRole("button", { name: "Make a link" }).click();
+    await page.getByText("a:b.txt", { exact: false }).and(page.getByText("cannot send", { exact: false })).waitFor({ timeout: 30_000 });
+    await page.goto("about:blank");
+    await page.goto(`${origin}/app/`);
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    await page.locator("#text").fill("x".repeat(32 * 1024 + 1));
+    await page.getByRole("button", { name: "Send the text" }).click();
+    await page.getByText("send it as a file instead").waitFor({ timeout: 30_000 });
+    if ((await page.locator("input[readonly]").count()) !== 0) fail(where, "a link was made anyway");
+    else console.log(`ok   ${where}`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
 // The app page is tidy: the heading and the title of the browser tab say which
 // side is open, no focus is set before the person acts, the limits stand under
 // the buttons, choosing files is one large button that also shows on a phone,
@@ -1002,6 +1027,7 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await accessibility(type, label);
   await tidy(type, label);
   if (type === chromium) await overTheLimit(type, label);
+  await refusedAtOnce(type, label);
   await receiveThroughStorage(type, label);
   await lostAndBack(type, label);
   await freedWhileReceiving(type, label);

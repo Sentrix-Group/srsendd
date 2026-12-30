@@ -12,8 +12,9 @@ use iroh::endpoint::{Connection, presets};
 use iroh::{Endpoint, RelayMode, RelayUrl};
 use js_sys::{Array, Reflect, Uint8Array};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
-use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
+use srsendd_proto::limits::{ALPN, CHUNK, MAX_TEXT, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
+use srsendd_proto::state::OfferAssembler;
 use srsendd_proto::ticket::{Address, encode as write_ticket};
 use wasm_bindgen::prelude::*;
 
@@ -118,6 +119,7 @@ impl Sender {
         if offer.is_empty() {
             return Err(fail("nothing to send"));
         }
+        check(&offer)?;
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Custom(urls.iter().cloned().collect()))
             .alpns(vec![ALPN.to_vec()])
@@ -419,6 +421,34 @@ impl Sender {
         stream.finish().map_err(|e| lost(&e))?;
         Ok(moved)
     }
+}
+
+/// The same rules the receiver applies, so that a bad name or a long text fails
+/// here and not on the other side.
+fn check(items: &[Item]) -> Result<(), JsError> {
+    if let [Item::Text { body, .. }] = items
+        && body.len() > MAX_TEXT
+    {
+        return Err(fail(format!(
+            "text over {MAX_TEXT} bytes: send it as a file instead"
+        )));
+    }
+    let refused = |e: &dyn std::fmt::Display| fail(format!("cannot send: {e}"));
+    let total = items
+        .iter()
+        .fold(0u64, |sum, i| sum.saturating_add(i.size()));
+    let mut offer = OfferAssembler::new(items.len() as u32, total).map_err(|e| refused(&e))?;
+    for part in items.chunks(PER_FRAME) {
+        let frame = msg::encode_frame(&Control::Items {
+            items: part.to_vec(),
+            ext: Ext::new(),
+        })
+        .map_err(|e| refused(&e))?;
+        offer
+            .push(part.to_vec(), frame.len())
+            .map_err(|e| refused(&e))?;
+    }
+    Ok(())
 }
 
 /// What the receiver says it holds, next to what was sent.
