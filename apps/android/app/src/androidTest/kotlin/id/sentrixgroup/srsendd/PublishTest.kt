@@ -29,7 +29,7 @@ class PublishTest {
     fun publishedFilesAreMovedWhenPossibleAndNeverReplaced() {
         val move = Storage.canMove(context)
         val first = staged("probe.txt", "first")
-        val one = Storage.publish(context).single()
+        val one = Storage.publish(context, under = "").single()
         assertEquals("sub/probe.txt", one.name)
         if (move) {
             val now = File(Storage.downloads(), "sub/probe.txt")
@@ -42,13 +42,23 @@ class PublishTest {
 
         // The same name again: the first file must stay as it was.
         staged("probe.txt", "second")
-        val two = Storage.publish(context).single()
+        val two = Storage.publish(context, under = "").single()
         assertTrue("a different name", two.name != "sub/probe.txt")
         val texts = Storage.downloads().walkTopDown().filter { it.isFile }.map { it.readText() }.toList()
         if (move) assertEquals(setOf("first", "second"), texts.toSet())
         val line = "PUBLISH move=$move api=${android.os.Build.VERSION.SDK_INT} second=${two.name} moveError=${Storage.lastMoveError}"
         println(line)
         File(File(context.filesDir, "out").apply { mkdirs() }, "publish.txt").writeText(line + "\n")
+    }
+
+    /** In the folder of the day the file is known to the system, and its folder is the one to open. */
+    @Test
+    fun aFileGoesIntoTheFolderOfTheDay() {
+        staged("probe.txt", "today")
+        val one = Storage.publish(context, under = "2026-12-30/").single()
+        assertEquals("2026-12-30/sub/probe.txt", one.name)
+        assertTrue("it is known to MediaStore", Storage.uriOf(context, one.name) != null)
+        if (Storage.canMove(context)) assertEquals("2026-12-30", Storage.folderOf(listOf(one.name)))
     }
 
     @Test

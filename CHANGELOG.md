@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Android: received files go into a folder for the day, such as Download/srsendd/2026-12-30, and "Open folder" opens it, also from History. "A folder for each day" in Settings turns it off. Files that are already there are not moved.
+
 ### Fixed
 
 - The route shown during and after a transfer follows a move between the internet and the local network. Before, it could say "internet" to the end on one Wi-Fi network.

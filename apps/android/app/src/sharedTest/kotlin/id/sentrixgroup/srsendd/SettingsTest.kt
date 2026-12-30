@@ -56,6 +56,7 @@ class SettingsTest {
             Prefs.chooseLanguage("")
             Prefs.chooseDeviceName("")
             Prefs.chooseSounds(true)
+            Prefs.chooseDayFolders(true)
         }
     }
 
@@ -123,7 +124,7 @@ class SettingsTest {
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
         // The groups and their rows, in order from the top. The last ones are below the fold on a small screen.
-        val tags = listOf("group-general", "set-language", "set-device-name", "set-notifications", "set-sounds", "group-files", "set-location", "set-history") +
+        val tags = listOf("group-general", "set-language", "set-device-name", "set-notifications", "set-sounds", "group-files", "set-location", "set-day-folders", "set-history") +
             (if (Dist.updates != null) listOf("group-updates", "set-updates", "set-check") else emptyList()) +
             listOf("group-more", "set-feedback", "set-about")
         var above = -1f
@@ -156,6 +157,19 @@ class SettingsTest {
         compose.onNodeWithTag("set-history").performClick()
         assertEquals(listOf(compose.activity.getString(R.string.set_history)), texts())
         assertEquals(off, state())
+    }
+
+    /** Received files go into a folder for the day until the person turns that off, also after a new start. */
+    @Test
+    fun theDayFoldersSwitchIsOnAndItsChoiceIsKept() {
+        openSettings()
+        assertTrue(Prefs.dayFolders)
+        assertEquals("2026-12-30/", Storage.dayFolder(java.time.LocalDate.of(2026, 12, 30)))
+        compose.onNodeWithTag("set-day-folders").performScrollTo().performClick()
+        assertFalse(Prefs.dayFolders)
+        compose.runOnUiThread { Prefs.init(compose.activity) }
+        assertFalse(Prefs.dayFolders)
+        assertEquals("", Storage.dayFolder())
     }
 
     /** Sounds are on until the person turns them off, and the choice is there again after a new start. */

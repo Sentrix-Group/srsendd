@@ -77,13 +77,14 @@ start() { # the rest of an "am start" line
 a_ticket() { case "$1" in ''|*[!A-Za-z0-9]*) return 1 ;; esac; }
 
 # The command line sends, the app receives. With "keep" the file stays, for send.
+# The app puts it into the folder of the day, whatever day the phone has.
 kept=
 kept_sum=
 receive() {
   local name="r8-receive-$$.bin" want got="" ticket=""
   head -c 300000 /dev/urandom > "$work/$name"
   want=$(sha256sum "$work/$name" | cut -d' ' -f1)
-  adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
+  adb shell "rm -f /sdcard/Download/srsendd/*/$name" > /dev/null 2>&1 || true
   "$bin" --json send "$work/$name" > "$work/send.jsonl" 2> "$work/send.err" &
   sender=$!
   for _ in $(seq 60); do
@@ -99,7 +100,7 @@ receive() {
   wait_for "Decline" 30 "Open" || fail "receive: no offer on the screen"
   wait_for "Complete and undamaged." 60 "Receive" || fail "receive: the app did not say the transfer is complete"
   for _ in $(seq 30); do
-    got=$(adb exec-out "cat /sdcard/Download/srsendd/$name" 2> /dev/null | sha256sum | cut -d' ' -f1)
+    got=$(adb exec-out "cat /sdcard/Download/srsendd/*/$name" 2> /dev/null | sha256sum | cut -d' ' -f1)
     [ "$got" = "$want" ] && break
     sleep 2
   done
@@ -110,7 +111,7 @@ receive() {
     kept=$name
     kept_sum=$want
   else
-    adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
+    adb shell "rm -f /sdcard/Download/srsendd/*/$name" > /dev/null 2>&1 || true
   fi
   echo "ok   the release build received a file from the command line, the hash matches"
 }
@@ -151,7 +152,7 @@ send() {
   "$bin" recv "$ticket" --out "$work/got" --yes > "$work/recv.out" 2>&1 || fail "send: the command line did not receive"
   got=$(sha256sum "$work/got/$name" 2> /dev/null | cut -d' ' -f1)
   [ "$got" = "$want" ] || fail "send: the received file is not the file the app sent"
-  adb shell "rm -f /sdcard/Download/srsendd/$name" > /dev/null 2>&1 || true
+  adb shell "rm -f /sdcard/Download/srsendd/*/$name" > /dev/null 2>&1 || true
   echo "ok   the release build sent a file to the command line, the hash matches"
 }
 
