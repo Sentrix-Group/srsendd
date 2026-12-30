@@ -770,6 +770,60 @@ fn esc_on_the_link_screen_with_a_receiver_asks_and_shows_the_question() {
 }
 
 #[test]
+fn an_offer_does_not_change_what_y_means_while_the_stop_question_is_open() {
+    let mut a = at(Screen::Contact);
+    let stopped = a.hold_a_transfer();
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.ask_stop);
+    let (reply, mut answer) = tokio::sync::oneshot::channel();
+    a.on_event(srsendd_core::Event::Offer {
+        summary: srsendd_core::Summary::default(),
+        reply,
+    });
+    assert!(a.ask_stop && a.screen == Screen::Offer);
+    a.on_key(key(KeyCode::Char('y')));
+    assert!(*stopped.borrow(), "the transfer was asked to stop");
+    assert!(!matches!(answer.try_recv(), Ok(true)), "nothing accepted");
+}
+
+#[test]
+fn ctrl_c_on_the_offer_screen_shows_the_question() {
+    let mut a = at(Screen::Offer);
+    let stopped = a.hold_a_transfer();
+    let (reply, mut answer) = tokio::sync::oneshot::channel();
+    a.offer_reply = Some(reply);
+    a.on_key(ctrl_c());
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(shown.contains("Stop this transfer?"), "{w}x{h}: {shown}");
+        assert!(shown.contains("yes, stop"), "{w}x{h}: {shown}");
+        assert!(
+            !shown.to_lowercase().contains("accept these")
+                && !shown.contains("Y  Accept")
+                && !shown.contains("decline"),
+            "{w}x{h}: {shown}"
+        );
+    }
+    // N goes back to the offer, and Y accepts it then.
+    a.on_key(key(KeyCode::Char('n')));
+    assert!(text(&a, 80, 24).contains("Accept these files?"));
+    a.on_key(key(KeyCode::Char('y')));
+    assert!(matches!(answer.try_recv(), Ok(true)) && !*stopped.borrow());
+}
+
+#[test]
+fn the_stop_question_stays_when_the_receiver_accepts() {
+    let mut a = at(Screen::Link);
+    let stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Connected);
+    a.on_key(key(KeyCode::Esc));
+    a.on_event(srsendd_core::Event::Accepted { resumed: 0 });
+    assert!(a.ask_stop && a.screen == Screen::Move);
+    a.on_key(key(KeyCode::Char('y')));
+    assert!(*stopped.borrow());
+}
+
+#[test]
 fn esc_on_the_link_screen_after_the_receiver_left_stops_at_once() {
     let mut a = at(Screen::Link);
     let stopped = a.hold_a_transfer();

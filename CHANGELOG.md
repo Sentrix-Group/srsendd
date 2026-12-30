@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Full screen: when "Stop this transfer?" is open and the offer arrives, Y stops the transfer. Before, the question went away and Y accepted the files. Ctrl+C on the offer now shows that question too.
 - Android: a transfer no longer gets slow when a phone locks its screen. While data moves the app keeps the phone awake, and the Wi-Fi too below Android 14, and the transfer page keeps the screen on. When the connection is lost, the phone stays awake while the app tries to connect again, and the screen may go off. All of it ends with the transfer. New permission: WAKE_LOCK.
 - Command line: with `--json` a receiver that lost the connection says `reconnecting` for each new attempt. Before, it said nothing.
 - Nearby keeps working when the Wi-Fi changes or a hotspot is switched on while its page is open. Before, the device was listed and a tap on it failed, or it was not found, until the app was started again. A tap that fails is tried once more.
