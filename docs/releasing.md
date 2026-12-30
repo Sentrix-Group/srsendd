@@ -93,7 +93,7 @@ environment. Nobody else, and no tool, ever needs to see the file.
    the commit the workflow ran on.
 
 Installed apps of the GitHub build check for the new release once a day (if the
-person agreed). From 0.2.0 they only say that it is out. Update opens the
+person agreed). They only say that it is out. Update opens the
 APK of the release in the browser, and the person installs it there. The app
 installs nothing. The version must be a plain `vMAJOR.MINOR.PATCH`;
 drafts and pre-releases are ignored.

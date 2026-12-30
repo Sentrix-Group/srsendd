@@ -231,7 +231,7 @@ a = "Tidak ada akun, iklan, atau analitik. Relay melihat alamat IP dan banyaknya
 
 [[faq.items]]
 q = "Bagaimana cara memperbarui?"
-a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya. Mulai 0.2.0 aplikasi memberi tahu Anda kalau ada versi baru, dan Perbarui di Pengaturan membuka versi baru itu di browser Anda. Di komputer, jalankan lagi perintah pasangnya."
+a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya. Aplikasi memberi tahu Anda kalau ada versi baru, dan Perbarui di Pengaturan membuka versi baru itu di browser Anda. Di komputer, jalankan lagi perintah pasangnya."
 
 [about]
 title = "Tentang srsendd"
@@ -382,7 +382,7 @@ blocks = [
     ["Perangkat", "Android, Windows, dan iPhone dengan HP Android tertentu", "Android, Windows, macOS, Linux, dan browser"],
     ["Jarak", "Berdekatan, Google menyarankan maksimal 5 meter", "Satu ruangan atau beda kota"],
     ["Bluetooth", "Harus menyala", "Tidak perlu"],
-    ["Cara memilih penerima", "Dari daftar perangkat di sekitar", "Kode QR atau tautan. Mulai 0.2.0 juga daftar perangkat di Wi-Fi yang sama"],
+    ["Cara memilih penerima", "Dari daftar perangkat di sekitar", "Kode QR atau tautan, atau daftar perangkat di Wi-Fi yang sama"],
     ["Di Windows", "Aplikasi dengan jendela", "Terminal atau browser"],
   ] },
   { p = "Pakai Quick Share kalau kedua perangkat berdekatan dan sama-sama mendukungnya. Di Android, Quick Share sudah terpasang." },
@@ -412,7 +412,7 @@ blocks = [
     "Di perangkat pengirim, buka srsendd dan pilih filenya.",
     "Di HP penerima, buka aplikasi srsendd, pilih Terima, pindai kode QR itu, lalu terima filenya. Jangan pakai kamera biasa, karena bisa membuka browser yang butuh internet.",
   ] },
-  { p = "Ini berlaku untuk HP ke HP dan laptop ke HP. Dari HP ke laptop, tiketnya harus disalin ke laptop, karena program di laptop tidak memindai kode. Mulai 0.2.0 Anda juga bisa membuka Receive di srsendd pada laptop lalu memilih laptop itu di bagian Di sekitar pada HP." },
+  { p = "Ini berlaku untuk HP ke HP dan laptop ke HP. Dari HP ke laptop, tiketnya harus disalin ke laptop, karena program di laptop tidak memindai kode. Anda juga bisa membuka Receive di srsendd pada laptop lalu memilih laptop itu di bagian Di sekitar pada HP." },
   { h = "Kalau tidak tersambung" },
   { items = [
     "Matikan VPN di kedua perangkat.",
