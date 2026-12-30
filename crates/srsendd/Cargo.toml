@@ -32,6 +32,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 unicode-width = "0.2"
 
+[target.'cfg(unix)'.dependencies]
+# Asks whether the program runs in the background. Already built for terminal_size.
+rustix = { version = "1", features = ["event", "process", "termios"] }
+
 [dev-dependencies]
 # Decodes the drawn QR code in the tests.
 rqrr = "0.11"

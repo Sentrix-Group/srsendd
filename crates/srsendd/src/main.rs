@@ -318,13 +318,46 @@ fn watch_for_free(release: &srsendd_core::Release) {
     // A plain thread: a blocked read must not keep the program alive.
     std::thread::spawn(move || {
         let mut line = String::new();
-        while std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0) {
+        loop {
+            #[cfg(unix)]
+            wait_for_line();
+            if !std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0) {
+                break;
+            }
             if matches!(line.trim().to_ascii_lowercase().as_str(), "f" | "free") {
                 release.now();
             }
             line.clear();
         }
     });
+}
+
+/// Returns when a line can be read. The system stops a program in the background
+/// (`&`, or Ctrl+Z and `bg`) that reads from the terminal, so there this waits.
+#[cfg(unix)]
+fn wait_for_line() {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        return;
+    }
+    let background =
+        || rustix::termios::tcgetpgrp(&stdin).is_ok_and(|g| g != rustix::process::getpgrp());
+    let second = Timespec {
+        tv_sec: 1,
+        tv_nsec: 0,
+    };
+    loop {
+        if background() {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            continue;
+        }
+        let ready = poll(&mut [PollFd::new(&stdin, PollFlags::IN)], Some(&second));
+        // It may have gone to the background while it waited.
+        if !matches!(ready, Ok(0) | Err(rustix::io::Errno::INTR)) && !background() {
+            return;
+        }
+    }
 }
 
 /// Runs the full screen. `None` when it cannot start, so the plain menu can be shown instead.
