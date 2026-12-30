@@ -144,8 +144,8 @@ transfer, or be shown what is offered, while the first one is still there.
   wait (5 minutes) it no longer holds the transfer, and any device may have it.
   The transfer also ends for the holder at once when it finishes, declines, or
   fails verification.
-- The sender can free it at any time (the command line: `f` and Enter; the app
-  and the page: a button). The running connection of the holder is closed and
+- The sender can free it at any time (the command line: `f` and Enter; the
+  app: a button). The running connection of the holder is closed and
   the holder's token is refused afterwards with `Cancel` reason 4 (released).
   Cancelling the whole send is always possible, held or not.
 - A receiver without a token is an older build or an older page. It is served

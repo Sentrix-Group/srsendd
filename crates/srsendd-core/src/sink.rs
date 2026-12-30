@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
@@ -189,13 +189,9 @@ pub(crate) fn unix_seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Gives a received file the sender's modification time.
-pub(crate) fn set_mtime(file: &File, mtime: u64) {
-    if let Some(time) = UNIX_EPOCH.checked_add(Duration::from_secs(mtime))
-        && mtime > 0
-    {
-        let _ = file.set_modified(time);
-    }
+/// Gives a received file the date of now, also when most of it came another day.
+pub(crate) fn set_received(file: &File) {
+    let _ = file.set_modified(SystemTime::now());
 }
 
 /// Positioned file I/O on Unix and Windows.

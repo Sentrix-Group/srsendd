@@ -413,7 +413,7 @@ async function run(type, label) {
       await page.locator(".share button[data-copy]").click();
       await page.waitForTimeout(200);
       const copied = await page.evaluate(async () => `${await navigator.clipboard.readText()}|${document.querySelector(".help .said").textContent}`);
-      check(copied === (id ? "https://srsendd.com/id/|Tautan tersalin" : "https://srsendd.com/|Link copied"), `${label}: the copy button copies the address and says so (${copied})`);
+      check(copied === (id ? "https://srsendd.com/id/|Link tersalin" : "https://srsendd.com/|Link copied"), `${label}: the copy button copies the address and says so (${copied})`);
     }
     check(errors.length === 0, `${label}: ${url} logs no error (${errors.slice(0, 2).join(" | ")})`);
     await context.close();

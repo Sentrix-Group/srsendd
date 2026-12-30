@@ -30,12 +30,55 @@ class Item(
     val uri: Uri? = null,
     val mime: String? = null,
     val opener: () -> Int,
-)
+) {
+    fun at(path: String) = Item(path, size, mtime, temp, uri, mime, opener)
+}
 
 /** What the person picked: a file, or a whole folder. */
 class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
     val bytes: Long get() = items.sumOf { it.size.coerceAtLeast(0) }
     val files: Int get() = items.count { it.size >= 0 }
+
+    /** The name everything in it is sent under. */
+    private val top: String get() = items.firstOrNull()?.path?.substringBefore('/') ?: label
+
+    private fun named(name: String) = if (name == top) this else Pick(name, folder, items.map { it.at(name + it.path.removePrefix(top)) })
+
+    /** Whether [other] is the same file or folder, picked again. */
+    private fun sameAs(other: Pick): Boolean {
+        fun sources(p: Pick) = p.items.map { it.uri to it.path.removePrefix(p.top) }
+        return folder == other.folder && items.any { it.uri != null } && sources(this) == sources(other)
+    }
+
+    companion object {
+        /**
+         * [added] after [have], with no name used twice: the receiver refuses
+         * such an offer. What is there already is read anew and keeps its
+         * place; another file with a taken name gets a new name.
+         */
+        fun join(have: List<Pick>, added: List<Pick>): List<Pick> {
+            // The receiver compares names in this form.
+            fun key(name: String) = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
+            val out = have.toMutableList()
+            for (pick in added) {
+                val again = out.indexOfFirst { it.sameAs(pick) }
+                if (again >= 0) {
+                    out[again] = pick.named(out[again].top)
+                    continue
+                }
+                val taken = out.map { key(it.top) }.toSet()
+                val free = { name: String -> key(name) !in taken }
+                out += pick.named(
+                    when {
+                        free(pick.top) -> pick.top
+                        pick.folder -> generateSequence(1) { it + 1 }.map { "${pick.top} ($it)" }.first(free)
+                        else -> Storage.uniqueName(pick.top) { !free(it) }
+                    },
+                )
+            }
+            return out
+        }
+    }
 }
 
 /** What the transfers call into: the library in the app, a fake in the unit tests. */
@@ -331,6 +374,7 @@ object Transfers {
         if (MobileData.mustAsk(Link.cellular, s.mobileAllowed, s.sending, s.accepted, active(s))) {
             if (s.waitingWifi) return
             s.waitingWifi = true
+            s.goOnAllowed = null
             // A sender is held and its transfer stays; a receiver stops the way the Stop
             // button does: the sender waits for it and what was verified is kept.
             if (s.sending) engine.hold(s.handle, true) else engine.stop(s.handle)
@@ -362,6 +406,11 @@ object Transfers {
             engine.hold(s.handle, false)
             return
         }
+        // The engine is still stopping: this goes on when it has.
+        if (active(s)) s.goOnAllowed = allow else continueReceive(s, allow)
+    }
+
+    private fun continueReceive(s: Session, allow: Boolean) {
         // The sender waited only so long: after that there is nothing to continue.
         if (!s.continuable()) return
         val (out, data) = receivePaths() ?: return
@@ -369,28 +418,65 @@ object Transfers {
     }
 
     /** Writes the end of [s] to the history (which skips it when the history is off). */
-    private fun remember(s: Session, published: List<String> = emptyList(), list: List<Listed> = emptyList()) {
-        History.entryFor(s, History.outcomeOf(s), published, list)?.let { History.add(it) }
-    }
+    private fun remember(s: Session, published: List<String> = emptyList(), list: List<Listed> = emptyList()): Long? =
+        History.entryFor(s, History.outcomeOf(s), published, list)?.let {
+            History.add(it)
+            it.id
+        }
 
-    /** Publishes what a finished receive left, off the main thread. */
-    private fun publishAsync(session: Session) {
-        val context = app ?: return
-        session.publishing = true
-        onWorker {
-            val done = try {
+    /** What was put into Download, and how many files could not be. */
+    internal class Placed(val files: List<Storage.Published>, val left: Int)
+
+    /** Puts what arrived into Download; a test gives its own. */
+    internal var place: () -> Placed? = {
+        app?.let { context ->
+            val files = try {
                 Storage.publish(context)
             } catch (_: Exception) {
                 emptyList()
             }
+            Placed(files, Storage.pending(context).size)
+        }
+    }
+
+    /** Publishes what a finished receive left, off the main thread; the transfer is done after that. */
+    private fun publishAsync(session: Session) {
+        onWorker {
+            val result = place()
             onMain {
-                session.publishedNames = done.map { it.name }
-                session.publishedList = done.map { Listed(it.name, it.bytes) }
-                remember(session, session.publishedNames, session.publishedList)
-                session.published = done.mapNotNull { it.uri }
-                session.publishing = false
+                keep(session, result)
+                session.placed()
+                remembered = remember(session, session.publishedNames, session.publishedList)
             }
         }
+    }
+
+    /** The entry of the last receive in the history. */
+    private var remembered: Long? = null
+
+    /** "Try again" on the Done screen: once more for the files that could not be put into Download. */
+    fun placeAgain() {
+        val session = current ?: return
+        if (session.publishing || session.unplaced == 0) return
+        session.publishing = true
+        onWorker {
+            val result = place()
+            onMain {
+                keep(session, result)
+                session.publishing = false
+                // The entry names all files, also those that came late.
+                remembered?.let { History.delete(it) }
+                remembered = remember(session, session.publishedNames, session.publishedList)
+            }
+        }
+    }
+
+    private fun keep(session: Session, result: Placed?) {
+        val files = result?.files.orEmpty()
+        session.publishedNames += files.map { it.name }
+        session.publishedList += files.map { Listed(it.name, it.bytes) }
+        session.published += files.mapNotNull { it.uri }
+        session.unplaced = result?.left ?: 0
     }
 
     /** What the last send was made of, so "Kirim lagi" can offer it again. */
@@ -461,7 +547,7 @@ object Transfers {
     /** A share goes out on its own; a pick joins the list on the check screen. */
     private fun take(added: List<Pick>, thenSend: Boolean) {
         if (added.isEmpty()) return
-        if (thenSend) offer(added) else picks = picks + added
+        if (thenSend) offer(Pick.join(emptyList(), added)) else picks = Pick.join(picks, added)
     }
 
     /** The person chose to go on with what could be read. */
@@ -687,7 +773,11 @@ object Transfers {
         session.onAccepted = { mobileDataCheck() }
         // A receive that went well is written after its files are in place, with where they are.
         session.onEnded = { if (it.phase != Phase.Done) remember(it) }
-        session.onCue = { cue(it) }
+        session.onCue = {
+            cue(it)
+            val allow = it.goOnAllowed
+            if (allow != null && it === current && it.phase == Phase.Failed) continueReceive(it, allow)
+        }
         current = session
         session.handle = engine.startReceive(session, ticket, out, data)
         if (session.handle == 0L) {
@@ -725,6 +815,7 @@ object Transfers {
     }
 
     fun stop() {
+        current?.goOnAllowed = null
         current?.let { engine.stop(it.handle) }
     }
 

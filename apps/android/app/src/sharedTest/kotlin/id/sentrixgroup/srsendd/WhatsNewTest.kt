@@ -78,11 +78,9 @@ class WhatsNewTest {
     fun afterAnUpdateItOpensOnceAndOkGoesHome() {
         open()
         shows("whats-new-ok")
-        compose.onNodeWithText(context.getString(R.string.whats_new_title, "0.2.0")).assertExists()
-        // The line about apps is only in a build that can send them.
-        val lines = context.resources.getStringArray(R.array.whats_new).size + if (Dist.apps != null) 1 else 0
+        compose.onNodeWithText(context.getString(R.string.whats_new_title, "0.2.1")).assertExists()
+        val lines = context.resources.getStringArray(R.array.whats_new).size
         compose.onAllNodesWithTag("whats-new-line").assertCountEquals(lines)
-        assertEquals(Dist.apps != null, compose.onAllNodes(androidx.compose.ui.test.hasText(context.getString(R.string.whats_new_apps))).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithTag("whats-new-ok").performClick()
         shows("choice-text")
         open()
@@ -135,7 +133,7 @@ class WhatsNewTest {
         scenario!!.onActivity {
             it.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                    Box(Modifier.size(320.dp, 480.dp)) { WhatsNewScreen(apps = true) { closed++ } }
+                    Box(Modifier.size(320.dp, 480.dp)) { WhatsNewScreen { closed++ } }
                 }
             }
         }
@@ -179,10 +177,12 @@ class WhatsNewTest {
                         it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
                     }
                     // This release has no date yet. The older ones have theirs.
-                    assertEquals(listOf("0.2.0", "0.1.1, 27 $december 2026", "0.1.0, 24 $december 2026"), titles)
-                    val now = strings.resources.getStringArray(R.array.whats_new).size + if (apps) 1 else 0
-                    compose.onAllNodesWithTag("whats-new-line").assertCountEquals(now + 5 + 2)
-                    val about = compose.onAllNodes(androidx.compose.ui.test.hasText(strings.getString(R.string.whats_new_apps)))
+                    assertEquals(listOf("0.2.1", "0.2.0, 30 $december 2026", "0.1.1, 27 $december 2026", "0.1.0, 24 $december 2026"), titles)
+                    val now = strings.resources.getStringArray(R.array.whats_new).size
+                    // The line about apps is only in a build that can send them.
+                    val before = strings.resources.getStringArray(R.array.version_0_2_0).size + if (apps) 1 else 0
+                    compose.onAllNodesWithTag("whats-new-line").assertCountEquals(now + before + 5 + 2)
+                    val about = compose.onAllNodes(androidx.compose.ui.test.hasText(strings.getString(R.string.version_0_2_0_apps)))
                     assertEquals(apps, about.fetchSemanticsNodes().isNotEmpty())
                     // The last line of the oldest release can be reached.
                     val last = strings.resources.getStringArray(R.array.version_0_1_0).last()

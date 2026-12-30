@@ -29,7 +29,11 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       # Everything but the mDNS tests, which need the local network.
-      - run: cargo test --workspace --locked --exclude srsendd-e2e
+      - run: |
+          cargo test --workspace --locked --exclude srsendd-e2e -- \
+            --skip two_endpoints_meet_on_one_machine \
+            --skip a_device_at_an_old_address_is_asked_again_at_its_new_one \
+            --skip nearby_hands_a_ticket_over_after_the_code
       - run: |
           others=()
           for file in crates/srsendd-e2e/tests/*.rs; do
@@ -44,4 +48,8 @@ jobs:
         run: |
           printf '#!/bin/sh\nexec sudo -E env "HOME=%s" "PATH=%s" "$@"\n' "$HOME" "$PATH" > "$RUNNER_TEMP/as-root"
           chmod +x "$RUNNER_TEMP/as-root"
-          CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="$RUNNER_TEMP/as-root" cargo test --locked -p srsendd-e2e --test mdns
+          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="$RUNNER_TEMP/as-root"
+          cargo test --locked -p srsendd-core --lib nearby::
+          cargo test --locked -p srsendd-android --lib nearby_
+          # Last: it builds srsendd as root, and a later build cannot replace those files.
+          cargo test --locked -p srsendd-e2e --test mdns

@@ -415,34 +415,50 @@ pub(crate) fn address(ep: &Endpoint, relays: &Relays) -> EndpointAddr {
         .fold(addr, |addr, url| addr.with_relay_url(url.clone()))
 }
 
-/// Reports the selected path now and whenever it changes.
-pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHandle<()> {
-    // Subscribe before the snapshot so that nothing is missed.
-    let mut changes = conn.path_events();
-    let kind = |addr: &TransportAddr| {
-        if addr.is_relay() {
+/// The route told last: the kind of path and, for a direct one, whether it
+/// stays on a local network.
+#[derive(Default)]
+struct Route(Option<(Path, Option<bool>)>);
+
+impl Route {
+    /// What to tell about the path selected now; nothing when the route is the same.
+    fn follow(&mut self, theirs: &TransportAddr, ours: &LocalTransportAddr) -> Vec<Event> {
+        let path = if theirs.is_relay() {
             Path::Relay
         } else {
             Path::Direct
+        };
+        let mine = match ours {
+            LocalTransportAddr::Ip(ip) => *ip,
+            _ => None,
+        };
+        let local = match theirs {
+            TransportAddr::Ip(ip) => Some(is_local(&ip.ip()) || on_same_link(mine, &ip.ip())),
+            _ => None,
+        };
+        let before = self.0.replace((path, local));
+        let mut news = Vec::new();
+        if before.map(|b| b.0) != Some(path) {
+            news.push(Event::Path(path));
         }
-    };
-    // The route, and for a direct one whether it stays on a local network.
-    let report = move |addr: &TransportAddr, ours: &LocalTransportAddr, events: &Sink| {
-        let _ = events.send(Event::Path(kind(addr)));
-        if let TransportAddr::Ip(ip) = addr {
-            let mine = match ours {
-                LocalTransportAddr::Ip(ip) => *ip,
-                _ => None,
-            };
-            let _ = events.send(Event::PeerNetwork {
-                local: is_local(&ip.ip()) || on_same_link(mine, &ip.ip()),
-            });
+        if let Some(local) = local
+            && before != Some((path, Some(local)))
+        {
+            news.push(Event::PeerNetwork { local });
         }
-    };
-    let mut last = None;
+        news
+    }
+}
+
+/// Reports the selected path now and whenever the route changes.
+pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHandle<()> {
+    // Subscribe before the snapshot so that nothing is missed.
+    let mut changes = conn.path_events();
+    let mut route = Route::default();
     if let Some(p) = conn.paths().iter().find(|p| p.is_selected()) {
-        last = Some(kind(p.remote_addr()));
-        report(p.remote_addr(), p.local_addr(), &events);
+        for event in route.follow(p.remote_addr(), p.local_addr()) {
+            let _ = events.send(event);
+        }
     }
     tokio::spawn(async move {
         while let Some(change) = changes.next().await {
@@ -451,10 +467,10 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
                 local_addr,
                 ..
             } = change
-                && last != Some(kind(&remote_addr))
             {
-                last = Some(kind(&remote_addr));
-                report(&remote_addr, &local_addr, &events);
+                for event in route.follow(&remote_addr, &local_addr) {
+                    let _ = events.send(event);
+                }
             }
         }
     })
@@ -974,6 +990,32 @@ mod tests {
         assert!(!on_same_link(None, &theirs));
         assert!(!on_same_link(Some(ip("192.168.1.5")), &theirs));
         assert!(!on_same_link(ours, &ip("8.8.8.8")));
+    }
+
+    #[test]
+    fn a_direct_path_that_moves_to_the_local_network_is_told() {
+        let ip = |a: &str| TransportAddr::Ip(a.parse().unwrap());
+        let relay = TransportAddr::Relay("https://relay.example".parse().unwrap());
+        let ours = LocalTransportAddr::Ip(None);
+        let mut route = Route::default();
+        let mut told = |theirs: &TransportAddr| -> Vec<String> {
+            route
+                .follow(theirs, &ours)
+                .iter()
+                .map(|e| match e {
+                    Event::Path(path) => format!("{path:?}"),
+                    Event::PeerNetwork { local } => format!("local {local}"),
+                    _ => unreachable!(),
+                })
+                .collect()
+        };
+        assert_eq!(told(&relay), ["Relay"]);
+        assert_eq!(told(&ip("203.0.113.7:1")), ["Direct", "local false"]);
+        assert_eq!(told(&ip("192.168.1.5:1")), ["local true"]);
+        // Another address on the same network is no news.
+        assert!(told(&ip("192.168.1.6:1")).is_empty());
+        assert_eq!(told(&ip("203.0.113.7:1")), ["local false"]);
+        assert_eq!(told(&relay), ["Relay"]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

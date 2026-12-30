@@ -389,13 +389,15 @@ fn a_fixed_port_is_used_and_a_taken_one_is_reported() {
 }
 
 #[test]
-fn a_received_file_keeps_the_date_of_the_source() {
+fn a_received_file_has_the_date_it_was_received() {
     let s = Sandbox::new("date");
     let src = s.file("src/old.bin", 10);
     let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
     let file = std::fs::File::options().write(true).open(&src).unwrap();
     file.set_modified(old).unwrap();
     drop(file);
+    // Some file systems keep whole seconds or two of them.
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(3);
     let (_send, ticket) = sender(&s, &[src.as_os_str()]);
     let (code, out) = receiver(&s, &ticket, &[]).tap_yes().finish();
     assert_eq!(code, 0, "{out}");
@@ -403,7 +405,10 @@ fn a_received_file_keeps_the_date_of_the_source() {
         .unwrap()
         .modified()
         .unwrap();
-    assert_eq!(got, old);
+    assert!(got >= before, "{got:?}");
+    // The file on the sending side is left alone.
+    let source = std::fs::metadata(&src).unwrap().modified().unwrap();
+    assert_eq!(source, old);
 }
 
 #[cfg(any(windows, target_os = "macos"))]

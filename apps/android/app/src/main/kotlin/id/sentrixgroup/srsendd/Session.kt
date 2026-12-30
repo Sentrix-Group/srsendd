@@ -131,10 +131,13 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** Stopped by the app because the phone fell to mobile data, and no yes yet. */
     var waitingWifi by mutableStateOf(false)
 
+    /** Receiver: continue as soon as the engine has stopped, and whether mobile data is allowed then. */
+    var goOnAllowed: Boolean? = null
+
     /** Called when the other side accepted and data is about to move. */
     var onAccepted: (() -> Unit)? = null
 
-    /** Set when the transfer ended well, to publish what arrived. */
+    /** Set when the transfer ended well, to publish what arrived. It calls [placed] when that is over. */
     var onDone: (() -> Unit)? = null
 
     /** Called once when the transfer has ended, well or not, for the history. */
@@ -155,6 +158,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     /** The same files with their sizes, for the list on the Done screen. */
     var publishedList by mutableStateOf<List<Listed>>(emptyList())
+
+    /** How many received files could not be put into Download. They wait in the app's own folder. */
+    var unplaced by mutableIntStateOf(0)
 
     /** Finished files, as the core names them (relative to the folder it received into). */
     val received = mutableStateListOf<String>()
@@ -187,7 +193,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
 
     /** Running, and no byte for ten seconds: a speed would be a wrong number. */
     fun stalled(now: Long = SystemClock.elapsedRealtime()): Boolean =
-        phase == Phase.Running && reconnecting == 0 && !away && now - movedAt >= STALL_MS
+        phase == Phase.Running && !publishing && reconnecting == 0 && !away && now - movedAt >= STALL_MS
     private var sampleDone = 0L
     private var routeLogged: Route? = null
 
@@ -299,10 +305,15 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 files = a
                 bytes = b
                 reconnecting = 0
-                phase = Phase.Done
-                onDone?.invoke()
-                ended()
-                onCue?.invoke(this)
+                // The time taken is that of the data, not of putting the files in place.
+                endedAt = System.currentTimeMillis()
+                val put = onDone
+                if (put == null) {
+                    placed()
+                } else {
+                    publishing = true
+                    put()
+                }
             }
             Native.FAILED -> {
                 failure = a
@@ -315,13 +326,21 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
         }
     }
 
+    /** What arrived is where it belongs, as far as that worked: only now the transfer is done. */
+    fun placed() {
+        publishing = false
+        phase = Phase.Done
+        ended()
+        onCue?.invoke(this)
+    }
+
     private var endedOnce = false
 
     private fun ended() {
         Awake.release()
         if (endedOnce) return
         endedOnce = true
-        endedAt = System.currentTimeMillis()
+        if (phase != Phase.Done) endedAt = System.currentTimeMillis()
         onEnded?.invoke(this)
     }
 

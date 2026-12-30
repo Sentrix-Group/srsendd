@@ -601,7 +601,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             }
             View.Done -> {
                 val received = !session.sending
-                val location = if (received) Storage.SHOWN_FOLDER else null
+                val location = if (received) Storage.shownFolder(session.publishedNames) else null
                 val facts = buildList {
                     add(stringResource(R.string.fact_contents) to whatText(session.files, session.receivedText != null || session.offer?.text == true))
                     add(stringResource(R.string.fact_size) to Format.bytes(session.bytes))
@@ -621,12 +621,15 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     text = session.receivedText,
                     canOpen = session.published.isNotEmpty(),
                     appFile = session.files == 1L && isAppFile(session.publishedNames.singleOrNull()),
-                    onOpen = { if (session.files > 1) openFolder(context, "") else openPublished(context, session.published, session.publishedNames.singleOrNull()) },
+                    onOpen = { if (session.files > 1) openFolder(context, Storage.folderOf(session.publishedNames)) else openPublished(context, session.published, session.publishedNames) },
                     onCopyText = { session.receivedText?.let { copy(context, it, "srsendd") } },
                     onFinish = { closeSession(home) },
                     onOpened = { Alerts.opened(session) },
                     files = session.publishedList,
                     onOpenFile = { openReceived(context, it.name) },
+                    unplaced = session.unplaced,
+                    placing = session.publishing,
+                    onPlaceAgain = { Transfers.placeAgain() },
                 )
             }
             is View.Problem -> {
@@ -899,6 +902,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     Prefs.chooseHistory(on)
                     if (!on && History.entries.isNotEmpty()) historyOffDialog = true
                 },
+                dayFolders = Prefs.dayFolders,
+                onDayFolders = { Prefs.chooseDayFolders(it) },
                 onFeedback = { feedbackDialog = true },
                 onAbout = { page = Page.About },
                 onWhatsNew = {
@@ -921,7 +926,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 },
             )
         }
-        Page.WhatsNew -> WhatsNewScreen(apps = Dist.apps != null, onAll = { page = Page.AllVersions }, onClose = { page = whatsNewFrom })
+        Page.WhatsNew -> WhatsNewScreen(onAll = { page = Page.AllVersions }, onClose = { page = whatsNewFrom })
         Page.AllVersions -> AllVersionsScreen(apps = Dist.apps != null, onBack = { page = Page.WhatsNew })
         Page.About -> AboutScreen(
             version = versionText(context),
@@ -999,14 +1004,14 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     add(stringResource(R.string.fact_size) to Format.bytes(entry.bytes))
                     entry.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
                     if (entry.millis > 0) add(stringResource(R.string.fact_time) to tookText(entry.millis))
-                    if (received && !entry.text) add(stringResource(R.string.fact_location) to Storage.SHOWN_FOLDER)
+                    if (received && !entry.text) add(stringResource(R.string.fact_location) to Storage.shownFolder(entry.paths))
                 }
                 HistoryDetailsScreen(
                     entry = entry,
                     facts = facts,
                     onBack = { page = Page.History },
                     onOpenFile = if (received && entry.outcome == Outcome.Done) ({ openReceived(context, it.name) }) else null,
-                    onOpenFolder = if (received && !entry.text) ({ openFolder(context, folderOf(entry)) }) else null,
+                    onOpenFolder = if (received && !entry.text) ({ openFolder(context, Storage.folderOf(entry.paths)) }) else null,
                 )
             }
         }
@@ -1157,20 +1162,24 @@ private fun openUpdate(context: Context, u: SelfUpdate) {
     openLink(context, url)
 }
 
-/** One file opens in the app that handles it; several open the folder they are in, Download/srsendd. */
-private fun openPublished(context: Context, uris: List<Uri>, name: String?) {
+/** One file opens in the app that handles it; several open the folder they are in. */
+private fun openPublished(context: Context, uris: List<Uri>, names: List<String>) {
     if (uris.size != 1) {
-        openFolder(context, "")
+        openFolder(context, Storage.folderOf(names))
         return
     }
     // The system does not open an app file from this app: the person installs it from the folder.
-    if (isAppFile(name)) {
-        openFolder(context, "")
+    if (isAppFile(names.singleOrNull())) {
+        openFolder(context, Storage.folderOf(names))
         Toast.makeText(context, R.string.app_file_hint, Toast.LENGTH_LONG).show()
         return
     }
+    val mime = context.contentResolver.getType(uris[0])
+    val media = Storage.mediaUri(uris[0], mime)
+    // Not every system lists the file there: then the address in Download is used.
+    val uri = if (media != uris[0] && context.contentResolver.getType(media) == mime) media else uris[0]
     val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
+        .setDataAndType(uri, mime ?: "*/*")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1290,13 +1299,9 @@ private fun openFolder(context: Context, below: String) {
 private fun openReceived(context: Context, name: String) {
     val uri = Storage.uriOf(context, name)
     when {
-        uri != null -> openPublished(context, listOf(uri), name)
+        uri != null -> openPublished(context, listOf(uri), listOf(name))
         // There, but the system does not know it as a file to open: its folder shows it.
         File(Storage.downloads(), name).exists() -> openFolder(context, name.substringBeforeLast('/', ""))
         else -> Toast.makeText(context, R.string.history_gone, Toast.LENGTH_LONG).show()
     }
 }
-
-/** One folder received opens that folder; anything else opens Download/srsendd. */
-private fun folderOf(entry: HistoryEntry): String =
-    entry.paths.singleOrNull()?.takeIf { File(Storage.downloads(), it).isDirectory }.orEmpty()

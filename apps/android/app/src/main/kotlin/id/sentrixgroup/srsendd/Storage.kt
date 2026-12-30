@@ -131,6 +131,21 @@ object Storage {
         }
     }
 
+    /**
+     * Whether Android is looking through the storage, as after a restart. When
+     * it ends it forgets every file that was not where it looked, so a file
+     * moved meanwhile loses its owner and this app cannot open it any more. A
+     * file added meanwhile is safe. A test says its own.
+     */
+    internal var scanning: (Context) -> Boolean = ::scanRuns
+
+    internal fun scanRuns(context: Context): Boolean = try {
+        context.contentResolver.query(MediaStore.getMediaScannerUri(), null, null, null, null)
+            ?.use { it.moveToFirst() && !it.isNull(0) } ?: false
+    } catch (_: Exception) {
+        false
+    }
+
     /** Finished files waiting to be published (everything but partial files and the resume state). */
     fun pending(context: Context): List<File> {
         val root = staging(context)
@@ -143,23 +158,41 @@ object Storage {
         return if (rel.isEmpty() || rel == ".") "" else rel.replace(File.separatorChar, '/') + "/"
     }
 
+    private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
+
+    /** The folder for what arrives today, such as "2026-12-30/"; "" when the person turned that off. */
+    fun dayFolder(day: java.time.LocalDate = java.time.LocalDate.now()): String = if (Prefs.dayFolders) "$day/" else ""
+
+    /** [name] without the folder of the day it is in. */
+    fun withoutDay(name: String): String = if (DAY.matches(name.substringBefore('/', ""))) name.substringAfter('/') else name
+
+    /** What the person reads as the place of [names]: with the day when they are all in the folder of one. */
+    fun shownFolder(names: List<String>): String {
+        val top = names.map { it.substringBefore('/') }.distinct().singleOrNull()
+        return if (top != null && DAY.matches(top)) "$SHOWN_FOLDER/$top" else SHOWN_FOLDER
+    }
+
+    /** The one folder below Download/srsendd that holds all of [names], or "" for Download/srsendd itself. */
+    fun folderOf(names: List<String>): String =
+        names.map { it.substringBefore('/') }.distinct().singleOrNull()?.takeIf { File(downloads(), it).isDirectory }.orEmpty()
+
     /** A finished file now in Download: its name below Download/srsendd and, when known, its URI. */
     class Published(val name: String, val uri: Uri?, val bytes: Long = 0)
 
     /**
-     * Puts each finished file into Download/srsendd and removes it from
-     * staging: a move where [canMove], a copy through MediaStore otherwise or
-     * when a move fails. A file that cannot be published stays staged and is
-     * tried again at the next start.
+     * Puts each finished file into [under] in Download/srsendd and removes it from
+     * staging: a move where [canMove], a copy through MediaStore otherwise,
+     * when a move fails, or while [scanning] if there is room for a copy. A file
+     * that cannot be published stays staged and is tried again at the next start.
      */
-    fun publish(context: Context, files: List<File> = pending(context)): List<Published> {
+    fun publish(context: Context, files: List<File> = pending(context), under: String = dayFolder()): List<Published> {
         val root = staging(context)
         val out = ArrayList<Published>()
         val moved = ArrayList<Pair<String, File>>()
         val direct = canMove(context)
         for (file in files) {
-            val folder = relativeFolder(root, file)
-            if (direct) {
+            val folder = under + relativeFolder(root, file)
+            if (direct && !(scanning(context) && free(root) > file.length())) {
                 try {
                     val target = moveInto(file, File(downloads(), folder))
                     moved += (folder + target.name) to target
@@ -233,6 +266,23 @@ object Storage {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * [uri] as galleries and players expect it: a picture among the pictures, a
+     * video among the videos. MediaStore uses one number for a file everywhere.
+     * An app that reads only the number of a Download address may show another file.
+     */
+    fun mediaUri(uri: Uri, mime: String?): Uri {
+        val id = uri.lastPathSegment?.toLongOrNull()
+        if (id == null || uri.authority != MediaStore.AUTHORITY) return uri
+        val collection = when (mime?.substringBefore('/')) {
+            "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> return uri
+        }
+        return android.content.ContentUris.withAppendedId(collection, id)
     }
 
     /** Whether [name] (a file or a folder below Download/srsendd) is still there. */

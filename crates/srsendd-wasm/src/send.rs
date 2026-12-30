@@ -12,8 +12,9 @@ use iroh::endpoint::{Connection, presets};
 use iroh::{Endpoint, RelayMode, RelayUrl};
 use js_sys::{Array, Reflect, Uint8Array};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
-use srsendd_proto::limits::{ALPN, CHUNK, VERSION};
-use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
+use srsendd_proto::limits::{ALPN, CHUNK, MAX_TEXT, VERSION};
+use srsendd_proto::msg::{self, CLAIM_LEN, Control, DataHeader, Ext, Have, Item};
+use srsendd_proto::state::OfferAssembler;
 use srsendd_proto::ticket::{Address, encode as write_ticket};
 use wasm_bindgen::prelude::*;
 
@@ -23,6 +24,9 @@ use crate::{closed_as_stored, describe, fail, read, tls, write};
 const HANDSHAKE: Duration = Duration::from_secs(15);
 /// How long to wait for a relay to take the endpoint in.
 const ONLINE: Duration = Duration::from_secs(20);
+/// How long the receiver that accepted may be away before another may have the
+/// transfer, in milliseconds: the wait of the program.
+const KEPT: f64 = 5.0 * 60.0 * 1000.0;
 /// Offered items at most per frame, which keeps a frame under the limit.
 const PER_FRAME: usize = 64;
 
@@ -57,6 +61,17 @@ pub struct Sender {
     ticket: String,
     /// What this browser calls itself to the receiver.
     name: Option<String>,
+    /// The receiver that accepted: only it gets the transfer.
+    holder: Cell<Option<Holder>>,
+}
+
+/// Receivers are served one after the other, so a holder is away whenever the
+/// next connection is looked at.
+#[derive(Clone, Copy)]
+struct Holder {
+    token: [u8; CLAIM_LEN],
+    /// When its last session ended.
+    left: f64,
 }
 
 #[wasm_bindgen]
@@ -118,6 +133,7 @@ impl Sender {
         if offer.is_empty() {
             return Err(fail("nothing to send"));
         }
+        check(&offer)?;
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(RelayMode::Custom(urls.iter().cloned().collect()))
             .alpns(vec![ALPN.to_vec()])
@@ -144,6 +160,7 @@ impl Sender {
             items: offer,
             ticket,
             name: name.as_deref().and_then(srsendd_proto::name::device),
+            holder: Cell::new(None),
         })
     }
 
@@ -170,7 +187,6 @@ impl Sender {
                     .await
                     .map_err(|_| Stop::Retry(fail("handshake timed out")))?
                     .map_err(|e| Stop::Retry(fail(format!("connection lost: {e}"))))?;
-                events.event("connected", 0.0, &tls::negotiated(&conn));
                 let done = self.session(&conn, &source, &events).await;
                 conn.close(0u32.into(), b"");
                 done
@@ -180,8 +196,14 @@ impl Sender {
                 Ok(moved) => break Ok(moved),
                 // The receiver said no, or the data did not verify: final.
                 Err(Stop::Final(e)) => break Err(e),
+                // Not the receiver of this transfer: nothing has changed.
+                Err(Stop::Other) => {}
                 // The receiver may come back.
                 Err(Stop::Retry(e)) => {
+                    if let Some(holder) = self.holder.get() {
+                        let left = js_sys::Date::now();
+                        self.holder.set(Some(Holder { left, ..holder }));
+                    }
                     let note = get(&JsValue::from(e), "message").as_string();
                     events.event("retry", 0.0, &note.unwrap_or_default());
                 }
@@ -189,6 +211,34 @@ impl Sender {
         };
         self.endpoint.close().await;
         result
+    }
+
+    async fn greet(&self, tx: &mut noq::SendStream) -> Result<(), JsError> {
+        let mut ext = Ext::from([(msg::hello::PROGRESS, vec![1])]);
+        if let Some(name) = &self.name {
+            ext.insert(msg::hello::NAME, name.as_bytes().to_vec());
+        }
+        write(
+            tx,
+            &Control::Hello {
+                version: VERSION,
+                ext,
+            },
+        )
+        .await
+    }
+
+    /// Tells a device that another one has the transfer. It learns nothing
+    /// about what is offered.
+    async fn turn_away(&self, conn: &Connection, tx: &mut noq::SendStream) {
+        let busy = Control::Cancel {
+            reason: msg::reason::BUSY,
+            ext: Ext::new(),
+        };
+        if self.greet(tx).await.is_ok() && write(tx, &busy).await.is_ok() {
+            let _ = tx.finish();
+            let _ = n0_future::time::timeout(Duration::from_secs(3), conn.closed()).await;
+        }
     }
 
     async fn session(
@@ -202,7 +252,27 @@ impl Sender {
             .await
             .map_err(|_| Stop::Retry(fail("the receiver opened no stream")))?
             .map_err(|e| Stop::Retry(fail(format!("connection lost: {e}"))))?;
-        let reports = match read(&mut rx).await.map_err(retry)?.0 {
+        let hello = read(&mut rx).await;
+        let token = match &hello {
+            Ok((Control::Hello { ext, .. }, ..)) => ext
+                .get(&msg::hello::CLAIM)
+                .and_then(|t| <[u8; CLAIM_LEN]>::try_from(t.as_slice()).ok()),
+            _ => None,
+        };
+        // Before anything about this connection counts, or is shown.
+        if let Some(holder) = self.holder.get()
+            && token != Some(holder.token)
+        {
+            if js_sys::Date::now() - holder.left < KEPT {
+                if hello.is_ok() {
+                    self.turn_away(conn, &mut tx).await;
+                }
+                return Err(Stop::Other);
+            }
+            self.holder.set(None);
+        }
+        events.event("connected", 0.0, &tls::negotiated(conn));
+        let reports = match hello.map_err(retry)?.0 {
             Control::Hello { version, ext } if version == VERSION => {
                 // What the receiver calls itself, for the screen.
                 if let Some(name) = ext
@@ -220,19 +290,7 @@ impl Sender {
             }
             _ => return Err(Stop::Retry(fail("the receiver did not greet us"))),
         };
-        let mut ext = Ext::from([(msg::hello::PROGRESS, vec![1])]);
-        if let Some(name) = &self.name {
-            ext.insert(msg::hello::NAME, name.as_bytes().to_vec());
-        }
-        write(
-            &mut tx,
-            &Control::Hello {
-                version: VERSION,
-                ext,
-            },
-        )
-        .await
-        .map_err(retry)?;
+        self.greet(&mut tx).await.map_err(retry)?;
         let total: u64 = self.items.iter().map(Item::size).sum();
         write(
             &mut tx,
@@ -285,6 +343,10 @@ impl Sender {
                 }
                 _ => return Err(Stop::Final(fail("unexpected message"))),
             }
+        }
+        if let Some(token) = token {
+            let left = js_sys::Date::now();
+            self.holder.set(Some(Holder { token, left }));
         }
         events.event("accepted", 0.0, "");
         let text = matches!(self.items.first(), Some(Item::Text { .. }));
@@ -421,6 +483,34 @@ impl Sender {
     }
 }
 
+/// The same rules the receiver applies, so that a bad name or a long text fails
+/// here and not on the other side.
+fn check(items: &[Item]) -> Result<(), JsError> {
+    if let [Item::Text { body, .. }] = items
+        && body.len() > MAX_TEXT
+    {
+        return Err(fail(format!(
+            "text over {MAX_TEXT} bytes: send it as a file instead"
+        )));
+    }
+    let refused = |e: &dyn std::fmt::Display| fail(format!("cannot send: {e}"));
+    let total = items
+        .iter()
+        .fold(0u64, |sum, i| sum.saturating_add(i.size()));
+    let mut offer = OfferAssembler::new(items.len() as u32, total).map_err(|e| refused(&e))?;
+    for part in items.chunks(PER_FRAME) {
+        let frame = msg::encode_frame(&Control::Items {
+            items: part.to_vec(),
+            ext: Ext::new(),
+        })
+        .map_err(|e| refused(&e))?;
+        offer
+            .push(part.to_vec(), frame.len())
+            .map_err(|e| refused(&e))?;
+    }
+    Ok(())
+}
+
 /// What the receiver says it holds, next to what was sent.
 struct Progress {
     /// Both sides announced progress messages.
@@ -485,4 +575,6 @@ enum Stop {
     Final(JsError),
     /// The connection broke: the receiver may come back.
     Retry(JsError),
+    /// Another device has the transfer.
+    Other,
 }

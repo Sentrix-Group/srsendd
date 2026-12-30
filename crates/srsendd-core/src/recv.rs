@@ -23,7 +23,7 @@ use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary, Warned};
 use crate::resume::{Store, file_key};
 use crate::send::{progress, wait_stop};
-use crate::sink::{Output, Place, at, set_mtime};
+use crate::sink::{Output, Place, at, set_received};
 use crate::stall;
 use crate::wire::{self, close};
 
@@ -1365,12 +1365,9 @@ impl Writer {
                     format!("{path}: could not mark as downloaded: {e}"),
                 ));
             }
-            // The sender's date, after the mark: on Windows writing the mark
-            // changes the date. Not a reason to fail when it cannot be set.
-            if let Item::File { mtime, .. } = &self.offer.items[r.item]
-                && let Ok(file) = r.place.open(&part, false)
-            {
-                set_mtime(&file, *mtime);
+            // Not a reason to fail when the date cannot be set.
+            if let Ok(file) = r.place.open(&part, false) {
+                set_received(&file);
             }
             r.place.commit(&part, &name).map_err(disk)?;
             let size = self.offer.items[r.item].size();
