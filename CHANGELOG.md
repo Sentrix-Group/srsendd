@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web app: a file name or a text that no receiver takes is refused before there is a link. Before, the page kept saying that it tried again.
 - The route shown during and after a transfer follows a move between the internet and the local network. Before, it could say "internet" to the end on one Wi-Fi network.
 - Web app: a transfer stays with the device that accepted it when that device loses the connection. Before, another device with the link could take it. After 5 minutes any device may have it, as with the other apps.
+- Android: a file that arrives while Android looks through the storage, as after a restart, can be opened from the app. Before, the file was in Download but the app could not open it.
 
 ## [0.2.0] - 2026-12-30
 

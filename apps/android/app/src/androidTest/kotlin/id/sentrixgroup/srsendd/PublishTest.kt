@@ -5,6 +5,7 @@ import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -18,6 +19,7 @@ class PublishTest {
     @Before
     @After
     fun clean() {
+        Storage.scanning = Storage::scanRuns
         Storage.downloads().deleteRecursively()
         Storage.staging(context).deleteRecursively()
     }
@@ -74,6 +76,41 @@ class PublishTest {
         assertEquals("image/png", context.contentResolver.getType(media))
         val shown = context.contentResolver.openInputStream(media).use { android.graphics.BitmapFactory.decodeStream(it) }
         assertEquals(3 to 2, shown.width to shown.height)
+    }
+
+    /** Android forgets who made a file that is moved while it looks through the storage. */
+    @Test
+    fun aFilePublishedDuringAScanCanStillBeOpened() {
+        assumeTrue(Storage.canMove(context))
+        // Many files, so that the scan takes a while.
+        val many = File(Storage.downloads(), "many").apply { mkdirs() }
+        repeat(1500) { File(many, "$it.txt").writeText("x") }
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        repeat(8) { round ->
+            staged("scan$round.txt", "round $round")
+            val scan = kotlin.concurrent.thread {
+                automation.executeShellCommand("content call --uri content://media --method scan_volume --arg external_primary")
+                    .use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+            }
+            val end = System.currentTimeMillis() + 10_000
+            while (!Storage.scanRuns(context) && scan.isAlive && System.currentTimeMillis() < end) Thread.sleep(5)
+            val one = Storage.publish(context, under = "").single()
+            scan.join()
+            val uri = requireNotNull(Storage.uriOf(context, one.name)) { "round $round: not known as ours any more" }
+            assertEquals("round $round", context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
+        }
+    }
+
+    /** During a scan a file is added as new, which the scan leaves alone. */
+    @Test
+    fun duringAScanAFileIsCopiedAndNothingStaysBehind() {
+        Storage.scanning = { true }
+        // A name of its own: on API 29 the cleaning does not reach a copied file.
+        staged("copied.txt", "copied")
+        val one = Storage.publish(context, under = "").single()
+        assertEquals("sub/copied.txt", one.name)
+        assertEquals("copied", context.contentResolver.openInputStream(one.uri!!)!!.use { it.readBytes().decodeToString() })
+        assertTrue("nothing left in staging", Storage.pending(context).isEmpty())
     }
 
     @Test
