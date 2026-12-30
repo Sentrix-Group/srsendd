@@ -119,8 +119,8 @@ programs (`crates/`, `apps/android/`, the Cargo files or the workflow itself).
 It builds Linux x86_64 and arm64, Windows, the Termux command line and the
 Android app, and keeps one pre-release: tag `nightly`, title "srsendd Nightly".
 Each run replaces the files and moves the tag to the commit it built. It is
-never the latest release, so `install.sh`, the website and the normal app do
-not see it. Nobody makes this tag or release by hand.
+never the latest release, so the normal `install.sh`, the website and the
+normal app do not see it. Nobody makes this tag or release by hand.
 
 - The version is `<workspace version>-nightly.<run number>+<short commit>`.
   `srsendd --version`, the full screen and the app show it. The Android
@@ -128,6 +128,8 @@ not see it. Nobody makes this tag or release by hand.
 - The files have fixed names: the archives as in a release,
   `srsendd-nightly-android.apk`, `SHA256SUMS`, `nightly.json` (the versionCode
   and versionName of the APK, and the commit) and the licences.
+- It has its own `install.sh` and `install.ps1`, made from the normal ones by
+  `tests/install/nightly.sh`. They install `srsendd-nightly` beside `srsendd`.
 - The nightly app is another application, `id.sentrixgroup.srsendd.nightly`,
   named "srsendd Nightly", with a purple icon background. It installs beside the
   normal app. It looks for a newer build only in the `nightly` release, which
