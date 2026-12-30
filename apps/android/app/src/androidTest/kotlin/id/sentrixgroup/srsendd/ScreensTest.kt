@@ -360,7 +360,7 @@ class ScreensTest {
         }) {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
         }
-        shot("whats-new") { WhatsNewScreen(apps = true) {} }
+        shot("whats-new") { WhatsNewScreen {} }
         shot("all-versions") { AllVersionsScreen(apps = true) {} }
         shot("update-question") { UpdateQuestionDialog {} }
         shot("about", then = {

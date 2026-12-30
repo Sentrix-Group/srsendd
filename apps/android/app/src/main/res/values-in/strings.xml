@@ -341,16 +341,23 @@
     <string name="whats_new_title">Yang baru di %1$s</string>
     <string name="set_whats_new">Yang baru</string>
     <string name="whats_new_ok">OK</string>
-    <string name="whats_new_apps">Kirim aplikasi yang terpasang ke HP lain.</string>
     <string-array name="whats_new">
+        <item>File yang diterima memakai tanggal hari file itu masuk, jadi ada di antara file terbaru Anda.</item>
+        <item>File yang diterima masuk ke folder per hari. Anda bisa mematikannya di Pengaturan.</item>
+        <item>Dua file dengan nama yang sama bisa dikirim sekaligus.</item>
+        <item>Kiriman lanjut lagi setelah Anda menjawab pertanyaan soal data seluler.</item>
+    </string-array>
+    <string name="whats_new_all">Lihat semua versi</string>
+    <string name="all_versions">Semua versi</string>
+    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
+    <string name="version_0_2_0_date">30 Desember 2026</string>
+    <string name="version_0_2_0_apps">Kirim aplikasi yang terpasang ke HP lain.</string>
+    <string-array name="version_0_2_0">
         <item>Di sekitar: pilih perangkat lain dari daftar saat keduanya di Wi-Fi atau hotspot yang sama.</item>
         <item>Scan kode QR dari gambar di galeri.</item>
         <item>Saat menerima, Anda bisa pilih scan atau tempel link.</item>
         <item>Ukuran aplikasi jauh lebih kecil.</item>
     </string-array>
-    <string name="whats_new_all">Lihat semua versi</string>
-    <string name="all_versions">Semua versi</string>
-    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
     <string name="version_0_1_1_date">27 Desember 2026</string>
     <string-array name="version_0_1_1">
         <item>Ambil foto atau video di layar Kirim, lalu kirim.</item>

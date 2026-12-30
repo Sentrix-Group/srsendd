@@ -352,20 +352,27 @@
     <string name="loading_apps">Reading the apps…</string>
     <string name="preparing_app">Preparing the app…</string>
     <!-- "What's new": change these for each release, see docs/releasing.md. -->
-    <string name="whats_new_for" translatable="false">0.2.0</string>
+    <string name="whats_new_for" translatable="false">0.2.1</string>
     <string name="whats_new_title">What\'s new in %1$s</string>
     <string name="set_whats_new">What\'s new</string>
     <string name="whats_new_ok">OK</string>
-    <string name="whats_new_apps">Send an installed app to another phone.</string>
     <string-array name="whats_new">
+        <item>Received files get the date of the day they arrive, so they are with your newest files.</item>
+        <item>Received files go into a folder for each day. You can turn that off in Settings.</item>
+        <item>You can send two files with the same name together.</item>
+        <item>A transfer goes on after you answer the question about mobile data.</item>
+    </string-array>
+    <string name="whats_new_all">See all versions</string>
+    <string name="all_versions">All versions</string>
+    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
+    <string name="version_0_2_0_date">30 December 2026</string>
+    <string name="version_0_2_0_apps">Send an installed app to another phone.</string>
+    <string-array name="version_0_2_0">
         <item>Nearby: pick the other device from a list when both are on the same Wi-Fi or hotspot.</item>
         <item>Scan a QR code from a picture in your gallery.</item>
         <item>When you receive, choose to scan a code or paste a link.</item>
         <item>The app is much smaller.</item>
     </string-array>
-    <string name="whats_new_all">See all versions</string>
-    <string name="all_versions">All versions</string>
-    <!-- Older releases, newest first. The list is in WhatsNew.kt. -->
     <string name="version_0_1_1_date">27 December 2026</string>
     <string-array name="version_0_1_1">
         <item>Take a photo or video on the Send screen and send it.</item>
