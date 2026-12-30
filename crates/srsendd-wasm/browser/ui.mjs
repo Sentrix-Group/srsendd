@@ -512,6 +512,48 @@ async function browserToProgram(type, label) {
   }
 }
 
+// The program that receives from a page is killed. Another device is turned
+// away, and the first one goes on where it was.
+async function keepsItsReceiver(type, label) {
+  const where = `${label} keeps the transfer for its receiver`;
+  try {
+    const big = make(`keep-${label}.bin`, 64 * 1024 * 1024 + 11);
+    const { context, page } = await open(type, noPickers);
+    await page.goto(`${origin}/app/`);
+    await page.locator("#pick-files").setInputFiles([big.path]);
+    await page.getByRole("button", { name: "Make a link" }).click();
+    const ticket = (await page.locator("input[readonly]").inputValue({ timeout: 60_000 })).split("#")[1];
+    const receive = (who) => {
+      const child = spawn(srsendd, ["--relay", "http://127.0.0.1:3340", "recv", "--yes", "--out", join(dir, `keep-${label}-${who}`), ticket], {
+        env: { ...process.env, SRSENDD_DATA_DIR: join(dir, `keep-data-${label}-${who}`), NO_COLOR: "1" },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      children.push(child);
+      let text = "";
+      child.stdout.on("data", (d) => (text += d));
+      child.stderr.on("data", (d) => (text += d));
+      return { child, over: new Promise((resolve) => child.on("exit", (code) => resolve({ code, text }))) };
+    };
+    const first = receive("first");
+    await page.waitForFunction(() => /^[1-9]\d?%/.test(document.querySelector("#screen [data-rate]")?.previousElementSibling?.lastChild?.textContent ?? ""), null, { timeout: 60_000, polling: 20 });
+    first.child.kill("SIGKILL");
+    await page.getByText("The receiver went away. Waiting for it to come back.").waitFor({ timeout: 90_000 });
+    const second = await receive("second").over;
+    if (second.code === 0 || !second.text.includes("already sending to another device")) fail(where, `the second device ended with ${second.code}:\n${second.text}`);
+    if (second.text.includes(big.name)) fail(where, "the second device saw the file name");
+    await page.getByText("The receiver went away. Waiting for it to come back.").waitFor({ timeout: 5_000 });
+    const again = await receive("first").over;
+    const got = again.code === 0 ? readFileSync(join(dir, `keep-${label}-first`, big.name)) : null;
+    if (!got || sha(got) !== big.sha) fail(where, `the first device did not get it: ${again.code}\n${again.text}`);
+    else console.log(`ok   ${where}`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  }
+}
+
 // One page sends, another receives, both through the relay.
 async function browserToBrowser(from, to, label) {
   const where = `${label} browser to browser`;
@@ -1008,6 +1050,7 @@ if (process.env.ONLY_TEST === "lost") {
     await lostAndBack(type, label);
     await freedWhileReceiving(type, label);
     await stoppedWhileReceiving(type, label);
+    await keepsItsReceiver(type, label);
   }
   server.close();
   console.log(failures ? `${failures} failed` : "all passed");
@@ -1038,6 +1081,7 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await decline(type, label);
   await text(type, label);
   await browserToProgram(type, label);
+  await keepsItsReceiver(type, label);
   await browserToBrowser(chromium, type, `chromium to ${label}`);
 }
 await receiveIntoFolder(chromium, "chromium");

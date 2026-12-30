@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: two picked files with one name no longer make the send fail. The same file is in the list once, and another file with a taken name gets a new one, such as "photo (1).jpg".
 - Web app: a file name or a text that no receiver takes is refused before there is a link. Before, the page kept saying that it tried again.
 - The route shown during and after a transfer follows a move between the internet and the local network. Before, it could say "internet" to the end on one Wi-Fi network.
+- Web app: a transfer stays with the device that accepted it when that device loses the connection. Before, another device with the link could take it. After 5 minutes any device may have it, as with the other apps.
 
 ## [0.2.0] - 2026-12-30
 
