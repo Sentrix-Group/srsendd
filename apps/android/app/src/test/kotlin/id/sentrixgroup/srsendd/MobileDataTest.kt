@@ -208,6 +208,47 @@ class MobileDataTest {
     }
 
     @Test
+    fun anAnswerBeforeTheReceiveHasStoppedIsNotLost() {
+        val s = receiving()
+        network(cellular = true)
+        Transfers.continueOnMobile()
+        assertEquals("the old one is still stopping", 1, engine.received.size)
+        s.apply(Native.FAILED, null, null, Native.STOPPED, 0)
+        assertEquals(2, engine.received.size)
+        assertTrue(Transfers.current!!.mobileAllowed)
+    }
+
+    @Test
+    fun wifiThatIsBackBeforeTheReceiveHasStoppedContinuesIt() {
+        val s = receiving()
+        network(cellular = true)
+        network(cellular = false)
+        s.apply(Native.FAILED, null, null, Native.STOPPED, 0)
+        assertEquals(2, engine.received.size)
+        assertFalse(Transfers.current!!.mobileAllowed)
+    }
+
+    @Test
+    fun wifiThatIsGoneAgainAsksAgainAndStopEndsIt() {
+        val s = receiving()
+        network(cellular = true)
+        network(cellular = false)
+        network(cellular = true)
+        assertTrue(Transfers.mobileQuestion != null)
+        s.apply(Native.FAILED, null, null, Native.STOPPED, 0)
+        assertEquals("no yes yet", 1, engine.received.size)
+        Transfers.continueOnMobile()
+        assertEquals(2, engine.received.size)
+
+        val next = Transfers.current!!
+        next.apply(Native.ACCEPTED, null, null, 400, 0)
+        next.goOnAllowed = true
+        Transfers.stop()
+        next.apply(Native.FAILED, null, null, Native.STOPPED, 0)
+        assertEquals("stopped by hand", 2, engine.received.size)
+    }
+
+    @Test
     fun aNoLeavesTheReceiveStoppedAlsoWhenWifiComesBack() {
         val s = receiving()
         network(cellular = true)

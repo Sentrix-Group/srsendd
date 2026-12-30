@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android: a receive that was stopped to ask about mobile data goes on after a quick answer, or when Wi-Fi is back at once. Before, it could stay stopped.
 - Android: "Done" comes when the received files are in Download, not before. When some could not be put there, for example because the storage is full, the screen says how many and offers to try again. Before, nothing said so.
 - Android: two picked files with one name no longer make the send fail. The same file is in the list once, and another file with a taken name gets a new one, such as "photo (1).jpg".
 - Web app: a file name or a text that no receiver takes is refused before there is a link. Before, the page kept saying that it tried again.

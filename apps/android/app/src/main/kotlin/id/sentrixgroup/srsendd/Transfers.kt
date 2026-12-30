@@ -374,6 +374,7 @@ object Transfers {
         if (MobileData.mustAsk(Link.cellular, s.mobileAllowed, s.sending, s.accepted, active(s))) {
             if (s.waitingWifi) return
             s.waitingWifi = true
+            s.goOnAllowed = null
             // A sender is held and its transfer stays; a receiver stops the way the Stop
             // button does: the sender waits for it and what was verified is kept.
             if (s.sending) engine.hold(s.handle, true) else engine.stop(s.handle)
@@ -405,6 +406,11 @@ object Transfers {
             engine.hold(s.handle, false)
             return
         }
+        // The engine is still stopping: this goes on when it has.
+        if (active(s)) s.goOnAllowed = allow else continueReceive(s, allow)
+    }
+
+    private fun continueReceive(s: Session, allow: Boolean) {
         // The sender waited only so long: after that there is nothing to continue.
         if (!s.continuable()) return
         val (out, data) = receivePaths() ?: return
@@ -767,7 +773,11 @@ object Transfers {
         session.onAccepted = { mobileDataCheck() }
         // A receive that went well is written after its files are in place, with where they are.
         session.onEnded = { if (it.phase != Phase.Done) remember(it) }
-        session.onCue = { cue(it) }
+        session.onCue = {
+            cue(it)
+            val allow = it.goOnAllowed
+            if (allow != null && it === current && it.phase == Phase.Failed) continueReceive(it, allow)
+        }
         current = session
         session.handle = engine.startReceive(session, ticket, out, data)
         if (session.handle == 0L) {
@@ -805,6 +815,7 @@ object Transfers {
     }
 
     fun stop() {
+        current?.goOnAllowed = null
         current?.let { engine.stop(it.handle) }
     }
 
