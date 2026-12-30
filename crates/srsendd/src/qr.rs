@@ -6,27 +6,51 @@
 //! dark is the terminal's own background, which is the right way round on the
 //! dark terminals people mostly have.
 
-use qrcode::{Color, QrCode};
+use qrcode::{Color, EcLevel, QrCode};
 
 /// Quiet zone, in modules, on every side.
 const QUIET: usize = 4;
+/// Quiet zone of the smallest code. Phones read it with this much too.
+const QUIET_SMALL: usize = 2;
 
 /// The modules of `text` with the quiet zone around them: `true` is dark.
 pub fn modules(text: &str) -> Option<Vec<Vec<bool>>> {
-    let code = QrCode::new(text.as_bytes()).ok()?;
+    draw(text, EcLevel::M, QUIET)
+}
+
+/// The codes for `link`, the easiest to scan first and the smallest last. The
+/// smaller ones have the end of the ticket in capitals, which a QR code packs
+/// closer. Every version reads a ticket in either case.
+pub fn sizes(link: &str) -> impl Iterator<Item = Vec<Vec<bool>>> {
+    const BODY: &str = "endpoint";
+    let packed = match link.split_once(BODY) {
+        Some((head, body)) => format!("{head}{BODY}{}", body.to_ascii_uppercase()),
+        None => link.to_string(),
+    };
+    [
+        modules(link),
+        draw(&packed, EcLevel::L, QUIET),
+        draw(&packed, EcLevel::L, QUIET_SMALL),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+fn draw(text: &str, level: EcLevel, quiet: usize) -> Option<Vec<Vec<bool>>> {
+    let code = QrCode::with_error_correction_level(text.as_bytes(), level).ok()?;
     let side = code.width();
-    let full = side + 2 * QUIET;
+    let full = side + 2 * quiet;
     let colors = code.to_colors();
     Some(
         (0..full)
             .map(|y| {
                 (0..full)
                     .map(|x| {
-                        x >= QUIET
-                            && y >= QUIET
-                            && x < QUIET + side
-                            && y < QUIET + side
-                            && colors[(y - QUIET) * side + (x - QUIET)] == Color::Dark
+                        x >= quiet
+                            && y >= quiet
+                            && x < quiet + side
+                            && y < quiet + side
+                            && colors[(y - quiet) * side + (x - quiet)] == Color::Dark
                     })
                     .collect()
             })

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A received file has the date it was received, on every system, so it stands with the newest files. Before, it kept the date it had on the sender. The content is not touched: a date stored inside the file stays.
+- Full screen: the QR code on the Send screen also shows in smaller windows, such as the first size of Windows Terminal and 80 by 24. It is drawn smaller, or below the link in a narrow window.
 
 ### Fixed
 
