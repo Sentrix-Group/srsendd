@@ -74,6 +74,22 @@ grep -q "Updated" "$work/out2" && ok "running again updates" || no "no update me
 grep -q "To uninstall" "$work/out2" && ok "prints how to uninstall" || no "no uninstall hint"
 grep -q "from:.*$work/home/.profile" "$work/out2" && ! grep -q "bashrc" "$work/out2" && ok "the uninstall hint names only the files with the lines" || { cat "$work/out2"; no "wrong files in the uninstall hint"; }
 
+# The nightly build goes beside it, and neither changes the other.
+mkdir "$work/night"
+sh "$root/tests/install/nightly.sh" "$work/night"
+nightly() { HOME="$work/home" PATH=/usr/bin:/bin SRSENDD_BASE_URL="$work/rel" sh "$work/night/install.sh"; }
+normal=$(ls -li "$work/home/.local/bin/srsendd")
+nightly > "$work/night1" 2>&1 || { cat "$work/night1"; no "nightly install"; }
+[ -x "$work/home/.local/bin/srsendd-nightly" ] && [ "$(ls -li "$work/home/.local/bin/srsendd")" = "$normal" ] \
+  && ok "the nightly build installs as srsendd-nightly and leaves srsendd alone" || no "the nightly install is wrong"
+[ "$(grep -c 'added by the srsendd installer' "$work/home/.profile")" = 1 ] || no "the nightly install repeats the PATH line"
+grep -q "and delete" "$work/night1" && no "the uninstall hint takes the PATH from the other one" || ok "the uninstall hint keeps the PATH while the other one is there"
+night=$(ls -li "$work/home/.local/bin/srsendd-nightly")
+inst > "$work/out2b" 2>&1 || no "install after the nightly one"
+[ "$(ls -li "$work/home/.local/bin/srsendd-nightly")" = "$night" ] && ok "updating srsendd leaves srsendd-nightly alone" || no "srsendd-nightly changed"
+if PATH="$(mac arm64 0):/usr/bin:/bin" HOME="$work/nohome" SRSENDD_BASE_URL="$work/empty" sh "$work/night/install.sh" > "$work/nightmac" 2>&1; then no "a nightly build for a Mac?"; fi
+grep -q "no nightly build for macOS yet" "$work/nightmac" && ok "a Mac is told there is no nightly build" || { cat "$work/nightmac"; no "wrong message for a nightly build on a Mac"; }
+
 # The whole install as a Mac with an empty home folder, on any system: the archive holds this system's build.
 mkdir "$work/machome"
 [ "$t" = aarch64-apple-darwin ] || cp "$work/rel/srsendd-$t.tar.gz" "$work/rel/srsendd-aarch64-apple-darwin.tar.gz"
