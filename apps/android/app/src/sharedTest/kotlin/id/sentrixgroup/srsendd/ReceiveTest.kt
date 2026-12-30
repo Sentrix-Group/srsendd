@@ -121,6 +121,8 @@ class ReceiveTest {
         shows("ticket-input")
         arrow()
         shows("receive-scan")
+        // The keyboard goes away and the buttons move with it.
+        compose.stopsMoving { compose.onNodeWithTag("receive-paste") }
         compose.onNodeWithTag("receive-paste").performClick()
         shows("ticket-input")
         assertFalse(there("bad-link"))
