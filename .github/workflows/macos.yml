@@ -49,6 +49,7 @@ jobs:
           printf '#!/bin/sh\nexec sudo -E env "HOME=%s" "PATH=%s" "$@"\n' "$HOME" "$PATH" > "$RUNNER_TEMP/as-root"
           chmod +x "$RUNNER_TEMP/as-root"
           export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="$RUNNER_TEMP/as-root"
-          cargo test --locked -p srsendd-e2e --test mdns
           cargo test --locked -p srsendd-core --lib nearby::
           cargo test --locked -p srsendd-android --lib nearby_
+          # Last: it builds srsendd as root, and a later build cannot replace those files.
+          cargo test --locked -p srsendd-e2e --test mdns
