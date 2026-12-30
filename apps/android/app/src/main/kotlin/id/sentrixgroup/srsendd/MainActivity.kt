@@ -627,6 +627,9 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     onOpened = { Alerts.opened(session) },
                     files = session.publishedList,
                     onOpenFile = { openReceived(context, it.name) },
+                    unplaced = session.unplaced,
+                    placing = session.publishing,
+                    onPlaceAgain = { Transfers.placeAgain() },
                 )
             }
             is View.Problem -> {

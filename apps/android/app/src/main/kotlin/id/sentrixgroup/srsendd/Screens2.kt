@@ -548,10 +548,16 @@ fun DoneScreen(
     appFile: Boolean = false,
     files: List<Listed> = emptyList(),
     onOpenFile: ((Listed) -> Unit)? = null,
+    unplaced: Int = 0,
+    placing: Boolean = false,
+    onPlaceAgain: () -> Unit = {},
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
         footer = {
+            if (unplaced > 0) {
+                PrimaryButton(stringResource(if (placing) R.string.preparing else R.string.try_again), onPlaceAgain, Modifier.padding(bottom = 10.dp).testTag("place-again"))
+            }
             if (received && canOpen) {
                 // Several files are in one folder, and that is what opens. So does an app: it is installed from there.
                 if (appFile) T(stringResource(R.string.app_file_hint), Modifier.padding(bottom = 10.dp).testTag("app-file-hint"), color = Colors.Body)
@@ -580,6 +586,11 @@ fun DoneScreen(
                 color = Colors.Body,
                 align = TextAlign.Center,
             )
+        }
+        if (unplaced > 0) {
+            Panel(Modifier.padding(bottom = 16.dp)) {
+                T(pluralStringResource(R.plurals.done_unplaced, unplaced, unplaced), Modifier.padding(16.dp).testTag("unplaced"))
+            }
         }
         if (text != null) {
             Panel(Modifier.padding(bottom = 16.dp)) {

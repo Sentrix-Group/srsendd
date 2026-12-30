@@ -412,28 +412,65 @@ object Transfers {
     }
 
     /** Writes the end of [s] to the history (which skips it when the history is off). */
-    private fun remember(s: Session, published: List<String> = emptyList(), list: List<Listed> = emptyList()) {
-        History.entryFor(s, History.outcomeOf(s), published, list)?.let { History.add(it) }
-    }
+    private fun remember(s: Session, published: List<String> = emptyList(), list: List<Listed> = emptyList()): Long? =
+        History.entryFor(s, History.outcomeOf(s), published, list)?.let {
+            History.add(it)
+            it.id
+        }
 
-    /** Publishes what a finished receive left, off the main thread. */
-    private fun publishAsync(session: Session) {
-        val context = app ?: return
-        session.publishing = true
-        onWorker {
-            val done = try {
+    /** What was put into Download, and how many files could not be. */
+    internal class Placed(val files: List<Storage.Published>, val left: Int)
+
+    /** Puts what arrived into Download; a test gives its own. */
+    internal var place: () -> Placed? = {
+        app?.let { context ->
+            val files = try {
                 Storage.publish(context)
             } catch (_: Exception) {
                 emptyList()
             }
+            Placed(files, Storage.pending(context).size)
+        }
+    }
+
+    /** Publishes what a finished receive left, off the main thread; the transfer is done after that. */
+    private fun publishAsync(session: Session) {
+        onWorker {
+            val result = place()
             onMain {
-                session.publishedNames = done.map { it.name }
-                session.publishedList = done.map { Listed(it.name, it.bytes) }
-                remember(session, session.publishedNames, session.publishedList)
-                session.published = done.mapNotNull { it.uri }
-                session.publishing = false
+                keep(session, result)
+                session.placed()
+                remembered = remember(session, session.publishedNames, session.publishedList)
             }
         }
+    }
+
+    /** The entry of the last receive in the history. */
+    private var remembered: Long? = null
+
+    /** "Try again" on the Done screen: once more for the files that could not be put into Download. */
+    fun placeAgain() {
+        val session = current ?: return
+        if (session.publishing || session.unplaced == 0) return
+        session.publishing = true
+        onWorker {
+            val result = place()
+            onMain {
+                keep(session, result)
+                session.publishing = false
+                // The entry names all files, also those that came late.
+                remembered?.let { History.delete(it) }
+                remembered = remember(session, session.publishedNames, session.publishedList)
+            }
+        }
+    }
+
+    private fun keep(session: Session, result: Placed?) {
+        val files = result?.files.orEmpty()
+        session.publishedNames += files.map { it.name }
+        session.publishedList += files.map { Listed(it.name, it.bytes) }
+        session.published += files.mapNotNull { it.uri }
+        session.unplaced = result?.left ?: 0
     }
 
     /** What the last send was made of, so "Kirim lagi" can offer it again. */

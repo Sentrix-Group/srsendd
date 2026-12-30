@@ -82,6 +82,41 @@ class TransfersFlowTest {
         assertEquals("the old pick is still there, unsent", listOf("old.jpg"), Transfers.picks.map { it.label })
     }
 
+    // A receive is done when its files are in Download, and says which could not go there.
+    @Test
+    fun aReceiveIsDoneWhenItsFilesAreInPlace() {
+        val place = Transfers.place
+        val work = ArrayList<() -> Unit>()
+        try {
+            Transfers.onWorker = { work += it }
+            var left = 1
+            Transfers.place = { Transfers.Placed(listOf(Storage.Published(if (left == 1) "a.txt" else "b.txt", null, 1)), left) }
+            Transfers.beginReceive("srs1abc", "/o", "/d")
+            val s = requireNotNull(Transfers.current)
+            s.apply(Native.PROGRESS, null, null, 2, 2)
+            s.apply(Native.DONE, null, null, 2, 2)
+            assertEquals("not done while files are put in place", Phase.Running, s.phase)
+            assertTrue(s.publishing)
+            assertFalse("and it does not look like a lost sender", s.stalled(Long.MAX_VALUE))
+            work.removeAt(0)()
+            assertEquals(Phase.Done, s.phase)
+            assertEquals(1, s.unplaced)
+            assertEquals(listOf("a.txt"), s.publishedNames)
+            left = 0
+            Transfers.placeAgain()
+            work.removeAt(0)()
+            assertEquals(0, s.unplaced)
+            assertEquals(listOf("a.txt", "b.txt"), s.publishedNames)
+            assertFalse(s.publishing)
+            // Nothing is left: a second tap does nothing.
+            Transfers.placeAgain()
+            assertTrue(work.isEmpty())
+        } finally {
+            Transfers.place = place
+            Transfers.onWorker = { it() }
+        }
+    }
+
     // 2. A running transfer is not replaced.
     @Test
     fun aNewShareDoesNotReplaceARunningTransfer() {
