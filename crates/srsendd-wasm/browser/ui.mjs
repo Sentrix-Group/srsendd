@@ -939,10 +939,50 @@ async function freedWhileReceiving(type, label) {
   }
 }
 
+// The sender is stopped while a page receives. The page says so and does not
+// dial again.
+async function stoppedWhileReceiving(type, label) {
+  const where = `${label} sender stopped while receiving`;
+  try {
+    const big = make(`stop-${label}.bin`, 24 * 1024 * 1024 + 9);
+    const s = await startSender([big.path], 3341);
+    const { context, page } = await open(type, noPickers);
+    await page.goto(`${origin}/r/#${s.ticket}`);
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    const stalled = new Promise((resolve) => gate.after(8 * 1024 * 1024, () => resolve(gate.stall())));
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await stalled;
+    s.child.kill("SIGINT");
+    gate.go();
+    await page.getByText("the sender cancelled the transfer").waitFor({ timeout: 60_000 });
+    if (await page.evaluate(() => document.body.dataset.lost)) fail(where, "the page dialed again");
+    // The same while the offer is still on the screen.
+    const t = await startSender([big.path], 3341);
+    await page.goto("about:blank");
+    await page.goto(`${origin}/r/#${t.ticket}`);
+    await page.getByText("Path: relay").first().waitFor({ timeout: 60_000 });
+    const gone = new Promise((resolve) => t.child.on("exit", resolve));
+    t.child.kill("SIGINT");
+    await gone;
+    await page.getByRole("button", { name: /Accept/ }).click();
+    await page.getByText("the sender cancelled the transfer").waitFor({ timeout: 60_000 });
+    if (await page.evaluate(() => document.body.dataset.lost)) fail(where, "the page dialed again after the offer");
+    else console.log(`ok   ${where}`);
+    await context.close();
+    await context.browser()?.close();
+  } catch (error) {
+    fail(where, String(error?.stack ?? error));
+    console.log("  the screen said:", JSON.stringify(await lastPage?.locator("#screen").innerText().catch(() => "?")));
+  } finally {
+    gate.go();
+  }
+}
+
 if (process.env.ONLY_TEST === "lost") {
   for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webkit, "webkit"]].filter(([, l]) => !process.env.ONLY_BROWSER || l === process.env.ONLY_BROWSER)) {
     await lostAndBack(type, label);
     await freedWhileReceiving(type, label);
+    await stoppedWhileReceiving(type, label);
   }
   server.close();
   console.log(failures ? `${failures} failed` : "all passed");
@@ -965,6 +1005,7 @@ for (const [type, label] of [[chromium, "chromium"], [firefox, "firefox"], [webk
   await receiveThroughStorage(type, label);
   await lostAndBack(type, label);
   await freedWhileReceiving(type, label);
+  await stoppedWhileReceiving(type, label);
   await receiveAcrossLanguages(type, label);
   await noZipForOne(type, label);
   await downloadAll(type, label);
