@@ -131,6 +131,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** Stopped by the app because the phone fell to mobile data, and no yes yet. */
     var waitingWifi by mutableStateOf(false)
 
+    /** Receiver: continue as soon as the engine has stopped, and whether mobile data is allowed then. */
+    var goOnAllowed: Boolean? = null
+
     /** Called when the other side accepted and data is about to move. */
     var onAccepted: (() -> Unit)? = null
 
