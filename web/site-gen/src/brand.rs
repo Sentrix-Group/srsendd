@@ -1,5 +1,5 @@
 //! The logo as files for the repository: SVGs and a PNG for the brand folder and the
-//! vector drawables of the Android app. Everything comes from [`art::LOGO`],
+//! vector drawables of the Android app, and the icons of srsendd.exe. Everything comes from [`art::LOGO`],
 //! the single source of the shape and the colours. `site-gen brand` writes the
 //! files; a test fails when the committed ones differ from what this makes.
 
@@ -36,6 +36,79 @@ fn vector(size: i32, viewport: i32, body: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- Written by `site-gen brand` from LOGO in web/site-gen/src/art.rs. Do not edit. -->\n<vector xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    android:width=\"{size}dp\"\n    android:height=\"{size}dp\"\n    android:viewportWidth=\"{viewport}\"\n    android:viewportHeight=\"{viewport}\">\n{body}</vector>\n"
     )
+}
+
+/// One picture of an icon as blue, green, red and alpha bytes, row by row from
+/// the bottom, as Windows keeps them. `side` is `cell * 5 + pad * 2`.
+fn bottom_up(side: i32, cell: i32, pad: i32, background: [u8; 3]) -> Vec<u8> {
+    let bgra = |[r, g, b]: [u8; 3]| [b, g, r, 255];
+    let mut out = Vec::new();
+    for y in (0..side).rev() {
+        for x in 0..side {
+            let at = ((x - pad).div_euclid(cell), (y - pad).div_euclid(cell));
+            let color = LOGO.iter().find(|(lx, ly, _)| (*lx, *ly) == at);
+            out.extend(bgra(color.map_or(background, |(_, _, c)| rgb(c))));
+        }
+    }
+    out
+}
+
+/// The red, green and blue of `#rrggbb`.
+fn rgb(color: Color) -> [u8; 3] {
+    let part = |at: usize| {
+        color
+            .get(at..at + 2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            .unwrap_or(0)
+    };
+    [part(1), part(3), part(5)]
+}
+
+/// A Windows icon: the logo on `background` in the sizes Windows asks for. The
+/// small ones are plain pictures, which every program can read; 256 is a PNG.
+fn ico(background: Color) -> Result<Vec<u8>, png::EncodingError> {
+    let mut pictures: Vec<(i32, Vec<u8>)> = Vec::new();
+    // Every cell is a whole number of pixels, so none is blurred.
+    for (side, cell, pad) in [
+        (16_i32, 2, 3),
+        (24, 4, 2),
+        (32, 4, 6),
+        (48, 8, 4),
+        (64, 8, 12),
+    ] {
+        let mut data = Vec::new();
+        data.extend(40_i32.to_le_bytes());
+        data.extend(side.to_le_bytes());
+        // Twice the height: the picture, then its mask.
+        data.extend((side * 2).to_le_bytes());
+        data.extend(1_u16.to_le_bytes());
+        data.extend(32_u16.to_le_bytes());
+        data.extend([0; 24]);
+        data.extend(bottom_up(side, cell, pad, rgb(background)));
+        // The mask, one bit a pixel in rows of whole 32 bits. Nothing is cut out.
+        for _ in 0..side * ((side + 31) / 32) {
+            data.extend([0; 4]);
+        }
+        pictures.push((side, data));
+    }
+    pictures.push((256, art::logo().png(32, 48, Some(background))?));
+
+    let mut out = Vec::new();
+    out.extend([0, 0, 1, 0]);
+    out.extend((pictures.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * pictures.len() as u32;
+    for (side, data) in &pictures {
+        // A side of 256 is written as 0.
+        let side = u8::try_from(*side).unwrap_or(0);
+        out.extend([side, side, 0, 0, 1, 0, 32, 0]);
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend(offset.to_le_bytes());
+        offset += data.len() as u32;
+    }
+    for (_, data) in pictures {
+        out.extend(data);
+    }
+    Ok(out)
 }
 
 /// `(path from the repository root, contents)` of every generated file.
@@ -92,6 +165,9 @@ pub fn files() -> Result<Vec<(String, Vec<u8>)>, png::EncodingError> {
         "assets/brand/wordmark.png".into(),
         art::wordmark().png(40, 0, None)?,
     ));
+    // srsendd.exe, and the nightly build in the purple of the nightly app.
+    files.push(("assets/brand/windows.ico".into(), ico("#141414")?));
+    files.push(("assets/brand/windows-nightly.ico".into(), ico("#5a2a82")?));
     Ok(files)
 }
 
