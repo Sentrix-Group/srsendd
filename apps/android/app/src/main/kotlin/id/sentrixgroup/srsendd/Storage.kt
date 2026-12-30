@@ -253,6 +253,23 @@ object Storage {
         }
     }
 
+    /**
+     * [uri] as galleries and players expect it: a picture among the pictures, a
+     * video among the videos. MediaStore uses one number for a file everywhere.
+     * An app that reads only the number of a Download address may show another file.
+     */
+    fun mediaUri(uri: Uri, mime: String?): Uri {
+        val id = uri.lastPathSegment?.toLongOrNull()
+        if (id == null || uri.authority != MediaStore.AUTHORITY) return uri
+        val collection = when (mime?.substringBefore('/')) {
+            "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> return uri
+        }
+        return android.content.ContentUris.withAppendedId(collection, id)
+    }
+
     /** Whether [name] (a file or a folder below Download/srsendd) is still there. */
     fun exists(context: Context, name: String): Boolean =
         File(downloads(), name).exists() || uriOf(context, name) != null

@@ -1174,8 +1174,12 @@ private fun openPublished(context: Context, uris: List<Uri>, names: List<String>
         Toast.makeText(context, R.string.app_file_hint, Toast.LENGTH_LONG).show()
         return
     }
+    val mime = context.contentResolver.getType(uris[0])
+    val media = Storage.mediaUri(uris[0], mime)
+    // Not every system lists the file there: then the address in Download is used.
+    val uri = if (media != uris[0] && context.contentResolver.getType(media) == mime) media else uris[0]
     val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uris[0], context.contentResolver.getType(uris[0]) ?: "*/*")
+        .setDataAndType(uri, mime ?: "*/*")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
