@@ -39,7 +39,7 @@ soon = "segera"
 name = "Android"
 note = "aplikasi"
 title = "Aplikasi Android"
-text = "Kirim foto, video, folder, atau teks. Pindai kode QR di HP lain, lalu file langsung berjalan."
+text = "Kirim foto, video, folder, atau teks. Pindai kode QR di HP lain, lalu file langsung terkirim."
 items = [
   "Langsung di Wi-Fi yang sama tanpa internet, lewat relay kalau tidak ada jalur",
   "Anda melihat isinya dulu sebelum menerima",
@@ -134,7 +134,7 @@ alt = "HP memindai kode QR"
 
 [[steps.items]]
 title = "Penerima setuju"
-text = "Isinya terlihat dulu. Setelah diterima, file langsung berjalan."
+text = "Isinya terlihat dulu. Setelah penerima setuju, file langsung terkirim."
 alt = "Paket terbang ke HP penerima, lalu centang hijau muncul"
 
 [paths]
@@ -171,19 +171,19 @@ title = "Lanjut dari titik terakhir"
 text = "Koneksi terputus tidak berarti mulai dari awal. Setiap potongan diperiksa."
 
 [[why.items]]
-title = "Kode bisa dibaca siapa saja"
-text = "Semua kodenya terbuka di GitHub, dengan lisensi MIT atau Apache-2.0."
+title = "Kode sumbernya terbuka"
+text = "Siapa pun bisa membacanya di GitHub. Lisensinya MIT atau Apache-2.0."
 
 [faq]
 title = "Pertanyaan"
 
 [[faq.items]]
 q = "Sudah bisa dipakai?"
-a = "Bisa. Buka aplikasi web di browser, atau unduh alat command line atau aplikasi Android dari halaman rilis. Alat command line juga berjalan di macOS."
+a = "Bisa. Buka aplikasi web di browser, atau unduh program terminal atau aplikasi Android dari halaman rilis. Program terminal juga berjalan di macOS."
 
 [[faq.items]]
 q = "Perlu internet?"
-a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain. Kecuali aplikasi web, yang selalu butuh internet."
+a = "Tidak, kalau di jaringan yang sama. Wi-Fi bersama atau hotspot seluler sudah cukup. Internet hanya perlu untuk mengirim ke jaringan lain. Aplikasi web selalu butuh internet."
 
 [[faq.items]]
 q = "Gratis?"
@@ -199,11 +199,11 @@ a = "Windows menanyakan ini untuk setiap program yang menerima sambungan dari ja
 
 [[faq.items]]
 q = "Kenapa lebih lambat di browser?"
-a = "Sambungan langsung memakai kecepatan penuh jaringan Anda. Browser tidak bisa tersambung langsung, jadi selalu lewat relay, dan itu bisa lebih pelan. Untuk file besar, pakai aplikasi atau command line di kedua perangkat."
+a = "Sambungan langsung memakai kecepatan penuh jaringan Anda. Browser tidak bisa tersambung langsung, jadi selalu lewat relay, dan itu bisa lebih pelan. Untuk file besar, pakai aplikasi atau program terminal di kedua perangkat."
 
 [[faq.items]]
 q = "Seberapa besar yang bisa dikirim?"
-a = "Dengan aplikasi Android atau command line: 1 TB dan 100.000 file dan folder dalam satu kali kirim. Dari aplikasi web: 5 GiB dan 1.000 file. Sambungan langsung tidak dijatah. Lewat relay ada jatah harian supaya adil untuk semua orang; di atas itu kiriman tetap jalan, tetapi lebih pelan. Saat menerima di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
+a = "Dengan aplikasi Android atau program terminal: 1 TB dan 100.000 file dan folder dalam satu kali kirim. Dari aplikasi web: 5 GiB dan 1.000 file. Sambungan langsung tidak dijatah. Lewat relay ada jatah harian supaya adil untuk semua orang; di atas itu kiriman tetap jalan, tetapi lebih pelan. Saat menerima di browser, batasnya juga bergantung pada ruang yang dimiliki browser. Chrome dan Edge bisa menyimpan langsung ke disk."
 
 [[faq.items]]
 q = "Aman tidak membagikan tautan atau kode QR-nya?"
@@ -215,7 +215,7 @@ a = "Pengiriman dilanjutkan dari potongan terakhir yang sampai dengan utuh begit
 
 [[faq.items]]
 q = "Apakah kedua perangkat harus menyala bersamaan?"
-a = "Ya. Tidak ada yang disimpan di tengah jalan, jadi pengirim tetap terbuka sampai penerima mendapat semuanya."
+a = "Ya. Tidak ada yang disimpan di tengah jalan, jadi biarkan srsendd di perangkat pengirim terbuka sampai penerima mendapat semuanya."
 
 [[faq.items]]
 q = "Bisa di iPhone?"
@@ -223,7 +223,7 @@ a = "Bisa di Safari lewat aplikasi web. Aplikasi iPhone belum ada, dan kami baru
 
 [[faq.items]]
 q = "File yang diterima disimpan di mana?"
-a = "Di Android, di Download/srsendd. Di command line, di folder tempat Anda berada, atau folder yang Anda sebut dengan --out. Di browser, di tempat yang Anda pilih atau di folder unduhan."
+a = "Di Android, di Download/srsendd. Di terminal, di folder tempat Anda berada, atau folder yang Anda sebut dengan --out. Di browser, di tempat yang Anda pilih atau di folder unduhan."
 
 [[faq.items]]
 q = "Apa yang kalian ketahui tentang saya?"
@@ -231,7 +231,7 @@ a = "Tidak ada akun, iklan, atau analitik. Relay melihat alamat IP dan banyaknya
 
 [[faq.items]]
 q = "Bagaimana cara memperbarui?"
-a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya. Aplikasi memberi tahu Anda kalau ada versi baru, dan Perbarui di Pengaturan membuka versi baru itu di browser Anda. Di komputer, jalankan lagi perintah pasangnya."
+a = "Aplikasi Android memeriksa versi baru kalau Anda mengizinkannya, lalu memberi tahu Anda. Tombol Perbarui di Pengaturan membuka versi baru itu di browser Anda. Di komputer, jalankan lagi perintah pasangnya."
 
 [about]
 title = "Tentang srsendd"

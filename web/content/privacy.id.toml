@@ -10,17 +10,17 @@ title = "Ringkasnya"
 text = [
 ]
 items = [
-  "Tanpa akun, iklan, analitik, atau laporan crash. Pemeriksaan pembaruan hanya ada di build GitHub aplikasi Android, dan hanya jika Anda mengiyakan (lihat Aplikasi Android), dan di alat baris perintah, yang hanya berjalan saat Anda memulainya.",
+  "Tanpa akun, iklan, analitik, atau laporan crash. Pemeriksaan pembaruan hanya ada di build GitHub aplikasi Android, dan hanya jika Anda mengiyakan (lihat Aplikasi Android), dan di program terminal, yang hanya berjalan saat Anda memulainya.",
   "File dan pesan dikirim ke orang yang Anda tuju, terenkripsi dari ujung ke ujung. Kami tidak menyimpannya.",
   "Relay membantu dua perangkat terhubung. Relay melihat alamat IP dan rincian koneksi, bukan isi file Anda.",
 ]
 
 [[sections]]
-title = "Alat baris perintah"
+title = "Program terminal"
 text = [
-  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing. Mulai 0.1.1, tiap pihak juga melihat nama yang diberikan perangkat lain untuk dirinya. Bawaannya adalah jenis perangkat, misalnya merek dan tipe ponsel, \"Chrome on Windows\", atau \"Linux computer\", bukan nama Anda dan bukan nama yang Anda berikan ke perangkat itu. Anda bisa mengatur nama lain; 0.1.0 tidak mengirim nama.",
+  "Penerima mendapat nama, ukuran, dan waktu ubah file yang Anda tawarkan, lalu isinya setelah ia menerima. Kedua pihak dapat mengetahui alamat IP masing-masing. Mulai 0.1.1, tiap pihak juga melihat nama yang diberikan perangkat lain untuk dirinya. Bawaannya adalah jenis perangkat, misalnya merek dan tipe HP, \"Chrome on Windows\", atau \"Linux computer\", bukan nama Anda dan bukan nama yang Anda berikan ke perangkat itu. Anda bisa mengatur nama lain; 0.1.0 tidak mengirim nama.",
   "Tiket berisi ID acak yang dibuat untuk sekali jalan, alamat relay, dan alamat IP Anda, termasuk alamat publik dan alamat jaringan lokal. Siapa pun yang memegang tiket dapat menerima isinya. Bagikan seperti kata sandi.",
-  "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan baris perintah dengan --mdns. Ini berlaku mulai versi 0.1.1. Versi 0.1.0 mengumumkan diri di jaringan lokal saat mengirim, dan mencari pengirim di sana saat menerima; di command line, --no-mdns mematikannya. Satu pengecualian, mulai versi 0.2.0: selama layar Receive pada tampilan layar penuh terbuka, srsendd menampilkan nama perangkat dan alamat lokalnya ke jaringan yang sama, agar ponsel di sana dapat memilihnya. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
+  "srsendd tidak mengumumkan diri di jaringan lokal (mDNS) dan tidak mencari pengirim di sana, kecuali Anda menjalankan srsendd di terminal dengan --mdns. Ini berlaku mulai versi 0.1.1. Versi 0.1.0 mengumumkan diri di jaringan lokal saat mengirim, dan mencari pengirim di sana saat menerima; di terminal, --no-mdns mematikannya. Satu pengecualian, mulai versi 0.2.0: selama layar Receive pada tampilan layar penuh terbuka, srsendd menampilkan nama perangkat dan alamat lokalnya ke jaringan yang sama, agar HP di sana dapat memilihnya. srsendd dapat meminta router membuka port (UPnP, NAT-PMP, PCP); --no-port-mapping mematikannya. --relay off tidak mengubah keduanya.",
   "srsendd check-update, dan baris \"Updates\" di Settings layar penuh saat Anda menekan Enter di sana, bertanya ke github.com rilis mana yang terbaru. GitHub melihat alamat IP Anda dan nama \"srsendd\" dalam permintaan itu. Tidak ada hal lain yang dikirim, tidak ada yang diunduh atau dipasang, dan srsendd tidak pernah bertanya dengan sendirinya.",
   "srsendd memakai server DNS sistem Anda. Jika semuanya gagal, srsendd dapat bertanya ke layanan DNS publik Cloudflare, Google, atau Quad9.",
   "Saat menerima, srsendd mencatat kemajuan di perangkat Anda, termasuk path file, agar transfer yang terputus bisa dilanjutkan. Catatan dihapus saat transfer selesai. Jika terputus, catatan tetap ada bersama file yang belum lengkap.",
@@ -31,14 +31,14 @@ items = [
 [[sections]]
 title = "Aplikasi Android"
 text = [
-  "Aplikasi memakai mesin yang sama dengan alat baris perintah, jadi bagian di atas dan di bawah berlaku juga untuknya.",
-  "Build yang dipublikasikan di GitHub dapat mencari versi dirinya yang lebih baru. Ia bertanya sekali, dan tidak melakukan apa pun sebelum Anda mengiyakan. Anda bisa mematikannya kapan saja di Pengaturan. Saat aktif, sekali sehari dan hanya lewat jaringan tanpa batas kuota (Wi-Fi), aplikasi menanyakan rilis srsendd terbaru ke GitHub (api.github.com). GitHub melihat alamat IP Anda dan nama aplikasi pada permintaan itu, seperti pada unduhan biasa; aplikasi tidak mengirim ID perangkat, akun, atau daftar file Anda.",
+  "Aplikasi memakai mesin yang sama dengan program terminal, jadi bagian di atas dan di bawah berlaku juga untuknya.",
+  "Build yang dipublikasikan di GitHub dapat mencari versi dirinya yang lebih baru. Aplikasi bertanya sekali, dan tidak melakukan apa pun sebelum Anda mengiyakan. Anda bisa mematikannya kapan saja di Pengaturan. Saat aktif, sekali sehari dan hanya lewat jaringan tanpa batas kuota (Wi-Fi), aplikasi menanyakan rilis srsendd terbaru ke GitHub (api.github.com). GitHub melihat alamat IP Anda dan nama aplikasi pada permintaan itu, seperti pada unduhan biasa; aplikasi tidak mengirim ID perangkat, akun, atau daftar file Anda.",
   "Versi 0.1.0 dan 0.1.1 juga mengunduh APK yang lebih baru dari GitHub, mencocokkannya dengan hash SHA-256 yang diterbitkan, kunci tanda tangannya, dan nomor versinya, lalu memasangnya saat tidak ada transfer.",
   "Mulai versi 0.1.1, \"Cek pembaruan\" di Pengaturan bertanya ke GitHub dengan cara yang sama, saat itu juga, juga lewat data seluler dan juga saat pembaruan dimatikan.",
   "Aplikasi hanya memberi tahu Anda. Pemeriksaan harian dan \"Cek pembaruan\" bertanya ke GitHub dengan cara yang sama dan tidak mengunduh apa pun. Jika ada versi yang lebih baru, aplikasi menampilkan notifikasi, satu baris di halaman pertamanya, dan tombol Perbarui di Pengaturan. Perbarui membuka APK versi itu di browser Anda, dan Anda memasangnya di sana. Aplikasi tidak memasang apa pun dan tidak punya izin memasang aplikasi.",
   "Build untuk toko aplikasi tidak punya pemeriksaan pembaruan.",
-  "Di sekitar, mulai versi 0.2.0: selama halaman Terima terbuka, ponsel menampilkan nama perangkat dan alamat lokalnya ke perangkat di Wi-Fi atau hotspot yang sama, dan halaman tempat Anda memilih penerima mencari ponsel seperti itu. Ini berhenti saat Anda meninggalkan halaman atau aplikasinya. Tidak ada yang dikirim ke server.",
-  "\"Tambah aplikasi\", pada build yang diterbitkan di GitHub, membaca daftar aplikasi yang punya ikon di layar utama Anda, supaya Anda bisa memilih satu untuk dikirim. Daftar itu tetap di ponsel. Build untuk toko aplikasi tidak memilikinya.",
+  "Di sekitar, mulai versi 0.2.0: selama halaman Terima terbuka, HP menampilkan nama perangkat dan alamat lokalnya ke perangkat di Wi-Fi atau hotspot yang sama, dan halaman tempat Anda memilih penerima mencari HP seperti itu. Ini berhenti saat Anda meninggalkan halaman atau aplikasinya. Tidak ada yang dikirim ke server.",
+  "\"Tambah aplikasi\", pada build yang diterbitkan di GitHub, membaca daftar aplikasi yang punya ikon di layar utama Anda, supaya Anda bisa memilih satu untuk dikirim. Daftar itu tetap di HP. Build untuk toko aplikasi tidak memilikinya.",
   "Aplikasi yang diterima (file berakhiran .apk atau .apks) tidak pernah dipasang oleh srsendd. \"Buka\" menampilkan folder Download/srsendd, dan Anda memasangnya dari sana.",
 ]
 items = [
@@ -57,7 +57,7 @@ items = [
   "Log firewall server dapat memuat alamat IP dari koneksi yang diblokir dan dari alamat yang melampaui batas kami.",
   "Total byte untuk seluruh server, bukan per orang.",
   "Untuk mencegah penyalahgunaan, relay menyimpan alamat dan jumlah datanya di memori paling lama satu hari.",
-  "Jurnal sistem disimpan 30 hari, dan berkas log teks sekitar lima minggu.",
+  "Jurnal sistem disimpan 30 hari, dan file log teks sekitar lima minggu.",
 ]
 
 [[sections]]
@@ -80,7 +80,7 @@ items = [
 [[sections]]
 title = "Aplikasi web"
 text = [
-  "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk alat baris perintah: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan ia membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan memakai local storage hanya untuk mengingat bahasa yang Anda pilih lewat tautan bahasa (halaman /app/, bukan /r/). File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
+  "Aplikasi web (halaman /app/ dan /r/) berjalan di browser Anda. Transfer di browser selalu lewat relay, jadi relay melihat apa yang dilihatnya untuk program terminal: kedua ID endpoint, alamat IP, waktu, dan jumlah data, dan relay membawa data yang tidak bisa dibacanya. Tautan membawa tiket setelah tanda #, yang tidak pernah dikirim browser ke server, dan halaman langsung menghapusnya dari bilah alamat. Halaman tidak mengirim apa pun yang lain, tidak memasang cookie, dan memakai local storage hanya untuk mengingat bahasa yang Anda pilih lewat tautan bahasa (halaman /app/, bukan /r/). File yang Anda terima masuk ke tempat yang Anda pilih. Di browser yang tidak bisa menulis ke disk Anda, file disimpan di penyimpanan pribadi browser sampai Anda menekan Hapus atau menutup tab; jika tab ditutup di tengah jalan, yang sudah tertulis bisa tertinggal di data situs sampai Anda membersihkannya. Saat Anda mengirim dari halaman itu, file yang Anda pilih tetap di perangkat Anda dan dibaca sepotong demi sepotong saat sisi lain mengambilnya; tidak ada yang diunggah ke kami. Tautan yang ditampilkan halaman dibuat di perangkat Anda dan satu-satunya jalan ke transfer itu, jadi bagikan hanya kepada orang yang Anda maksud.",
 ]
 items = [
 ]

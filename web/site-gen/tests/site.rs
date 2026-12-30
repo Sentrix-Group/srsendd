@@ -636,7 +636,7 @@ fn the_hero_leads_to_the_devices_and_to_the_web_app() {
             "Pilih perangkat Anda",
             "Buka aplikasi web",
             "Unduh APK",
-            "Kecuali aplikasi web, yang selalu butuh internet.",
+            "Aplikasi web selalu butuh internet.",
         ),
     ] {
         let html = page(lang, &load(lang).unwrap());
