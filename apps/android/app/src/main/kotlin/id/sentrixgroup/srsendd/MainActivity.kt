@@ -926,7 +926,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 },
             )
         }
-        Page.WhatsNew -> WhatsNewScreen(apps = Dist.apps != null, onAll = { page = Page.AllVersions }, onClose = { page = whatsNewFrom })
+        Page.WhatsNew -> WhatsNewScreen(onAll = { page = Page.AllVersions }, onClose = { page = whatsNewFrom })
         Page.AllVersions -> AllVersionsScreen(apps = Dist.apps != null, onBack = { page = Page.WhatsNew })
         Page.About -> AboutScreen(
             version = versionText(context),

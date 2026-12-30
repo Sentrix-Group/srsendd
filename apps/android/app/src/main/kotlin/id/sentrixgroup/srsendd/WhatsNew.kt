@@ -64,16 +64,17 @@ object WhatsNew {
 
 /** The older releases, newest first: the version, its date and its lines. See docs/releasing.md. */
 private val OLDER = listOf(
+    Triple("0.2.0", R.string.version_0_2_0_date, R.array.version_0_2_0),
     Triple("0.1.1", R.string.version_0_1_1_date, R.array.version_0_1_1),
     Triple("0.1.0", R.string.version_0_1_0_date, R.array.version_0_1_0),
 )
 
-/** The lines of this release. The line about apps is only for a build that can send them. */
+/** The lines of an older release. In 0.2.0 the line about apps is only for a build that can send them. */
 @Composable
-private fun newLines(apps: Boolean): List<String> {
-    val lines = stringArrayResource(R.array.whats_new).toMutableList()
-    if (apps) lines.add(1, stringResource(R.string.whats_new_apps))
-    return lines
+private fun olderLines(version: String, lines: Int, apps: Boolean): List<String> {
+    val all = stringArrayResource(lines).toMutableList()
+    if (apps && version == "0.2.0") all.add(1, stringResource(R.string.version_0_2_0_apps))
+    return all
 }
 
 @Composable
@@ -88,12 +89,12 @@ private fun Lines(lines: List<String>) {
 
 /** What is new in this release, and the way to the older ones. */
 @Composable
-fun WhatsNewScreen(apps: Boolean, onAll: () -> Unit = {}, onClose: () -> Unit) {
+fun WhatsNewScreen(onAll: () -> Unit = {}, onClose: () -> Unit) {
     Frame(
         header = { SubHeader(stringResource(R.string.whats_new_title, stringResource(R.string.whats_new_for)), onClose) },
         footer = { PrimaryButton(stringResource(R.string.whats_new_ok), onClose, Modifier.testTag("whats-new-ok")) },
     ) {
-        Lines(newLines(apps))
+        Lines(stringArrayResource(R.array.whats_new).toList())
         T(
             stringResource(R.string.whats_new_all),
             Modifier.heightIn(min = 48.dp).focusRing().clickable(role = Role.Button, onClick = onAll).testTag("whats-new-all").padding(horizontal = 4.dp, vertical = 12.dp),
@@ -107,10 +108,10 @@ fun WhatsNewScreen(apps: Boolean, onAll: () -> Unit = {}, onClose: () -> Unit) {
 fun AllVersionsScreen(apps: Boolean, onBack: () -> Unit) {
     Frame(header = { SubHeader(stringResource(R.string.all_versions), onBack) }) {
         VersionTitle(stringResource(R.string.whats_new_for))
-        Lines(newLines(apps))
+        Lines(stringArrayResource(R.array.whats_new).toList())
         for ((version, date, lines) in OLDER) {
             VersionTitle("$version, ${stringResource(date)}")
-            Lines(stringArrayResource(lines).toList())
+            Lines(olderLines(version, lines, apps))
         }
     }
 }

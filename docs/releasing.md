@@ -62,8 +62,8 @@ environment. Nobody else, and no tool, ever needs to see the file.
    Move the `Unreleased` part of `CHANGELOG.md` under the new version: the draft
    shows it under "What is new", and there is no draft without it.
    Update the "What's new" lines of the Android app in both languages
-   (`whats_new`, `whats_new_apps` and `whats_new_for` in `values/strings.xml`,
-   the first two also in `values-in/strings.xml`). The old lines do not go away:
+   (`whats_new` and `whats_new_for` in `values/strings.xml`, the first also in
+   `values-in/strings.xml`). The old lines do not go away:
    they move to the "All versions" list with the date of their release (a
    `version_x_y_z` array and a `version_x_y_z_date` string in both files, and a
    row at the top of `OLDER` in `WhatsNew.kt`). Merge that into `main` the usual way.
