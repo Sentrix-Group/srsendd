@@ -3802,7 +3802,7 @@ dependencies = [
 
 [[package]]
 name = "site-gen"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "png",
  "qrcode",
@@ -3813,7 +3813,7 @@ dependencies = [
 
 [[package]]
 name = "site-wasm"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "wasm-bindgen",
  "web-sys",
@@ -3900,7 +3900,7 @@ checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
 
 [[package]]
 name = "srsendd"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -3919,7 +3919,7 @@ dependencies = [
 
 [[package]]
 name = "srsendd-android"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "iroh",
  "jni 0.21.1",
@@ -3930,7 +3930,7 @@ dependencies = [
 
 [[package]]
 name = "srsendd-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "cap-fs-ext",
@@ -3957,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "srsendd-e2e"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "iroh",
  "iroh-tickets",
@@ -3969,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "srsendd-proto"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "reliakit-codec",
@@ -3980,7 +3980,7 @@ dependencies = [
 
 [[package]]
 name = "srsendd-wasm"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "iroh",
  "iroh-tickets",
@@ -5221,7 +5221,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "yasna"

@@ -26,10 +26,6 @@ waits 5 minutes for it to come back. Ctrl+C on the sender cancels.
 allow that port (`sudo ufw allow 47900/udp`, then `send --port 47900`) so that
 receivers can connect directly instead of through a relay.
 
-What follows, down to the man pages, comes with 0.2.0: the folder list and the
-mouse in the full screen, Nearby, History, `check-update`, completions and man
-pages. In 0.1.1 the Send screen of the full screen takes a path you type or drop.
-
 `srsendd` alone opens the full screen. Its Send screen lists the folder you
 are in: the arrows move, Enter or Right opens a folder, Backspace or Left goes
 up, Space chooses files and folders, Enter sends them. You can still type or
@@ -87,7 +83,7 @@ Details and more screenshots:
 ## Known issues
 
 - The macOS programs are built and tested on GitHub's Macs, not on a Mac of ours.
-- A transfer can rarely stall when the connection moves from a direct path to the relay in the middle of a transfer (we saw it once in about 250 test transfers on an emulator). The percentage stops and nothing moves. If nothing has moved for a minute, press Ctrl+C on the receiver (or close the transfer in the app) and run the same `srsendd recv <ticket>` again, or open the same link again: it continues from where it stopped. The cause is not found yet. After 0.1.1, two waits of the receiver that had no limit (for the offer after a reconnect, and for the first data after accepting) end after 30 seconds of silence and the transfer connects again; we do not know whether one of them was the cause.
+- A transfer can rarely stall when the connection moves from a direct path to the relay in the middle of a transfer (we saw it once in about 250 test transfers on an emulator). The percentage stops and nothing moves. If nothing has moved for a minute, press Ctrl+C on the receiver (or close the transfer in the app) and run the same `srsendd recv <ticket>` again, or open the same link again: it continues from where it stopped. The cause is not found yet. Since 0.2.0, two waits of the receiver that had no limit (for the offer after a reconnect, and for the first data after accepting) end after 30 seconds of silence and the transfer connects again; we do not know whether one of them was the cause.
 - A browser cannot connect directly; it always uses a relay. When the connection is lost while it receives, the page keeps what arrived, connects again by itself and goes on, also when the tab is seen again or the network comes back. A tab that is refreshed or closed during a transfer loses it, and the sender waits 5 minutes for a receiver to come back.
 - No Windows, macOS or Linux app with a window, and no iPhone app yet. The web app works in Safari, tested in WebKit only, not on a real iPhone.
 
