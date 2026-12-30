@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Android: received files go into a folder for the day, such as Download/srsendd/2026-12-30, and "Open folder" opens it, also from History. "A folder for each day" in Settings turns it off. Files that are already there are not moved.
+
 ### Changed
 
 - A received file has the date it was received, on every system, so it stands with the newest files. Before, it kept the date it had on the sender. The content is not touched: a date stored inside the file stays.
