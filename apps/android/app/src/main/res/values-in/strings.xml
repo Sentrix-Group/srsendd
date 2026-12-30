@@ -123,6 +123,9 @@
     </plurals>
     <string name="done_text_received">Teks sudah diterima</string>
     <string name="done_received_text">Lengkap dan tidak rusak.</string>
+    <plurals name="done_unplaced">
+        <item quantity="other">%1$d file belum bisa dipindahkan ke Download. File masih disimpan di aplikasi. Kosongkan ruang di HP, lalu coba lagi.</item>
+    </plurals>
     <string name="done_sent">Terkirim</string>
     <string name="done_sent_text">Penerima sudah menyimpan semuanya.</string>
     <string name="fact_contents">Isi</string>

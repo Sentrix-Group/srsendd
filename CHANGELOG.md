@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android: "Done" comes when the received files are in Download, not before. When some could not be put there, for example because the storage is full, the screen says how many and offers to try again. Before, nothing said so.
 - Web app: a file name or a text that no receiver takes is refused before there is a link. Before, the page kept saying that it tried again.
 - The route shown during and after a transfer follows a move between the internet and the local network. Before, it could say "internet" to the end on one Wi-Fi network.
 

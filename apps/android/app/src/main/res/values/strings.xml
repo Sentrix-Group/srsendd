@@ -133,6 +133,10 @@
     </plurals>
     <string name="done_text_received">Text received</string>
     <string name="done_received_text">Complete and undamaged.</string>
+    <plurals name="done_unplaced">
+        <item quantity="one">%1$d file could not be put into Download. It is kept in the app. Make room on the phone, then try again.</item>
+        <item quantity="other">%1$d files could not be put into Download. They are kept in the app. Make room on the phone, then try again.</item>
+    </plurals>
     <string name="done_sent">Sent</string>
     <string name="done_sent_text">The receiver saved everything.</string>
     <string name="fact_contents">Contents</string>
