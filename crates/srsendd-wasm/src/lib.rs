@@ -28,6 +28,25 @@ use wasm_bindgen::prelude::*;
 /// The close code of a receiver that has verified and stored everything.
 pub(crate) const CLOSE_STORED: u32 = 3;
 
+/// The close code of a sender that was stopped.
+const CLOSE_CANCELLED: u32 = 1;
+/// The close code of a side that failed.
+const CLOSE_FAILED: u32 = 2;
+
+/// Replaces a lost connection with what the sender meant by closing it, if it
+/// did: then dialing again is of no use.
+fn explain(conn: &Connection, halt: Halt) -> Halt {
+    let (Halt::Lost(_), Some(ConnectionError::ApplicationClosed(f))) = (&halt, conn.close_reason())
+    else {
+        return halt;
+    };
+    match u32::try_from(f.error_code.into_inner()) {
+        Ok(CLOSE_CANCELLED) => stop("the sender cancelled the transfer"),
+        Ok(CLOSE_FAILED) => stop("the sender reported a failure"),
+        _ => halt,
+    }
+}
+
 /// Whether the peer closed the connection saying it verified and stored everything.
 pub(crate) fn closed_as_stored(conn: &Connection) -> bool {
     matches!(
@@ -369,6 +388,18 @@ impl Receiver {
         if conn.remote_id() != expected {
             return Err(stop("the peer is not the one in the ticket"));
         }
+        match Self::greet(endpoint.clone(), conn.clone(), name, kept).await {
+            Err(halt) => Err(explain(&conn, halt)),
+            receiver => receiver,
+        }
+    }
+
+    async fn greet(
+        endpoint: Endpoint,
+        conn: Connection,
+        name: Option<String>,
+        kept: Kept,
+    ) -> Result<Receiver, Halt> {
         let (mut tx, mut rx) = conn.open_bi().await.map_err(lost)?;
         // A sender that does not know a key ignores it. The token says that a
         // later connection of this tab is the same receiver.
@@ -518,9 +549,13 @@ impl Receiver {
                 have: part.to_vec(),
                 ext: Ext::new(),
             };
-            write_frame(&mut self.tx, &resume).await?;
+            write_frame(&mut self.tx, &resume)
+                .await
+                .map_err(|halt| explain(&self.conn, halt))?;
         }
-        write_frame(&mut self.tx, &Control::Accept { ext: Ext::new() }).await?;
+        write_frame(&mut self.tx, &Control::Accept { ext: Ext::new() })
+            .await
+            .map_err(|halt| explain(&self.conn, halt))?;
         // A text message travels in the offer itself: the sender opens no data
         // stream for it, so there is nothing to wait for.
         if matches!(self.offer.items.first(), Some(Item::Text { .. })) {
@@ -545,7 +580,8 @@ impl Receiver {
             )
             .await
         };
-        match outcome {
+        // Asked before this side closes, which replaces the reason.
+        match outcome.map_err(|halt| explain(&self.conn, halt)) {
             Ok(moved) => {
                 self.finish().await;
                 Ok(moved)
