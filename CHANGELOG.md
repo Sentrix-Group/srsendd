@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android: two picked files with one name no longer make the send fail. The same file is in the list once, and another file with a taken name gets a new one, such as "photo (1).jpg".
 - Web app: a file name or a text that no receiver takes is refused before there is a link. Before, the page kept saying that it tried again.
 - The route shown during and after a transfer follows a move between the internet and the local network. Before, it could say "internet" to the end on one Wi-Fi network.
 

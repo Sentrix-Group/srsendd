@@ -30,12 +30,55 @@ class Item(
     val uri: Uri? = null,
     val mime: String? = null,
     val opener: () -> Int,
-)
+) {
+    fun at(path: String) = Item(path, size, mtime, temp, uri, mime, opener)
+}
 
 /** What the person picked: a file, or a whole folder. */
 class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
     val bytes: Long get() = items.sumOf { it.size.coerceAtLeast(0) }
     val files: Int get() = items.count { it.size >= 0 }
+
+    /** The name everything in it is sent under. */
+    private val top: String get() = items.firstOrNull()?.path?.substringBefore('/') ?: label
+
+    private fun named(name: String) = if (name == top) this else Pick(name, folder, items.map { it.at(name + it.path.removePrefix(top)) })
+
+    /** Whether [other] is the same file or folder, picked again. */
+    private fun sameAs(other: Pick): Boolean {
+        fun sources(p: Pick) = p.items.map { it.uri to it.path.removePrefix(p.top) }
+        return folder == other.folder && items.any { it.uri != null } && sources(this) == sources(other)
+    }
+
+    companion object {
+        /**
+         * [added] after [have], with no name used twice: the receiver refuses
+         * such an offer. What is there already is read anew and keeps its
+         * place; another file with a taken name gets a new name.
+         */
+        fun join(have: List<Pick>, added: List<Pick>): List<Pick> {
+            // The receiver compares names in this form.
+            fun key(name: String) = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
+            val out = have.toMutableList()
+            for (pick in added) {
+                val again = out.indexOfFirst { it.sameAs(pick) }
+                if (again >= 0) {
+                    out[again] = pick.named(out[again].top)
+                    continue
+                }
+                val taken = out.map { key(it.top) }.toSet()
+                val free = { name: String -> key(name) !in taken }
+                out += pick.named(
+                    when {
+                        free(pick.top) -> pick.top
+                        pick.folder -> generateSequence(1) { it + 1 }.map { "${pick.top} ($it)" }.first(free)
+                        else -> Storage.uniqueName(pick.top) { !free(it) }
+                    },
+                )
+            }
+            return out
+        }
+    }
 }
 
 /** What the transfers call into: the library in the app, a fake in the unit tests. */
@@ -461,7 +504,7 @@ object Transfers {
     /** A share goes out on its own; a pick joins the list on the check screen. */
     private fun take(added: List<Pick>, thenSend: Boolean) {
         if (added.isEmpty()) return
-        if (thenSend) offer(added) else picks = picks + added
+        if (thenSend) offer(Pick.join(emptyList(), added)) else picks = Pick.join(picks, added)
     }
 
     /** The person chose to go on with what could be read. */
