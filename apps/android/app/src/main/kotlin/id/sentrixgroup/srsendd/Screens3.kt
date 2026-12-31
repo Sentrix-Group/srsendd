@@ -207,8 +207,6 @@ fun SettingsScreen(
     sounds: Boolean = true,
     onSounds: (Boolean) -> Unit = {},
     onWhatsNew: () -> Unit = {},
-    dayFolders: Boolean = true,
-    onDayFolders: (Boolean) -> Unit = {},
     onTrusted: () -> Unit = {},
 ) {
     Frame(
@@ -238,13 +236,6 @@ fun SettingsScreen(
 
         GroupTitle(stringResource(R.string.set_group_files), "group-files")
         SettingRow(stringResource(R.string.set_location), Modifier.testTag("set-location"), value = location, onClick = onLocation)
-        SettingRow(
-            stringResource(R.string.set_day_folders),
-            Modifier.testTag("set-day-folders"),
-            hint = stringResource(R.string.set_day_folders_hint),
-            checked = dayFolders,
-            onToggle = onDayFolders,
-        )
         SettingRow(stringResource(R.string.set_history), Modifier.testTag("set-history"), checked = keepHistory, onToggle = onKeepHistory)
         GroupEnd()
 
@@ -753,10 +744,19 @@ fun HistoryDetailsScreen(
     onOpenFolder: (() -> Unit)?,
 ) {
     val (name, more) = entryName(entry)
+    // One file has its own button. Of several, a tap in the list opens one. An app is installed from its folder.
+    val only = entry.list.singleOrNull()?.takeIf { !isAppFile(it.name) }
     Frame(
         header = { SubHeader(stringResource(R.string.details_title), onBack) },
         footer = if (onOpenFolder == null) null else {
-            { PrimaryButton(stringResource(R.string.open_folder), onOpenFolder, Modifier.testTag("details-open-folder")) }
+            {
+                if (only != null && onOpenFile != null) {
+                    PrimaryButton(stringResource(R.string.open_file), { onOpenFile(only) }, Modifier.padding(bottom = 10.dp).testTag("details-open-file"))
+                    OutlineButton(stringResource(R.string.open_folder), onOpenFolder, Modifier.fillMaxWidth().testTag("details-open-folder"))
+                } else {
+                    PrimaryButton(stringResource(R.string.open_folder), onOpenFolder, Modifier.testTag("details-open-folder"))
+                }
+            }
         },
     ) {
         H1(if (more != null) "$name $more" else name, Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("details-name"), size = 22.sp)

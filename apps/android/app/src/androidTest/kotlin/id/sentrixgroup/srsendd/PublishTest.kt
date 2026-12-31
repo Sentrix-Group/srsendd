@@ -31,7 +31,7 @@ class PublishTest {
     fun publishedFilesAreMovedWhenPossibleAndNeverReplaced() {
         val move = Storage.canMove(context)
         val first = staged("probe.txt", "first")
-        val one = Storage.publish(context, under = "").single()
+        val one = Storage.publish(context).single()
         assertEquals("sub/probe.txt", one.name)
         if (move) {
             val now = File(Storage.downloads(), "sub/probe.txt")
@@ -44,7 +44,7 @@ class PublishTest {
 
         // The same name again: the first file must stay as it was.
         staged("probe.txt", "second")
-        val two = Storage.publish(context, under = "").single()
+        val two = Storage.publish(context).single()
         assertTrue("a different name", two.name != "sub/probe.txt")
         val texts = Storage.downloads().walkTopDown().filter { it.isFile }.map { it.readText() }.toList()
         if (move) assertEquals(setOf("first", "second"), texts.toSet())
@@ -53,14 +53,14 @@ class PublishTest {
         File(File(context.filesDir, "out").apply { mkdirs() }, "publish.txt").writeText(line + "\n")
     }
 
-    /** In the folder of the day the file is known to the system, and its folder is the one to open. */
+    /** A file goes straight into Download/srsendd, so a gallery shows it in the album "srsendd". */
     @Test
-    fun aFileGoesIntoTheFolderOfTheDay() {
-        staged("probe.txt", "today")
-        val one = Storage.publish(context, under = "2026-12-30/").single()
-        assertEquals("2026-12-30/sub/probe.txt", one.name)
+    fun aFileGoesStraightIntoTheFolder() {
+        File(Storage.staging(context).apply { mkdirs() }, "straight-probe.txt").writeText("today")
+        val one = Storage.publish(context).single()
+        assertTrue("no folder in ${one.name}", '/' !in one.name)
         assertTrue("it is known to MediaStore", Storage.uriOf(context, one.name) != null)
-        if (Storage.canMove(context)) assertEquals("2026-12-30", Storage.folderOf(listOf(one.name)))
+        assertEquals("", Storage.folderOf(listOf(one.name)))
     }
 
     /** The address a gallery gets for a received picture is that picture. */
@@ -69,7 +69,7 @@ class PublishTest {
         val picture = android.graphics.Bitmap.createBitmap(3, 2, android.graphics.Bitmap.Config.ARGB_8888)
         val file = staged("probe.png", "")
         file.outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        val one = Storage.publish(context, under = "").single()
+        val one = Storage.publish(context).single()
         val uri = requireNotNull(Storage.uriOf(context, one.name))
         val media = Storage.mediaUri(uri, context.contentResolver.getType(uri))
         assertTrue("among the pictures: $media", "/images/" in media.toString())
@@ -94,7 +94,7 @@ class PublishTest {
             }
             val end = System.currentTimeMillis() + 10_000
             while (!Storage.scanRuns(context) && scan.isAlive && System.currentTimeMillis() < end) Thread.sleep(5)
-            val one = Storage.publish(context, under = "").single()
+            val one = Storage.publish(context).single()
             scan.join()
             val uri = requireNotNull(Storage.uriOf(context, one.name)) { "round $round: not known as ours any more" }
             assertEquals("round $round", context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
@@ -107,7 +107,7 @@ class PublishTest {
         Storage.scanning = { true }
         // A name of its own: on API 29 the cleaning does not reach a copied file.
         staged("copied.txt", "copied")
-        val one = Storage.publish(context, under = "").single()
+        val one = Storage.publish(context).single()
         assertEquals("sub/copied.txt", one.name)
         assertEquals("copied", context.contentResolver.openInputStream(one.uri!!)!!.use { it.readBytes().decodeToString() })
         assertTrue("nothing left in staging", Storage.pending(context).isEmpty())

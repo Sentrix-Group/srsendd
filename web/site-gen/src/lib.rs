@@ -364,18 +364,23 @@ fn xml(text: &str) -> String {
 }
 
 /// An Atom feed of the releases, read from `CHANGELOG.md`: one entry for each
-/// `## [version] - date`, with its first three lines as the text.
+/// `## [version] - date`, with its first three lines as the text. What is above
+/// the version the site offers is not out yet.
 pub fn feed() -> Result<String, Box<dyn Error>> {
     let (site, repo) = (render::SITE, render::REPO);
     let log = fs::read_to_string(web_dir().join("../CHANGELOG.md"))?;
     let mut entries = String::new();
     let mut newest = String::new();
+    let offered = render::version();
     for part in log.split("\n## [").skip(1) {
         let (head, body) = part.split_once('\n').unwrap_or((part, ""));
         let Some((version, date)) = head.split_once("] - ") else {
             continue; // Unreleased has no date.
         };
         if newest.is_empty() {
+            if version != offered {
+                continue;
+            }
             newest = date.to_string();
         }
         let lines: Vec<&str> = body
