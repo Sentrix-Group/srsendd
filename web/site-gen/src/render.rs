@@ -306,9 +306,15 @@ fn enc(text: &str) -> String {
     out
 }
 
-/// The file of the Android app in the release of this version.
+/// The version the site offers. pages.yml sets the newest published release:
+/// the version in `Cargo.toml` is on main before its release is out.
+pub(crate) fn version() -> String {
+    std::env::var("SITE_RELEASE").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string())
+}
+
+/// The file of the Android app in the release of [`version`].
 pub fn apk_url() -> String {
-    let version = env!("CARGO_PKG_VERSION");
+    let version = version();
     format!("{REPO}/releases/download/v{version}/srsendd-{version}-android.apk")
 }
 

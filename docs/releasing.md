@@ -92,6 +92,9 @@ environment. Nobody else, and no tool, ever needs to see the file.
    phone. Then **Publish release**: that is the moment the tag `vX.Y.Z` is made, on
    the commit the workflow ran on.
 
+The website offers the newest published release, so its APK button stays on the
+old version until then. Publishing starts the **pages** workflow, which moves it.
+
 Installed apps of the GitHub build check for the new release once a day (if the
 person agreed). They only say that it is out. Update opens the
 APK of the release in the browser, and the person installs it there. The app
