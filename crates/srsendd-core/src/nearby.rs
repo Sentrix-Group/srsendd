@@ -6,6 +6,9 @@
 //! mapping. The receiver announces a name over mDNS while it is [`visible`];
 //! the sender only listens. Both use every IPv4 network of the device. Anybody on the network can announce any name, so
 //! the name proves nothing: the code does.
+//!
+//! Two devices that trust each other keep a [`PairSecret`]. When both prove
+//! that they have the same one, the caller can leave the code out.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -14,12 +17,14 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::{
-    Connection, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, VarInt, presets,
+    ConnectOptions, Connection, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream,
+    VarInt, presets,
 };
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, TransportAddr};
 use srsendd_proto::name;
 use srsendd_proto::nearby::{
-    ALPN, COMPARE_SECS, HELLO, MAX_DEVICES, MAX_TICKET, NONCE, TICKET, code, commitment,
+    ALPN, ALPN_2, COMPARE_SECS, HELLO, MAX_DEVICES, MAX_TICKET, MAX_TRUSTED, NONCE, PAIR_LABEL,
+    Session, Side, TICKET, code, commitment,
 };
 use swarm_discovery::{Discoverer, DropGuard, IpClass, Peer};
 use tokio::sync::mpsc;
@@ -81,6 +86,66 @@ async fn read32(recv: &mut RecvStream) -> Result<[u8; NONCE], Error> {
     let mut bytes = [0; NONCE];
     step(recv.read_exact(&mut bytes)).await?;
     Ok(bytes)
+}
+
+/// What two devices that trust each other share. Whoever has it passes for
+/// either of them, so it is stored where only the owner can read it.
+#[derive(Clone)]
+pub struct PairSecret([u8; 32]);
+
+impl PairSecret {
+    /// A secret that was stored.
+    pub fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    /// The bytes to store.
+    pub fn to_bytes(&self) -> [u8; 32] {
+        self.0
+    }
+}
+
+impl std::fmt::Debug for PairSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PairSecret(..)")
+    }
+}
+
+fn not_too_many(known: &[PairSecret]) -> Result<(), Error> {
+    if known.len() > MAX_TRUSTED {
+        return Err(Error::Failed("too many trusted devices".to_string()));
+    }
+    Ok(())
+}
+
+fn find(session: &Session, known: &[PairSecret], side: Side, proofs: &[[u8; 32]]) -> Option<usize> {
+    session.find(known.iter().map(|s| &s.0), side, proofs)
+}
+
+/// What both sides know after the nonces and the proofs.
+struct Agreed {
+    code: String,
+    known: Option<usize>,
+    fresh: Option<PairSecret>,
+}
+
+fn agreed(conn: &Connection, session: &Session, known: Option<usize>) -> Result<Agreed, Error> {
+    // A pair that knows each other keeps the secret it has.
+    let fresh = if known.is_none() && conn.alpn() == ALPN_2 {
+        let mut secret = [0; 32];
+        conn.export_keying_material(&mut secret, PAIR_LABEL, session.context().as_flattened())
+            .map_err(|_| Error::Failed("cannot make a secret for this device".to_string()))?;
+        Some(PairSecret(secret))
+    } else {
+        None
+    };
+    let code = code(
+        &session.sender,
+        &session.receiver,
+        &session.sender_nonce,
+        &session.receiver_nonce,
+    );
+    Ok(Agreed { code, known, fresh })
 }
 
 // ---- mDNS ------------------------------------------------------------------
@@ -199,16 +264,28 @@ pub struct Visible {
 /// Announces this device under `name` on the local network. `changes` is
 /// how a front end says that the network changed.
 pub async fn visible(name: &str, changes: Option<&NetworkChanges>) -> Result<Visible, Error> {
+    visible_knowing(name, changes, Vec::new()).await
+}
+
+/// As [`visible`], for a device that trusts others: `known` holds the secret
+/// of each, at most [`MAX_TRUSTED`].
+pub async fn visible_knowing(
+    name: &str,
+    changes: Option<&NetworkChanges>,
+    known: Vec<PairSecret>,
+) -> Result<Visible, Error> {
+    not_too_many(&known)?;
     let name = name::device(name).unwrap_or_else(|| crate::device_name().to_string());
     let ep = builder()
-        .alpns(vec![ALPN.to_vec()])
+        // The receiver's order decides: version 2 when the sender has it.
+        .alpns(vec![ALPN_2.to_vec(), ALPN.to_vec()])
         .bind()
         .await
         .map_err(|e| failed("cannot open the network", e))?;
     // A receiver does not look at what the others say.
     let mdns = mdns(&ep, Some(name), mpsc::channel(1).0)?;
     let (tx, asked) = mpsc::channel(1);
-    let task = tokio::spawn(listen(ep.clone(), tx));
+    let task = tokio::spawn(listen(ep.clone(), tx, known.into()));
     Ok(Visible {
         _follow: endpoint::follow(&ep, changes),
         ep,
@@ -246,24 +323,26 @@ impl Drop for Visible {
 }
 
 /// Takes one sender at a time. The others are refused at the door.
-async fn listen(ep: Endpoint, tx: mpsc::Sender<Asked>) {
+async fn listen(ep: Endpoint, tx: mpsc::Sender<Asked>, known: Arc<[PairSecret]>) {
     let busy = Arc::new(AtomicBool::new(false));
     while let Some(incoming) = ep.accept().await {
         if busy.swap(true, SeqCst) {
             incoming.refuse();
             continue;
         }
-        let (ep, tx, busy) = (ep.clone(), tx.clone(), busy.clone());
+        let (ep, tx, busy, known) = (ep.clone(), tx.clone(), busy.clone(), known.clone());
         tokio::spawn(async move {
             let free = Free(busy.clone());
             let agreed = async {
                 let conn = step(incoming.accept().map_err(lost)?).await?;
-                agree_as_receiver(&ep, conn).await
+                agree_as_receiver(&ep, conn, &known).await
             };
             match agreed.await {
-                Ok((code, conn, recv, send)) => {
+                Ok((agreed, conn, recv, send)) => {
                     let asked = Asked {
-                        code,
+                        code: agreed.code,
+                        known: agreed.known,
+                        fresh: agreed.fresh,
                         conn,
                         recv,
                         send,
@@ -295,7 +374,8 @@ impl Drop for Free {
 async fn agree_as_receiver(
     ep: &Endpoint,
     conn: Connection,
-) -> Result<(String, Connection, RecvStream, SendStream), Error> {
+    known: &[PairSecret],
+) -> Result<(Agreed, Connection, RecvStream, SendStream), Error> {
     let (mut send, mut recv) = step(conn.accept_bi()).await?;
     let mut hello = [0; 1];
     step(recv.read_exact(&mut hello)).await?;
@@ -309,8 +389,25 @@ async fn agree_as_receiver(
     step(send.write_all(&fixed)).await?;
     let theirs = read32(&mut recv).await?;
     step(send.write_all(&mine)).await?;
-    let code = code(sender.as_bytes(), receiver.as_bytes(), &theirs, &mine);
-    Ok((code, conn, recv, send))
+    let session = Session {
+        sender: *sender.as_bytes(),
+        receiver: *receiver.as_bytes(),
+        sender_nonce: theirs,
+        receiver_nonce: mine,
+    };
+    let mut found = None;
+    if conn.alpn() == ALPN_2 {
+        let mut proofs = [[0; 32]; MAX_TRUSTED];
+        step(recv.read_exact(proofs.as_flattened_mut())).await?;
+        found = find(&session, known, Side::Sender, &proofs);
+        // Without a match the answer has the same size and says nothing.
+        let answer = match found {
+            Some(at) => *session.proof(&known[at].0, Side::Receiver).as_bytes(),
+            None => random(),
+        };
+        step(send.write_all(&answer)).await?;
+    }
+    Ok((agreed(&conn, &session, found)?, conn, recv, send))
 }
 
 /// A sender that picked this device. Show [`Asked::code`], then wait for the ticket.
@@ -318,6 +415,10 @@ async fn agree_as_receiver(
 pub struct Asked {
     /// The four digits to compare with the sender's screen.
     pub code: String,
+    /// The place of the sender in the list of trusted devices. `None` when it
+    /// is not one of them: only the code tells who it is.
+    pub known: Option<usize>,
+    fresh: Option<PairSecret>,
     conn: Connection,
     recv: RecvStream,
     send: SendStream,
@@ -327,24 +428,33 @@ pub struct Asked {
 impl Asked {
     /// The ticket, once the sender said the codes are the same. An error when
     /// it said they differ, went away or took too long: nothing was received.
-    pub async fn ticket(mut self) -> Result<String, Error> {
+    pub async fn ticket(self) -> Result<String, Error> {
+        Ok(self.ticket_and_secret().await?.0)
+    }
+
+    /// As [`Asked::ticket`], with the secret to store if the person trusts the
+    /// sender from now on. `None` when it is known already or has version 1.
+    ///
+    /// That a ticket came is only the sender's word that the codes are the
+    /// same. Ask the person at this device too before the secret is stored.
+    pub async fn ticket_and_secret(mut self) -> Result<(String, Option<PairSecret>), Error> {
         let got = tokio::time::timeout(COMPARE + STEP, read_ticket(&mut self.recv)).await;
         let ticket = match got {
             Ok(Ok(ticket)) => ticket,
-            Ok(Err(e)) => return self.refused(e).await,
+            Ok(Err(e)) => return Err(self.refused(e)),
             Err(_) => {
                 let e = Error::Failed("the sender did not confirm the code in time".to_string());
-                return self.refused(e).await;
+                return Err(self.refused(e));
             }
         };
         // The sender waits for this byte before it says the ticket arrived.
         let _ = step(self.send.write_all(&[TICKET])).await;
         let _ = self.send.finish();
         let _ = tokio::time::timeout(STEP, self.conn.closed()).await;
-        Ok(ticket)
+        Ok((ticket, self.fresh))
     }
 
-    async fn refused(self, e: Error) -> Result<String, Error> {
+    fn refused(self, e: Error) -> Error {
         self.conn.close(VarInt::from_u32(1), b"no ticket");
         let free = self.free;
         // The door opens again after a pause, without making the page wait.
@@ -352,7 +462,7 @@ impl Asked {
             tokio::time::sleep(PAUSE).await;
             drop(free);
         });
-        Err(e)
+        e
     }
 }
 
@@ -378,6 +488,7 @@ pub struct Finder {
     heard: mpsc::Receiver<Heard>,
     mdns: tokio::task::JoinHandle<()>,
     seen: BTreeMap<EndpointId, (String, EndpointAddr)>,
+    known: Vec<PairSecret>,
     _follow: Follow,
 }
 
@@ -396,6 +507,16 @@ impl std::fmt::Debug for Finder {
 /// Starts to listen for receivers on the local network. `changes` is how a
 /// front end says that the network changed.
 pub async fn finder(changes: Option<&NetworkChanges>) -> Result<Finder, Error> {
+    finder_knowing(changes, Vec::new()).await
+}
+
+/// As [`finder`], for a device that trusts others: `known` holds the secret
+/// of each, at most [`MAX_TRUSTED`].
+pub async fn finder_knowing(
+    changes: Option<&NetworkChanges>,
+    known: Vec<PairSecret>,
+) -> Result<Finder, Error> {
+    not_too_many(&known)?;
     let ep = builder()
         .bind()
         .await
@@ -408,6 +529,7 @@ pub async fn finder(changes: Option<&NetworkChanges>) -> Result<Finder, Error> {
         heard,
         mdns,
         seen: BTreeMap::new(),
+        known,
     })
 }
 
@@ -497,7 +619,16 @@ impl Finder {
 
     async fn ask_at(&self, addr: EndpointAddr) -> Result<Code, Error> {
         let receiver = addr.id;
-        let conn = step(self.ep.connect(addr, ALPN)).await?;
+        // A receiver that has only version 1 takes that one.
+        let both = ConnectOptions::new().with_additional_alpns(vec![ALPN.to_vec()]);
+        let conn = step(async {
+            let connecting = self.ep.connect_with_opts(addr, ALPN_2, both).await;
+            connecting
+                .map_err(|e| e.to_string())?
+                .await
+                .map_err(|e| e.to_string())
+        })
+        .await?;
         let (mut send, mut recv) = step(conn.open_bi()).await?;
         step(send.write_all(&[HELLO])).await?;
         let fixed = read32(&mut recv).await?;
@@ -511,13 +642,39 @@ impl Finder {
                 "the other device did not keep to its number".to_string(),
             ));
         }
+        let session = Session {
+            sender: *sender.as_bytes(),
+            receiver: *receiver.as_bytes(),
+            sender_nonce: mine,
+            receiver_nonce: theirs,
+        };
+        let mut found = None;
+        if conn.alpn() == ALPN_2 {
+            step(send.write_all(self.proofs(&session).as_flattened())).await?;
+            let answer = read32(&mut recv).await?;
+            found = find(&session, &self.known, Side::Receiver, &[answer]);
+        }
+        let agreed = agreed(&conn, &session, found)?;
         Ok(Code {
-            code: code(sender.as_bytes(), receiver.as_bytes(), &mine, &theirs),
+            code: agreed.code,
+            known: agreed.known,
+            fresh: agreed.fresh,
             conn,
             send,
             recv,
             since: Instant::now(),
         })
+    }
+
+    /// One proof for each trusted device, filled up with random bytes. Proofs
+    /// look random too, so sorting them hides which are real and their order.
+    fn proofs(&self, session: &Session) -> [[u8; 32]; MAX_TRUSTED] {
+        let mut proofs = std::array::from_fn(|_| random());
+        for (to, secret) in proofs.iter_mut().zip(&self.known) {
+            *to = *session.proof(&secret.0, Side::Sender).as_bytes();
+        }
+        proofs.sort_unstable();
+        proofs
     }
 
     /// Stops listening.
@@ -540,6 +697,10 @@ fn endpoint_id(text: &str) -> Option<EndpointId> {
 pub struct Code {
     /// The four digits to compare with the receiver's screen.
     pub code: String,
+    /// The place of the receiver in the list of trusted devices. `None` when
+    /// it is not one of them: only the code tells who it is.
+    pub known: Option<usize>,
+    fresh: Option<PairSecret>,
     conn: Connection,
     send: SendStream,
     recv: RecvStream,
@@ -549,7 +710,13 @@ pub struct Code {
 impl Code {
     /// The person said the codes are the same: hands the ticket over. After
     /// the time to compare, or when the receiver is gone, nothing is sent.
-    pub async fn confirm(mut self, ticket: &str) -> Result<(), Error> {
+    pub async fn confirm(self, ticket: &str) -> Result<(), Error> {
+        self.confirm_and_secret(ticket).await.map(drop)
+    }
+
+    /// As [`Code::confirm`], with the secret to store if the person trusts the
+    /// receiver from now on. `None` when it is known already or has version 1.
+    pub async fn confirm_and_secret(mut self, ticket: &str) -> Result<Option<PairSecret>, Error> {
         let len = u16::try_from(ticket.len()).unwrap_or(u16::MAX);
         if ticket.is_empty() || ticket.len() > MAX_TICKET {
             return Err(Error::Failed("not a ticket".to_string()));
@@ -567,7 +734,7 @@ impl Code {
         let mut arrived = [0; 1];
         step(self.recv.read_exact(&mut arrived)).await?;
         self.conn.close(VarInt::from_u32(0), b"done");
-        Ok(())
+        Ok(self.fresh.take())
     }
 
     /// The person said the codes differ. The receiver gets nothing.
@@ -769,5 +936,380 @@ mod tests {
         assert!(sender.ask_at(old).await.is_err());
         let code = sender.ask(&id.to_string()).await.unwrap();
         assert_eq!(code.code, receiver.asked().await.unwrap().code);
+    }
+
+    // ---- Trusted devices ----
+
+    fn secret(n: u8) -> PairSecret {
+        PairSecret::from_bytes([n; 32])
+    }
+
+    async fn pair_knowing(receiver: Vec<PairSecret>, sender: Vec<PairSecret>) -> (Visible, Finder) {
+        (
+            visible_knowing("Budi's phone", None, receiver)
+                .await
+                .unwrap(),
+            finder_knowing(None, sender).await.unwrap(),
+        )
+    }
+
+    /// Hands the ticket over and gives the secret each side is offered.
+    async fn hand_over(code: Code, asked: Asked) -> (Option<PairSecret>, Option<PairSecret>) {
+        let waiting = tokio::spawn(asked.ticket_and_secret());
+        let senders = code.confirm_and_secret(TICKET_TEXT).await.unwrap();
+        let (ticket, receivers) = waiting.await.unwrap().unwrap();
+        assert_eq!(ticket, TICKET_TEXT);
+        (senders, receivers)
+    }
+
+    /// Neither side knows the other, and the code works as it always did.
+    async fn only_the_code_helps(receiver: Vec<PairSecret>, sender: Vec<PairSecret>) {
+        let (mut receiver, sender) = pair_knowing(receiver, sender).await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (None, None));
+        assert_eq!(code.code, asked.code);
+        hand_over(code, asked).await;
+    }
+
+    #[tokio::test]
+    async fn a_new_pair_gets_one_secret_and_is_known_with_it() {
+        let (mut receiver, sender) = pair().await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (None, None));
+        assert_eq!(code.code, asked.code);
+        let (a, b) = hand_over(code, asked).await;
+        let (a, b) = (a.unwrap(), b.unwrap());
+        assert_eq!(a.to_bytes(), b.to_bytes());
+
+        // The same two again get another secret: it belongs to one session.
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        let (again, _) = hand_over(code, asked).await;
+        assert_ne!(again.unwrap().to_bytes(), a.to_bytes());
+
+        // New endpoints, so new ids. Each side finds the secret in its own list.
+        let (mut receiver, sender) = pair_knowing(
+            vec![secret(1), secret(2), b.clone()],
+            vec![a.clone(), secret(3)],
+        )
+        .await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (Some(0), Some(2)));
+        // The secret stays as it is.
+        let (senders, receivers) = hand_over(code, asked).await;
+        assert!(senders.is_none() && receivers.is_none());
+
+        // It works the other way round too: the receiver of before sends.
+        let (mut receiver, sender) = pair_knowing(vec![a], vec![b]).await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (Some(0), Some(0)));
+    }
+
+    #[tokio::test]
+    async fn a_full_list_is_used_to_its_end_and_a_longer_one_is_refused() {
+        let full: Vec<PairSecret> = (0..32).map(secret).collect();
+        let (mut receiver, sender) = pair_knowing(full.clone(), vec![secret(31)]).await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (Some(0), Some(31)));
+        drop((code, asked));
+        let (mut receiver, sender) = pair_knowing(vec![secret(31)], full.clone()).await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (Some(31), Some(0)));
+        let more = [full, vec![secret(32)]].concat();
+        assert!(visible_knowing("x", None, more.clone()).await.is_err());
+        assert!(finder_knowing(None, more).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_secret_on_one_side_only_falls_back_to_the_code() {
+        // Never stored, or removed later, by one of the two.
+        only_the_code_helps(vec![secret(1)], vec![]).await;
+        only_the_code_helps(vec![], vec![secret(1)]).await;
+        // It still has others.
+        only_the_code_helps(vec![secret(1), secret(2)], vec![secret(3)]).await;
+    }
+
+    #[tokio::test]
+    async fn a_wrong_secret_falls_back_to_the_code() {
+        let mut off = [1; 32];
+        off[31] ^= 1;
+        only_the_code_helps(vec![secret(1)], vec![PairSecret::from_bytes(off)]).await;
+    }
+
+    #[tokio::test]
+    async fn no_secret_when_the_code_was_refused() {
+        let (mut receiver, sender) = pair().await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        code.differ();
+        let e = asked.ticket_and_secret().await.unwrap_err();
+        assert_eq!(e, Error::Declined);
+
+        // The sender gets none either when the receiver went away.
+        let (mut receiver, sender) = pair().await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        drop(receiver.asked().await.unwrap());
+        assert!(code.confirm_and_secret(TICKET_TEXT).await.is_err());
+    }
+
+    /// The sender of version 1, by hand, up to its nonce or to its proofs.
+    async fn sender_by_hand(
+        ep: &Endpoint,
+        to: EndpointAddr,
+        alpn: &[u8],
+    ) -> Result<(Connection, SendStream, RecvStream, Session), Error> {
+        let receiver = to.id;
+        let conn = step(ep.connect(to, alpn)).await?;
+        let (mut send, mut recv) = step(conn.open_bi()).await?;
+        step(send.write_all(&[1])).await?;
+        let fixed = read32(&mut recv).await?;
+        let mine = random();
+        step(send.write_all(&mine)).await?;
+        let session = Session {
+            sender: *ep.id().as_bytes(),
+            receiver: *receiver.as_bytes(),
+            sender_nonce: mine,
+            receiver_nonce: read32(&mut recv).await?,
+        };
+        let right = commitment(&session.sender, &session.receiver, &session.receiver_nonce);
+        assert_eq!(right, fixed);
+        Ok((conn, send, recv, session))
+    }
+
+    fn code_of(s: &Session) -> String {
+        code(&s.sender, &s.receiver, &s.sender_nonce, &s.receiver_nonce)
+    }
+
+    #[tokio::test]
+    async fn a_sender_of_version_1_reaches_a_new_receiver() {
+        let mut receiver = visible_knowing("Budi's phone", None, vec![secret(1)])
+            .await
+            .unwrap();
+        let ep = builder().bind().await.unwrap();
+        let (conn, mut send, mut recv, session) =
+            sender_by_hand(&ep, receiver.addr(), b"srsendd/nearby/1")
+                .await
+                .unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!(asked.known, None);
+        assert_eq!(asked.code, code_of(&session));
+        let waiting = tokio::spawn(asked.ticket_and_secret());
+        let mut message = vec![2, 0, u8::try_from(TICKET_TEXT.len()).unwrap()];
+        message.extend_from_slice(TICKET_TEXT.as_bytes());
+        send.write_all(&message).await.unwrap();
+        // Nothing but the byte that says it arrived.
+        assert_eq!(recv.read_to_end(100).await.unwrap(), [2]);
+        conn.close(VarInt::from_u32(0), b"done");
+        let (ticket, secret) = waiting.await.unwrap().unwrap();
+        assert_eq!(ticket, TICKET_TEXT);
+        assert!(secret.is_none());
+    }
+
+    /// A receiver by hand up to its nonce. Gives the session.
+    async fn receiver_by_hand(ep: &Endpoint) -> (Connection, SendStream, RecvStream, Session) {
+        let conn = ep.accept().await.unwrap().await.unwrap();
+        let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+        let mut hello = [0; 1];
+        recv.read_exact(&mut hello).await.unwrap();
+        assert_eq!(hello, [1]);
+        let mine = random();
+        let (sender, receiver) = (*conn.remote_id().as_bytes(), *ep.id().as_bytes());
+        let fixed = commitment(&sender, &receiver, &mine);
+        send.write_all(&fixed).await.unwrap();
+        let session = Session {
+            sender,
+            receiver,
+            sender_nonce: read32(&mut recv).await.unwrap(),
+            receiver_nonce: mine,
+        };
+        send.write_all(&mine).await.unwrap();
+        (conn, send, recv, session)
+    }
+
+    #[tokio::test]
+    async fn a_new_sender_reaches_a_receiver_of_version_1() {
+        let alpns = vec![b"srsendd/nearby/1".to_vec()];
+        let ep = builder().alpns(alpns).bind().await.unwrap();
+        let addr = ep.addr();
+        let old = tokio::spawn(async move {
+            let (conn, mut send, mut recv, session) = receiver_by_hand(&ep).await;
+            // The ticket is the next thing that comes: no proofs before it.
+            let mut message = vec![0; 3 + TICKET_TEXT.len()];
+            recv.read_exact(&mut message).await.unwrap();
+            assert_eq!(message[..3], [2, 0, TICKET_TEXT.len() as u8]);
+            assert_eq!(&message[3..], TICKET_TEXT.as_bytes());
+            send.write_all(&[2]).await.unwrap();
+            conn.closed().await;
+            code_of(&session)
+        });
+        let sender = finder_knowing(None, vec![secret(1)]).await.unwrap();
+        let code = sender.ask_at(addr).await.unwrap();
+        assert_eq!(code.known, None);
+        let shown = code.code.clone();
+        assert!(
+            code.confirm_and_secret(TICKET_TEXT)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(old.await.unwrap(), shown);
+    }
+
+    #[tokio::test]
+    async fn proofs_of_another_session_or_of_the_receiver_are_not_taken() {
+        let known = secret(1);
+        for case in ["right", "another session", "the receiver's"] {
+            let mut receiver = visible_knowing("Budi's phone", None, vec![known.clone()])
+                .await
+                .unwrap();
+            let ep = builder().bind().await.unwrap();
+            let (_conn, mut send, mut recv, session) =
+                sender_by_hand(&ep, receiver.addr(), ALPN_2).await.unwrap();
+            let mut before = session;
+            before.receiver_nonce = random();
+            let proof = match case {
+                "right" => session.proof(&known.0, Side::Sender),
+                "another session" => before.proof(&known.0, Side::Sender),
+                _ => session.proof(&known.0, Side::Receiver),
+            };
+            let mut proofs: [[u8; 32]; MAX_TRUSTED] = std::array::from_fn(|_| random());
+            proofs[17] = *proof.as_bytes();
+            send.write_all(proofs.as_flattened()).await.unwrap();
+            let answer = read32(&mut recv).await.unwrap();
+            let right = case == "right";
+            let asked = receiver.asked().await.unwrap();
+            assert_eq!(asked.known.is_some(), right, "{case}");
+            let proved = session.proof(&known.0, Side::Receiver) == answer;
+            assert_eq!(proved, right, "{case}");
+        }
+    }
+
+    /// A receiver without the secret that sends the sender's own proofs back.
+    #[tokio::test]
+    async fn a_proof_sent_back_to_the_sender_is_not_taken() {
+        for at in [0, 31] {
+            let ep = builder().alpns(vec![ALPN_2.to_vec()]).bind().await.unwrap();
+            let addr = ep.addr();
+            let mirror = tokio::spawn(async move {
+                let (conn, mut send, mut recv, _) = receiver_by_hand(&ep).await;
+                let mut proofs = [[0; 32]; 32];
+                recv.read_exact(proofs.as_flattened_mut()).await.unwrap();
+                send.write_all(&proofs[at]).await.unwrap();
+                conn.closed().await;
+            });
+            // With a full list every proof is a real one.
+            let sender = finder_knowing(None, (0..32).map(secret).collect())
+                .await
+                .unwrap();
+            let code = sender.ask_at(addr).await.unwrap();
+            assert_eq!(code.known, None);
+            drop(code);
+            mirror.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn the_proofs_do_not_show_how_many_are_real_or_their_order() {
+        let known = vec![secret(1), secret(2), secret(3)];
+        let sender = finder_knowing(None, known.clone()).await.unwrap();
+        let mut places = BTreeSet::new();
+        for _ in 0..50 {
+            let session = Session {
+                sender: random(),
+                receiver: random(),
+                sender_nonce: random(),
+                receiver_nonce: random(),
+            };
+            let proofs = sender.proofs(&session);
+            assert_eq!(proofs.iter().collect::<BTreeSet<_>>().len(), MAX_TRUSTED);
+            for secret in &known {
+                let right = session.proof(&secret.0, Side::Sender);
+                places.insert(proofs.iter().position(|p| right == *p).unwrap());
+            }
+        }
+        // 150 places of 32: not the same few every time.
+        assert!(places.len() > 16, "{places:?}");
+    }
+
+    /// Asks until the receiver hears somebody again, and says how long it took.
+    async fn ask_after_the_pause(sender: &Finder, addr: EndpointAddr) -> (Code, Duration) {
+        let start = Instant::now();
+        loop {
+            match sender.ask_at(addr.clone()).await {
+                Ok(code) => return (code, start.elapsed()),
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+            assert!(start.elapsed() < PAUSE * 3, "nobody is heard any more");
+        }
+    }
+
+    #[tokio::test]
+    async fn wrong_and_broken_proofs_do_not_stop_the_receiver_or_its_pause() {
+        let (mut receiver, friend) = pair_knowing(vec![secret(1)], vec![secret(1)]).await;
+        let stranger = finder_knowing(None, (100..132).map(secret).collect())
+            .await
+            .unwrap();
+        let (mut code, _) = ask_after_the_pause(&stranger, receiver.addr()).await;
+        for _ in 0..2 {
+            let asked = receiver.asked().await.unwrap();
+            assert_eq!((code.known, asked.known), (None, None));
+            code.differ();
+            assert!(asked.ticket().await.is_err());
+            let took;
+            (code, took) = ask_after_the_pause(&stranger, receiver.addr()).await;
+            assert!(took > PAUSE / 2, "no pause: {took:?}");
+        }
+        let asked = receiver.asked().await.unwrap();
+        code.differ();
+        assert!(asked.ticket().await.is_err());
+
+        // One that leaves in the middle of its proofs. The page never hears of it.
+        let ep = builder().bind().await.unwrap();
+        let start = Instant::now();
+        let (conn, mut send, ..) = loop {
+            match sender_by_hand(&ep, receiver.addr(), ALPN_2).await {
+                Ok(it) => break it,
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+            assert!(start.elapsed() < PAUSE * 3, "nobody is heard any more");
+        };
+        send.write_all(&[0; 500]).await.unwrap();
+        conn.close(VarInt::from_u32(0), b"");
+        let (code, took) = ask_after_the_pause(&friend, receiver.addr()).await;
+        assert!(took > PAUSE / 2, "no pause: {took:?}");
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (Some(0), Some(0)));
+        hand_over(code, asked).await;
+    }
+
+    #[tokio::test]
+    async fn debug_does_not_show_a_secret() {
+        let secret = secret(0xAB);
+        assert_eq!(format!("{secret:?}"), "PairSecret(..)");
+        let (mut receiver, sender) = pair_knowing(vec![secret.clone()], vec![]).await;
+        let code = sender.ask_at(receiver.addr()).await.unwrap();
+        let asked = receiver.asked().await.unwrap();
+        assert!(format!("{asked:?}").contains("fresh: Some(PairSecret(..))"));
+        assert!(format!("{code:?}").contains("fresh: Some(PairSecret(..))"));
+        // The whole secret, as bytes and as hex: a part of it can come up by chance.
+        let fresh = code.fresh.clone().unwrap();
+        for text in [
+            format!("{receiver:?}"),
+            format!("{sender:?}"),
+            format!("{asked:?}"),
+            format!("{code:?}"),
+        ] {
+            for bytes in [secret.to_bytes(), fresh.to_bytes()] {
+                let hex = data_encoding::HEXLOWER.encode(&bytes);
+                assert!(!text.contains(&format!("{bytes:?}")));
+                assert!(!text.to_lowercase().contains(&hex));
+            }
+        }
     }
 }
