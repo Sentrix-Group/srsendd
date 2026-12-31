@@ -77,7 +77,7 @@ start() { # the rest of an "am start" line
 a_ticket() { case "$1" in ''|*[!A-Za-z0-9]*) return 1 ;; esac; }
 
 # The command line sends, the app receives. With "keep" the file stays, for send.
-# The app puts it into the folder of the day, whatever day the phone has.
+# The app puts it straight into Download/srsendd.
 kept=
 kept_sum=
 receive() {
