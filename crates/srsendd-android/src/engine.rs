@@ -886,10 +886,10 @@ mod tests {
         let other = PairSecret::from_bytes([7; 32]);
         let (places, secrets, seen) = handover("Trusted test", vec![], vec![]);
         assert_eq!(places, (0, 0));
-        let [a, b] = secrets.as_slice() else {
-            panic!("{} secrets", secrets.len());
-        };
-        assert_eq!(a.to_bytes(), b.to_bytes());
+        // Plain assert: a failure must not print a secret.
+        assert!(secrets.len() == 2, "each side gets one");
+        let (a, b) = (&secrets[0], &secrets[1]);
+        assert!(a.to_bytes() == b.to_bytes(), "both have the same");
         // Neither an event nor the secret itself shows it when printed.
         for text in [seen, format!("{a:?}")] {
             assert!(!text.contains(&format!("{:?}", a.to_bytes())));
@@ -908,8 +908,8 @@ mod tests {
         // Removed at the receiver: the code again, and a new secret.
         let (places, secrets, _) = handover("Trusted test 3", vec![a.clone()], vec![other]);
         assert_eq!(places, (0, 0));
-        assert_eq!(secrets.len(), 2);
-        assert_ne!(secrets[0].to_bytes(), a.to_bytes());
+        assert!(secrets.len() == 2, "each side gets a new one");
+        assert!(secrets[0].to_bytes() != a.to_bytes(), "not the old one");
     }
 
     /// A text goes from one handle to another with no relay and no discovery:
