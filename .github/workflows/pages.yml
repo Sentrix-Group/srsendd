@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
+  # Started by the job "released" below.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,8 +20,21 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The site offers the newest published release, so it is built again when one
+  # comes out. Only main may deploy, and a release runs on its tag.
+  released:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # start this workflow on main
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+
   # The site is built only when a changed file is part of it.
   site-changes:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,11 +70,16 @@ jobs:
       - run: cargo test -p site-gen --locked
       # The Worker of the contact form. Its tests need no network and no account.
       - run: node --test deploy/contact/worker.test.mjs
-      - run: cargo xtask site
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $tag"; exit 1; }
+          SITE_RELEASE="${tag#v}" cargo xtask site
       # The IndexNow key is the name of its file.
       - id: key
         run: echo "key=$(basename web/dist/[0-9a-f]*.txt .txt)" >> "$GITHUB_OUTPUT"
-      - if: github.event_name == 'push'
+      - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web/dist
@@ -65,7 +87,7 @@ jobs:
           include-hidden-files: true
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
