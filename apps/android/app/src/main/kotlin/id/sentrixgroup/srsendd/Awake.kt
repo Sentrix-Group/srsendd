@@ -17,7 +17,8 @@ import androidx.compose.ui.platform.LocalView
 /**
  * Keeps the phone and its Wi-Fi awake while data moves and while a lost
  * connection is tried again: with the screen off Android slows both down. The
- * end of the transfer lets go. Should no end come, a hold ends after [WAIT].
+ * end of the last transfer that needs it lets go. Should no end come, a hold
+ * ends after [WAIT].
  */
 object Awake {
     /** The screen stays on this long after the last byte. */
@@ -56,6 +57,9 @@ object Awake {
     internal var held = false
         private set
 
+    /** The transfers that need the locks. */
+    private val users = HashSet<Session>()
+
     private var heldAt = 0L
     private var cancelHold: (() -> Unit)? = null
     private var cancelScreen: (() -> Unit)? = null
@@ -64,8 +68,9 @@ object Awake {
         locks = SystemLocks(context.applicationContext)
     }
 
-    /** Bytes moved just now. */
-    fun moved() {
+    /** Bytes of [who] moved just now. */
+    fun moved(who: Session) {
+        users += who
         val now = clock()
         if (on && now - heldAt < RENEW) return
         heldAt = now
@@ -76,13 +81,21 @@ object Awake {
     }
 
     /** The connection was lost and the transfer can still go on by itself. The screen may go off. */
-    fun waiting() {
+    fun waiting(who: Session) {
+        users += who
         screenMayGoOff()
         hold()
     }
 
-    /** The transfer ended, or nobody is connected yet. */
+    /** [who] ended, or nobody is connected to it yet. Another transfer that needs the locks keeps them. */
+    fun release(who: Session) {
+        users -= who
+        if (users.isEmpty()) release()
+    }
+
+    /** Lets go, whoever needed it. */
     fun release() {
+        users.clear()
         screenMayGoOff()
         cancelHold?.invoke()
         cancelHold = null

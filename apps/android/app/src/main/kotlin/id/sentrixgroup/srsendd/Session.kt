@@ -66,6 +66,17 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** The sender gave the ticket to a device it picked nearby: there is no other device to let in. */
     var nearby by mutableStateOf(false)
 
+    /** Sender: the ticket was shown or handed to a device. No other device may be given it. */
+    var out by mutableStateOf(false)
+
+    /** Sender: the device the ticket was handed to: its id under Nearby, the name that was tapped, and its id in [Trusted] if it proved it. */
+    var nearId by mutableStateOf<String?>(null)
+    var nearName: String? = null
+    var friend: String? = null
+
+    /** The question whether to trust the other device of this transfer. Closing it stores nothing. */
+    var trust by mutableStateOf<TrustOffer?>(null)
+
     /** Receiver: the id of the trusted device whose ticket this is. Set only by [Nearby], never from a name. */
     var trusted: String? = null
 
@@ -267,14 +278,14 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                     sampleDone = a
                 }
                 if (a != done || movedAt == 0L) movedAt = now
-                if (a != done) Awake.moved()
+                if (a != done) Awake.moved(this)
                 done = a
                 total = b
             }
-            Native.WAITING -> Awake.release()
+            Native.WAITING -> Awake.release(this)
             Native.VIA_RELAY -> {}
             Native.RECONNECTING -> {
-                Awake.waiting()
+                Awake.waiting(this)
                 reconnecting = a.toInt().coerceAtLeast(1)
                 speed = 0.0
                 sampleAt = 0L
@@ -287,7 +298,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.TEXT -> receivedText = text
             Native.WARNING -> if (text != null) log += Entry.Warning(a.toInt(), text)
             Native.LEFT -> if (accepted) {
-                Awake.waiting()
+                Awake.waiting(this)
                 away = true
                 speed = 0.0
                 sampleAt = 0L
@@ -295,7 +306,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             Native.OTHER_DEVICE_TRIED -> otherTried++
             // The transfer was freed: it waits for any device again.
             Native.RELEASED -> {
-                Awake.release()
+                Awake.release(this)
                 away = false
                 otherTried = 0
                 accepted = false
@@ -343,7 +354,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     private var endedOnce = false
 
     private fun ended() {
-        Awake.release()
+        Awake.release(this)
         if (endedOnce) return
         endedOnce = true
         if (phase != Phase.Done) endedAt = System.currentTimeMillis()

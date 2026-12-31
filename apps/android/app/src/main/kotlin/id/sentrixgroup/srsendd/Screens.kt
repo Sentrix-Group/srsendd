@@ -579,7 +579,11 @@ fun WaitingScreen(
     }
 }
 
-/** The sender chooses a receiver: one that shows itself on the same network, or anybody, with the QR code and the link. */
+/**
+ * The sender chooses a receiver: one that shows itself on the same network, or
+ * anybody, with the QR code and the link. Without [onQr] this is one more
+ * receiver, which only comes from the list.
+ */
 @Composable
 fun ChooseScreen(
     what: String,
@@ -588,14 +592,20 @@ fun ChooseScreen(
     asked: Nearby.Device?,
     failed: Boolean,
     onPick: (Nearby.Device) -> Unit,
-    onQr: () -> Unit,
+    onQr: (() -> Unit)?,
     onBack: () -> Unit,
+    /** The ticket for the next device is there. Before that nothing can be handed over. */
+    ready: Boolean = true,
+    /** The receivers that are getting it now: their ids and their names. */
+    busyIds: Set<String> = emptySet(),
+    busyNames: Set<String> = emptySet(),
 ) {
     Frame(
-        header = { SubHeader(stringResource(R.string.choose_title), onBack) },
+        header = { SubHeader(stringResource(if (onQr == null) R.string.add_receiver else R.string.choose_title), onBack) },
         footer = {
             T(stringResource(R.string.not_listed), Modifier.fillMaxWidth().padding(bottom = 10.dp), color = Colors.Body, align = TextAlign.Center)
-            OutlineButton(stringResource(R.string.show_qr), onQr, Modifier.fillMaxWidth().testTag("show-qr"))
+            if (onQr != null) OutlineButton(stringResource(R.string.show_qr), onQr, Modifier.fillMaxWidth().testTag("show-qr"))
+            else T(stringResource(R.string.add_not_listed), Modifier.fillMaxWidth().testTag("add-not-listed"), color = Colors.Body, align = TextAlign.Center)
         },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -603,11 +613,12 @@ fun ChooseScreen(
             T(size, color = Colors.Body)
         }
         T(stringResource(R.string.nearby), Modifier.padding(top = 22.dp, bottom = 4.dp), color = Colors.Gold, weight = FontWeight.Bold)
-        if (failed) T(stringResource(R.string.near_failed), Modifier.padding(vertical = 8.dp).testTag("near-failed"), color = Colors.Body)
+        if (failed) T(stringResource(if (onQr == null) R.string.add_failed else R.string.near_failed), Modifier.padding(vertical = 8.dp).testTag("near-failed"), color = Colors.Body)
         for (device in devices) {
+            val getting = device.id in busyIds
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("near-device").focusRing()
-                    .clickable(enabled = asked == null, role = Role.Button) { onPick(device) }
+                    .clickable(enabled = asked == null && ready && !getting, role = Role.Button) { onPick(device) }
                     .drawBottomLine().padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -615,7 +626,19 @@ fun ChooseScreen(
                 PixelIcon(Icons.wifi, Colors.Gold)
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     T(Format.safe(device.name), size = 16.sp, weight = FontWeight.Medium)
-                    T(stringResource(if (asked?.id == device.id) R.string.preparing else R.string.same_network), color = Colors.Body, size = 13.sp)
+                    T(
+                        stringResource(
+                            when {
+                                getting -> R.string.near_getting
+                                asked?.id == device.id || !ready -> R.string.preparing
+                                device.name in busyNames -> R.string.near_name_getting
+                                else -> R.string.same_network
+                            },
+                        ),
+                        Modifier.testTag("near-state"),
+                        color = Colors.Body,
+                        size = 13.sp,
+                    )
                 }
             }
         }

@@ -107,10 +107,23 @@ object Alerts {
         }
     }
 
-    private fun tell(context: Context, session: Session, cue: Cue) {
+    /**
+     * The last transfer to several receivers ended: one sound or notification for
+     * all of them. [last] ended now, and [have] of the [of] receivers have everything.
+     */
+    fun allEnded(last: Session, have: Int, of: Int) {
+        val context = app ?: return
+        try {
+            if (have == 0) tell(context, last, Cue.Failed)
+            else tell(context, last, Cue.Done, localized(context).getString(R.string.group_count, have, of))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun tell(context: Context, session: Session, cue: Cue, title: String? = null) {
         if (!session.told.add(cue)) return
         val todo = plan(cue, onScreen, Prefs.sounds, loud(context), notifications(context))
-        if (todo.notify) show(context, session, cue)
+        if (todo.notify) show(context, session, cue, title)
         if (todo.sound) play(context, if (cue == Cue.Incoming) R.raw.incoming else R.raw.done)
     }
 
@@ -139,12 +152,12 @@ object Alerts {
         )
     }
 
-    /** The notification for [cue]: the texts of its screen, no file names, nothing about the sender. */
-    fun build(context: Context, session: Session, cue: Cue): android.app.Notification {
+    /** The notification for [cue]: the texts of its screen, no file names, nothing about the sender. [all] stands for several receivers. */
+    fun build(context: Context, session: Session, cue: Cue, all: String? = null): android.app.Notification {
         val ctx = localized(context)
         val offer = session.offer
         val receivedText = !session.sending && session.receivedText != null
-        val title = when (cue) {
+        val title = all ?: when (cue) {
             Cue.Incoming -> ctx.getString(R.string.offer_question, Notices.what(ctx, offer?.files ?: 1L, offer?.text == true))
             Cue.Done -> when {
                 receivedText -> ctx.getString(R.string.done_text_received)
@@ -157,7 +170,7 @@ object Alerts {
             Cue.Failed -> ctx.getString(R.string.alert_failed)
         }
         // A received text has no second line on its screen either.
-        val text = if (cue == Cue.Done && !receivedText) {
+        val text = if (cue == Cue.Done && !receivedText && all == null) {
             ctx.getString(if (session.sending) R.string.done_sent_text else R.string.done_received_text)
         } else {
             null
@@ -178,9 +191,9 @@ object Alerts {
         return builder.build()
     }
 
-    private fun show(context: Context, session: Session, cue: Cue) {
+    private fun show(context: Context, session: Session, cue: Cue, title: String?) {
         channel(context)
-        context.getSystemService(NotificationManager::class.java).notify(ID, build(context, session, cue))
+        context.getSystemService(NotificationManager::class.java).notify(ID, build(context, session, cue, title))
     }
 
     private fun dismiss() {

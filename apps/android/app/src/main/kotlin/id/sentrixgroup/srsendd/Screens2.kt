@@ -436,6 +436,8 @@ fun MovingScreen(
     /** A line under the progress, for two people who may sit next to each other on different networks. */
     hint: String? = null,
     onFree: (() -> Unit)? = null,
+    /** One more receiver nearby. Not with [onFree]: that is for the QR code and the link. */
+    onAdd: (() -> Unit)? = null,
     /** The offer to trust the other device. The transfer goes on whatever happens to it. */
     trust: TrustOffer? = null,
     onTrustClose: () -> Unit = {},
@@ -451,6 +453,9 @@ fun MovingScreen(
             )
             if (onFree != null) {
                 OutlineButton(stringResource(R.string.free_for_other), onFree, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("free"))
+            }
+            if (onAdd != null) {
+                OutlineButton(stringResource(R.string.add_receiver), onAdd, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("add-receiver"))
             }
             OutlineButton(stringResource(R.string.cancel), onCancel, Modifier.fillMaxWidth().testTag("stop"))
         },
@@ -474,6 +479,87 @@ fun MovingScreen(
         }
         if (trust != null) TrustPanel(trust, onTrustClose)
         LogPanel(lines)
+    }
+}
+
+/** One receiver of a send to several, as its row says it. */
+class Receiver(val session: Session, val name: String, val percent: Int?, val state: String, val color: Color, val active: Boolean, val done: Boolean)
+
+/**
+ * A send to several receivers: a row for each while something runs, and at the
+ * end who has it and who has not.
+ */
+@Composable
+fun GroupScreen(
+    receivers: List<Receiver>,
+    onBack: () -> Unit,
+    /** Null at the limit: then a line says so. */
+    onAdd: (() -> Unit)?,
+    onStop: (Receiver) -> Unit,
+    onStopAll: () -> Unit,
+    onFinish: () -> Unit,
+    hint: String? = null,
+    trust: TrustOffer? = null,
+    onTrustClose: () -> Unit = {},
+) {
+    val running = receivers.any { it.active }
+    val have = receivers.count { it.done }
+    Frame(
+        header = { SubHeader(stringResource(if (running) R.string.sending else R.string.done_bar), onBack) },
+        footer = {
+            if (running) {
+                T(stringResource(R.string.keep_open), Modifier.fillMaxWidth().padding(bottom = 14.dp), color = Colors.Body, align = TextAlign.Center)
+                OutlineButton(stringResource(R.string.stop_all), onStopAll, Modifier.fillMaxWidth().testTag("stop-all"))
+            } else {
+                OutlineButton(stringResource(R.string.finish), onFinish, Modifier.fillMaxWidth().testTag("close"))
+            }
+        },
+    ) {
+        H1(stringResource(R.string.group_count, have, receivers.size), Modifier.padding(top = 8.dp, bottom = 10.dp).testTag("group-count"))
+        if (hint != null) T(hint, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("nearby-hint"), color = Colors.Body, lineHeight = 1.4f)
+        if (trust != null) TrustPanel(trust, onTrustClose)
+        if (running) {
+            for (r in receivers) ReceiverRow(r, onStop)
+        } else {
+            val (yes, no) = receivers.partition { it.done }
+            for ((title, list) in listOf(R.string.group_have to yes, R.string.group_have_not to no)) {
+                if (list.isEmpty()) continue
+                T(stringResource(title), Modifier.padding(top = 12.dp, bottom = 4.dp).semantics { heading() }, color = Colors.Gold, weight = FontWeight.Bold)
+                for (r in list) ReceiverRow(r, onStop)
+            }
+        }
+        // In the part that scrolls: on a small screen the rows need the room.
+        if (onAdd != null) {
+            OutlineButton(stringResource(R.string.add_receiver), onAdd, Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp).testTag("add-receiver"))
+        } else {
+            T(stringResource(R.string.group_full, Transfers.MOST), Modifier.fillMaxWidth().padding(vertical = 18.dp).testTag("group-full"), color = Colors.Body)
+        }
+    }
+}
+
+@Composable
+private fun ReceiverRow(r: Receiver, onStop: (Receiver) -> Unit) {
+    val stop = stringResource(R.string.stop_receiver, r.name)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("receiver"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            LabelAndValue(
+                Modifier,
+                label = { T(r.name, Modifier.testTag("receiver-name"), size = 16.sp, weight = FontWeight.Medium) },
+                value = { T(if (r.percent != null) "${r.percent}%" else "", Modifier.testTag("receiver-percent"), weight = FontWeight.Bold) },
+            )
+            T(r.state, Modifier.testTag("receiver-state"), color = r.color, size = 14.sp)
+            if (r.percent != null) Blocks(r.percent, 8.dp, Modifier.padding(top = 6.dp), label = stringResource(R.string.progress_description))
+        }
+        if (r.active) {
+            Box(
+                Modifier.size(48.dp).testTag("receiver-stop").focusRing().clickable(role = Role.Button) { onStop(r) }.semantics { contentDescription = stop },
+                contentAlignment = Alignment.Center,
+            ) { Sprite(R.drawable.sprite_x_white, 16.dp, 16.dp) }
+        }
     }
 }
 
@@ -639,10 +725,12 @@ fun DoneScreen(
     onPlaceAgain: () -> Unit = {},
     trust: TrustOffer? = null,
     onTrustClose: () -> Unit = {},
+    onAdd: (() -> Unit)? = null,
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
         footer = {
+            if (onAdd != null) OutlineButton(stringResource(R.string.add_receiver), onAdd, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("add-receiver"))
             if (unplaced > 0) {
                 PrimaryButton(stringResource(if (placing) R.string.preparing else R.string.try_again), onPlaceAgain, Modifier.padding(bottom = 10.dp).testTag("place-again"))
             }
@@ -793,16 +881,17 @@ fun ProblemScreen(barTitle: String, view: ProblemView, detail: String?, onClose:
 
 // ---- Cancel ------------------------------------------------------------
 
+/** [title] and [text] are for a send to several receivers. */
 @Composable
-fun CancelDialog(percent: Int, onKeep: () -> Unit, onStop: () -> Unit) {
+fun CancelDialog(percent: Int, onKeep: () -> Unit, onStop: () -> Unit, title: String? = null, text: String? = null, yes: String? = null) {
     Dialog(onDismissRequest = onKeep, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
         ) {
-            T(stringResource(R.string.cancel_question), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
-            T(stringResource(R.string.cancel_text, percent), Modifier.padding(top = 8.dp, bottom = 22.dp), color = Colors.Body)
+            T(title ?: stringResource(R.string.cancel_question), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(text ?: stringResource(R.string.cancel_text, percent), Modifier.padding(top = 8.dp, bottom = 22.dp), color = Colors.Body)
             PrimaryButton(stringResource(R.string.keep_going), onKeep, Modifier.padding(bottom = 10.dp).testTag("keep-going"))
-            OutlineButton(stringResource(R.string.yes_cancel), onStop, Modifier.fillMaxWidth().testTag("confirm-cancel"), color = Colors.Orange)
+            OutlineButton(yes ?: stringResource(R.string.yes_cancel), onStop, Modifier.fillMaxWidth().testTag("confirm-cancel"), color = Colors.Orange)
         }
     }
 }
