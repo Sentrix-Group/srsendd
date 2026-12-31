@@ -178,6 +178,29 @@ class HistoryPageTest {
         assertEquals(listOf("trip/IMG_1.jpg") to 1, tapped to folder)
     }
 
+    /** One received file opens with a button. An app and several files have only the folder. */
+    @Test
+    fun oneReceivedFileHasAButtonToOpenIt() {
+        fun entry(vararg names: String) =
+            HistoryEntry(9, false, names.toList(), names.size, 10, now, Outcome.Done, false, names.toList(), "Budi", Session.Route.WiFi, 1_000, names.map { Listed(it, 10) })
+        val tapped = ArrayList<String>()
+        var folder = 0
+        fun show(e: HistoryEntry) {
+            shown.value = { HistoryDetailsScreen(e, listOf("Size" to "10 B"), {}, { tapped += it.name }, { folder++ }) }
+        }
+        show(entry("ocean.mp4"))
+        start()
+        compose.onNodeWithTag("details-open-file").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("details-open-folder").assertIsDisplayed().performClick()
+        assertEquals(listOf("ocean.mp4") to 1, tapped to folder)
+        for (other in listOf(entry("game.apk"), entry("a.jpg", "b.jpg"))) {
+            show(other)
+            compose.waitForIdle()
+            compose.onAllNodesWithTag("details-open-file").assertCountEquals(0)
+            compose.onNodeWithTag("details-open-folder").assertIsDisplayed()
+        }
+    }
+
     @Test
     fun anOldEntryATextAndASentOneLeaveOutWhatTheyDoNotHave() {
         val old = HistoryEntry(1, true, listOf("old.jpg"), 1, 10, now, Outcome.Done, false, emptyList())
