@@ -51,7 +51,8 @@ device has its own row and its own transfer: when one declines, fails or goes
 away, the others go on. Up and Down mark a row and `s` stops that one; Esc stops
 all, after a question. One that failed can be picked again. All share the speed
 of the network, so four devices take about four times as long. A QR code or a
-link is still for one receiver.
+link is still for one receiver. The Android app does the same with its button
+"Add a receiver".
 
 Two devices can skip the code: phones with the Android app, and computers with
 the full screen. After the codes were compared, both offer "Trust this device"
@@ -63,13 +64,6 @@ on one of the two is enough. If a trusted device asks for a code again, compare
 it carefully. The list is in the file `trusted` in the settings folder and only
 you can read it. Do not copy it: whoever has it passes for your devices. `send`
 and `recv` do not use it.
-
-On Android one send can go to several devices nearby. Pick the first one under
-"Nearby", then "Add a receiver" opens the list again while the first transfer
-goes on. Each of them, at most 8, compares its own code and has its own row, and
-can be stopped alone. One that declined or failed can be picked again. They share
-the speed of the Wi-Fi: 4 receivers take about 4 times as long as one. A QR code
-or a link is for one receiver.
 
 A text you receive gets a screen of its own: Up and Down scroll, `c` copies all
 of it, `s` saves it as `srsendd-text.txt` in the receive folder, with a number
