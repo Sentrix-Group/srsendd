@@ -158,10 +158,8 @@ object Storage {
         return if (rel.isEmpty() || rel == ".") "" else rel.replace(File.separatorChar, '/') + "/"
     }
 
+    /** srsendd 0.2.1 put received files into a folder for the day, such as "2026-12-30". They stay there. */
     private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
-
-    /** The folder for what arrives today, such as "2026-12-30/"; "" when the person turned that off. */
-    fun dayFolder(day: java.time.LocalDate = java.time.LocalDate.now()): String = if (Prefs.dayFolders) "$day/" else ""
 
     /** [name] without the folder of the day it is in. */
     fun withoutDay(name: String): String = if (DAY.matches(name.substringBefore('/', ""))) name.substringAfter('/') else name
@@ -180,18 +178,18 @@ object Storage {
     class Published(val name: String, val uri: Uri?, val bytes: Long = 0)
 
     /**
-     * Puts each finished file into [under] in Download/srsendd and removes it from
+     * Puts each finished file into Download/srsendd and removes it from
      * staging: a move where [canMove], a copy through MediaStore otherwise,
      * when a move fails, or while [scanning] if there is room for a copy. A file
      * that cannot be published stays staged and is tried again at the next start.
      */
-    fun publish(context: Context, files: List<File> = pending(context), under: String = dayFolder()): List<Published> {
+    fun publish(context: Context, files: List<File> = pending(context)): List<Published> {
         val root = staging(context)
         val out = ArrayList<Published>()
         val moved = ArrayList<Pair<String, File>>()
         val direct = canMove(context)
         for (file in files) {
-            val folder = under + relativeFolder(root, file)
+            val folder = relativeFolder(root, file)
             if (direct && !(scanning(context) && free(root) > file.length())) {
                 try {
                     val target = moveInto(file, File(downloads(), folder))
