@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: send to several devices nearby. After you picked one under Nearby, "Add a receiver" opens the list again, while the first transfer goes on. Each receiver, at most 8, has a row with its name, its percentage and a way to stop it, and one that stops or fails does not disturb the others. The receivers need nothing new. QR codes and links stay for one receiver.
 - Full screen: send through Nearby. With the link on the screen, `n` lists the devices on the same network that have their Receive screen open: another computer or a phone. Pick one, compare the code, and the transfer starts without the link. The QR code and the link are still there.
 - Full screen: trusted devices, as in the Android app. After you compared a code, both sides offer "Trust this device", and the next transfer between them under Nearby has no code. "Trusted devices" in Settings has the list, "Accept automatically" for each device, off at first, and a way to remove one. `send`, `recv` and `--json` work as before.
+- Full screen: send to several devices nearby. After one device got the transfer under Nearby, `a` adds another while the first goes on, up to 8. Each has a row with its name, how far it is and how it ended, and `s` stops one of them. The QR code and the link are for one receiver, as before.
 
 ### Changed
 

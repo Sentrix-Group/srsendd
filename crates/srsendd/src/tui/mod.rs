@@ -12,6 +12,7 @@ mod browse;
 mod clip;
 mod history;
 mod look;
+mod many;
 mod near;
 mod paths;
 mod pixels;
@@ -125,25 +126,6 @@ fn spawn_input() -> mpsc::UnboundedReceiver<Input> {
     rx
 }
 
-/// What a running transfer did next: reported something, or ended.
-enum Act {
-    Event(srsendd_core::Event),
-    End(Result<srsendd_core::Done, srsendd_core::Error>),
-}
-
-async fn activity(run: &mut Option<state::Running>) -> Act {
-    match run {
-        Some(r) => tokio::select! {
-            Some(ev) = r.events.recv() => Act::Event(ev),
-            res = &mut r.task => Act::End(match res {
-                Ok(result) => result,
-                Err(e) => Err(srsendd_core::Error::Failed(format!("the transfer stopped unexpectedly: {e}"))),
-            }),
-        },
-        None => std::future::pending().await,
-    }
-}
-
 async fn run_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     app: &mut App,
@@ -222,18 +204,7 @@ where
                 Input::Resize(..) => {}
                 _ => {}
             },
-            act = activity(&mut app.start) => match act {
-                Act::Event(ev) => app.on_event(ev),
-                Act::End(result) => {
-                    // What the transfer said last comes before how it ended.
-                    if let Some(mut r) = app.start.take() {
-                        while let Ok(ev) = r.events.try_recv() {
-                            app.on_event(ev);
-                        }
-                    }
-                    app.finished(result);
-                }
-            },
+            (which, act) = std::future::poll_fn(|cx| app.poll_act(cx)) => app.on_act(which, act),
             said = async { check.as_mut().expect("checked").await }, if check.is_some() => {
                 check = None;
                 app.update = state::Update::Said(said.unwrap_or_else(|_| Err("the check stopped.".into())));
@@ -292,9 +263,14 @@ pub async fn run() -> io::Result<Outcome> {
         let ran = run_loop(&mut terminal, &mut app, depth).await;
         app.shutdown();
         // Give a stopped transfer a moment to save what it has before the process ends.
-        if let Some(r) = app.start.take() {
-            let _ = tokio::time::timeout(Duration::from_secs(3), r.task).await;
-        }
+        let tasks = app.tasks();
+        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+            app.close_rows().await;
+            for task in tasks {
+                let _ = task.await;
+            }
+        })
+        .await;
         ran.map(|()| app.outcome)
     }
     .await;
