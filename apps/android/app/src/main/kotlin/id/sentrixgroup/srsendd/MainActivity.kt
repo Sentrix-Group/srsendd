@@ -179,7 +179,7 @@ private fun comparing() = Nearby.code != null || Nearby.renamed != null || Nearb
 
 /** The devices nearby, and the code of the one that was tapped. Without [onQr] it is one more receiver. */
 @Composable
-private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, onBack: () -> Unit) {
+private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, noWifi: Boolean, onNoWifi: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     InFront(
         start = {
@@ -188,6 +188,13 @@ private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, onBack: () -> Unit
         },
     )
     DisposableEffect(Unit) { onDispose { Transfers.dropSpare() } }
+    // Android says nothing when a hotspot is switched on, so this looks.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            Transfers.renew(withContext(Dispatchers.IO) { Link.addresses() })
+        }
+    }
     if (comparing()) {
         val code = Nearby.code
         CodeScreen(
@@ -200,6 +207,8 @@ private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, onBack: () -> Unit
             renamed = Nearby.renamed?.let { it.name.ifEmpty { stringResource(R.string.trusted_no_name) } },
             sameName = code != null && Trusted.named(Nearby.asked?.name.orEmpty()) != null,
         )
+    } else if (noWifi) {
+        NoWifiPage(onBack)
     } else {
         val next = Transfers.unseen
         val busy = Transfers.sessions.filter { it.nearby && Transfers.active(it) }
@@ -216,8 +225,23 @@ private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, onBack: () -> Unit
             ready = next == null || next.ticket != null,
             busyIds = if (onQr == null) busy.mapNotNull { it.nearId }.toSet() else emptySet(),
             busyNames = if (onQr == null) busy.mapNotNull { it.nearName?.ifEmpty { null } }.toSet() else emptySet(),
+            onNoWifi = onNoWifi,
         )
     }
+}
+
+@Composable
+private fun NoWifiPage(onBack: () -> Unit, visibleAs: String? = null) {
+    val context = LocalContext.current
+    NoWifiScreen(
+        onHotspot = {
+            Transfers.hotspotChosen()
+            openSettings(context, HOTSPOT_SETTINGS)
+        },
+        onWifi = { openSettings(context, WIFI_SETTINGS) },
+        onBack = onBack,
+        visibleAs = visibleAs,
+    )
 }
 
 /** A receiver of a send to several, in words. */
@@ -338,6 +362,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     // The trusted device that "Remove" asks about.
     var untrusting by rememberSaveable { mutableStateOf<String?>(null) }
     val session = Transfers.current
+    // "No shared Wi-Fi?" is open over the list or over Receive. It closes when either is left and when a code comes.
+    var noWifi by rememberSaveable(session != null, Transfers.adding, page, comparing()) { mutableStateOf(false) }
 
     // A share or a ticket that arrived while a transfer runs does not replace it; say so once.
     if (Transfers.busy) {
@@ -587,10 +613,16 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     }
     if (session != null && Transfers.adding) {
         // One more receiver: the list again, while the transfers go on.
-        fun addingBack() = if (comparing()) Nearby.differ() else Transfers.stopAdding()
+        fun addingBack() {
+            when {
+                comparing() -> Nearby.differ()
+                noWifi -> noWifi = false
+                else -> Transfers.stopAdding()
+            }
+        }
         BackHandler { addingBack() }
         KeepScreenOn(Awake.on)
-        NearbyPages(session.offer, onQr = null, onBack = ::addingBack)
+        NearbyPages(session.offer, onQr = null, noWifi, onNoWifi = { noWifi = true }, onBack = ::addingBack)
         return
     }
     if (Transfers.sessions.size > 1) {
@@ -611,6 +643,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             when {
                 showQr -> showQr = false
                 comparing() -> Nearby.differ()
+                noWifi -> noWifi = false
                 else -> closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check)
             }
         }
@@ -628,10 +661,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 val link = session.ticket?.let { Transfers.link(it) }
                 val chooserTitle = stringResource(R.string.share_chooser)
                 // Whoever sees the code or the link may use it: no device nearby gets this ticket any more.
-                if (showQr) LaunchedEffect(session) { session.out = true }
+                if (showQr) LaunchedEffect(session) { Transfers.shown(session) }
                 val offer = session.offer
                 if (!showQr) {
-                    NearbyPages(offer, onQr = { showQr = true }, onBack = ::waitingBack)
+                    NearbyPages(offer, onQr = { showQr = true }, noWifi, onNoWifi = { noWifi = true }, onBack = ::waitingBack)
                 } else WaitingScreen(
                     what = if (offer != null) whatText(offer.files, offer.text) else "",
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
@@ -728,11 +761,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         taps++
                         if (kind == Lost.NoNetwork) {
                             // Nothing the engine can do: the phone's own settings can.
-                            try {
-                                context.startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            } catch (_: Exception) {
-                                context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
+                            openSettings(context, WIFI_SETTINGS)
                         } else {
                             Native.networkChanged()
                         }
@@ -846,6 +875,10 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     BackHandler(enabled = page != Page.Home) {
         if (page == Page.Receive && Nearby.code != null) {
             Nearby.show(context)
+            return@BackHandler
+        }
+        if (page == Page.Receive && noWifi) {
+            noWifi = false
             return@BackHandler
         }
         // Back closes a preview and stays on the check screen.
@@ -991,16 +1024,20 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         Page.Receive -> {
             InFront(start = { Nearby.show(context) })
             val code = Nearby.code
+            val visibleAs = if (Nearby.visible) Format.safe(Prefs.shownDeviceName()) else null
             if (code != null) {
                 // Back refuses this sender; the device stays visible for the next one.
                 CodeScreen(code = code, name = null, waiting = false, onSame = {}, onDiffer = {}, onBack = { Nearby.show(context) })
+            } else if (noWifi) {
+                NoWifiPage(onBack = { noWifi = false }, visibleAs)
             } else {
                 ReceiveScreen(
                     onScan = { page = Page.Scan },
                     onPaste = ::openPaste,
                     onTab = ::goTab,
                     onHistory = ::openHistory,
-                    visibleAs = if (Nearby.visible) Format.safe(Prefs.shownDeviceName()) else null,
+                    visibleAs = visibleAs,
+                    onNoWifi = { noWifi = true },
                 )
             }
         }
@@ -1453,5 +1490,27 @@ private fun openReceived(context: Context, name: String) {
         // There, but the system does not know it as a file to open: its folder shows it.
         File(Storage.downloads(), name).exists() -> openFolder(context, name.substringBeforeLast('/', ""))
         else -> Toast.makeText(context, R.string.history_gone, Toast.LENGTH_LONG).show()
+    }
+}
+
+/** The hotspot page first. Not every maker has it, and the first two have no public name in the SDK. */
+internal val HOTSPOT_SETTINGS = listOf(
+    "com.android.settings.WIFI_TETHER_SETTINGS",
+    "android.settings.TETHER_SETTINGS",
+    android.provider.Settings.ACTION_WIRELESS_SETTINGS,
+    android.provider.Settings.ACTION_SETTINGS,
+)
+
+internal val WIFI_SETTINGS = listOf(android.provider.Settings.ACTION_WIFI_SETTINGS, android.provider.Settings.ACTION_SETTINGS)
+
+/** Opens the first of these pages that this phone has and lets the app open. */
+internal fun openSettings(context: Context, pages: List<String>) {
+    for (page in pages) {
+        try {
+            context.startActivity(Intent(page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (_: Exception) {
+            // Not there, or closed to other apps: the next one.
+        }
     }
 }

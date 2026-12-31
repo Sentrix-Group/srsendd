@@ -145,6 +145,12 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** The person started this transfer on mobile data, or said yes to it: it is not asked about (again). */
     var mobileAllowed = false
 
+    /** Sender: the person went to switch on the hotspot, which may end the Wi-Fi. Not asked while no QR code or link was shown. */
+    var overHotspot = false
+
+    /** Sender: the addresses this phone had when the ticket was made. The ticket names no others. */
+    var addresses: Set<String> = emptySet()
+
     /** Stopped by the app because the phone fell to mobile data, and no yes yet. */
     var waitingWifi by mutableStateOf(false)
 

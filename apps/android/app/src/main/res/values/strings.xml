@@ -343,6 +343,20 @@
     <string name="compare_code">Compare it with the sender</string>
     <string name="visible_as">Visible as %1$s. Keep this screen open.</string>
     <string name="offer_code">Code %1$s</string>
+    <!-- No shared Wi-Fi: the hotspot of one phone -->
+    <string name="no_wifi">No shared Wi-Fi?</string>
+    <string name="no_wifi_text">One phone turns on its hotspot and the other one joins it. No internet is needed, and it does not matter which one sends.</string>
+    <string name="no_wifi_first">1. On the first phone</string>
+    <string name="no_wifi_first_text">Turn on the hotspot. Only on one phone: this one or the other.</string>
+    <string name="no_wifi_open_hotspot">Open hotspot settings</string>
+    <string name="no_wifi_second">2. On the second phone</string>
+    <string name="no_wifi_second_text">Open the Wi-Fi settings and join the hotspot of the first phone. If Android says that it has no internet, stay connected.</string>
+    <string name="no_wifi_both">3. On both</string>
+    <string name="no_wifi_both_text">Come back to srsendd. The receiver keeps the Receive page open and then shows up in the sender\'s list by itself.</string>
+    <string name="no_wifi_notes">Good to know</string>
+    <string name="no_wifi_data">srsendd uses no internet data for this. Other apps on the second phone may use the data of the first one.</string>
+    <string name="no_wifi_missing">The device does not show up? Turn off mobile data on the second phone.</string>
+    <string name="no_wifi_off">The hotspot stays on afterwards. Turn it off yourself.</string>
     <!-- Several receivers -->
     <string name="add_receiver">Add a receiver</string>
     <string name="add_not_listed">Open the Receive page in srsendd on that device.</string>

@@ -3,6 +3,8 @@ package id.sentrixgroup.srsendd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 /** Why a transfer in progress lost its connection, as the person should be told. */
 enum class Lost {
@@ -41,6 +43,17 @@ object Link {
      * never sent, logged or saved.
      */
     var vpn by mutableStateOf(false)
+
+    /** The IPv4 addresses of this phone on all its networks, its own hotspot too. A test gives its own. */
+    internal var addresses: () -> Set<String> = {
+        runCatching {
+            NetworkInterface.getNetworkInterfaces().asSequence()
+                .flatMap { it.inetAddresses.asSequence() }
+                .filter { it is Inet4Address && !it.isLoopbackAddress }
+                .mapNotNull { it.hostAddress }
+                .toSet()
+        }.getOrDefault(emptySet())
+    }
 
     /** Which hint a transfer shows: none while the two devices are on one network. */
     fun hint(farApart: Boolean, vpn: Boolean = this.vpn): Hint = when {
