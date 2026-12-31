@@ -1,6 +1,6 @@
 title = "Privasi"
 description = "Apa yang dilihat dan disimpan oleh srsendd, relay-nya, dan situs web ini."
-updated = "Terakhir diperbarui: 30 Desember 2026"
+updated = "Terakhir diperbarui: 31 Desember 2026"
 back = "Kembali ke srsendd"
 intro = "PT Sentrix Teknologi Digital (\"kami\") adalah pengendali data pribadi untuk srsendd, relay-nya, dan situs web ini. Kontak:"
 contact = "hello@sentrixgroup.id"
@@ -38,6 +38,7 @@ text = [
   "Aplikasi hanya memberi tahu Anda. Pemeriksaan harian dan \"Cek pembaruan\" bertanya ke GitHub dengan cara yang sama dan tidak mengunduh apa pun. Jika ada versi yang lebih baru, aplikasi menampilkan notifikasi, satu baris di halaman pertamanya, dan tombol Perbarui di Pengaturan. Perbarui membuka APK versi itu di browser Anda, dan Anda memasangnya di sana. Aplikasi tidak memasang apa pun dan tidak punya izin memasang aplikasi.",
   "Build untuk toko aplikasi tidak punya pemeriksaan pembaruan.",
   "Di sekitar, mulai versi 0.2.0: selama halaman Terima terbuka, HP menampilkan nama perangkat dan alamat lokalnya ke perangkat di Wi-Fi atau hotspot yang sama, dan halaman tempat Anda memilih penerima mencari HP seperti itu. Ini berhenti saat Anda meninggalkan halaman atau aplikasinya. Tidak ada yang dikirim ke server.",
+  "Perangkat dipercaya, mulai versi 0.3.0: setelah mencocokkan kode lewat Di sekitar, Anda bisa memilih untuk mempercayai perangkat lain itu. Aplikasi lalu menyimpan di HP Anda nama perangkat itu, tanggal Anda menambahkannya, apakah kirimannya boleh masuk tanpa bertanya, dan kunci rahasia yang hanya dimiliki kedua perangkat. Dengan kunci itu keduanya saling mengenali tanpa kode. Kunci rahasia tidak pernah dikirim, juga tidak ke kami, dan daftarnya tidak ikut cadangan. Setiap pasangan punya kunci sendiri, jadi orang lain di jaringan tidak bisa memakainya untuk mengenali HP Anda. Anda menghapus perangkat lewat \"Perangkat dipercaya\" di Pengaturan; mencopot aplikasi menghapus semuanya.",
   "\"Tambah aplikasi\", pada build yang diterbitkan di GitHub, membaca daftar aplikasi yang punya ikon di layar utama Anda, supaya Anda bisa memilih satu untuk dikirim. Daftar itu tetap di HP. Build untuk toko aplikasi tidak memilikinya.",
   "Aplikasi yang diterima (file berakhiran .apk atau .apks) tidak pernah dipasang oleh srsendd. \"Buka\" menampilkan folder Download/srsendd, dan Anda memasangnya dari sana.",
 ]

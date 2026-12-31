@@ -8,12 +8,14 @@
 }
 -keep interface id.sentrixgroup.srsendd.Native$Listener {
     void onEvent(long, int, java.lang.String, java.lang.String, long, long);
+    void onSecret(long, byte[]);
 }
 -keep interface id.sentrixgroup.srsendd.Native$Opener {
     int open(int);
 }
 -keepclassmembers class * implements id.sentrixgroup.srsendd.Native$Listener {
     void onEvent(long, int, java.lang.String, java.lang.String, long, long);
+    void onSecret(long, byte[]);
 }
 -keepclassmembers class * implements id.sentrixgroup.srsendd.Native$Opener {
     int open(int);

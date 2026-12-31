@@ -207,6 +207,7 @@ fun SettingsScreen(
     sounds: Boolean = true,
     onSounds: (Boolean) -> Unit = {},
     onWhatsNew: () -> Unit = {},
+    onTrusted: () -> Unit = {},
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
@@ -221,6 +222,7 @@ fun SettingsScreen(
             valueTag = "device-name-value",
             onClick = onDeviceName,
         )
+        SettingRow(stringResource(R.string.trusted_title), Modifier.testTag("set-trusted"), onClick = onTrusted)
         SettingRow(stringResource(R.string.set_notifications), Modifier.testTag("set-notifications"), onClick = onNotifications)
         SettingRow(
             stringResource(R.string.set_sounds),
@@ -272,6 +274,63 @@ fun SettingsScreen(
         SettingRow(stringResource(R.string.set_about_app), Modifier.testTag("set-about"), onClick = onAbout)
         GroupEnd()
         Box(Modifier.height(18.dp))
+    }
+}
+
+/** The trusted devices: each with its switch and a way to remove it. Opened from Settings. */
+@Composable
+fun TrustedScreen(devices: List<TrustedDevice>, onBack: () -> Unit, onAutoAccept: (TrustedDevice, Boolean) -> Unit, onRemove: (TrustedDevice) -> Unit) {
+    Frame(header = { SubHeader(stringResource(R.string.trusted_title), onBack) }, center = devices.isEmpty()) {
+        if (devices.isEmpty()) {
+            T(stringResource(R.string.trusted_empty), Modifier.fillMaxWidth().testTag("trusted-empty"), align = TextAlign.Center, color = Colors.Body)
+        } else {
+            T(stringResource(R.string.trusted_text), Modifier.padding(horizontal = 4.dp).testTag("trusted-text"), size = 14.sp, color = Colors.Body)
+        }
+        for (device in devices) {
+            val name = trustedName(device)
+            val auto = stringResource(R.string.trusted_auto_from, name)
+            val remove = stringResource(R.string.remove_item, name)
+            GroupTitle(name, "trusted-name")
+            T(
+                stringResource(R.string.trusted_added, remember(device.added) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(device.added)) }),
+                Modifier.padding(start = 4.dp, bottom = 8.dp),
+                size = 13.sp,
+                color = Colors.Body,
+            )
+            // The rows of two devices look the same: a screen reader hears whose they are.
+            SettingRow(
+                stringResource(R.string.trusted_auto),
+                Modifier.testTag("trusted-auto").semantics { contentDescription = auto },
+                hint = stringResource(R.string.trusted_auto_hint),
+                checked = device.autoAccept,
+                onToggle = { onAutoAccept(device, it) },
+            )
+            SettingRow(
+                stringResource(R.string.trusted_remove),
+                Modifier.testTag("trusted-remove").semantics { contentDescription = remove },
+                arrow = false,
+                onClick = { onRemove(device) },
+            )
+            GroupEnd()
+        }
+    }
+}
+
+@Composable
+private fun trustedName(device: TrustedDevice): String = Format.safe(device.name).ifEmpty { stringResource(R.string.trusted_no_name) }
+
+/** Asked before a trusted device goes. */
+@Composable
+fun RemoveTrustedDialog(device: TrustedDevice, onYes: () -> Unit, onNo: () -> Unit) {
+    Dialog(onDismissRequest = onNo, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(20.dp).fillMaxWidth().background(Colors.Panel).border(1.dp, Colors.Gray).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 20.dp),
+        ) {
+            T(stringResource(R.string.trusted_remove_question, trustedName(device)), size = 22.sp, weight = FontWeight.ExtraBold, lineHeight = 1.25f)
+            T(stringResource(R.string.trusted_remove_text), Modifier.padding(top = 8.dp, bottom = 22.dp), color = Colors.Body)
+            PrimaryButton(stringResource(R.string.trusted_remove), onYes, Modifier.padding(bottom = 10.dp).testTag("trusted-remove-yes"))
+            OutlineButton(stringResource(R.string.cancel), onNo, Modifier.fillMaxWidth().testTag("trusted-remove-no"))
+        }
     }
 }
 

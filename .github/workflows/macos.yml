@@ -33,7 +33,8 @@ jobs:
           cargo test --workspace --locked --exclude srsendd-e2e -- \
             --skip two_endpoints_meet_on_one_machine \
             --skip a_device_at_an_old_address_is_asked_again_at_its_new_one \
-            --skip nearby_hands_a_ticket_over_after_the_code
+            --skip nearby_hands_a_ticket_over_after_the_code \
+            --skip nearby_knows_a_trusted_device_until_it_is_removed
       - run: |
           others=()
           for file in crates/srsendd-e2e/tests/*.rs; do

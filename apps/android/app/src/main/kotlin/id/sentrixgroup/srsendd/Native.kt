@@ -11,6 +11,9 @@ object Native {
     /** Receives the events of every transfer, on a thread of the library. */
     interface Listener {
         fun onEvent(handle: Long, kind: Int, text: String?, extra: String?, a: Long, b: Long)
+
+        /** Nearby: what to store if the person trusts the other device. Right before NEAR_TICKET or NEAR_SENT. */
+        fun onSecret(handle: Long, secret: ByteArray) {}
     }
 
     /** Gives the library a file, as a descriptor it then owns. -1 if it cannot. */
@@ -42,7 +45,8 @@ object Native {
 
     // Nearby. A sender gets the list (one line for each device: id, a tab, name);
     // both sides get the code, then the ticket (receiver) or the word that it
-    // was handed over (sender), or the reason why this request ended.
+    // was handed over (sender), or the reason why this request ended. With the code,
+    // a is the place in the list of trusted devices, counted from 1, or 0.
     const val NEAR_LIST = 30
     const val NEAR_CODE = 31
     const val NEAR_TICKET = 32
@@ -95,11 +99,11 @@ object Native {
 
     @JvmStatic external fun networkChanged()
 
-    /** Nearby, receiver: announces this device on the local network until [nearStop]. */
-    @JvmStatic external fun nearVisible(callback: Listener): Long
+    /** Nearby, receiver: announces this device on the local network until [nearStop]. [known]: the secrets of the trusted devices. */
+    @JvmStatic external fun nearVisible(callback: Listener, known: Array<ByteArray>): Long
 
-    /** Nearby, sender: looks for receivers on the local network until [nearStop]. */
-    @JvmStatic external fun nearFind(callback: Listener): Long
+    /** Nearby, sender: looks for receivers on the local network until [nearStop]. [known]: the secrets of the trusted devices. */
+    @JvmStatic external fun nearFind(callback: Listener, known: Array<ByteArray>): Long
 
     /** Nearby, sender: the person tapped this device. */
     @JvmStatic external fun nearAsk(handle: Long, id: String)

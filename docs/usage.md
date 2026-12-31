@@ -38,6 +38,14 @@ digits; when the sender says it is the same, the transfer starts without a link.
 srsendd may use the network: allow it for private networks, or paste the link
 as before.
 
+Two phones with the Android app can skip the code. After the codes were
+compared, the app offers "Trust this device" on the page of the transfer;
+choose it on both. The receiver still taps Receive, unless "Accept
+automatically" is on for that device, and its Receive page must be open.
+"Trusted devices" in Settings has the list, at most 32, and removes a device;
+removing it on one phone is enough. If a trusted device asks for a code again,
+compare it carefully.
+
 A text you receive gets a screen of its own: Up and Down scroll, `c` copies all
 of it, `s` saves it as `srsendd-text.txt` in the receive folder, with a number
 when that name is taken. Enter on its row in History opens it again until you
