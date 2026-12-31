@@ -68,7 +68,7 @@ class ScreensTest {
     /** Reports text that does not fit its box or sticks out of the screen. */
     private fun checkClipping(name: String) {
         // A dialog is a window of its own, as wide as the device: only its text flags can be checked.
-        val dialog = name in setOf("mobile-question", "update-question", "device-name-dialog", "moving-cancel", "language", "history-clear", "history-delete-question", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask")
+        val dialog = name in setOf("mobile-question", "update-question", "device-name-dialog", "moving-cancel", "language", "history-clear", "history-delete-question", "history-off", "unreadable", "unreadable-none", "camera-choice", "feedback-choice", "feedback-no-mail", "free-ask", "trusted-remove")
         val rootRight = 320f * context.resources.displayMetrics.density
         val nodes = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes()
         for (n in nodes) {
@@ -433,6 +433,26 @@ class ScreensTest {
             compose.onNodeWithText(localized.getString(R.string.offer_note, Storage.SHOWN_FOLDER), useUnmergedTree = true).assertExists()
         }) { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}, from = "Chrome on Windows") }
         shot("offer-from-longest") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}, from = longest) }
+        // Trusted devices: the offer in its longest steps, the notes, and the page in Settings.
+        fun trusting(sending: Boolean) = TrustOffer(Session(sending), ByteArray(Trusted.SECRET), longest, if (sending) null else "0421")
+        shot("trust-offer") { MovingScreen(localized.getString(R.string.sending), 62, speed, left, lines, {}, {}, trust = trusting(true)) }
+        val asked = trusting(false).apply { trust() }
+        shot("trust-compare") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}, trust = asked) }
+        val differed = trusting(false).apply { compared(false) }
+        shot("trust-differed") { MovingScreen(localized.getString(R.string.receiving), 62, speed, left, lines, {}, {}, trust = differed) }
+        shot("offer-trusted") { OfferScreen(offer, Storage.SHOWN_FOLDER, {}, {}, from = "Google Pixel 8", trusted = true) }
+        shot("code-same-name") { CodeScreen("0421", "Google Pixel 8", false, {}, {}, {}, sameName = true) }
+        shot("code-renamed") { CodeScreen(null, longest, false, {}, {}, {}, renamed = "Google Pixel 8") }
+        val trusted = listOf(
+            TrustedDevice("a", "Google Pixel 8", ByteArray(Trusted.SECRET), 1_766_400_000_000L, true),
+            TrustedDevice("b", longest, ByteArray(Trusted.SECRET), 1_766_400_000_000L),
+        )
+        shot("trusted") { TrustedScreen(trusted, {}, { _, _ -> }, {}) }
+        shot("trusted-empty") { TrustedScreen(emptyList(), {}, { _, _ -> }, {}) }
+        shot("trusted-remove") {
+            TrustedScreen(trusted, {}, { _, _ -> }, {})
+            RemoveTrustedDialog(trusted[1], {}, {})
+        }
         shot("waiting-accept-named") {
             MovingScreen(localized.getString(R.string.sending), 0, null, null, lines, {}, {}, waiting = localized.getString(R.string.waiting_accept_named, "Linux computer"))
         }

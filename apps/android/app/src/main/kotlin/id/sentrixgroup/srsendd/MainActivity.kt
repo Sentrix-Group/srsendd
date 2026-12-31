@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, About, History, Details, Licenses, WhatsNew, AllVersions }
+private enum class Page { Home, Text, Check, Apps, Receive, Scan, Paste, Camera, Settings, Trusted, About, History, Details, Licenses, WhatsNew, AllVersions }
 
 private sealed interface View {
     data object Waiting : View
@@ -134,7 +134,7 @@ private fun viewOf(s: Session): View = when (s.phase) {
     Phase.Starting -> if (s.sending) View.Waiting else View.Contacting
     Phase.Connected -> if (s.sending) View.Moving else View.Contacting
     Phase.Waiting -> View.Waiting
-    Phase.Offered -> View.Offer
+    Phase.Offered -> if (s.autoAccepted) View.Contacting else View.Offer
     Phase.Running -> if (s.reconnecting > 0) View.Lost else View.Moving
     Phase.Done -> View.Done
     Phase.Failed ->
@@ -211,6 +211,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     // The entry of the history that is open, and the one the X asks about.
     var detailsOf by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The trusted device that "Remove" asks about.
+    var untrusting by rememberSaveable { mutableStateOf<String?>(null) }
     val session = Transfers.current
 
     // A share or a ticket that arrived while a transfer runs does not replace it; say so once.
@@ -455,11 +457,12 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     if (session != null) {
         val view = viewOf(session)
         val home = if (session.sending) Page.Home else Page.Receive
+        val trust = Trusted.offer?.takeIf { it.session === session }
         // From the code back to the list, from the QR code back to the list, from the list out.
         fun waitingBack() {
             when {
                 showQr -> showQr = false
-                Nearby.code != null -> Nearby.differ()
+                Nearby.code != null || Nearby.renamed != null || Nearby.confirmed -> Nearby.differ()
                 else -> closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check)
             }
         }
@@ -480,7 +483,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 val code = Nearby.code
                 if (!showQr) {
                     InFront(start = { Nearby.find(context) })
-                    if (code != null) {
+                    if (code != null || Nearby.renamed != null || Nearby.confirmed) {
                         CodeScreen(
                             code = code,
                             name = Nearby.asked?.name.orEmpty(),
@@ -488,6 +491,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                             onSame = { session.ticket?.let { Nearby.same(it) } },
                             onDiffer = { Nearby.differ() },
                             onBack = ::waitingBack,
+                            renamed = Nearby.renamed?.let { it.name.ifEmpty { stringResource(R.string.trusted_no_name) } },
+                            sameName = code != null && Trusted.named(Nearby.asked?.name.orEmpty()) != null,
                         )
                     } else {
                         ChooseScreen(
@@ -526,14 +531,20 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     },
                 )
             }
-            View.Offer -> OfferScreen(
-                offer = session.offer ?: Summary(0, 0, false, emptyList()),
-                folder = Storage.SHOWN_FOLDER,
-                onDecline = { Transfers.answer(context, false) },
-                onAccept = { Transfers.answer(context, true) },
-                from = session.peer,
-                code = Nearby.agreed?.takeIf { it.first === session }?.second,
-            )
+            View.Offer -> {
+                val friend = Trusted.get(session.trusted)
+                val compared = Nearby.agreed?.takeIf { it.first === session }?.second
+                OfferScreen(
+                    offer = session.offer ?: Summary(0, 0, false, emptyList()),
+                    folder = Storage.SHOWN_FOLDER,
+                    onDecline = { Transfers.answer(context, false) },
+                    onAccept = { Transfers.answer(context, true) },
+                    from = friend?.name?.ifEmpty { null } ?: session.peer,
+                    code = compared,
+                    trusted = friend != null,
+                    sameName = compared != null && Trusted.named(session.peer.orEmpty()) != null,
+                )
+            }
             View.Moving -> {
                 KeepScreenOn(Awake.on)
                 // Looked at once a second: no event comes while nothing moves.
@@ -567,6 +578,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         Hint.None -> null
                     },
                     onFree = if (session.sending && !session.nearby) ({ freeing = true }) else null,
+                    trust = trust,
+                    onTrustClose = { Trusted.offer = null },
                 )
             }
             // Nothing has moved yet, so there is nothing to ask about: both close at
@@ -630,6 +643,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     unplaced = session.unplaced,
                     placing = session.publishing,
                     onPlaceAgain = { Transfers.placeAgain() },
+                    trust = trust,
+                    onTrustClose = { Trusted.offer = null },
                 )
             }
             is View.Problem -> {
@@ -719,7 +734,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Page.Apps -> appsBack()
             Page.Receive, Page.Text, Page.Check, Page.Settings -> Page.Home
             Page.History -> historyFrom
-            Page.About -> Page.Settings
+            Page.About, Page.Trusted -> Page.Settings
             Page.Details -> Page.History
             Page.Licenses -> if (licenceOpen != null) Page.Licenses else Page.About
             Page.Home -> Page.Home
@@ -784,6 +799,16 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 deleting = null
             },
             onNo = { deleting = null },
+        )
+    }
+    Trusted.get(untrusting)?.let { device ->
+        RemoveTrustedDialog(
+            device,
+            onYes = {
+                Trusted.remove(device.id)
+                untrusting = null
+            },
+            onNo = { untrusting = null },
         )
     }
     if (clearAllDialog) {
@@ -906,6 +931,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 onDayFolders = { Prefs.chooseDayFolders(it) },
                 onFeedback = { feedbackDialog = true },
                 onAbout = { page = Page.About },
+                onTrusted = { page = Page.Trusted },
                 onWhatsNew = {
                     whatsNewFrom = Page.Settings
                     page = Page.WhatsNew
@@ -926,6 +952,12 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                 },
             )
         }
+        Page.Trusted -> TrustedScreen(
+            devices = Trusted.devices,
+            onBack = { page = Page.Settings },
+            onAutoAccept = { device, on -> Trusted.autoAccept(device.id, on) },
+            onRemove = { untrusting = it.id },
+        )
         Page.WhatsNew -> WhatsNewScreen(onAll = { page = Page.AllVersions }, onClose = { page = whatsNewFrom })
         Page.AllVersions -> AllVersionsScreen(apps = Dist.apps != null, onBack = { page = Page.WhatsNew })
         Page.About -> AboutScreen(

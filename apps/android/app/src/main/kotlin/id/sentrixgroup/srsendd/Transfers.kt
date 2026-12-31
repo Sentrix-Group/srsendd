@@ -97,9 +97,9 @@ interface Engine {
     fun hold(handle: Long, held: Boolean) {}
 
     // Nearby, see Native. 0: it could not start.
-    fun nearVisible(listener: Native.Listener): Long = 0
+    fun nearVisible(listener: Native.Listener, known: Array<ByteArray>): Long = 0
 
-    fun nearFind(listener: Native.Listener): Long = 0
+    fun nearFind(listener: Native.Listener, known: Array<ByteArray>): Long = 0
 
     fun nearAsk(handle: Long, id: String) {}
 
@@ -123,9 +123,9 @@ object NativeEngine : Engine {
 
     override fun hold(handle: Long, held: Boolean) = Native.hold(handle, held)
 
-    override fun nearVisible(listener: Native.Listener) = Native.nearVisible(listener)
+    override fun nearVisible(listener: Native.Listener, known: Array<ByteArray>) = Native.nearVisible(listener, known)
 
-    override fun nearFind(listener: Native.Listener) = Native.nearFind(listener)
+    override fun nearFind(listener: Native.Listener, known: Array<ByteArray>) = Native.nearFind(listener, known)
 
     override fun nearAsk(handle: Long, id: String) = Native.nearAsk(handle, id)
 
@@ -146,7 +146,7 @@ object Transfers {
     internal var onMain: (() -> Unit) -> Unit = { main.post(it) }
     internal var onWorker: (() -> Unit) -> Unit = { reader.execute(it) }
 
-    /** The room left where copies are kept; a test says its own. */
+    /** The room left where copies and received files are kept; a test says its own. */
     internal var free: (File) -> Long = Storage::free
 
     /** Where copies of files of unknown size are kept; set at start. */
@@ -355,8 +355,11 @@ object Transfers {
     /** The ticket stays in memory only, never in the history or on disk, and is forgotten when the screen closes. */
     internal fun retry(out: String, data: String): Boolean {
         val ticket = lastTicket ?: return false
+        // The same ticket, so it is still from the same device.
+        val from = current?.trusted
         clear()
         val began = beginReceive(ticket, out, data)
+        if (began) current?.trusted = from
         // Continued by hand on mobile data: that is a yes.
         if (began) current?.mobileAllowed = Link.cellular
         return began
@@ -774,7 +777,7 @@ object Transfers {
         // A receive that went well is written after its files are in place, with where they are.
         session.onEnded = { if (it.phase != Phase.Done) remember(it) }
         session.onCue = {
-            cue(it)
+            if (!acceptTrusted(it)) cue(it)
             val allow = it.goOnAllowed
             if (allow != null && it === current && it.phase == Phase.Failed) continueReceive(it, allow)
         }
@@ -788,12 +791,26 @@ object Transfers {
         return true
     }
 
+    /**
+     * Accepts the offer of a trusted device without asking, if its switch is
+     * on. The list is looked at now: the device may have been removed since.
+     * The checks of [answer] are the same as for a tap.
+     */
+    private fun acceptTrusted(session: Session): Boolean {
+        if (session.phase != Phase.Offered || session !== current) return false
+        if (Trusted.get(session.trusted)?.autoAccept != true) return false
+        val context = app ?: return false
+        session.autoAccepted = true
+        answer(context, true)
+        return true
+    }
+
     /** Answers the offer. Declines instead when the phone has no room for it. */
     fun answer(context: Context, accept: Boolean) {
         val session = current ?: return
         if (accept) {
             val need = session.offer?.bytes ?: 0
-            val free = Storage.free(Storage.staging(context))
+            val free = this.free(Storage.staging(context))
             val room = Storage.neededFor(need, Storage.canMove(context))
             if (room > free) {
                 session.declinedHere = true
@@ -835,6 +852,7 @@ object Transfers {
     /** Stops and forgets the session but keeps what "Kirim lagi" needs. */
     private fun drop() {
         mobileQuestion = null
+        Trusted.offer = null
         Awake.release()
         current?.let { engine.stop(it.handle) }
         current = null

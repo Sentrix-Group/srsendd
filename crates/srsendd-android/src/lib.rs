@@ -6,7 +6,8 @@
 //! JVM. Nothing may cross the border uncaught: a Rust panic is caught and
 //! becomes a failure value, a Java exception thrown by the listener is cleared.
 //!
-//! The ticket goes only to the listener. It is never logged here.
+//! The ticket and the secret of a trusted device go only to the listener. They
+//! are never logged here.
 
 pub mod engine;
 
@@ -17,14 +18,18 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use jni::objects::{GlobalRef, JClass, JLongArray, JObject, JObjectArray, JString, JValue};
+use jni::objects::{
+    GlobalRef, JByteArray, JClass, JLongArray, JObject, JObjectArray, JString, JValue,
+};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::{JNIEnv, JavaVM};
+use srsendd_core::nearby::PairSecret;
 use srsendd_core::{Content, Network, Relay};
 
 use crate::engine::{Callback, Engine, Flat, item};
 
-/// The listener the app gives: `onEvent(handle, kind, text, extra, a, b)`.
+/// The listener the app gives: `onEvent(handle, kind, text, extra, a, b)` and
+/// `onSecret(handle, secret)`.
 struct Listener {
     vm: JavaVM,
     target: GlobalRef,
@@ -54,6 +59,25 @@ impl Callback for Listener {
                 ],
             );
             // An exception of the app must not travel back into Rust.
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+            }
+        }));
+    }
+
+    fn secret(&self, handle: i64, secret: PairSecret) {
+        let Ok(mut env) = self.vm.attach_current_thread_permanently() else {
+            return;
+        };
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            if let Ok(bytes) = env.byte_array_from_slice(&secret.to_bytes()) {
+                let _ = env.call_method(
+                    &self.target,
+                    "onSecret",
+                    "(J[B)V",
+                    &[JValue::Long(handle), JValue::Object(&bytes)],
+                );
+            }
             if env.exception_check().unwrap_or(false) {
                 let _ = env.exception_clear();
             }
@@ -340,34 +364,58 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_networkChanged(
     guard((), || Engine::global().network_changed());
 }
 
+/// The secrets of the trusted devices, in the order of the app's list. `None`
+/// when one is not 32 bytes: leaving it out would move the places of the rest.
+fn secrets(env: &mut JNIEnv, known: &JObjectArray) -> Option<Vec<PairSecret>> {
+    let count = env.get_array_length(known).ok()?;
+    let mut all = Vec::new();
+    for index in 0..count {
+        let one: JByteArray = env.get_object_array_element(known, index).ok()?.into();
+        let bytes = env.convert_byte_array(&one).ok()?;
+        all.push(PairSecret::from_bytes(bytes.try_into().ok()?));
+        let _ = env.delete_local_ref(one);
+    }
+    Some(all)
+}
+
 /// Nearby, receiver: announces this device to senders on the same network.
-/// Returns a handle for `nearStop`.
+/// `known` has the secret of each trusted device. Returns a handle for
+/// `nearStop`, or 0 for unusable arguments.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_nearVisible(
     mut env: JNIEnv,
     _class: JClass,
     callback: JObject,
+    known: JObjectArray,
 ) -> jlong {
     guard(0, || {
         let Some(cb) = listener(&mut env, &callback) else {
             return 0;
         };
-        Engine::global().near_visible(cb)
+        let Some(known) = secrets(&mut env, &known) else {
+            return 0;
+        };
+        Engine::global().near_visible(cb, known)
     })
 }
 
-/// Nearby, sender: looks for receivers on the same network. Returns a handle.
+/// Nearby, sender: looks for receivers on the same network. `known` and the
+/// handle are as for `nearVisible`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_nearFind(
     mut env: JNIEnv,
     _class: JClass,
     callback: JObject,
+    known: JObjectArray,
 ) -> jlong {
     guard(0, || {
         let Some(cb) = listener(&mut env, &callback) else {
             return 0;
         };
-        Engine::global().near_find(cb)
+        let Some(known) = secrets(&mut env, &known) else {
+            return 0;
+        };
+        Engine::global().near_find(cb, known)
     })
 }
 

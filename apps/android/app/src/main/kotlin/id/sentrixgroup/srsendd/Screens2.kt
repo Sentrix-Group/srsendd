@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import java.text.DateFormat
+import java.util.Date
 
 // ---- Receive: scan, or paste ------------------------------------------
 
@@ -241,7 +244,18 @@ fun PasteScreen(initial: String, badLink: Boolean, onBack: () -> Unit, onPasted:
 // ---- Offer -------------------------------------------------------------
 
 @Composable
-fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept: () -> Unit, from: String? = null, code: String? = null) {
+fun OfferScreen(
+    offer: Summary,
+    folder: String,
+    onDecline: () -> Unit,
+    onAccept: () -> Unit,
+    from: String? = null,
+    code: String? = null,
+    /** The ticket came from a trusted device; [from] is then the name that was stored. */
+    trusted: Boolean = false,
+    /** A trusted device has the name [from], and this one did not prove to be it. */
+    sameName: Boolean = false,
+) {
     val what = whatText(offer.files, offer.text)
     Frame(
         header = { SubHeader(stringResource(R.string.offer_title), onDecline) },
@@ -283,6 +297,23 @@ fun OfferScreen(offer: Summary, folder: String, onDecline: () -> Unit, onAccept:
                 Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("offer-code"),
                 color = Colors.Gold,
                 weight = FontWeight.Bold,
+                align = TextAlign.Center,
+            )
+        }
+        if (trusted) {
+            T(
+                stringResource(R.string.offer_trusted),
+                Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("offer-trusted"),
+                color = Colors.Gold,
+                weight = FontWeight.Bold,
+                align = TextAlign.Center,
+            )
+        }
+        if (sameName) {
+            T(
+                stringResource(R.string.trust_name_note),
+                Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("name-note"),
+                color = Colors.Orange,
                 align = TextAlign.Center,
             )
         }
@@ -405,6 +436,9 @@ fun MovingScreen(
     /** A line under the progress, for two people who may sit next to each other on different networks. */
     hint: String? = null,
     onFree: (() -> Unit)? = null,
+    /** The offer to trust the other device. The transfer goes on whatever happens to it. */
+    trust: TrustOffer? = null,
+    onTrustClose: () -> Unit = {},
 ) {
     Frame(
         header = { SubHeader(title, onBack) },
@@ -438,8 +472,60 @@ fun MovingScreen(
         if (hint != null) {
             T(hint, Modifier.fillMaxWidth().padding(bottom = 18.dp).testTag("nearby-hint"), color = Colors.Body, lineHeight = 1.4f)
         }
+        if (trust != null) TrustPanel(trust, onTrustClose)
         LogPanel(lines)
     }
+}
+
+/** "Trust this device" inside the page of a transfer. It covers nothing, and leaving it alone stores nothing. */
+@Composable
+fun TrustPanel(offer: TrustOffer, onClose: () -> Unit) {
+    val name = Format.safe(offer.name).ifEmpty { stringResource(R.string.trusted_no_name) }
+    Panel(Modifier.padding(bottom = 18.dp).testTag("trust-panel"), dither = false) {
+        Column(Modifier.padding(16.dp)) {
+            when (offer.step) {
+                TrustOffer.Step.Offer -> {
+                    TrustText(stringResource(R.string.trust_question, name), stringResource(R.string.trust_text))
+                    OutlineButton(stringResource(R.string.trust_this), { offer.trust() }, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("trust-yes"), color = Colors.Gold)
+                    OutlineButton(stringResource(R.string.updates_no), onClose, Modifier.fillMaxWidth().testTag("trust-close"))
+                }
+                TrustOffer.Step.Compare -> {
+                    TrustText(stringResource(R.string.trust_compare), stringResource(R.string.trust_compare_text, offer.code.orEmpty()))
+                    OutlineButton(stringResource(R.string.trust_compare_yes), { offer.compared(true) }, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("trust-same"))
+                    OutlineButton(stringResource(R.string.trust_compare_no), { offer.compared(false) }, Modifier.fillMaxWidth().testTag("trust-different"))
+                }
+                TrustOffer.Step.SameName -> {
+                    val old = Trusted.named(offer.name)
+                    val day = remember(old) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(old?.added ?: 0)) }
+                    TrustText(stringResource(R.string.trust_same_name, name), stringResource(R.string.trust_same_name_text, day))
+                    OutlineButton(stringResource(R.string.trust_replace), { offer.store(old?.id) }, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("trust-replace"), color = Colors.Gold)
+                    if (Trusted.full) {
+                        T(stringResource(R.string.trust_full, Trusted.LIMIT), Modifier.padding(bottom = 10.dp).testTag("trust-full"), color = Colors.Body)
+                    } else {
+                        OutlineButton(stringResource(R.string.trust_keep_both), { offer.store(null) }, Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("trust-keep-both"))
+                    }
+                    OutlineButton(stringResource(R.string.updates_no), onClose, Modifier.fillMaxWidth().testTag("trust-close"))
+                }
+                TrustOffer.Step.Full -> TrustEnd(stringResource(R.string.trust_full, Trusted.LIMIT), "trust-full", onClose)
+                TrustOffer.Step.Differed -> TrustEnd(stringResource(R.string.trust_differed), "trust-differed", onClose)
+                TrustOffer.Step.Stored -> TrustEnd(stringResource(R.string.trust_stored, name), "trust-stored", onClose)
+                TrustOffer.Step.NotStored -> TrustEnd(stringResource(R.string.trust_not_stored), "trust-not-stored", onClose)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrustText(title: String, text: String) {
+    T(title, Modifier.padding(bottom = 6.dp).testTag("trust-title").semantics { heading() }, size = 17.sp, weight = FontWeight.Bold, lineHeight = 1.3f)
+    T(text, Modifier.padding(bottom = 14.dp).testTag("trust-text"), color = Colors.Body)
+}
+
+/** The last word of the offer, and a button that takes it away. */
+@Composable
+private fun TrustEnd(text: String, tag: String, onClose: () -> Unit) {
+    T(text, Modifier.padding(bottom = 14.dp).testTag(tag))
+    OutlineButton(stringResource(R.string.close), onClose, Modifier.fillMaxWidth().testTag("trust-close"))
 }
 
 /** The receiver is looking for the sender and nothing has been offered yet: no percent, no speed. */
@@ -551,6 +637,8 @@ fun DoneScreen(
     unplaced: Int = 0,
     placing: Boolean = false,
     onPlaceAgain: () -> Unit = {},
+    trust: TrustOffer? = null,
+    onTrustClose: () -> Unit = {},
 ) {
     Frame(
         header = { SubHeader(stringResource(R.string.done_bar), onFinish) },
@@ -597,6 +685,7 @@ fun DoneScreen(
                 T(Format.safe(text), Modifier.padding(16.dp).testTag("received-text"))
             }
         }
+        if (trust != null) TrustPanel(trust, onTrustClose)
         Facts(facts)
         // Several files: each can be opened from here.
         if (received && count > 1) FileList(files, 0, onOpenFile)

@@ -66,6 +66,12 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** The sender gave the ticket to a device it picked nearby: there is no other device to let in. */
     var nearby by mutableStateOf(false)
 
+    /** Receiver: the id of the trusted device whose ticket this is. Set only by [Nearby], never from a name. */
+    var trusted: String? = null
+
+    /** Receiver: accepted without a tap, so the question is not shown. */
+    var autoAccepted by mutableStateOf(false)
+
     /** What the other device calls itself, once it said so. Anybody can claim any name. */
     var peer by mutableStateOf<String?>(null)
 

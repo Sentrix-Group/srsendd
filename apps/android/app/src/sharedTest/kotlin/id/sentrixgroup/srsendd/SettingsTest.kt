@@ -67,7 +67,7 @@ class SettingsTest {
         val default = DeviceName.default()
         openSettings()
         compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(default)
-        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("set-device-name").performScrollTo().performClick()
         compose.onNodeWithTag("device-name-text").assertIsDisplayed()
         // More than fits, with a line break: the field keeps 32 characters on one line.
         compose.onNodeWithTag("device-name-input").performTextInput("Kitchen tablet\n" + "x".repeat(40))
@@ -77,12 +77,12 @@ class SettingsTest {
         compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(kept)
         assertEquals(kept, Prefs.deviceName)
         // Cancel changes nothing.
-        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("set-device-name").performScrollTo().performClick()
         compose.onNodeWithTag("device-name-input").performTextClearance()
         compose.onNodeWithTag("device-name-cancel").performClick()
         assertEquals(kept, Prefs.deviceName)
         // Empty and saved: the default again.
-        compose.onNodeWithTag("set-device-name").performClick()
+        compose.onNodeWithTag("set-device-name").performScrollTo().performClick()
         compose.onNodeWithTag("device-name-input").performTextClearance()
         compose.onNodeWithTag("device-name-save").performClick()
         compose.onNodeWithTag("device-name-value", useUnmergedTree = true).assertTextEquals(default)
@@ -124,7 +124,7 @@ class SettingsTest {
         compose.onNodeWithTag("set-notifications").assertIsDisplayed()
         compose.onNodeWithTag("set-location").assertIsDisplayed()
         // The groups and their rows, in order from the top. The last ones are below the fold on a small screen.
-        val tags = listOf("group-general", "set-language", "set-device-name", "set-notifications", "set-sounds", "group-files", "set-location", "set-day-folders", "set-history") +
+        val tags = listOf("group-general", "set-language", "set-device-name", "set-trusted", "set-notifications", "set-sounds", "group-files", "set-location", "set-day-folders", "set-history") +
             (if (Dist.updates != null) listOf("group-updates", "set-updates", "set-check") else emptyList()) +
             listOf("group-more", "set-feedback", "set-about")
         var above = -1f
@@ -351,7 +351,7 @@ class SettingsTest {
     @Test
     fun theLanguageSwitchesTheWholeApp() {
         openSettings()
-        compose.onNodeWithTag("set-language").performClick()
+        compose.onNodeWithTag("set-language").performScrollTo().performClick()
         compose.onNodeWithTag("lang-en").performClick()
         compose.waitForIdle()
         assertEquals("en", Prefs.language)
@@ -361,7 +361,7 @@ class SettingsTest {
         for (text in listOf("General", "Files", "More", "About srsendd")) {
             assertTrue(text, compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty())
         }
-        compose.onNodeWithTag("set-language").performClick()
+        compose.onNodeWithTag("set-language").performScrollTo().performClick()
         compose.onNodeWithTag("lang-id").performClick()
         compose.waitUntil(20_000) { compose.onAllNodes(hasText("Pengaturan")).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodes(hasTestTag("tab-settings")).fetchSemanticsNodes().isNotEmpty())

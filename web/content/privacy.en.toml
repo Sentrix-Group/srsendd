@@ -1,6 +1,6 @@
 title = "Privacy"
 description = "What srsendd, its relays and this website see and keep."
-updated = "Last updated: 30 December 2026"
+updated = "Last updated: 31 December 2026"
 back = "Back to srsendd"
 intro = "PT Sentrix Teknologi Digital (\"we\") is the controller for srsendd, its relays and this website. Contact:"
 contact = "hello@sentrixgroup.id"
@@ -38,6 +38,7 @@ text = [
   "The app only tells you. The daily check and \"Check for updates\" ask GitHub in the same way and download nothing. When there is a newer version the app shows a notification, a line on its first page and an Update button in Settings. Update opens the APK of that version in your browser, and you install it there. The app installs nothing and has no permission to install apps.",
   "Builds made for an app store have no update check.",
   "Nearby, from version 0.2.0: while the Receive page is open, the phone shows its device name and local addresses to the devices on the same Wi-Fi or hotspot, and the page where you choose a receiver listens for such phones. This stops when you leave the page or the app. Nothing of it goes to a server.",
+  "Trusted devices, from version 0.3.0: after you compared a code under Nearby, you can choose to trust the other device. The app then keeps on your phone the name of that device, the day you added it, whether it may send without asking, and a secret that only the two devices have. With it they know each other without a code. The secret is never sent, also not to us, and the list is in no backup. Every pair has its own secret, so others on the network cannot use it to recognize your phone. You remove a device under \"Trusted devices\" in Settings; uninstalling the app removes them all.",
   "\"Add an app\", in the build published on GitHub, reads the list of apps that have an icon on your home screen, so that you can pick one to send. The list stays on the phone. Builds made for an app store do not have it.",
   "A received app (a file ending in .apk or .apks) is never installed by srsendd. \"Open\" shows the folder Download/srsendd, and you install it from there.",
 ]

@@ -626,9 +626,21 @@ fun ChooseScreen(
 /**
  * The code both people compare. With [name] this is the sender, who answers;
  * the receiver only looks. After the answer the sender waits for the receiver.
+ * A trusted device has no [code]; with [renamed], its stored name, the sender
+ * is asked whether it may have another one now. [sameName]: a trusted device
+ * has this name, and this one did not prove to be it.
  */
 @Composable
-fun CodeScreen(code: String, name: String?, waiting: Boolean, onSame: () -> Unit, onDiffer: () -> Unit, onBack: () -> Unit) {
+fun CodeScreen(
+    code: String?,
+    name: String?,
+    waiting: Boolean,
+    onSame: () -> Unit,
+    onDiffer: () -> Unit,
+    onBack: () -> Unit,
+    renamed: String? = null,
+    sameName: Boolean = false,
+) {
     Frame(
         header = { SubHeader(stringResource(R.string.nearby), onBack) },
         center = true,
@@ -637,13 +649,13 @@ fun CodeScreen(code: String, name: String?, waiting: Boolean, onSame: () -> Unit
         } else {
             {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OutlineButton(stringResource(R.string.different), onDiffer, Modifier.weight(1f).testTag("code-different"), height = 60.dp, size = 17.sp)
-                    PrimaryButton(stringResource(R.string.same_send), onSame, Modifier.weight(1f).testTag("code-same"))
+                    OutlineButton(stringResource(if (renamed == null) R.string.different else R.string.cancel), onDiffer, Modifier.weight(1f).testTag("code-different"), height = 60.dp, size = 17.sp)
+                    PrimaryButton(stringResource(if (renamed == null) R.string.same_send else R.string.tab_send), onSame, Modifier.weight(1f).testTag("code-same"))
                 }
             }
         },
     ) {
-        T(
+        if (code != null) T(
             code,
             Modifier.fillMaxWidth().testTag("near-code"),
             size = 64.sp,
@@ -656,12 +668,21 @@ fun CodeScreen(code: String, name: String?, waiting: Boolean, onSame: () -> Unit
             when {
                 name == null -> stringResource(R.string.compare_code)
                 waiting -> stringResource(R.string.waiting)
+                renamed != null -> stringResource(R.string.trusted_renamed, Format.safe(renamed), Format.safe(name))
                 else -> stringResource(R.string.same_code_question, Format.safe(name))
             },
             Modifier.fillMaxWidth().padding(top = 18.dp).testTag("code-text"),
             size = 17.sp,
             align = TextAlign.Center,
         )
+        if (sameName && !waiting) {
+            T(
+                stringResource(R.string.trust_name_note),
+                Modifier.fillMaxWidth().padding(top = 18.dp).testTag("name-note"),
+                color = Colors.Orange,
+                align = TextAlign.Center,
+            )
+        }
     }
 }
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Android: trusted devices. After you compare a code under Nearby, both phones offer "Trust this device". When both chose it, the next transfer between them under Nearby has no code. The receiver still taps Receive, unless "Accept automatically" is on for that device. "Trusted devices" in Settings has the list, the switch and a way to remove a device. QR codes and links work as before.
+
 ## [0.2.1] - 2026-12-31
 
 ### Added

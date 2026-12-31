@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use srsendd_core::nearby::PairSecret;
 use srsendd_core::{
     Content, ContentItem, Done, Error, Event, Network, NetworkChanges, Opener, ReceiveConfig,
     Relay, SendConfig, Summary,
@@ -53,7 +54,8 @@ pub mod kind {
     pub const LEFT: i32 = 17;
     /// Nearby, sender: the receivers found. `extra` has one line for each, id, a tab, name.
     pub const NEAR_LIST: i32 = 30;
-    /// Nearby, both sides: the code to compare, in `text`.
+    /// Nearby, both sides: the code to compare, in `text`. `a` is 0, or the
+    /// place of the other device in the list of trusted devices, counted from 1.
     pub const NEAR_CODE: i32 = 31;
     /// Nearby, receiver: the sender confirmed. `text` is the ticket.
     pub const NEAR_TICKET: i32 = 32;
@@ -108,6 +110,11 @@ pub struct Flat {
 pub trait Callback: Send + Sync + 'static {
     /// One event of the transfer `handle`.
     fn event(&self, handle: i64, event: Flat);
+
+    /// Nearby: the secret to store if the person trusts the other device. It
+    /// comes right before [`kind::NEAR_TICKET`] or [`kind::NEAR_SENT`], and
+    /// apart from them because events may be printed.
+    fn secret(&self, _handle: i64, _secret: PairSecret) {}
 }
 
 /// A running transfer, as far as the app can reach it.
@@ -394,18 +401,25 @@ impl Engine {
     }
 
     /// Announces this device to senders on the same network until
-    /// [`Engine::near_stop`]. Returns the handle.
-    pub fn near_visible(self: &Arc<Self>, callback: Arc<dyn Callback>) -> i64 {
+    /// [`Engine::near_stop`]. `known` are the secrets of the trusted devices.
+    /// Returns the handle.
+    pub fn near_visible(
+        self: &Arc<Self>,
+        callback: Arc<dyn Callback>,
+        known: Vec<PairSecret>,
+    ) -> i64 {
         let name = self.name().unwrap_or_default();
         let changes = self.changes.clone();
-        self.near(move |handle, stop, _orders| visible(handle, name, changes, stop, callback))
+        self.near(move |handle, stop, _orders| {
+            visible(handle, name, changes, known, stop, callback)
+        })
     }
 
     /// Looks for receivers on the same network until [`Engine::near_stop`].
-    /// Returns the handle.
-    pub fn near_find(self: &Arc<Self>, callback: Arc<dyn Callback>) -> i64 {
+    /// `known` are the secrets of the trusted devices. Returns the handle.
+    pub fn near_find(self: &Arc<Self>, callback: Arc<dyn Callback>, known: Vec<PairSecret>) -> i64 {
         let changes = self.changes.clone();
-        self.near(move |handle, stop, orders| find(handle, changes, stop, orders, callback))
+        self.near(move |handle, stop, orders| find(handle, changes, known, stop, orders, callback))
     }
 
     fn order(&self, handle: i64, order: Order) {
@@ -457,6 +471,14 @@ fn near_event(kind: i32, text: impl Into<String>) -> Flat {
     }
 }
 
+/// The code, and which trusted device it is, if any.
+fn near_code(code: &str, known: Option<usize>) -> Flat {
+    Flat {
+        a: known.map_or(0, |at| to_i64(at as u64 + 1)),
+        ..near_event(kind::NEAR_CODE, code)
+    }
+}
+
 async fn stopped(stop: &mut watch::Receiver<bool>) {
     while !*stop.borrow() {
         if stop.changed().await.is_err() {
@@ -470,10 +492,11 @@ async fn visible(
     handle: i64,
     name: String,
     changes: NetworkChanges,
+    known: Vec<PairSecret>,
     mut stop: watch::Receiver<bool>,
     callback: Arc<dyn Callback>,
 ) {
-    let mut seen = match srsendd_core::nearby::visible(&name, Some(&changes)).await {
+    let mut seen = match srsendd_core::nearby::visible_knowing(&name, Some(&changes), known).await {
         Ok(seen) => seen,
         Err(e) => return callback.event(handle, near_event(kind::NEAR_CLOSED, e.to_string())),
     };
@@ -483,13 +506,18 @@ async fn visible(
             asked = seen.asked() => asked,
         };
         let Some(asked) = asked else { break };
-        callback.event(handle, near_event(kind::NEAR_CODE, asked.code.clone()));
+        callback.event(handle, near_code(&asked.code, asked.known));
         let ticket = tokio::select! {
             () = stopped(&mut stop) => break,
-            ticket = asked.ticket() => ticket,
+            ticket = asked.ticket_and_secret() => ticket,
         };
         match ticket {
-            Ok(ticket) => callback.event(handle, near_event(kind::NEAR_TICKET, ticket)),
+            Ok((ticket, secret)) => {
+                if let Some(secret) = secret {
+                    callback.secret(handle, secret);
+                }
+                callback.event(handle, near_event(kind::NEAR_TICKET, ticket));
+            }
             Err(e) => callback.event(handle, near_event(kind::NEAR_ENDED, e.to_string())),
         }
     }
@@ -501,11 +529,12 @@ async fn visible(
 async fn find(
     handle: i64,
     changes: NetworkChanges,
+    known: Vec<PairSecret>,
     mut stop: watch::Receiver<bool>,
     mut orders: mpsc::UnboundedReceiver<Order>,
     callback: Arc<dyn Callback>,
 ) {
-    let mut finder = match srsendd_core::nearby::finder(Some(&changes)).await {
+    let mut finder = match srsendd_core::nearby::finder_knowing(Some(&changes), known).await {
         Ok(finder) => finder,
         Err(e) => return callback.event(handle, near_event(kind::NEAR_CLOSED, e.to_string())),
     };
@@ -529,7 +558,7 @@ async fn find(
                     };
                     match asked {
                     Ok(code) => {
-                        callback.event(handle, near_event(kind::NEAR_CODE, code.code.clone()));
+                        callback.event(handle, near_code(&code.code, code.known));
                         shown = Some(code);
                     }
                     Err(e) => callback.event(handle, near_event(kind::NEAR_ENDED, e.to_string())),
@@ -537,8 +566,13 @@ async fn find(
                 }
                 Some(Order::Same(ticket)) => {
                     let Some(code) = shown.take() else { continue };
-                    match code.confirm(&ticket).await {
-                        Ok(()) => callback.event(handle, near_event(kind::NEAR_SENT, "")),
+                    match code.confirm_and_secret(&ticket).await {
+                        Ok(secret) => {
+                            if let Some(secret) = secret {
+                                callback.secret(handle, secret);
+                            }
+                            callback.event(handle, near_event(kind::NEAR_SENT, ""));
+                        }
                         Err(e) => callback.event(handle, near_event(kind::NEAR_ENDED, e.to_string())),
                     }
                 }
@@ -744,6 +778,18 @@ mod tests {
         }
     }
 
+    /// The id of the receiver with this name. Another test may announce itself
+    /// at the same time.
+    fn named(rx: &std_mpsc::Receiver<(i64, Flat)>, name: &str) -> String {
+        loop {
+            let list = next(rx, kind::NEAR_LIST).extra.unwrap();
+            let mut lines = list.lines().filter_map(|l| l.split_once('\t'));
+            if let Some((id, _)) = lines.find(|(_, n)| *n == name) {
+                return id.to_string();
+            }
+        }
+    }
+
     /// Nearby through the bridge: the sender finds the receiver, both get one
     /// code, and the ticket arrives only after the sender said "same".
     #[test]
@@ -753,12 +799,10 @@ mod tests {
         let engine = Arc::new(Engine::new());
         engine.set_name(Some("Budi's phone".to_string()));
         let (rcb, receiver_events) = collector();
-        let receiver = engine.near_visible(rcb);
+        let receiver = engine.near_visible(rcb, Vec::new());
         let (scb, sender_events) = collector();
-        let sender = engine.near_find(scb);
-        let list = next(&sender_events, kind::NEAR_LIST).extra.unwrap();
-        let (id, name) = list.lines().next().unwrap().split_once('\t').unwrap();
-        assert_eq!(name, "Budi's phone");
+        let sender = engine.near_find(scb, Vec::new());
+        let id = named(&sender_events, "Budi's phone");
         engine.near_ask(sender, id.to_string());
         let code = next(&sender_events, kind::NEAR_CODE).text.unwrap();
         assert_eq!(next(&receiver_events, kind::NEAR_CODE).text.unwrap(), code);
@@ -780,6 +824,92 @@ mod tests {
         engine.near_stop(receiver);
         next(&sender_events, kind::NEAR_CLOSED);
         next(&receiver_events, kind::NEAR_CLOSED);
+    }
+
+    /// Keeps the secrets apart from the events, as the app does.
+    struct Trusting(Arc<Collect>, Mutex<std_mpsc::Sender<PairSecret>>);
+
+    impl Callback for Trusting {
+        fn event(&self, handle: i64, event: Flat) {
+            self.0.event(handle, event);
+        }
+
+        fn secret(&self, _handle: i64, secret: PairSecret) {
+            let _ = self.1.lock().unwrap().send(secret);
+        }
+    }
+
+    /// One handover through the bridge. Gives the place each side was told
+    /// (sender, receiver), the secrets that came, and every event as text.
+    fn handover(
+        name: &str,
+        sender_knows: Vec<PairSecret>,
+        receiver_knows: Vec<PairSecret>,
+    ) -> ((i64, i64), Vec<PairSecret>, String) {
+        // Made up: it has the form of a ticket and is nobody's.
+        let ticket = "srs2endpointabcdefghijklmnopqrstuvwxyz234567";
+        let engine = Arc::new(Engine::new());
+        engine.set_name(Some(name.to_string()));
+        let (tx, secrets) = std_mpsc::channel();
+        let (events, receiver_events) = collector();
+        let receiver = engine.near_visible(
+            Arc::new(Trusting(events, Mutex::new(tx.clone()))),
+            receiver_knows,
+        );
+        let (events, sender_events) = collector();
+        let sender = engine.near_find(Arc::new(Trusting(events, Mutex::new(tx))), sender_knows);
+        let mut seen = String::new();
+        let id = named(&sender_events, name);
+        engine.near_ask(sender, id);
+        let at_sender = next(&sender_events, kind::NEAR_CODE);
+        let at_receiver = next(&receiver_events, kind::NEAR_CODE);
+        assert_eq!(at_sender.text, at_receiver.text);
+        engine.near_answer(sender, Some(ticket.to_string()));
+        let sent = next(&sender_events, kind::NEAR_SENT);
+        let got = next(&receiver_events, kind::NEAR_TICKET);
+        assert_eq!(got.text.as_deref(), Some(ticket));
+        let places = (at_sender.a, at_receiver.a);
+        for flat in [at_sender, at_receiver, sent, got] {
+            seen.push_str(&format!("{flat:?}"));
+        }
+        engine.near_stop(sender);
+        engine.near_stop(receiver);
+        next(&sender_events, kind::NEAR_CLOSED);
+        next(&receiver_events, kind::NEAR_CLOSED);
+        (places, secrets.try_iter().collect(), seen)
+    }
+
+    /// A new pair gets one secret, each side its own copy. With it both are
+    /// told who the other is, and once one side removed it, neither is.
+    #[test]
+    fn nearby_knows_a_trusted_device_until_it_is_removed() {
+        let other = PairSecret::from_bytes([7; 32]);
+        let (places, secrets, seen) = handover("Trusted test", vec![], vec![]);
+        assert_eq!(places, (0, 0));
+        let [a, b] = secrets.as_slice() else {
+            panic!("{} secrets", secrets.len());
+        };
+        assert_eq!(a.to_bytes(), b.to_bytes());
+        // Neither an event nor the secret itself shows it when printed.
+        for text in [seen, format!("{a:?}")] {
+            assert!(!text.contains(&format!("{:?}", a.to_bytes())));
+            let hex: String = a.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+            assert!(!text.to_lowercase().contains(&hex));
+        }
+
+        let (places, secrets, _) = handover(
+            "Trusted test 2",
+            vec![a.clone()],
+            vec![other.clone(), b.clone()],
+        );
+        assert_eq!(places, (1, 2));
+        assert!(secrets.is_empty(), "a known pair keeps its secret");
+
+        // Removed at the receiver: the code again, and a new secret.
+        let (places, secrets, _) = handover("Trusted test 3", vec![a.clone()], vec![other]);
+        assert_eq!(places, (0, 0));
+        assert_eq!(secrets.len(), 2);
+        assert_ne!(secrets[0].to_bytes(), a.to_bytes());
     }
 
     /// A text goes from one handle to another with no relay and no discovery:

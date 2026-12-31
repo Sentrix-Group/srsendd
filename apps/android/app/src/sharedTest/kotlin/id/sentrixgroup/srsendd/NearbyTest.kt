@@ -70,9 +70,9 @@ class NearbyTest {
             return handle
         }
 
-        override fun nearVisible(listener: Native.Listener) = start(listener, shows)
+        override fun nearVisible(listener: Native.Listener, known: Array<ByteArray>) = start(listener, shows)
 
-        override fun nearFind(listener: Native.Listener) = start(listener, finds)
+        override fun nearFind(listener: Native.Listener, known: Array<ByteArray>) = start(listener, finds)
 
         override fun nearAsk(handle: Long, id: String) {
             asked += id

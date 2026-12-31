@@ -11,6 +11,12 @@ class NearbyStartTest {
     @Test
     fun bothSidesStartAndStop() {
         val context = instrumentation.targetContext
+        // With a trusted device, so that a secret goes to the library too.
+        val file = java.io.File(context.cacheDir, "trusted-start-${java.util.UUID.randomUUID()}.bin")
+        instrumentation.runOnMainSync {
+            Trusted.use(file)
+            Trusted.add("Budi", ByteArray(Trusted.SECRET) { 1 })
+        }
         for (start in listOf<() -> Unit>({ Nearby.show(context) }, { Nearby.find(context) })) {
             instrumentation.runOnMainSync(start)
             // Long enough for the library to open its network, or to say that it cannot.
@@ -19,5 +25,7 @@ class NearbyStartTest {
             instrumentation.waitForIdleSync()
             assertEquals(false, Nearby.visible)
         }
+        instrumentation.runOnMainSync { Trusted.init(context.noBackupFilesDir) }
+        file.delete()
     }
 }
