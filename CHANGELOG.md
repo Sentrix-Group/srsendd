@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Android: trusted devices. After you compare a code under Nearby, both phones offer "Trust this device". When both chose it, the next transfer between them under Nearby has no code. The receiver still taps Receive, unless "Accept automatically" is on for that device. "Trusted devices" in Settings has the list, the switch and a way to remove a device. QR codes and links work as before.
+- Full screen: send through Nearby. With the link on the screen, `n` lists the devices on the same network that have their Receive screen open: another computer or a phone. Pick one, compare the code, and the transfer starts without the link. The QR code and the link are still there.
+- Full screen: trusted devices, as in the Android app. After you compared a code, both sides offer "Trust this device", and the next transfer between them under Nearby has no code. "Trusted devices" in Settings has the list, "Accept automatically" for each device, off at first, and a way to remove one. `send`, `recv` and `--json` work as before.
 
 ### Changed
 

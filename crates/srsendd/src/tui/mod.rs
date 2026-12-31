@@ -21,6 +21,7 @@ mod sprites;
 mod state;
 #[cfg(test)]
 mod tests;
+mod trusted;
 
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
@@ -162,6 +163,8 @@ where
     let mut mouse = false;
     // This computer is shown to senders nearby only while the Receive screen is open.
     let mut near = None;
+    // Receivers nearby are looked for only while the Nearby screen is open.
+    let mut finding: Option<mpsc::UnboundedReceiver<near::Found>> = None;
     while !app.quit {
         if (app.screen == state::Screen::Recv) != near.is_some() {
             if let Some((_, task)) = near.take() {
@@ -170,8 +173,19 @@ where
                 app.visible = false;
                 app.near_code = None;
             } else {
-                near = Some(near::show(app.settings.device_name()));
+                near = Some(near::show(app.settings.device_name(), app.config.clone()));
             }
+        }
+        if (app.screen == state::Screen::Nearby) != finding.is_some() {
+            // Without its orders the search ends.
+            app.orders = None;
+            finding = if finding.is_some() {
+                None
+            } else {
+                let (found, orders) = near::find(app.config.clone());
+                app.orders = Some(orders);
+                Some(found)
+            };
         }
         if mouse != app.settings.mouse {
             mouse = app.settings.mouse;
@@ -188,6 +202,9 @@ where
         app.look();
         let size = terminal.size().map_err(Into::into)?;
         app.narrow = Canvas::pick(size.width, size.height).is_some_and(|c| c.narrow);
+        if let Some((_, canvas)) = place(app, Rect::new(0, 0, size.width, size.height)) {
+            app.size = (canvas.w, canvas.h);
+        }
         terminal
             .draw(|f| render(app, f.area(), f.buffer_mut(), depth))
             .map_err(Into::into)?;
@@ -223,6 +240,9 @@ where
             }
             Some(said) = async { near.as_mut().expect("shown").0.recv().await }, if near.is_some() => {
                 app.on_near(said);
+            }
+            Some(said) = async { finding.as_mut().expect("finding").recv().await }, if finding.is_some() => {
+                app.on_found(said);
             }
             _ = tick.tick() => app.now = Instant::now(),
             res = &mut interrupt, if !interrupted => {
