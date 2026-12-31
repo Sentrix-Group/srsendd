@@ -329,6 +329,20 @@
     <string name="compare_code">Cocokkan dengan pengirim</string>
     <string name="visible_as">Terlihat sebagai %1$s. Biarkan layar ini terbuka.</string>
     <string name="offer_code">Kode %1$s</string>
+    <!-- Tidak satu Wi-Fi: hotspot dari salah satu HP -->
+    <string name="no_wifi">Tidak satu Wi-Fi?</string>
+    <string name="no_wifi_text">Nyalakan hotspot di satu HP, lalu sambungkan HP yang lain ke sana. Tidak perlu internet, dan boleh dari HP pengirim atau penerima.</string>
+    <string name="no_wifi_first">1. Di HP pertama</string>
+    <string name="no_wifi_first_text">Nyalakan hotspot. Cukup di satu HP: HP ini atau yang lain.</string>
+    <string name="no_wifi_open_hotspot">Buka pengaturan hotspot</string>
+    <string name="no_wifi_second">2. Di HP kedua</string>
+    <string name="no_wifi_second_text">Buka pengaturan Wi-Fi, lalu sambungkan ke hotspot HP pertama. Kalau Android bilang tidak ada internet, tetap sambungkan.</string>
+    <string name="no_wifi_both">3. Di kedua HP</string>
+    <string name="no_wifi_both_text">Kembali ke srsendd. Penerima membiarkan halaman Terima terbuka, lalu muncul sendiri di daftar pengirim.</string>
+    <string name="no_wifi_notes">Perlu diketahui</string>
+    <string name="no_wifi_data">srsendd tidak memakai kuota internet untuk ini. Aplikasi lain di HP kedua bisa memakai kuota HP pertama.</string>
+    <string name="no_wifi_missing">Perangkatnya tidak muncul? Matikan data seluler di HP kedua.</string>
+    <string name="no_wifi_off">Setelah selesai, hotspot tetap menyala. Matikan sendiri.</string>
     <!-- Beberapa penerima -->
     <string name="add_receiver">Tambah penerima</string>
     <string name="add_not_listed">Buka halaman Terima di srsendd pada perangkat itu.</string>

@@ -400,7 +400,7 @@ object Transfers {
      * changes and when a transfer is accepted.
      */
     internal fun mobileDataCheck() {
-        val stop = all().filter { !it.waitingWifi && MobileData.mustAsk(Link.cellular, it.mobileAllowed, it.sending, it.accepted, active(it)) }
+        val stop = all().filter { !it.waitingWifi && MobileData.mustAsk(Link.cellular, it.mobileAllowed || it.overHotspot, it.sending, it.accepted, active(it)) }
         for (s in stop) {
             s.waitingWifi = true
             s.goOnAllowed = null
@@ -789,6 +789,7 @@ object Transfers {
             override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
         session.onCue = { cue(it) }
+        session.addresses = Link.addresses()
         session.handle = engine.startSend(
             session,
             opener,
@@ -835,9 +836,43 @@ object Transfers {
         val session = Session(sending = true)
         // One question is for the whole send, and so is its answer.
         session.mobileAllowed = sessions.any { it.mobileAllowed } || Link.cellular && sessions.none { it.waitingWifi }
+        session.overHotspot = sessions.any { it.overHotspot }
         spare = session
         launch(session, text)
         if (session.phase == Phase.Failed) Nearby.notReady()
+        mobileDataCheck()
+    }
+
+    /**
+     * The phone has a network that the ticket nobody has seen does not name, such
+     * as a hotspot that was just switched on: a new ticket takes its place.
+     */
+    fun renew(now: Set<String>) {
+        val old = unseen ?: return
+        if (last == null || !unused(old) || old.waitingWifi || Nearby.asked != null || old.addresses.containsAll(now)) return
+        val session = Session(sending = true)
+        session.mobileAllowed = old.mobileAllowed
+        session.overHotspot = old.overHotspot
+        if (old === spare) {
+            spare = session
+        } else {
+            record(session)
+            sessions = listOf(session)
+        }
+        forget(old)
+        launch(session, last?.second)
+        mobileDataCheck()
+    }
+
+    /** The person goes to switch on the hotspot, which may end the Wi-Fi: that is no reason to ask about mobile data. */
+    fun hotspotChosen() {
+        unseen?.overHotspot = true
+    }
+
+    /** The QR code and the link of [s] are on the screen: whoever comes with them may be far away, over mobile data. */
+    fun shown(s: Session) {
+        s.out = true
+        s.overHotspot = false
         mobileDataCheck()
     }
 

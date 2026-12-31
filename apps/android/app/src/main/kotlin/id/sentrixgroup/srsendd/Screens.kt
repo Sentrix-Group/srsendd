@@ -292,7 +292,7 @@ fun Arrival(modifier: Modifier = Modifier) {
 
 /** The Receive tab: nothing is on yet, the person chooses to scan or to paste. */
 @Composable
-fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}, visibleAs: String? = null) {
+fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}, visibleAs: String? = null, onNoWifi: () -> Unit = {}) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
         center = true,
@@ -310,6 +310,7 @@ fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit,
             PrimaryButton(stringResource(R.string.scan_qr), onScan, Modifier.testTag("receive-scan"))
             Spacer(Modifier.height(12.dp))
             ChoiceRow(Icons.text, stringResource(R.string.paste_link), onPaste, Modifier.testTag("receive-paste"))
+            ChoiceRow(Icons.wifi, stringResource(R.string.no_wifi), onNoWifi, Modifier.testTag("no-wifi"))
         },
     ) {
         Box(Modifier.padding(bottom = 28.dp)) { Arrival() }
@@ -599,6 +600,7 @@ fun ChooseScreen(
     /** The receivers that are getting it now: their ids and their names. */
     busyIds: Set<String> = emptySet(),
     busyNames: Set<String> = emptySet(),
+    onNoWifi: () -> Unit = {},
 ) {
     Frame(
         header = { SubHeader(stringResource(if (onQr == null) R.string.add_receiver else R.string.choose_title), onBack) },
@@ -642,8 +644,35 @@ fun ChooseScreen(
                 }
             }
         }
-        T(stringResource(R.string.looking), Modifier.padding(top = 14.dp).testTag("near-looking"), color = Colors.Body)
+        T(stringResource(R.string.looking), Modifier.padding(top = 14.dp, bottom = 14.dp).testTag("near-looking"), color = Colors.Body)
+        ChoiceRow(Icons.wifi, stringResource(R.string.no_wifi), onNoWifi, Modifier.testTag("no-wifi"))
     }
+}
+
+/**
+ * How two phones without a shared Wi-Fi get one: the hotspot of either of them.
+ * [visibleAs]: this is the receiver, and senders see it while the page is open.
+ */
+@Composable
+fun NoWifiScreen(onHotspot: () -> Unit, onWifi: () -> Unit, onBack: () -> Unit, visibleAs: String? = null) {
+    Frame(header = { SubHeader(stringResource(R.string.no_wifi), onBack) }) {
+        T(stringResource(R.string.no_wifi_text), color = Colors.Body)
+        Step(R.string.no_wifi_first, R.string.no_wifi_first_text)
+        OutlineButton(stringResource(R.string.no_wifi_open_hotspot), onHotspot, Modifier.fillMaxWidth().testTag("open-hotspot"))
+        Step(R.string.no_wifi_second, R.string.no_wifi_second_text)
+        OutlineButton(stringResource(R.string.lost_open_wifi), onWifi, Modifier.fillMaxWidth().testTag("open-wifi"))
+        Step(R.string.no_wifi_both, R.string.no_wifi_both_text)
+        if (visibleAs != null) T(stringResource(R.string.visible_as, visibleAs), Modifier.testTag("visible-as"), color = Colors.Body)
+        Step(R.string.no_wifi_notes, R.string.no_wifi_data)
+        T(stringResource(R.string.no_wifi_missing), Modifier.padding(bottom = 10.dp), color = Colors.Body)
+        T(stringResource(R.string.no_wifi_off), Modifier.padding(bottom = 10.dp).testTag("no-wifi-off"), color = Colors.Body)
+    }
+}
+
+@Composable
+private fun Step(title: Int, text: Int) {
+    T(stringResource(title), Modifier.padding(top = 22.dp, bottom = 4.dp).semantics { heading() }, color = Colors.Gold, weight = FontWeight.Bold)
+    T(stringResource(text), Modifier.padding(bottom = 10.dp), color = Colors.Body)
 }
 
 /**

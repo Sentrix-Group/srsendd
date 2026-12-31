@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full screen: send through Nearby. With the link on the screen, `n` lists the devices on the same network that have their Receive screen open: another computer or a phone. Pick one, compare the code, and the transfer starts without the link. The QR code and the link are still there.
 - Full screen: trusted devices, as in the Android app. After you compared a code, both sides offer "Trust this device", and the next transfer between them under Nearby has no code. "Trusted devices" in Settings has the list, "Accept automatically" for each device, off at first, and a way to remove one. `send`, `recv` and `--json` work as before.
 - Full screen: send to several devices nearby. After one device got the transfer under Nearby, `a` adds another while the first goes on, up to 8. Each has a row with its name, how far it is and how it ended, and `s` stops one of them. The QR code and the link are for one receiver, as before.
+- Android: "No shared Wi-Fi?" under Nearby and on the Receive page. It shows in three steps how two phones connect through the hotspot of one of them, without internet, and opens the hotspot and Wi-Fi settings.
 
 ### Changed
 
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: when the phone falls from Wi-Fi to mobile data during a transfer, the question whether to go on shows. Before, the transfer stopped to ask, but the question stayed hidden behind the page of the transfer.
 - Android: a link that was shown, or handed to a device under Nearby that did not answer, is not given to the next device you pick. That one gets a new link.
 - Android: the details of one received file in History have an "Open file" button. Before, only a tap on its name in the list opened it, and nothing said so.
+- Android: a transfer under Nearby also works when you switch on a hotspot or change Wi-Fi while the list of devices is open. Before, the device could get a link with only the old address, and without internet the transfer could fail.
 
 ## [0.2.1] - 2026-12-31
 
