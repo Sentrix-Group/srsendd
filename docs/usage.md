@@ -45,6 +45,14 @@ open, and looks for them only while the list is open. Enter picks one, `y` says
 that the code is the same and sends, `n` that it is different. Esc goes back to
 the QR code and the link.
 
+To send the same to more devices, press `a` ("Add a receiver") once the transfer
+to the first one runs or is done, and pick the next. At most 8 can get it. Each
+device has its own row and its own transfer: when one declines, fails or goes
+away, the others go on. Up and Down mark a row and `s` stops that one; Esc stops
+all, after a question. One that failed can be picked again. All share the speed
+of the network, so four devices take about four times as long. A QR code or a
+link is still for one receiver.
+
 Two devices can skip the code: phones with the Android app, and computers with
 the full screen. After the codes were compared, both offer "Trust this device"
 with the transfer (`t` here); choose it on both. The receiver still accepts each

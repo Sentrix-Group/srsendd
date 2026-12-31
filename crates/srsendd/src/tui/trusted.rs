@@ -308,6 +308,18 @@ pub struct Offer {
     pub step: Step,
 }
 
+impl Offer {
+    /// For the sender, about the device that got the ticket.
+    pub fn to_receiver(secret: PairSecret, name: &str) -> Self {
+        Self {
+            secret: Some(secret),
+            picked: Some(name.to_string()),
+            code: None,
+            step: Step::Offer,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum Step {
     Offer,

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
-use srsendd_core::nearby::Device;
+use srsendd_core::nearby::{Device, PairSecret};
 use srsendd_core::{
     Content, Done, Error, Event, Network, Path, ReceiveConfig, Relay, Release, SendConfig, Summary,
 };
@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 use super::browse::Browse;
 use super::history::{self, Past};
 use super::look::Look;
+use super::many::{Row, Which};
 use super::near::{Found, Near, Say};
 use super::paths;
 use super::screens::SETTINGS;
@@ -38,6 +39,8 @@ pub enum Screen {
     Contact,
     Offer,
     Move,
+    /// A sender with several receivers.
+    Many,
     Done,
     Problem,
     Settings,
@@ -115,7 +118,11 @@ pub struct Nearby {
     pub step: Pick,
     /// The last try did not work.
     pub failed: bool,
-    turn: u64,
+    /// Why the picked device was not asked.
+    pub refused: Option<String>,
+    /// Set when the picked device proved to be a trusted one.
+    pub pair: Option<PairSecret>,
+    pub(super) turn: u64,
 }
 
 impl Default for Nearby {
@@ -126,6 +133,8 @@ impl Default for Nearby {
             picked: None,
             step: Pick::List,
             failed: false,
+            refused: None,
+            pair: None,
             turn: 0,
         }
     }
@@ -143,7 +152,7 @@ impl Nearby {
     }
 
     /// Back to the list. An answer that still comes belongs to nothing.
-    fn back(&mut self) {
+    pub(super) fn back(&mut self) {
         self.turn += 1;
         self.step = Pick::List;
     }
@@ -183,6 +192,26 @@ pub struct App {
     pub orders: Option<mpsc::UnboundedSender<Say>>,
     /// The ticket was handed over on the Nearby screen: it is for that device.
     pub handed: bool,
+    /// That device, and what it shares with this one when they trust each other.
+    pub nearby_first: Option<Device>,
+    pub pair: Option<PairSecret>,
+    /// The ticket was given to a device once, also when that did not work.
+    given: bool,
+    /// What is sent, for the receivers that are added.
+    content: Option<Content>,
+    /// The receivers, once there is more than one, see [`super::many`].
+    pub rows: Vec<Row>,
+    pub msel: usize,
+    /// The question whether to stop the marked one.
+    pub ask_one: bool,
+    /// Set while a receiver is added: the screen to go back to.
+    pub adding: Option<Screen>,
+    /// The transfer for the device that is being added.
+    pub fresh: Option<Row>,
+    /// Transfers that were stopped and that nothing shows any more.
+    pub(super) leaving: Vec<JoinHandle<Result<Done, Error>>>,
+    /// The transfer whose events were taken last.
+    pub(super) served: Which,
     /// The trusted device this receive came from. Only its own proof sets it.
     pub from: Option<Trusted>,
     /// The code that was compared before this receive.
@@ -251,12 +280,28 @@ pub struct App {
     /// Said on the home screen after something stopped.
     pub note: Option<String>,
     // Control of the running transfer.
-    stop: Option<watch::Sender<bool>>,
+    pub(super) stop: Option<watch::Sender<bool>>,
     release: Option<Release>,
     pub start: Option<Running>,
     pub quit: bool,
     /// What to print after the screen closes.
     pub outcome: Outcome,
+}
+
+/// Starts a transfer: its events and its end, and the way to stop it.
+pub(super) fn launch(
+    run: impl FnOnce(
+        mpsc::UnboundedSender<Event>,
+        watch::Receiver<bool>,
+    ) -> JoinHandle<Result<Done, Error>>,
+) -> (Running, watch::Sender<bool>) {
+    let (events, inbox) = mpsc::unbounded_channel();
+    let (stop, stopped) = watch::channel(false);
+    let running = Running {
+        events: inbox,
+        task: run(events, stopped),
+    };
+    (running, stop)
 }
 
 fn clean(s: &str) -> String {
@@ -287,6 +332,17 @@ impl App {
             nearby: Nearby::default(),
             orders: None,
             handed: false,
+            nearby_first: None,
+            pair: None,
+            given: false,
+            content: None,
+            rows: Vec::new(),
+            msel: 0,
+            ask_one: false,
+            adding: None,
+            fresh: None,
+            leaving: Vec::new(),
+            served: Which::One,
             from: None,
             compared: None,
             noted: false,
@@ -348,6 +404,7 @@ impl App {
         self.screen = screen;
         self.entered = self.now;
         self.ask_stop = false;
+        self.ask_one = false;
         self.notice = None;
         // The offer of trust belongs to a transfer and the screen after it.
         if matches!(
@@ -365,7 +422,7 @@ impl App {
 
     /// Moves on because of the other side. A question that is open stays open, so
     /// that Y keeps its meaning.
-    fn follow(&mut self, screen: Screen) {
+    pub(super) fn follow(&mut self, screen: Screen) {
         let ask = self.ask_stop;
         self.go(screen);
         self.ask_stop = ask;
@@ -411,6 +468,13 @@ impl App {
         self.names.clear();
         self.ticket = None;
         self.handed = false;
+        self.nearby_first = None;
+        self.pair = None;
+        self.given = false;
+        self.content = None;
+        self.rows.clear();
+        self.adding = None;
+        self.drop_fresh();
         self.from = None;
         self.compared = None;
         self.noted = false;
@@ -444,40 +508,38 @@ impl App {
 
     // ---- starting and stopping
 
-    fn launch(
-        &mut self,
-        run: impl FnOnce(
-            mpsc::UnboundedSender<Event>,
-            watch::Receiver<bool>,
-        ) -> JoinHandle<Result<Done, Error>>,
-    ) {
-        let (events, inbox) = mpsc::unbounded_channel();
-        let (stop, stopped) = watch::channel(false);
-        self.stop = Some(stop);
-        self.start = Some(Running {
-            events: inbox,
-            task: run(events, stopped),
-        });
-    }
-
     pub fn start_send(&mut self, content: Content, names: Vec<String>) {
         self.reset_transfer();
         self.role = Role::Send;
         self.names = names;
-        let release = Release::new();
-        self.release = Some(release.clone());
-        let config = SendConfig {
-            release,
+        self.content = Some(content);
+        self.launch_send();
+        self.go(Screen::Link);
+    }
+
+    fn launch_send(&mut self) {
+        let Some(config) = self.send_config() else {
+            return;
+        };
+        self.release = Some(config.release.clone());
+        let (run, stop) =
+            launch(|events, stopped| tokio::spawn(srsendd_core::send(config, events, stopped)));
+        self.start = Some(run);
+        self.stop = Some(stop);
+    }
+
+    /// A transfer of what was chosen. Each has an endpoint, and so a ticket, of its own.
+    pub(super) fn send_config(&self) -> Option<SendConfig> {
+        Some(SendConfig {
+            release: Release::new(),
             hold: Default::default(),
-            content,
+            content: self.content.clone()?,
             relay: self.relay(),
             port: None,
             network: Network::default(),
             changes: None,
             name: Some(self.settings.device_name()),
-        };
-        self.launch(|events, stopped| tokio::spawn(srsendd_core::send(config, events, stopped)));
-        self.go(Screen::Link);
+        })
     }
 
     pub fn start_receive(&mut self, ticket: String) {
@@ -500,13 +562,17 @@ impl App {
             changes: None,
             name: Some(self.settings.device_name()),
         };
-        self.launch(|events, stopped| tokio::spawn(srsendd_core::receive(config, events, stopped)));
+        let (run, stop) =
+            launch(|events, stopped| tokio::spawn(srsendd_core::receive(config, events, stopped)));
+        self.start = Some(run);
+        self.stop = Some(stop);
         self.go(Screen::Contact);
     }
 
     /// Asks the running transfer to stop; its end arrives as a result.
-    fn stop_transfer(&mut self) {
+    pub(super) fn stop_transfer(&mut self) {
         self.stopping = true;
+        self.stop_rows();
         if let Some(stop) = &self.stop {
             let _ = stop.send(true);
         }
@@ -516,8 +582,8 @@ impl App {
     }
 
     /// Whether leaving needs a question: something is moving or waiting.
-    fn busy(&self) -> bool {
-        self.running()
+    pub(super) fn busy(&self) -> bool {
+        self.running() || self.fresh.is_some() || self.rows.iter().any(|r| r.stop.is_some())
     }
 
     /// Makes the app hold a transfer that runs, and gives the flag that transfer
@@ -537,6 +603,10 @@ impl App {
                 self.ticket = Some(ticket);
                 self.summary = summary;
                 self.total = self.summary.bytes;
+                // The picked device waits for it.
+                if self.handing() && self.adding.is_none() && !self.given {
+                    self.give();
+                }
             }
             Event::Connected => {
                 self.connected = true;
@@ -563,7 +633,7 @@ impl App {
                 self.started = Some(self.now);
                 self.done = resumed;
                 self.meter = Meter::default();
-                if self.screen != Screen::Move {
+                if self.screen != Screen::Move && self.adding.is_none() {
                     self.follow(Screen::Move);
                 }
             }
@@ -616,7 +686,7 @@ impl App {
     /// The transfer's task ended with this result.
     /// Writes the transfer that just ended to the history, if that is on. A
     /// receive that never saw an offer has nothing to write.
-    fn remember(&self, result: &str, when: u64) {
+    pub(super) fn remember(&self, result: &str, when: u64) {
         let Some(dir) = self.config.as_ref().filter(|_| self.settings.history) else {
             return;
         };
@@ -644,6 +714,21 @@ impl App {
     }
 
     pub fn finished(&mut self, result: Result<Done, Error>) {
+        // While a receiver is added the list stays, and what happened is
+        // shown after it.
+        let ask = self.ask_stop;
+        let adding = self.adding.is_some();
+        self.ended(result);
+        if adding && matches!(self.screen, Screen::Done | Screen::Problem) {
+            self.adding = Some(self.screen);
+            self.screen = Screen::Nearby;
+            self.ask_stop = ask && self.busy();
+        } else if adding {
+            self.adding = None;
+        }
+    }
+
+    fn ended(&mut self, result: Result<Done, Error>) {
         self.stop = None;
         self.release = None;
         self.start = None;
@@ -736,7 +821,7 @@ impl App {
         }
     }
 
-    fn what_sent(&self, first: &str) -> String {
+    pub(super) fn what_sent(&self, first: &str) -> String {
         match self.summary.files {
             0 | 1 => first.to_string(),
             n => crate::format::count(n, "file"),
@@ -789,6 +874,9 @@ impl App {
             return match key.code {
                 KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
                     self.ask_stop = false;
+                    if self.adding.is_some() || self.screen == Screen::Many {
+                        return self.stop_many();
+                    }
                     self.stop_transfer();
                     if !self.running() {
                         self.go(Screen::Home);
@@ -836,9 +924,13 @@ impl App {
                 } else if key.code == KeyCode::Char('f') && self.role == Role::Send && !self.handed
                 {
                     self.free();
+                } else if matches!(key.code, KeyCode::Char('a' | 'A')) {
+                    self.add_receiver();
                 }
             }
+            Screen::Many => self.key_many(key),
             Screen::Done => match key.code {
+                KeyCode::Char('a' | 'A') => self.add_receiver(),
                 KeyCode::Enter => {
                     let again = self.role == Role::Send;
                     self.go(if again { Screen::Send } else { Screen::Home });
@@ -927,7 +1019,10 @@ impl App {
 
     /// Ctrl+C: stop what runs, after asking when something is moving; at rest, leave.
     fn interrupt(&mut self) {
-        if matches!(self.screen, Screen::Link | Screen::Nearby) && !self.connected {
+        if matches!(self.screen, Screen::Link | Screen::Nearby)
+            && !self.connected
+            && self.adding.is_none()
+        {
             // Nobody is connected: there is nothing to ask about.
             self.ask_stop = false;
             self.stop_transfer();
@@ -935,10 +1030,16 @@ impl App {
         } else if self.busy()
             && matches!(
                 self.screen,
-                Screen::Move | Screen::Link | Screen::Nearby | Screen::Contact | Screen::Offer
+                Screen::Move
+                    | Screen::Many
+                    | Screen::Link
+                    | Screen::Nearby
+                    | Screen::Contact
+                    | Screen::Offer
             )
             && !self.ask_stop
         {
+            self.ask_one = false;
             self.ask_stop = true;
         } else if self.ask_stop {
             self.ask_stop = false;
@@ -1073,7 +1174,9 @@ impl App {
 
     /// A click or a turn of the wheel at column `x`, row `y` of the drawn screen.
     pub fn on_mouse(&mut self, kind: MouseEventKind, x: i32, y: i32, narrow: bool) {
-        if !self.settings.mouse || self.ask_stop || self.editing_dir || self.editing_name {
+        // The list of receivers has buttons for its questions.
+        let asks = self.ask_stop && self.screen != Screen::Many;
+        if !self.settings.mouse || asks || self.editing_dir || self.editing_name {
             return;
         }
         let turn = match kind {
@@ -1088,10 +1191,13 @@ impl App {
             return self.on_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
         }
         match self.screen {
-            Screen::Nearby | Screen::Trusted if turn != 0 => self.on_key(KeyEvent::new(
-                if turn < 0 { KeyCode::Up } else { KeyCode::Down },
-                KeyModifiers::NONE,
-            )),
+            Screen::Many if self.ask_stop || self.ask_one => {}
+            Screen::Nearby | Screen::Trusted | Screen::Many if turn != 0 => {
+                self.on_key(KeyEvent::new(
+                    if turn < 0 { KeyCode::Up } else { KeyCode::Down },
+                    KeyModifiers::NONE,
+                ))
+            }
             Screen::Nearby if matches!(self.nearby.step, Pick::List) => {
                 let top = super::screens::nearby_top(self, narrow);
                 let Some(i) = super::screens::nearby_row(y, narrow).map(|i| i + top) else {
@@ -1105,6 +1211,11 @@ impl App {
                     self.pick();
                 } else {
                     self.nearby.marked = id;
+                }
+            }
+            Screen::Many => {
+                if let Some(i) = super::screens::many_row(self, y, narrow) {
+                    self.msel = i;
                 }
             }
             Screen::Trusted if !self.removing => {
@@ -1313,6 +1424,7 @@ impl App {
         match said {
             Found::List(list) => self.nearby.devices = list,
             Found::Closed => {
+                self.drop_fresh();
                 self.nearby.devices.clear();
                 self.nearby.back();
                 self.nearby.failed = true;
@@ -1323,21 +1435,26 @@ impl App {
             }
             // The person picked a name. If that is not the name they trusted, they say so.
             Found::Known(of, device) if of == turn => {
+                let picked = self.nearby.picked.clone();
+                if let Some(why) = picked.and_then(|p| self.sending_to(&device.secret, &p)) {
+                    return self.refuse(why);
+                }
+                self.nearby.pair = Some(device.secret.clone());
                 if self.nearby.name() == device.name {
                     self.hand_over();
                 } else {
                     self.nearby.step = Pick::Renamed(device);
                 }
             }
+            Found::Sent(of, secret) if of == turn && self.adding.is_some() => self.join(secret),
             Found::Sent(of, secret) if of == turn => {
-                self.trust = secret.map(|secret| Offer {
-                    secret: Some(secret),
-                    picked: Some(self.nearby.name().to_string()),
-                    code: None,
-                    step: Step::Offer,
-                });
+                self.pair = secret.clone().or(self.pair.take());
+                self.trust = secret.map(|s| Offer::to_receiver(s, self.nearby.name()));
             }
+            // The ticket arrived, and only the answer was lost.
+            Found::Ended(of) if of == turn && self.fresh_arrived() => self.join(None),
             Found::Ended(of) if of == turn => {
+                self.drop_fresh();
                 self.nearby.back();
                 self.nearby.failed = true;
             }
@@ -1346,7 +1463,7 @@ impl App {
         }
     }
 
-    fn tell(&self, order: Say) {
+    pub(super) fn tell(&self, order: Say) {
         if let Some(orders) = &self.orders {
             let _ = orders.send(order);
         }
@@ -1358,8 +1475,15 @@ impl App {
         let Some(device) = near.devices.get(near.row()).cloned() else {
             return;
         };
-        near.turn += 1;
         near.failed = false;
+        near.refused = None;
+        if let Some(why) = self.refuses(&device) {
+            self.nearby.refused = Some(why);
+            return;
+        }
+        let near = &mut self.nearby;
+        near.turn += 1;
+        near.pair = None;
         near.step = Pick::Asking;
         near.marked = device.id.clone();
         let ask = Say::Ask(near.turn, device.id.clone());
@@ -1368,18 +1492,52 @@ impl App {
     }
 
     fn hand_over(&mut self) {
-        let Some(ticket) = self.ticket.clone() else {
-            return;
-        };
+        if self.adding.is_some() {
+            self.nearby.step = Pick::Waiting;
+            return self.start_fresh();
+        }
         self.nearby.step = Pick::Waiting;
         self.handed = true;
-        self.tell(Say::Same(self.nearby.turn, ticket));
+        self.nearby_first = self.nearby.picked.clone();
+        self.pair = self.nearby.pair.take();
+        if self.given {
+            self.renew();
+        } else {
+            self.give();
+        }
+    }
+
+    fn give(&mut self) {
+        if let Some(ticket) = self.ticket.clone() {
+            self.given = true;
+            self.tell(Say::Same(self.nearby.turn, ticket));
+        }
+    }
+
+    /// A device may have the ticket already, so the next one gets another. The
+    /// old transfer ends, and the new ticket goes over once it exists.
+    fn renew(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(true);
+        }
+        self.leaving.extend(self.start.take().map(|r| r.task));
+        self.given = false;
+        self.ticket = None;
+        self.trust = None;
+        self.peer = None;
+        self.connected = false;
+        self.other_tried = 0;
+        self.launch_send();
     }
 
     fn key_nearby(&mut self, key: KeyEvent) {
         let last = self.nearby.devices.len().saturating_sub(1);
         let row = self.nearby.row();
         match (&self.nearby.step, key.code) {
+            (Pick::List, KeyCode::Esc) if self.adding.is_some() => {
+                let under = self.adding.take();
+                self.go(under.unwrap_or(Screen::Move));
+            }
             (Pick::List, KeyCode::Esc) => {
                 // From here on the link is for whoever gets it.
                 self.handed = false;
@@ -1414,6 +1572,7 @@ impl App {
             }
             (Pick::Code { .. } | Pick::Renamed(_), KeyCode::Char('n' | 'N'))
             | (_, KeyCode::Esc) => {
+                self.drop_fresh();
                 self.nearby.back();
                 self.tell(Say::Drop);
             }
@@ -1452,8 +1611,23 @@ impl App {
 
     /// The offer of trust, where it is shown.
     pub fn trust_shown(&self) -> Option<&Offer> {
-        let here = matches!(self.screen, Screen::Move | Screen::Done | Screen::Text);
-        self.trust.as_ref().filter(|_| here && !self.ask_stop)
+        if self.ask_stop || self.ask_one {
+            return None;
+        }
+        match self.screen {
+            Screen::Move | Screen::Done | Screen::Text => self.trust.as_ref(),
+            Screen::Many => self.rows.get(self.msel)?.trust.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The offer that is on the screen: with several receivers it is the one
+    /// of the marked row.
+    fn offer(&mut self) -> &mut Option<Offer> {
+        match self.rows.get_mut(self.msel) {
+            Some(row) if self.screen == Screen::Many => &mut row.trust,
+            _ => &mut self.trust,
+        }
     }
 
     /// The name of the device that is offered: what was picked, or what the
@@ -1488,14 +1662,14 @@ impl App {
                 self.store(Some(&old));
             }
             (Step::SameName { full: false, .. }, 'b') => self.store(None),
-            (_, 'n') => self.trust = None,
+            (_, 'n') => *self.offer() = None,
             _ => return false,
         }
         true
     }
 
     fn trust_step(&mut self, step: Step) {
-        if let Some(offer) = &mut self.trust {
+        if let Some(offer) = self.offer() {
             if matches!(step, Step::Differed) {
                 offer.secret = None;
             }
@@ -1504,22 +1678,23 @@ impl App {
     }
 
     fn store(&mut self, replace: Option<&Trusted>) {
-        let Some(offer) = &mut self.trust else {
+        let peer = self.peer.clone();
+        let Some(offer) = self.offer() else {
             return;
         };
         let secret = offer.secret.take();
-        let name = offer.picked.clone().or(self.peer.clone());
+        let name = offer.picked.clone().or(peer);
         let stored = match (&self.config, secret) {
             (Some(dir), Some(secret)) => {
                 trusted::add(dir, &name.unwrap_or_default(), secret, replace)
             }
             _ => Err(trusted::No::Failed),
         };
-        offer.step = match stored {
+        self.trust_step(match stored {
             Ok(()) => Step::Stored,
             Err(trusted::No::Full) => Step::Full,
             Err(trusted::No::Failed) => Step::NotStored,
-        };
+        });
     }
 
     fn key_trusted(&mut self, key: KeyEvent) {

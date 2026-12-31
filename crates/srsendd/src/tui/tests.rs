@@ -10,6 +10,7 @@ use ratatui::style::Color;
 use srsendd_core::nearby::{Device, PairSecret};
 use srsendd_core::{Done, Event, Path, Summary, TopEntry};
 
+use super::many::{Act, MOST, State, Which};
 use super::near::{Found, Near, Say};
 use super::pixels::Depth;
 use super::render;
@@ -157,7 +158,7 @@ fn at(screen: Screen) -> App {
     a
 }
 
-const ALL: [Screen; 14] = [
+const ALL: [Screen; 15] = [
     Screen::Home,
     Screen::Send,
     Screen::Link,
@@ -166,6 +167,7 @@ const ALL: [Screen; 14] = [
     Screen::Contact,
     Screen::Offer,
     Screen::Move,
+    Screen::Many,
     Screen::Done,
     Screen::Problem,
     Screen::Settings,
@@ -2230,6 +2232,579 @@ fn no_window_size_panics_with_a_question_open() {
         for w in (0..=130).step_by(7) {
             for h in 0..=45 {
                 let _ = draw(a, w, h);
+            }
+        }
+    }
+}
+
+// ---- Several receivers. Nothing here uses the network: the transfers are
+// started in a runtime that never runs, and the tests say what they report.
+
+/// A ticket nobody has, a new one for each number.
+fn made_up(n: usize) -> String {
+    format!("srs2endpoint{}", "abcdefghij".repeat(n + 2))
+}
+
+struct Group {
+    a: App,
+    told: tokio::sync::mpsc::UnboundedReceiver<Say>,
+    /// Every ticket that was handed over.
+    tickets: Vec<String>,
+    dir: std::path::PathBuf,
+    /// The transfers of this test never get to run in it.
+    _runtime: tokio::runtime::Runtime,
+}
+
+impl Group {
+    /// The first receiver has its ticket and accepted.
+    fn start(name: &str) -> Self {
+        let dir = scratch(name);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut a = app(true);
+        a.config = Some(dir.clone());
+        {
+            let _in = runtime.enter();
+            let nothing = srsendd_core::Content::Text("made up".into());
+            a.start_send(nothing, vec!["holiday.zip".into()]);
+        }
+        let (orders, told) = tokio::sync::mpsc::unbounded_channel();
+        a.on_event(Event::Ticket {
+            ticket: made_up(0),
+            summary: summary(),
+        });
+        a.on_key(key(KeyCode::Char('n')));
+        a.orders = Some(orders);
+        let mut g = Self {
+            a,
+            told,
+            tickets: Vec::new(),
+            dir,
+            _runtime: runtime,
+        };
+        g.pick(1, "Phone 1");
+        press(&mut g.a, "y");
+        g.arrived();
+        g.a.on_event(Event::Connected);
+        g.a.on_event(Event::Accepted { resumed: 0 });
+        assert_eq!(g.a.screen, Screen::Move);
+        g
+    }
+
+    /// Picks a device, up to the code.
+    fn pick(&mut self, n: u8, name: &str) {
+        self.a.on_found(Found::List(vec![device(n, name)]));
+        self.a.on_key(key(KeyCode::Enter));
+        let turn = asked(&mut self.told, &format!("id{n}"));
+        self.a.on_found(Found::Code(turn, "0427".into()));
+    }
+
+    /// The ticket was told to the search, and it arrived. Gives the turn.
+    fn ticket(&mut self) -> u64 {
+        match self.told.try_recv() {
+            Ok(Say::Same(turn, ticket)) => {
+                assert!(!self.tickets.contains(&ticket), "a ticket was used again");
+                self.tickets.push(ticket);
+                turn
+            }
+            _ => panic!("no ticket was handed over"),
+        }
+    }
+
+    fn arrived(&mut self) {
+        let turn = self.ticket();
+        let n = self.tickets.len() as u8;
+        let secret = PairSecret::from_bytes([n; 32]);
+        self.a.on_found(Found::Sent(turn, Some(secret)));
+    }
+
+    fn yes(&mut self) {
+        let _in = self._runtime.enter();
+        press(&mut self.a, "y");
+    }
+
+    /// The transfer of the picked device has its ticket.
+    fn made(&mut self) {
+        let ticket = Event::Ticket {
+            ticket: made_up(self.tickets.len()),
+            summary: summary(),
+        };
+        self.a.event_of(Which::Fresh, ticket);
+    }
+
+    fn add(&mut self, n: u8, name: &str) {
+        press(&mut self.a, "a");
+        assert_eq!(self.a.screen, Screen::Nearby);
+        self.pick(n, name);
+        self.yes();
+        assert!(
+            self.told.try_recv().is_err(),
+            "something went before there was a ticket"
+        );
+        self.made();
+        self.arrived();
+        assert_eq!(self.a.screen, Screen::Many);
+    }
+
+    fn half(&mut self, i: usize) {
+        self.a.event_of(Which::Row(i), Event::Connected);
+        self.a
+            .event_of(Which::Row(i), Event::Accepted { resumed: 0 });
+        let total = summary().bytes;
+        let done = total / 2;
+        self.a
+            .event_of(Which::Row(i), Event::Progress { done, total });
+    }
+
+    fn end(&mut self, i: usize, result: Result<Done, srsendd_core::Error>) {
+        self.a.on_act(Which::Row(i), Act::End(result));
+    }
+
+    fn states(&self) -> Vec<State> {
+        self.a.lines().into_iter().map(|l| l.state).collect()
+    }
+
+    /// Whether each transfer was asked to stop.
+    fn stopped(&self) -> Vec<bool> {
+        let stop = |r: &super::many::Row| r.stop.as_ref().is_some_and(|s| *s.borrow());
+        self.a.rows.iter().map(stop).collect()
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn adding_is_offered_only_for_a_transfer_that_was_handed_over_nearby() {
+    let mut a = at(Screen::Move);
+    assert!(!text(&a, 80, 24).contains("Add a receiver"));
+    press(&mut a, "a");
+    assert_eq!(a.screen, Screen::Move);
+    let mut g = Group::start("many-offer");
+    for (w, h) in SIZES {
+        let shown = text(&g.a, w, h);
+        assert!(shown.contains("a Add a receiver"), "{shown}");
+    }
+    // Going back without one: the screen of one transfer again.
+    press(&mut g.a, "a");
+    let shown = text(&g.a, 80, 24);
+    assert!(
+        shown.contains("Phone 1 0%") && !shown.contains("QR"),
+        "{shown}"
+    );
+    g.a.on_key(key(KeyCode::Esc));
+    assert!(g.a.screen == Screen::Move && g.a.rows.is_empty() && g.a.adding.is_none());
+}
+
+#[test]
+fn every_receiver_gets_a_ticket_of_its_own() {
+    let mut g = Group::start("many-tickets");
+    g.add(2, "Phone 2");
+    // One that does not work, and one that is left while its ticket is made.
+    press(&mut g.a, "a");
+    g.pick(3, "Phone 3");
+    g.yes();
+    g.made();
+    let turn = g.ticket();
+    g.a.on_found(Found::Ended(turn));
+    assert!(g.a.fresh.is_none() && g.a.rows.len() == 2);
+    assert!(text(&g.a, 80, 24).contains("That did not work. Try again."));
+    g.pick(3, "Phone 3");
+    g.yes();
+    g.a.on_key(key(KeyCode::Esc));
+    assert!(g.a.fresh.is_none());
+    assert!(matches!(g.told.try_recv(), Ok(Say::Drop)), "not told");
+    g.pick(3, "Phone 3");
+    g.yes();
+    g.made();
+    g.arrived();
+    assert_eq!((g.a.rows.len(), g.tickets.len()), (3, 4));
+}
+
+#[test]
+fn the_first_ticket_is_not_given_to_a_second_device() {
+    let mut g = Group::start("many-first");
+    // The same from the start, but the first device does not take it.
+    g.a.on_event(Event::Left);
+    g.a.go(Screen::Nearby);
+    g.a.nearby = Default::default();
+    g.pick(2, "Phone 2");
+    g.yes();
+    assert!(
+        g.told.try_recv().is_err(),
+        "the ticket of another device went"
+    );
+    g.a.on_event(Event::Ticket {
+        ticket: made_up(1),
+        summary: summary(),
+    });
+    g.arrived();
+    assert_eq!(g.tickets.len(), 2);
+    assert_eq!(g.a.lines()[0].device.name, "Phone 2");
+}
+
+#[test]
+fn eight_receivers_are_the_most_and_a_failed_one_can_be_tried_again() {
+    let mut g = Group::start("many-limit");
+    for n in 2..=8 {
+        g.add(n, &format!("Phone {n}"));
+    }
+    assert_eq!(g.a.rows.len(), MOST);
+    // The offer of trust is in the place of the note until it is answered.
+    press(&mut g.a, "n");
+    for (w, h) in SIZES {
+        let shown = text(&g.a, w, h);
+        assert!(shown.contains("8 receivers is the most."), "{shown}");
+        assert!(!shown.contains("Add a receiver"), "{shown}");
+        for n in 1..=8 {
+            assert!(shown.contains(&format!("Phone {n}")), "{shown}");
+        }
+    }
+    press(&mut g.a, "a");
+    assert_eq!(g.a.screen, Screen::Many);
+    g.end(3, Err(srsendd_core::Error::Declined));
+    press(&mut g.a, "a");
+    g.a.on_found(Found::List(vec![device(20, "Another")]));
+    g.a.on_key(key(KeyCode::Enter));
+    assert!(g.told.try_recv().is_err(), "a ninth was asked");
+    for (w, h) in SIZES {
+        let shown = text(&g.a, w, h);
+        assert!(shown.contains("8 receivers is the most."), "{shown}");
+    }
+    g.pick(21, "Phone 4");
+    g.yes();
+    g.made();
+    g.arrived();
+    assert_eq!((g.a.rows.len(), g.a.msel), (MOST, 3));
+    assert_eq!(g.a.rows[3].line.state, State::Waiting);
+}
+
+#[test]
+fn one_that_fails_declines_or_leaves_does_not_disturb_the_others() {
+    let mut g = Group::start("many-fail");
+    for n in 2..=4 {
+        g.add(n, &format!("Phone {n}"));
+    }
+    for i in 0..4 {
+        g.half(i);
+    }
+    g.end(
+        1,
+        Err(srsendd_core::Error::Failed("the disk is full".into())),
+    );
+    g.end(2, Err(srsendd_core::Error::Declined));
+    g.a.event_of(Which::Row(3), Event::Left);
+    let failed = State::Failed("the disk is full".into());
+    assert_eq!(
+        g.states(),
+        [State::Sending, failed, State::Declined, State::Lost]
+    );
+    assert_eq!(g.stopped(), [false; 4]);
+    assert_eq!(g.a.screen, Screen::Many);
+    let shown = text(&g.a, 80, 24);
+    for word in ["sending", "failed", "declined", "lost connection", "50%"] {
+        assert!(shown.contains(word), "{word}\n{shown}");
+    }
+    g.a.msel = 1;
+    press(&mut g.a, "n");
+    assert!(text(&g.a, 80, 24).contains("the disk is full"));
+    // The one that was lost comes back.
+    g.a.event_of(Which::Row(3), Event::Accepted { resumed: 9 });
+    let done = || Ok(Done::default());
+    g.end(0, done());
+    g.end(3, done());
+    for (w, h) in SIZES {
+        let shown = text(&g.a, w, h);
+        assert!(shown.contains("Sent to 2 of 4"), "{shown}");
+        assert!(shown.contains("Not sent to: Phone 2"), "{shown}");
+    }
+    assert_eq!(g.a.outcome.code, 1);
+    assert_eq!(g.a.outcome.lines[1], "Not sent to: Phone 2, Phone 3");
+    // One entry for each, with its own end and no ticket.
+    let past = super::history::load(&g.dir);
+    let ends: Vec<&str> = past.iter().map(|p| p.result.as_str()).collect();
+    assert_eq!(ends, ["failed", "declined", "done", "done"]);
+    let file = std::fs::read_to_string(g.dir.join("history")).unwrap();
+    assert!(!file.contains("endpoint"), "a ticket is in the history");
+    // After all have ended, Enter begins again.
+    g.a.on_key(key(KeyCode::Enter));
+    assert!(g.a.screen == Screen::Send && g.a.rows.is_empty());
+}
+
+#[test]
+fn a_first_transfer_that_ends_while_a_device_is_picked_is_in_the_list() {
+    let mut g = Group::start("many-ended");
+    press(&mut g.a, "a");
+    g.pick(2, "Phone 2");
+    g.a.on_act(Which::One, Act::End(Ok(Done::default())));
+    assert_eq!(g.a.screen, Screen::Nearby);
+    // The question about the code is still there.
+    assert!(text(&g.a, 80, 24).contains("Does Phone 2 show the same code?"));
+    g.yes();
+    g.made();
+    g.arrived();
+    assert_eq!(g.states(), [State::Done, State::Waiting]);
+    assert_eq!(super::history::load(&g.dir).len(), 1);
+    // Going back instead shows how it ended, and one can still be added.
+    let mut g = Group::start("many-ended-2");
+    press(&mut g.a, "a");
+    g.a.on_act(Which::One, Act::End(Ok(Done::default())));
+    g.a.on_key(key(KeyCode::Esc));
+    assert_eq!(g.a.screen, Screen::Done);
+    assert!(text(&g.a, 80, 24).contains("Add a receiver"));
+    g.add(2, "Phone 2");
+    assert_eq!(g.states(), [State::Done, State::Waiting]);
+}
+
+#[test]
+fn an_offer_of_trust_belongs_to_its_own_receiver() {
+    let mut g = Group::start("many-trust");
+    g.add(2, "Phone 2");
+    for (w, h) in SIZES {
+        let shown = text(&g.a, w, h);
+        for word in ["Trust Phone 2?", "Trust this device", "Not now"] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    g.a.on_key(key(KeyCode::Up));
+    assert!(text(&g.a, 80, 24).contains("Trust Phone 1?"));
+    press(&mut g.a, "n");
+    assert!(g.a.rows[0].trust.is_none() && g.a.rows[1].trust.is_some());
+    g.a.on_key(key(KeyCode::Down));
+    press(&mut g.a, "t");
+    let list = trusted::load(&g.dir);
+    assert!(list.len() == 1 && list[0].name == "Phone 2");
+    assert!(
+        list[0].secret.to_bytes() == [2; 32],
+        "the secret of another device was stored"
+    );
+}
+
+#[test]
+fn one_can_be_stopped_and_all_of_them() {
+    let mut g = Group::start("many-stop");
+    g.add(2, "Phone 2");
+    g.add(3, "Phone 3");
+    for i in 0..3 {
+        g.half(i);
+    }
+    g.a.msel = 1;
+    press(&mut g.a, "s");
+    for (w, h) in SIZES {
+        assert!(text(&g.a, w, h).contains("Stop sending to Phone 2?"));
+    }
+    press(&mut g.a, "n");
+    assert_eq!(g.stopped(), [false; 3]);
+    press(&mut g.a, "sy");
+    assert_eq!(g.stopped(), [false, true, false]);
+    g.end(1, Err(srsendd_core::Error::Cancelled));
+    assert_eq!(g.states()[1], State::Stopped);
+    // Nothing is left to stop there.
+    press(&mut g.a, "s");
+    assert!(!g.a.ask_one);
+    // Esc and Ctrl+C ask before they stop all.
+    for k in [key(KeyCode::Esc), ctrl_c()] {
+        g.a.on_key(k);
+        for (w, h) in SIZES {
+            assert!(text(&g.a, w, h).contains("Stop all transfers?"));
+        }
+        assert!(!g.a.quit);
+        press(&mut g.a, "n");
+        assert_eq!(g.stopped(), [false; 3]);
+    }
+    // Also while another one is picked.
+    press(&mut g.a, "a");
+    g.a.on_key(ctrl_c());
+    assert!(!g.a.quit && text(&g.a, 80, 24).contains("Stop all transfers?"));
+    press(&mut g.a, "y");
+    assert_eq!(g.stopped(), [true, false, true]);
+    g.end(0, Err(srsendd_core::Error::Cancelled));
+    g.end(2, Ok(Done::default()));
+    assert_eq!(g.a.screen, Screen::Many);
+    assert!(text(&g.a, 80, 24).contains("Sent to 1 of 3"));
+    let past = super::history::load(&g.dir);
+    let ends: Vec<&str> = past.iter().map(|p| p.result.as_str()).collect();
+    assert_eq!(ends, ["stopped", "stopped", "done"]);
+}
+
+#[test]
+fn a_device_is_not_sent_to_twice_at_once() {
+    let mut g = Group::start("many-twice");
+    g.add(2, "Phone 2");
+    press(&mut g.a, "a");
+    g.a.on_found(Found::List(vec![device(2, "Phone 2")]));
+    g.a.on_key(key(KeyCode::Enter));
+    assert!(g.told.try_recv().is_err(), "it was asked again");
+    for (w, h) in SIZES {
+        let shown = text(&g.a, w, h);
+        for word in ["You are already sending to", "sending now"] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    // Another id with the name may be another device: it is said, and allowed.
+    g.pick(9, "Phone 2");
+    for (w, h) in SIZES {
+        let shown = text(&g.a, w, h);
+        for word in ["already sending to a device", "Same, send", "Different"] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    press(&mut g.a, "n");
+    assert!(matches!(g.told.try_recv(), Ok(Say::Drop)), "not told");
+    // A trusted one proves that it is the same, whatever its name.
+    g.a.on_found(Found::List(vec![device(10, "New name")]));
+    g.a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut g.told, "id10");
+    g.a.on_found(Found::Known(turn, trusted("Phone 2", 2)));
+    assert!(matches!(g.told.try_recv(), Ok(Say::Drop)), "not told");
+    assert!(g.a.fresh.is_none() && matches!(g.a.nearby.step, Pick::List));
+    assert!(text(&g.a, 80, 24).contains("You are already sending to New name."));
+}
+
+#[test]
+fn a_known_device_and_a_new_name_work_when_one_is_added() {
+    let mut g = Group::start("many-known");
+    trusted::add(&g.dir, "Mac", PairSecret::from_bytes([7; 32]), None).unwrap();
+    press(&mut g.a, "a");
+    g.a.on_found(Found::List(vec![device(2, "Desk")]));
+    g.a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut g.told, "id2");
+    let mac = trusted::load(&g.dir).remove(0);
+    g.a.on_found(Found::Known(turn, mac));
+    assert!(g.a.fresh.is_none() && text(&g.a, 80, 24).contains("This is Mac"));
+    g.yes();
+    g.made();
+    let turn = g.ticket();
+    g.a.on_found(Found::Sent(turn, None));
+    assert_eq!(g.a.rows.len(), 2);
+    // Known already: no offer, and its new name is stored.
+    assert!(g.a.rows[1].trust.is_none());
+    assert_eq!(trusted::load(&g.dir)[0].name, "Desk");
+}
+
+#[test]
+fn a_transfer_that_breaks_before_its_ticket_adds_nobody() {
+    let mut g = Group::start("many-early");
+    press(&mut g.a, "a");
+    g.pick(2, "Phone 2");
+    g.yes();
+    let gone = srsendd_core::Error::Failed("no network".into());
+    g.a.on_act(Which::Fresh, Act::End(Err(gone)));
+    assert!(g.a.fresh.is_none() && g.a.rows.is_empty() && g.a.nearby.failed);
+    assert_eq!(g.a.screen, Screen::Nearby);
+    // One that was so quick that it ended before Nearby had the answer.
+    let _ = g.told.try_recv();
+    g.pick(2, "Phone 2");
+    g.yes();
+    g.made();
+    g.a.event_of(Which::Fresh, Event::Connected);
+    g.a.on_act(Which::Fresh, Act::End(Ok(Done::default())));
+    g.arrived();
+    assert_eq!(g.states(), [State::Sending, State::Done]);
+    assert!(g.a.rows[1].trust.is_some());
+}
+
+#[test]
+fn the_list_of_receivers_works_with_the_mouse() {
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let click = MouseEventKind::Down(MouseButton::Left);
+    for (w, h, narrow) in [(80, 24, false), (40, 20, true)] {
+        let mut g = Group::start(&format!("many-mouse-{w}"));
+        g.a.size = (w.into(), h.into());
+        g.a.narrow = narrow;
+        g.add(2, "Phone 2");
+        press(&mut g.a, "n");
+        let place = |a: &App, word: &str| {
+            let shown = rows(&draw(a, w, h));
+            let y = shown.iter().position(|r| r.contains(word)).unwrap();
+            let x = shown[y].find(word).unwrap();
+            (shown[y][..x].chars().count() as i32, y as i32)
+        };
+        let hit = |g: &mut Group, word: &str| {
+            let (x, y) = place(&g.a, word);
+            g.a.on_mouse(click, x, y, narrow);
+        };
+        hit(&mut g, "Phone 1");
+        assert_eq!(g.a.msel, 0);
+        hit(&mut g, "Not now");
+        assert!(g.a.rows[0].trust.is_none());
+        hit(&mut g, "s stop");
+        assert!(g.a.ask_one);
+        hit(&mut g, "Yes, stop");
+        assert_eq!(g.stopped(), [true, false]);
+        g.a.on_mouse(MouseEventKind::ScrollDown, 5, 7, narrow);
+        assert_eq!(g.a.msel, 1);
+        g.a.on_key(key(KeyCode::Esc));
+        hit(&mut g, "No, go on");
+        assert!(!g.a.ask_stop);
+        hit(&mut g, "Add a receiver");
+        assert_eq!(g.a.screen, Screen::Nearby);
+    }
+}
+
+#[test]
+fn a_busy_transfer_does_not_keep_the_others_waiting() {
+    use std::task::{Context, Poll, Waker};
+    let mut g = Group::start("many-fair");
+    g.add(2, "Phone 2");
+    // Both have more to say all the time.
+    let mut say = Vec::new();
+    for row in &mut g.a.rows {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        row.start.as_mut().unwrap().events = rx;
+        say.push(tx);
+    }
+    let mut served = Vec::new();
+    for _ in 0..4 {
+        for tx in &say {
+            let _ = tx.send(Event::Debug(String::new()));
+        }
+        let mut cx = Context::from_waker(Waker::noop());
+        let Poll::Ready((which, act)) = g.a.poll_act(&mut cx) else {
+            panic!("nothing came");
+        };
+        served.push(which);
+        g.a.on_act(which, act);
+    }
+    let (a, b) = (Which::Row(0), Which::Row(1));
+    assert!(served == [a, b, a, b] || served == [b, a, b, a]);
+}
+
+#[test]
+fn no_size_or_name_breaks_the_list_of_receivers() {
+    let bad = "evil\x1b[2J\x07\u{202e}\r\nname";
+    let mut g = Group::start("many-sizes");
+    for (n, name) in ["日本語のデバイス日本語のデバイス", bad, &"W".repeat(32)]
+        .into_iter()
+        .enumerate()
+    {
+        g.add(n as u8 + 2, name);
+    }
+    let why = "a reason ".repeat(60);
+    g.end(1, Err(srsendd_core::Error::Failed(why)));
+    for ask in 0..4 {
+        (g.a.ask_one, g.a.ask_stop) = (ask == 1, ask == 2);
+        for i in 0..4 {
+            g.a.msel = i;
+            if ask == 3 {
+                g.a.rows[i].trust = None;
+            }
+            for w in (0..=130).step_by(13) {
+                for h in 0..=45 {
+                    for row in rows(&draw(&g.a, w, h)) {
+                        assert!(!row.chars().any(|c| c.is_control() || c == '\u{202e}'));
+                    }
+                }
+            }
+            // The rule and the keys are never written over.
+            for (w, h) in [(80, 24), (40, 20)] {
+                let shown = rows(&draw(&g.a, w, h));
+                assert!(shown[usize::from(h) - 2].contains("────────"), "{shown:#?}");
             }
         }
     }

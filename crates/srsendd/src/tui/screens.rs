@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use super::look::Look;
+use super::many::{self, State};
 use super::pixels::*;
 use super::sprites;
 use super::state::{App, Pick, Role, Screen, Trouble, Update};
@@ -286,9 +287,11 @@ impl Ask {
 /// The question on this screen, if there is one.
 fn ask(app: &App, n: bool) -> Option<Ask> {
     match app.screen {
+        Screen::Many if app.ask_stop => ask_many(app, n),
         _ if app.ask_stop => None,
         Screen::Nearby => ask_nearby(app, n),
         Screen::Trusted => ask_trusted(app, n),
+        Screen::Many if app.ask_one => ask_many(app, n),
         _ => ask_trust(app, n),
     }
 }
@@ -302,9 +305,25 @@ pub fn click(app: &App, x: i32, y: i32, n: bool) -> Option<char> {
         let wide = (near.1.len() + near.2.len() + 1) as i32;
         return (y == h - 1 && (near.0..near.0 + wide).contains(&x)).then_some('n');
     }
-    let buttons = ask(app, n)?.buttons;
+    let buttons = ask(app, n).map(|a| a.buttons).unwrap_or_default();
     let hit = |b: &Button| y == b.y && (b.x..b.x + b.label.chars().count() as i32).contains(&x);
-    buttons.iter().find(|b| hit(b)).map(|b| b.key)
+    if let Some(b) = buttons.iter().find(|b| hit(b)) {
+        return Some(b.key);
+    }
+    // Adding a receiver and stopping one are in the row of keys.
+    let (keys, w, h) = match app.screen {
+        _ if app.ask_stop || app.ask_one => return None,
+        Screen::Move => (move_keys(app), app.size.0, app.size.1),
+        Screen::Done => (done_keys(app), app.size.0, app.size.1),
+        Screen::Many => (many_keys(app, n), app.size.0, app.size.1),
+        _ => return None,
+    };
+    let bar = bar(w, &keys);
+    let (_, key, _) = bar.iter().find(|(at, key, label)| {
+        let wide = (key.len() + label.len() + 1) as i32;
+        ["a", "s"].contains(key) && y == h - 1 && (*at..at + wide).contains(&x)
+    })?;
+    key.chars().next()
 }
 
 fn asked(app: &App, s: &mut Surface, n: bool) {
@@ -453,6 +472,13 @@ fn ask_nearby(app: &App, n: bool) -> Option<Ask> {
             if *noted {
                 a.say(NAME_NOTE, OR, false);
                 a.y += 1;
+            } else if app.name_runs(name) {
+                a.say(
+                    "You are already sending to a device with this name.",
+                    OR,
+                    false,
+                );
+                a.y += 1;
             }
             a.keys(&[('y', "Same, send"), ('n', "Different")]);
         }
@@ -488,8 +514,18 @@ fn nearby(app: &App, s: &mut Surface, n: bool) {
     let t = if n { 4 } else { 5 };
     let width = (s.w - 4) as usize;
     if app.ask_stop {
-        s.put(3, t, ASK_STOP, OR, true, None);
+        let what = if app.adding.is_some() {
+            ASK_STOP_ALL
+        } else {
+            ASK_STOP
+        };
+        s.put(3, t, what, OR, true, None);
         return;
+    }
+    let others = app.adding.map(|_| app.lines()).unwrap_or_default();
+    // The transfers that go on, where there is room.
+    if !n && !list && !others.is_empty() {
+        s.put(3, s.h - 4, &in_short(&others, width - 2), MU, false, None);
     }
     let wait = match near.step {
         Pick::Asking => "Getting ready",
@@ -508,11 +544,34 @@ fn nearby(app: &App, s: &mut Surface, n: bool) {
                     s.put(3, y, "▸", GO, false, None);
                 }
                 let name = srsendd_proto::name::escape(&device.name, false);
-                s.put(5, y, &name, if on { TX } else { MU }, on, None);
+                // What is known about a device with this name already.
+                let of = |l: &&many::Line| l.device.id == device.id || l.device.name == device.name;
+                let tag = others.iter().rev().find(of).map_or("", |l| match l.state {
+                    State::Done => "has it",
+                    State::Declined => "declined",
+                    State::Stopped => "stopped",
+                    State::Failed(_) => "failed",
+                    _ => "sending now",
+                });
+                let room = s.w - 8 - tag.len() as i32;
+                s.put(
+                    5,
+                    y,
+                    &fit(&name, room as usize),
+                    if on { TX } else { MU },
+                    on,
+                    None,
+                );
+                s.right(s.w - 3, y, tag, MU, false);
             }
             let y = first + rows as i32 + 1;
             let mut a = Ask::at(y, n);
-            if near.failed {
+            let adding = app.adding.is_some();
+            if let Some(why) = &near.refused {
+                a.say(why, OR, false);
+            } else if near.failed && adding {
+                a.say("That did not work. Try again.", OR, false);
+            } else if near.failed {
                 a.say(
                     "That did not work. Try again or show the QR code.",
                     OR,
@@ -522,7 +581,11 @@ fn nearby(app: &App, s: &mut Surface, n: bool) {
                 a.say(&format!("Looking for devices{}", dots(app)), MU, false);
             }
             a.y = if n { y + 2 } else { y + 1 };
-            a.say("Not on the list? Esc shows the QR and link.", MU, false);
+            if adding {
+                a.say(&in_short(&others, a.width), MU, false);
+            } else {
+                a.say("Not on the list? Esc shows the QR and link.", MU, false);
+            }
             for (y, line, colour, _) in &a.lines {
                 s.put(3, *y, line, *colour, false, None);
             }
@@ -715,6 +778,7 @@ pub fn draw(app: &App, s: &mut Surface, cv: Canvas) {
         Screen::Contact => contact(app, s),
         Screen::Offer => offer(app, s, n),
         Screen::Move => moving(app, s, n),
+        Screen::Many => receivers(app, s, n),
         Screen::Done => done(app, s, n),
         Screen::Problem => problem(app, s),
         Screen::Settings => settings(app, s, n),
@@ -1433,16 +1497,229 @@ const NEARBY: &str = "Close by? Use the app on both devices and the same Wi-Fi, 
 const NEARBY_RELAY: &str = "Relay. Close by? Use the same Wi-Fi.";
 const NEARBY_DIRECT: &str = "Close by? Use the same Wi-Fi.";
 
-fn moving(app: &App, s: &mut Surface, n: bool) {
-    let keys: &[(&str, &str)] = if app.ask_stop {
-        ASK_KEYS
-    } else if app.role == Role::Send && !app.handed {
-        &[("f", "free it"), ("Esc", "stop")]
+const ASK_STOP_ALL: &str = "Stop all transfers?";
+const ADD: (&str, &str) = ("a", "Add a receiver");
+
+fn move_keys(app: &App) -> Vec<(&'static str, &'static str)> {
+    if app.ask_stop {
+        ASK_KEYS.to_vec()
+    } else if app.can_add() {
+        vec![("Esc", "stop"), ADD]
+    } else if app.role == Role::Send {
+        vec![("f", "free it"), ("Esc", "stop")]
     } else {
-        &[("Esc", "stop")]
+        vec![("Esc", "stop")]
+    }
+}
+
+fn done_keys(app: &App) -> Vec<(&'static str, &'static str)> {
+    let more = if app.role == Role::Send {
+        "send more"
+    } else {
+        "home"
     };
+    let mut keys = vec![("Enter", more), ("Esc", "home"), ("q", "quit")];
+    if app.can_add() {
+        keys.insert(1, ADD);
+    }
+    keys
+}
+
+// ---- several receivers
+
+fn many_keys(app: &App, n: bool) -> Vec<(&'static str, &'static str)> {
+    if app.ask_stop || app.ask_one {
+        return ASK_KEYS.to_vec();
+    }
+    let mut keys = if !app.busy() {
+        vec![("Enter", "send more"), ("Esc", "home"), ("q", "quit")]
+    } else if n {
+        vec![("s", "stop"), ("Esc", "end all")]
+    } else {
+        vec![
+            ("↑↓", "choose"),
+            ("s", "stop this one"),
+            ("Esc", "stop all"),
+        ]
+    };
+    if !app.full() {
+        keys.insert(usize::from(!n || !app.busy()), ADD);
+    }
+    keys
+}
+
+/// The first row of the list and how many there are. On a narrow screen an
+/// offer of trust needs most of the room.
+fn many_rows(app: &App, n: bool) -> (i32, usize) {
+    if n && app.trust_shown().is_some() {
+        (6, 2)
+    } else {
+        (if n { 6 } else { 7 }, many::MOST)
+    }
+}
+
+fn many_top(app: &App, n: bool) -> usize {
+    let rows = many_rows(app, n).1;
+    app.msel / rows * rows
+}
+
+/// The receiver drawn at row `y`.
+pub fn many_row(app: &App, y: i32, n: bool) -> Option<usize> {
+    let i = row_of(y, many_rows(app, n))? + many_top(app, n);
+    (i < app.rows.len()).then_some(i)
+}
+
+/// The receivers in one line: "Mac 45%, Desk done".
+fn in_short(lines: &[many::Line], width: usize) -> String {
+    let all: Vec<String> = lines
+        .iter()
+        .map(|l| {
+            let name = srsendd_proto::name::escape(&l.device.name, false);
+            format!("{name} {}", state_short(l))
+        })
+        .collect();
+    let all = all.join(", ");
+    let short = fit(&all, width);
+    if short == all {
+        all
+    } else {
+        format!("{}…", fit(&all, width.saturating_sub(1)))
+    }
+}
+
+fn state_short(l: &many::Line) -> String {
+    match l.state {
+        State::Waiting => "waiting".into(),
+        State::Sending => format!("{}%", l.percent()),
+        State::Lost => format!("lost {}%", l.percent()),
+        State::Done => "done".into(),
+        State::Declined => "declined".into(),
+        State::Stopped => "stopped".into(),
+        State::Failed(_) => "failed".into(),
+    }
+}
+
+fn state_words(state: &State) -> &'static str {
+    match state {
+        State::Waiting => "waiting for the answer",
+        State::Sending => "sending",
+        State::Lost => "lost connection",
+        State::Done => "done",
+        State::Declined => "declined",
+        State::Stopped => "stopped",
+        State::Failed(_) => "failed",
+    }
+}
+
+fn ask_many(app: &App, n: bool) -> Option<Ask> {
+    let mut a = Ask::at(if n { 14 } else { 16 }, n);
+    if app.ask_stop {
+        a.say(ASK_STOP_ALL, OR, true);
+    } else {
+        let name = &app.rows.get(app.msel)?.line.device.name;
+        a.say(&format!("Stop sending to {name}?"), OR, true);
+    }
+    if !n {
+        a.say(KEEP, MU, false);
+        a.y += 1;
+    }
+    a.keys(&[('y', "Yes, stop"), ('n', "No, go on")]);
+    Some(a)
+}
+
+/// A row for each receiver, and at the end who has it.
+fn receivers(app: &App, s: &mut Surface, n: bool) {
+    frame(s, "Send", &many_keys(app, n), false, false);
+    let width = (s.w - 6) as usize;
+    let all = app.rows.len();
+    let missing = app.without();
+    let have = all - missing.len();
+    let ended = !app.busy();
+    if !ended {
+        let what = format!("{} · {}", name_of(app), size(app.summary.bytes));
+        s.put(3, 4, &shorten(&what, width), TX, true, None);
+        let speed: f64 = app.rows.iter().map(|r| r.speed).sum();
+        let mut line = format!("{have} of {all} done");
+        if speed > 1.0 {
+            line.push_str(&format!(" · {}/s", size(speed as u64)));
+        }
+        s.put(3, 5, &line, MU, false, None);
+    } else if missing.is_empty() {
+        s.put(3, 4, &format!("✓ Sent to all {all}"), GR, true, None);
+    } else {
+        s.put(3, 4, &format!("Sent to {have} of {all}"), OR, true, None);
+        let line = format!("Not sent to: {}", missing.join(", "));
+        s.put(3, 5, &shorten(&line, width), TX, false, None);
+    }
+    let (first, rows) = many_rows(app, n);
+    let top = many_top(app, n);
+    for (i, row) in app.rows.iter().enumerate().skip(top).take(rows) {
+        let y = first + (i - top) as i32;
+        let l = &row.line;
+        let on = i == app.msel;
+        if on {
+            s.put(3, y, "▸", GO, false, None);
+        }
+        let colour = match l.state {
+            State::Done => GR,
+            State::Sending => GO,
+            State::Waiting => MU,
+            _ => OR,
+        };
+        let name = srsendd_proto::name::escape(&l.device.name, false);
+        let c = if on { TX } else { MU };
+        if n {
+            let short = state_short(l);
+            let room = s.w - 5 - 4 - short.len() as i32;
+            s.put(5, y, &fit(&name, room as usize), c, on, None);
+            s.right(s.w - 3, y, &short, colour, false);
+            continue;
+        }
+        s.put(5, y, &fit(&name, 25), c, on, None);
+        const BAR: i32 = 16;
+        let d = (l.percent() as i32 * BAR) / 100;
+        for x in 0..BAR {
+            let on = x < d;
+            if s.color {
+                s.put(32 + x, y, "━", if on { colour } else { DIM }, false, None);
+            } else {
+                s.put(32 + x, y, if on { "#" } else { "-" }, TX, false, None);
+            }
+        }
+        s.right(53, y, &format!("{}%", l.percent()), c, false);
+        s.put(55, y, state_words(&l.state), colour, false, None);
+    }
+    if ask(app, n).is_some() {
+        return asked(app, s, n);
+    }
+    let mut a = Ask::at(if n { 14 } else { 16 }, n);
+    if let Some(State::Failed(why)) = app.rows.get(app.msel).map(|r| &r.line.state) {
+        a.say(why, OR, false);
+    }
+    if app.full() {
+        let most = format!(
+            "{} receivers is the most. No more can be added.",
+            many::MOST
+        );
+        a.say(&most, MU, false);
+    }
+    // A long reason is cut before the rule above the keys.
+    let end = s.h - 2;
+    for (y, line, colour, _) in a.lines.iter().filter(|(y, ..)| *y < end) {
+        s.put(3, *y, line, *colour, false, None);
+    }
+}
+
+fn moving(app: &App, s: &mut Surface, n: bool) {
     let send = app.role == Role::Send;
-    frame(s, if send { "Send" } else { "Receive" }, keys, false, false);
+    let keys = move_keys(app);
+    frame(
+        s,
+        if send { "Send" } else { "Receive" },
+        &keys,
+        false,
+        false,
+    );
     let lost = app.lost;
     let back = !send;
     let via = app.via_relay;
@@ -1634,11 +1911,7 @@ fn done(app: &App, s: &mut Surface, n: bool) {
     frame(
         s,
         if send { "Send" } else { "Receive" },
-        &[
-            ("Enter", if send { "send more" } else { "home" }),
-            ("Esc", "home"),
-            ("q", "quit"),
-        ],
+        &done_keys(app),
         false,
         false,
     );
