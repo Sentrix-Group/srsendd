@@ -137,7 +137,11 @@ object NativeEngine : Engine {
 /** Files that could not be read when something was collected, and what was readable. */
 class Unreadable(val names: List<String>, val readable: List<Pick>, val thenSend: Boolean)
 
-/** The transfer the app shows, and what leads to it. The engine itself can run several. */
+/**
+ * The transfer the app shows, and what leads to it. A send to several devices
+ * nearby is a transfer for each of them, with a ticket of its own, from the
+ * same picked content.
+ */
 object Transfers {
     private val reader = Executors.newSingleThreadExecutor { Thread(it, "srsendd-picks") }
     private val main = Handler(Looper.getMainLooper())
@@ -165,8 +169,28 @@ object Transfers {
     var unreadable by mutableStateOf<Unreadable?>(null)
         private set
 
-    var current by mutableStateOf<Session?>(null)
+    /** A send has one for each receiver, also those that ended. A receive is alone. */
+    var sessions by mutableStateOf<List<Session>>(emptyList())
         private set
+
+    /** The only transfer, or the first of a send to several receivers. */
+    val current: Session? get() = sessions.firstOrNull()
+
+    /** The page where the next receiver is chosen is open. */
+    var adding by mutableStateOf(false)
+        private set
+
+    /** A send that waits for its device: nobody has its ticket, and it is no receiver yet. */
+    private var spare by mutableStateOf<Session?>(null)
+
+    /** The send whose ticket nobody has seen. Only this one may be handed to a device. */
+    val unseen: Session? get() = (current?.takeIf { it.sending && !it.out && !adding } ?: spare)?.takeIf { active(it) }
+
+    /** The receivers that have the content or are getting it. One that failed can be tried again and does not count. */
+    val full: Boolean get() = sessions.count { it.phase != Phase.Failed } >= MOST
+
+    /** One send goes to at most this many receivers. */
+    const val MOST = 8
 
     /** Picked and not yet offered: the "Cek dulu" screen. */
     var picks by mutableStateOf<List<Pick>>(emptyList())
@@ -344,7 +368,7 @@ object Transfers {
         }
     }
 
-    private fun active(s: Session) = s.phase != Phase.Done && s.phase != Phase.Failed
+    internal fun active(s: Session) = s.phase != Phase.Done && s.phase != Phase.Failed
 
     /** Dials the last ticket again: the core resumes what is already there. */
     fun retryReceive(context: Context): Boolean {
@@ -367,42 +391,48 @@ object Transfers {
 
     // ---- Mobile data (issue #109) ----------------------------------------
 
+    /** Every transfer that may use the network, also the one no device has yet. */
+    private fun all() = sessions + listOfNotNull(spare)
+
     /**
-     * Stops the transfer and asks when the phone fell to mobile data, and goes
+     * Stops every transfer and asks once when the phone fell to mobile data, and goes
      * on without asking when Wi-Fi is back. Called when the default network
      * changes and when a transfer is accepted.
      */
     internal fun mobileDataCheck() {
-        val s = current ?: return
-        if (MobileData.mustAsk(Link.cellular, s.mobileAllowed, s.sending, s.accepted, active(s))) {
-            if (s.waitingWifi) return
+        val stop = all().filter { !it.waitingWifi && MobileData.mustAsk(Link.cellular, it.mobileAllowed, it.sending, it.accepted, active(it)) }
+        for (s in stop) {
             s.waitingWifi = true
             s.goOnAllowed = null
             // A sender is held and its transfer stays; a receiver stops the way the Stop
             // button does: the sender waits for it and what was verified is kept.
             if (s.sending) engine.hold(s.handle, true) else engine.stop(s.handle)
-            mobileQuestion = MobileData.left(s.total, s.done, s.offer?.bytes ?: 0)
-        } else if (s.waitingWifi && !Link.cellular) {
+        }
+        if (stop.isNotEmpty()) {
+            mobileQuestion = sessions.filter { it.waitingWifi }.sumOf { MobileData.left(it.total, it.done, it.offer?.bytes ?: 0) }
+        } else if (!Link.cellular && all().any { it.waitingWifi }) {
             goOn(allow = false)
         }
     }
 
-    /** The person said yes: this transfer may use mobile data from now on. */
+    /** The person said yes: this transfer, to all its receivers, may use mobile data from now on. */
     fun continueOnMobile() = goOn(allow = true)
 
     /** The person said no. A sender cancels; a receiver stays stopped and can be continued by hand. */
     fun stopOnMobile() {
-        val s = current ?: return
         mobileQuestion = null
-        if (!s.waitingWifi) return
-        s.waitingWifi = false
-        if (s.sending) engine.stop(s.handle)
+        for (s in all().filter { it.waitingWifi }) {
+            s.waitingWifi = false
+            if (s.sending) engine.stop(s.handle)
+        }
     }
 
     private fun goOn(allow: Boolean) {
-        val s = current ?: return
         mobileQuestion = null
-        if (!s.waitingWifi) return
+        for (s in all().filter { it.waitingWifi }) goOn(s, allow)
+    }
+
+    private fun goOn(s: Session, allow: Boolean) {
         s.waitingWifi = false
         if (s.sending) {
             if (allow) s.mobileAllowed = true
@@ -706,32 +736,59 @@ object Transfers {
         if (text != null) sendText(text) else offer(list)
     }
 
-    /** The sound or the notification of [session], unless the person already closed it. */
+    /**
+     * The sound or the notification of [session], unless the person already
+     * closed it. With several receivers there is one, when the last of them ended.
+     */
     private fun cue(session: Session) {
-        if (current === session) Alerts.changed(session)
+        when {
+            session === spare -> if (session.phase == Phase.Failed) Nearby.notReady()
+            session !in sessions -> {}
+            sessions.size == 1 -> Alerts.changed(session)
+            // Stopped here: the person knows.
+            sessions.any(::active) || session.failure == Native.CANCELLED -> {}
+            else -> Alerts.allEnded(session, sessions.count { it.phase == Phase.Done }, sessions.size)
+        }
+    }
+
+    /** What was there before goes: something new takes its place. */
+    private fun replace() {
+        sessions.forEach { engine.stop(it.handle) }
+        dropSpare()
+        adding = false
     }
 
     /** Starts [session]; refuses, and says so, while another transfer is running. */
     private fun start(session: Session, list: List<Pick>, text: String?): Boolean {
-        val old = current
-        if (old != null && active(old)) {
+        if (sessions.any(::active)) {
             busy = true
             return false
         }
         busy = false
-        old?.let { engine.stop(it.handle) }
-        val items = list.flatMap { it.items }
+        replace()
+        currentItems = list.flatMap { it.items }
+        record(session)
+        // Started on mobile data: the person chose that, and is not asked.
+        session.mobileAllowed = Link.cellular
+        sessions = listOf(session)
+        app?.let { TransferService.start(it) }
+        launch(session, text)
+        return true
+    }
+
+    /** The end of a send goes to the history, with its files. */
+    private fun record(session: Session) {
+        val sent = currentItems.filter { it.size >= 0 }.map { Listed(it.path, it.size) }
+        session.onEnded = { remember(it, list = sent) }
+    }
+
+    /** Offers [currentItems] or [text] with a ticket of its own. */
+    private fun launch(session: Session, text: String?) {
+        val items = currentItems
         val opener = object : Native.Opener {
             override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
-        currentItems = items
-        val sent = items.filter { it.size >= 0 }.map { Listed(it.path, it.size) }
-        session.onEnded = { remember(it, list = sent) }
         session.onCue = { cue(it) }
-        // Started on mobile data: the person chose that, and is not asked.
-        session.mobileAllowed = Link.cellular
-        current = session
-        app?.let { TransferService.start(it) }
         session.handle = engine.startSend(
             session,
             opener,
@@ -745,7 +802,106 @@ object Transfers {
             session.failure = Native.FAILURE
             session.phase = Phase.Failed
         }
-        return true
+    }
+
+    // ---- Several receivers ------------------------------------------------
+
+    /** "Add a receiver": opens the list again. What runs goes on. */
+    fun add() {
+        if (sessions.isEmpty() || full || sessions.any { !it.sending || !it.nearby }) return
+        adding = true
+        prepare()
+    }
+
+    /** Leaves the list without a new receiver. */
+    fun stopAdding() {
+        adding = false
+        dropSpare()
+    }
+
+    /** Whether the device with this id under Nearby is getting the content right now. */
+    fun sendingTo(id: String): Boolean = adding && sessions.any { it.nearId == id && active(it) }
+
+    /**
+     * Makes sure that there is a ticket nobody has seen while a device is
+     * chosen: for the next receiver, or in place of a ticket that was shown as a
+     * QR code or handed to a device that never came.
+     */
+    fun prepare() {
+        val first = current ?: return
+        val text = last?.second
+        if (last == null || !first.sending || unseen != null) return
+        if (if (adding) full else !unused(first)) return
+        val session = Session(sending = true)
+        // One question is for the whole send, and so is its answer.
+        session.mobileAllowed = sessions.any { it.mobileAllowed } || Link.cellular && sessions.none { it.waitingWifi }
+        spare = session
+        launch(session, text)
+        if (session.phase == Phase.Failed) Nearby.notReady()
+        mobileDataCheck()
+    }
+
+    /** Nobody has come for this ticket yet. */
+    private fun unused(s: Session) = s.phase == Phase.Starting || s.phase == Phase.Waiting
+
+    /** The ticket of [s], which nobody has seen, goes to [device] now. [friend]: the trusted device it proved to be. */
+    internal fun handTo(s: Session, device: Nearby.Device?, friend: String?) {
+        s.out = true
+        s.nearby = true
+        s.nearId = device?.id
+        s.nearName = device?.name
+        s.friend = friend
+        if (s !== spare) return
+        spare = null
+        record(s)
+        if (adding) {
+            sessions = sessions + s
+        } else {
+            // The QR code or the link that nobody used, or a device that never came: this is one send.
+            sessions.forEach(::forget)
+            sessions = listOf(s)
+        }
+        // The one of before may have ended with the last transfer.
+        app?.let { TransferService.start(it) }
+    }
+
+    /** The ticket has arrived, or is on its way with nobody to say more: [s] is a receiver now. */
+    internal fun handed(s: Session) {
+        if (!adding || s !in sessions) return
+        adding = false
+        // Tried again: the new try stands in place of the one that failed.
+        val before = sessions.indexOfFirst { it !== s && it.phase == Phase.Failed && sameReceiver(it, s) }
+        if (before >= 0) sessions = (sessions - s).toMutableList().also { it[before] = s }
+    }
+
+    /** The request ended before the ticket arrived, or the person went back. It is no receiver, unless it came all the same. */
+    internal fun takeBack(s: Session) {
+        if (!adding || s !in sessions) return
+        if (!unused(s)) return handed(s)
+        sessions = sessions - s
+        forget(s)
+    }
+
+    /** Whether both went to the same device. A device has a new id each time it shows itself, so without trust only its name tells. */
+    private fun sameReceiver(a: Session, b: Session): Boolean = when {
+        a.friend != null && b.friend != null -> a.friend == b.friend
+        a.nearId == b.nearId -> true
+        else -> !a.nearName.isNullOrEmpty() && a.nearName == b.nearName
+    }
+
+    /** Stops the transfer of one receiver. The others go on. */
+    fun stop(s: Session) = engine.stop(s.handle)
+
+    /** Stops a send that never had a receiver: nothing of it is kept. */
+    private fun forget(s: Session) {
+        s.onEnded = null
+        engine.stop(s.handle)
+    }
+
+    /** The list was left: the send that waited for the next device goes. */
+    internal fun dropSpare() {
+        spare?.let(::forget)
+        spare = null
     }
 
     // ---- Receiving -------------------------------------------------------
@@ -763,13 +919,12 @@ object Transfers {
     }
 
     internal fun beginReceive(ticket: String, out: String, data: String): Boolean {
-        val old = current
-        if (old != null && active(old)) {
+        if (sessions.any(::active)) {
             busy = true
             return false
         }
         busy = false
-        old?.let { engine.stop(it.handle) }
+        replace()
         lastTicket = ticket
         val session = Session(sending = false)
         session.onDone = { publishAsync(session) }
@@ -781,7 +936,7 @@ object Transfers {
             val allow = it.goOnAllowed
             if (allow != null && it === current && it.phase == Phase.Failed) continueReceive(it, allow)
         }
-        current = session
+        sessions = listOf(session)
         session.handle = engine.startReceive(session, ticket, out, data)
         if (session.handle == 0L) {
             session.message = "could not start"
@@ -831,9 +986,11 @@ object Transfers {
         engine.answer(session.handle, accept)
     }
 
+    /** Stops the transfer, to all its receivers. */
     fun stop() {
         current?.goOnAllowed = null
-        current?.let { engine.stop(it.handle) }
+        sessions.forEach { engine.stop(it.handle) }
+        stopAdding()
     }
 
     /** Frees the transfer for another device: the one that holds it is let go at once. */
@@ -852,10 +1009,9 @@ object Transfers {
     /** Stops and forgets the session but keeps what "Kirim lagi" needs. */
     private fun drop() {
         mobileQuestion = null
-        Trusted.offer = null
         Awake.release()
-        current?.let { engine.stop(it.handle) }
-        current = null
+        replace()
+        sessions = emptyList()
         currentItems = emptyList()
     }
 }

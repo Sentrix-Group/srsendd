@@ -329,6 +329,27 @@
     <string name="compare_code">Cocokkan dengan pengirim</string>
     <string name="visible_as">Terlihat sebagai %1$s. Biarkan layar ini terbuka.</string>
     <string name="offer_code">Kode %1$s</string>
+    <!-- Beberapa penerima -->
+    <string name="add_receiver">Tambah penerima</string>
+    <string name="add_not_listed">Buka halaman Terima di srsendd pada perangkat itu.</string>
+    <string name="add_failed">Belum berhasil. Coba lagi.</string>
+    <string name="near_getting">Sedang menerima</string>
+    <string name="near_name_getting">Perangkat dengan nama ini sedang menerima</string>
+    <string name="group_count">%1$d dari %2$d sudah menerima</string>
+    <string name="group_have">Sudah menerima</string>
+    <string name="group_have_not">Belum menerima</string>
+    <string name="group_full">Kiriman ini sudah punya %1$d penerima, dan itu batasnya.</string>
+    <string name="receiver_waiting">Menunggu jawaban</string>
+    <string name="receiver_lost">Koneksi putus. Menunggu tersambung lagi</string>
+    <string name="receiver_declined">Menolak</string>
+    <string name="receiver_stopped">Dihentikan</string>
+    <string name="receiver_failed">Gagal</string>
+    <string name="stop_receiver">Berhenti mengirim ke %1$s</string>
+    <string name="stop_receiver_question">Berhenti mengirim ke %1$s?</string>
+    <string name="stop_all">Hentikan semua</string>
+    <string name="stop_all_question">Hentikan semua transfer?</string>
+    <string name="stop_all_text">%1$d dari %2$d sudah menerima. Yang lain tidak akan menerima semuanya.</string>
+    <string name="stop_yes">Ya, hentikan</string>
     <!-- Perangkat dipercaya -->
     <string name="trust_question">Percayai %1$s?</string>
     <string name="trust_this">Percayai perangkat ini</string>

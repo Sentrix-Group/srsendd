@@ -456,6 +456,32 @@ class ScreensTest {
         shot("waiting-accept-named") {
             MovingScreen(localized.getString(R.string.sending), 0, null, null, lines, {}, {}, waiting = localized.getString(R.string.waiting_accept_named, "Linux computer"))
         }
+        // Several receivers: while they run, at the end, at the limit, and the list for one more.
+        fun receiver(name: String, percent: Int?, state: Int, active: Boolean, done: Boolean = false) =
+            Receiver(Session(true), name, percent, localized.getString(state), if (done) Colors.Green else Colors.Body, active, done)
+        shot("group-moving") {
+            GroupScreen(
+                listOf(
+                    receiver("Google Pixel 8", 62, R.string.sending, true),
+                    receiver(longest, 100, R.string.receiver_lost, true),
+                    receiver("Ani", null, R.string.receiver_waiting, true),
+                    receiver("Budi", null, R.string.done_bar, false, done = true),
+                ),
+                {}, {}, {}, {}, {},
+            )
+        }
+        val ended = listOf(
+            receiver("Google Pixel 8", null, R.string.done_bar, false, done = true),
+            receiver(longest, null, R.string.receiver_declined, false),
+        )
+        shot("group-done") { GroupScreen(ended, {}, {}, {}, {}, {}) }
+        shot("group-full") { GroupScreen(List(8) { ended[0] }, {}, null, {}, {}, {}) }
+        shot("group-add") {
+            ChooseScreen(
+                files(3), size, listOf(Nearby.Device("a", "Google Pixel 8"), Nearby.Device("b", longest), Nearby.Device("c", "Ani")), null, true, {}, null, {},
+                busyIds = setOf("a"), busyNames = setOf(longest),
+            )
+        }
         shot("device-name-dialog") {
             SettingsScreen(localized.getString(R.string.lang_system), Storage.SHOWN_FOLDER, true, "Google Pixel 8", {}, {}, {}, {}, {}, {}, {}, {})
             DeviceNameDialog("", "Google Pixel 8", {}, {})

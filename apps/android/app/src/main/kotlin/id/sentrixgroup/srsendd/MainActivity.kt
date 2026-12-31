@@ -174,6 +174,130 @@ private fun InFront(start: () -> Unit) {
     }
 }
 
+/** A device was tapped and its code, or its new name, is on the screen, or its ticket is on the way. */
+private fun comparing() = Nearby.code != null || Nearby.renamed != null || Nearby.confirmed
+
+/** The devices nearby, and the code of the one that was tapped. Without [onQr] it is one more receiver. */
+@Composable
+private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, onBack: () -> Unit) {
+    val context = LocalContext.current
+    InFront(
+        start = {
+            Nearby.find(context)
+            Transfers.prepare()
+        },
+    )
+    DisposableEffect(Unit) { onDispose { Transfers.dropSpare() } }
+    if (comparing()) {
+        val code = Nearby.code
+        CodeScreen(
+            code = code,
+            name = Nearby.asked?.name.orEmpty(),
+            waiting = Nearby.confirmed,
+            onSame = { Nearby.same() },
+            onDiffer = { Nearby.differ() },
+            onBack = onBack,
+            renamed = Nearby.renamed?.let { it.name.ifEmpty { stringResource(R.string.trusted_no_name) } },
+            sameName = code != null && Trusted.named(Nearby.asked?.name.orEmpty()) != null,
+        )
+    } else {
+        val next = Transfers.unseen
+        val busy = Transfers.sessions.filter { it.nearby && Transfers.active(it) }
+        ChooseScreen(
+            what = if (offer != null) whatText(offer.files, offer.text) else "",
+            size = if (offer != null) Format.bytes(offer.bytes) else "",
+            devices = Nearby.devices,
+            asked = Nearby.asked,
+            failed = Nearby.failed,
+            onPick = { Nearby.ask(it) },
+            onQr = onQr,
+            onBack = onBack,
+            // Without a send there is nothing to wait for: the tap starts another one.
+            ready = next == null || next.ticket != null,
+            busyIds = if (onQr == null) busy.mapNotNull { it.nearId }.toSet() else emptySet(),
+            busyNames = if (onQr == null) busy.mapNotNull { it.nearName?.ifEmpty { null } }.toSet() else emptySet(),
+        )
+    }
+}
+
+/** A receiver of a send to several, in words. */
+@Composable
+private fun receiverOf(s: Session): Receiver {
+    val moving = s.phase == Phase.Running
+    val (state, color) = when (s.phase) {
+        Phase.Running -> if (s.away) R.string.receiver_lost to Colors.Orange else R.string.sending to Colors.Body
+        Phase.Done -> R.string.done_bar to Colors.Green
+        Phase.Failed -> when (s.failure) {
+            Native.DECLINED -> R.string.receiver_declined to Colors.Orange
+            Native.CANCELLED -> R.string.receiver_stopped to Colors.Orange
+            else -> R.string.receiver_failed to Colors.Orange
+        }
+        else -> R.string.receiver_waiting to Colors.Body
+    }
+    // The name that was tapped, as in the list.
+    val name = Format.safe(s.nearName.orEmpty()).ifEmpty { stringResource(R.string.trusted_no_name) }
+    return Receiver(s, name, if (moving) s.percent else null, stringResource(state), color, Transfers.active(s), s.phase == Phase.Done)
+}
+
+/** The page of a send to several receivers, until the person leaves it. */
+@Composable
+private fun GroupPage(asking: Boolean, onAsk: (Boolean) -> Unit, onClose: () -> Unit) {
+    val sessions = Transfers.sessions
+    val receivers = sessions.map { receiverOf(it) }
+    val running = receivers.any { it.active }
+    // The one whose stop is asked about.
+    var stopping by remember { mutableStateOf<Session?>(null) }
+    val back = { if (running) onAsk(true) else onClose() }
+    BackHandler { back() }
+    KeepScreenOn(Awake.on)
+    val trusting = sessions.firstOrNull { it.trust != null }
+    GroupScreen(
+        receivers = receivers,
+        onBack = back,
+        onAdd = if (Transfers.full) null else ({ Transfers.add() }),
+        // Nothing has moved yet: nothing to ask about.
+        onStop = { if (it.percent == null) Transfers.stop(it.session) else stopping = it.session },
+        onStopAll = { onAsk(true) },
+        onFinish = onClose,
+        hint = when (Link.hint(sessions.any { Transfers.active(it) && it.farApart })) {
+            Hint.Vpn -> stringResource(R.string.vpn_hint)
+            Hint.Nearby -> stringResource(R.string.nearby_hint)
+            Hint.None -> null
+        },
+        trust = trusting?.trust,
+        onTrustClose = { trusting?.trust = null },
+    )
+    val one = receivers.firstOrNull { it.session === stopping && it.active }
+    if (asking && running) {
+        CancelDialog(
+            percent = 0,
+            onKeep = { onAsk(false) },
+            // The page stays and says who has it.
+            onStop = {
+                onAsk(false)
+                Transfers.stop()
+            },
+            title = stringResource(R.string.stop_all_question),
+            text = stringResource(R.string.stop_all_text, receivers.count { it.done }, receivers.size),
+            yes = stringResource(R.string.stop_yes),
+        )
+    } else if (asking) {
+        // The last one ended while the question was open.
+        LaunchedEffect(Unit) { onAsk(false) }
+    } else if (one != null) {
+        CancelDialog(
+            percent = one.percent ?: 0,
+            onKeep = { stopping = null },
+            onStop = {
+                stopping = null
+                Transfers.stop(one.session)
+            },
+            title = stringResource(R.string.stop_receiver_question, one.name),
+            yes = stringResource(R.string.stop_yes),
+        )
+    }
+}
+
 @Composable
 private fun AppRoot(incoming: String, arrivals: Int = 0) {
     val context = LocalContext.current
@@ -454,15 +578,39 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         page = toPage
     }
 
+    // The phone fell to mobile data during a transfer: it is stopped, and this asks. A sender
+    // that ended meanwhile has nothing left to ask about.
+    Transfers.mobileQuestion?.let { left ->
+        if (Transfers.sessions.any { it.waitingWifi && it.phase != Phase.Done && !(it.sending && it.phase == Phase.Failed) }) {
+            MobileDataDialog(Format.bytes(left), onContinue = { Transfers.continueOnMobile() }, onStop = { Transfers.stopOnMobile() })
+        }
+    }
+    if (session != null && Transfers.adding) {
+        // One more receiver: the list again, while the transfers go on.
+        fun addingBack() = if (comparing()) Nearby.differ() else Transfers.stopAdding()
+        BackHandler { addingBack() }
+        KeepScreenOn(Awake.on)
+        NearbyPages(session.offer, onQr = null, onBack = ::addingBack)
+        return
+    }
+    if (Transfers.sessions.size > 1) {
+        GroupPage(asking, onAsk = { asking = it }, onClose = { closeSession(Page.Home) })
+        return
+    }
     if (session != null) {
         val view = viewOf(session)
         val home = if (session.sending) Page.Home else Page.Receive
-        val trust = Trusted.offer?.takeIf { it.session === session }
+        val trust = session.trust
+        // Only for a transfer that was handed over nearby: the QR code and the link are for one receiver.
+        val add = if (session.sending && session.nearby) ({
+            asking = false
+            Transfers.add()
+        }) else null
         // From the code back to the list, from the QR code back to the list, from the list out.
         fun waitingBack() {
             when {
                 showQr -> showQr = false
-                Nearby.code != null || Nearby.renamed != null || Nearby.confirmed -> Nearby.differ()
+                comparing() -> Nearby.differ()
                 else -> closeSession(if (Transfers.picks.isEmpty()) Page.Home else Page.Check)
             }
         }
@@ -479,33 +627,11 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             View.Waiting -> {
                 val link = session.ticket?.let { Transfers.link(it) }
                 val chooserTitle = stringResource(R.string.share_chooser)
+                // Whoever sees the code or the link may use it: no device nearby gets this ticket any more.
+                if (showQr) LaunchedEffect(session) { session.out = true }
                 val offer = session.offer
-                val code = Nearby.code
                 if (!showQr) {
-                    InFront(start = { Nearby.find(context) })
-                    if (code != null || Nearby.renamed != null || Nearby.confirmed) {
-                        CodeScreen(
-                            code = code,
-                            name = Nearby.asked?.name.orEmpty(),
-                            waiting = Nearby.confirmed,
-                            onSame = { session.ticket?.let { Nearby.same(it) } },
-                            onDiffer = { Nearby.differ() },
-                            onBack = ::waitingBack,
-                            renamed = Nearby.renamed?.let { it.name.ifEmpty { stringResource(R.string.trusted_no_name) } },
-                            sameName = code != null && Trusted.named(Nearby.asked?.name.orEmpty()) != null,
-                        )
-                    } else {
-                        ChooseScreen(
-                            what = if (offer != null) whatText(offer.files, offer.text) else "",
-                            size = if (offer != null) Format.bytes(offer.bytes) else "",
-                            devices = Nearby.devices,
-                            asked = Nearby.asked,
-                            failed = Nearby.failed,
-                            onPick = { Nearby.ask(it) },
-                            onQr = { showQr = true },
-                            onBack = ::waitingBack,
-                        )
-                    }
+                    NearbyPages(offer, onQr = { showQr = true }, onBack = ::waitingBack)
                 } else WaitingScreen(
                     what = if (offer != null) whatText(offer.files, offer.text) else "",
                     size = if (offer != null) Format.bytes(offer.bytes) else "",
@@ -578,8 +704,9 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         Hint.None -> null
                     },
                     onFree = if (session.sending && !session.nearby) ({ freeing = true }) else null,
+                    onAdd = add,
                     trust = trust,
-                    onTrustClose = { Trusted.offer = null },
+                    onTrustClose = { session.trust = null },
                 )
             }
             // Nothing has moved yet, so there is nothing to ask about: both close at
@@ -644,7 +771,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     placing = session.publishing,
                     onPlaceAgain = { Transfers.placeAgain() },
                     trust = trust,
-                    onTrustClose = { Trusted.offer = null },
+                    onTrustClose = { session.trust = null },
+                    onAdd = add,
                 )
             }
             is View.Problem -> {
@@ -769,14 +897,6 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             },
             onDismiss = { languageDialog = false },
         )
-    }
-    // The phone fell to mobile data during a transfer: it is stopped, and this asks. A sender
-    // that ended meanwhile has nothing left to ask about.
-    Transfers.mobileQuestion?.let { left ->
-        val s = Transfers.current
-        if (s != null && s.waitingWifi && s.phase != Phase.Done && !(s.sending && s.phase == Phase.Failed)) {
-            MobileDataDialog(Format.bytes(left), onContinue = { Transfers.continueOnMobile() }, onStop = { Transfers.stopOnMobile() })
-        }
     }
     // The GitHub build asks once whether it may look for updates.
     Dist.updates?.let { u ->

@@ -101,7 +101,8 @@ object History {
             outcome = outcome,
             text = text,
             paths = if (s.sending) emptyList() else top.take(PATHS),
-            peer = s.peer,
+            // One that never connected said no name: then the one that was tapped.
+            peer = s.peer ?: s.nearName?.let(DeviceName::clean),
             route = s.route,
             millis = s.tookMillis(),
             // Without a list of the files, what was offered at the top level stands in.

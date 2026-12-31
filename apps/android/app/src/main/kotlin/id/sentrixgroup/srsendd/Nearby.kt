@@ -54,6 +54,9 @@ object Nearby : Native.Listener {
     /** The trusted device on the other side of this request. */
     private var friend: TrustedDevice? = null
 
+    /** Sender: the transfer whose ticket was handed over in this request. */
+    private var given: Session? = null
+
     /** What to store if the person trusts the other device. */
     private var fresh: ByteArray? = null
     private var finding = false
@@ -88,8 +91,9 @@ object Nearby : Native.Listener {
         if (handle == 0L) stop()
     }
 
-    /** Ends the search or the showing, and a comparison that is open: nothing is sent. */
+    /** Ends the search or the showing, and a comparison that is open: nothing is sent. A ticket on its way stays with its device. */
     fun stop() {
+        given?.let { Transfers.handed(it) }
         if (handle != 0L) Transfers.engine.nearStop(handle)
         handle = 0L
         lock?.let { runCatching { it.release() } }
@@ -109,6 +113,7 @@ object Nearby : Native.Listener {
         confirmed = false
         renamed = null
         friend = null
+        given = null
         fresh = null
     }
 
@@ -121,29 +126,46 @@ object Nearby : Native.Listener {
 
     /** Sender: the person tapped [device]. */
     fun ask(device: Device) {
-        if (handle == 0L || asked != null) return
+        if (handle == 0L || asked != null || Transfers.sendingTo(device.id)) return
         failed = false
+        Transfers.prepare()
         asked = device
         Transfers.engine.nearAsk(handle, device.id)
     }
 
-    /** Sender: the codes are the same, or it is the trusted device with a new name: [ticket] goes over. */
-    fun same(ticket: String) {
+    /** Sender: the codes are the same, or it is the trusted device with a new name: the ticket nobody has seen goes over. */
+    fun same() {
         if (handle == 0L || (code == null && renamed == null) || confirmed) return
+        val next = Transfers.unseen ?: return
+        val ticket = next.ticket ?: return
         renamed?.let { Trusted.rename(it.id, asked?.name.orEmpty()) }
-        handOver(ticket)
+        handOver(next, ticket, renamed?.id)
     }
 
-    private fun handOver(ticket: String) {
+    private fun handOver(session: Session, ticket: String, friend: String?) {
         confirmed = true
-        Transfers.current?.nearby = true
+        given = session
+        Transfers.handTo(session, asked, friend)
         Transfers.engine.nearAnswer(handle, ticket)
     }
 
-    /** Sender: the codes differ. Nothing is sent. */
+    /** Sender: the codes differ, or the person went back. Nothing is sent. */
     fun differ() {
         if (handle != 0L) Transfers.engine.nearAnswer(handle, null)
+        over()
+    }
+
+    /** Sender: this request is over and nobody came for its ticket. The next device gets another one. */
+    private fun over() {
+        val back = given
         forget()
+        if (back != null) Transfers.takeBack(back)
+        if (finding) Transfers.prepare()
+    }
+
+    /** Sender: the transfer for the next device could not start. */
+    internal fun notReady() {
+        if (finding) failed = true
     }
 
     override fun onEvent(handle: Long, kind: Int, text: String?, extra: String?, a: Long, b: Long) {
@@ -161,7 +183,15 @@ object Nearby : Native.Listener {
     private fun recognised(place: Long) {
         // Looked up again: it may have been removed since the page was opened.
         val device = known.getOrNull((place - 1).toInt())?.let { Trusted.get(it.id) }
-        val ticket = Transfers.current?.ticket
+        val next = Transfers.unseen
+        val ticket = next?.ticket
+        // It gets this content already, and shows itself again: not twice at once.
+        val running = if (Transfers.adding && device != null) Transfers.sessions.firstOrNull { it.friend == device.id && Transfers.active(it) } else null
+        if (running != null) {
+            running.nearId = asked?.id
+            differ()
+            return
+        }
         when {
             device == null || (finding && ticket == null) -> {
                 val tapped = asked != null
@@ -170,7 +200,7 @@ object Nearby : Native.Listener {
             }
             !finding -> friend = device
             // The person tapped a name. If that is not the name they trusted, they say so.
-            ticket != null && asked?.name == device.name -> handOver(ticket)
+            next != null && ticket != null && asked?.name == device.name -> handOver(next, ticket, device.id)
             else -> renamed = device
         }
     }
@@ -193,21 +223,25 @@ object Nearby : Native.Listener {
                     session?.trusted = from?.id
                     if (session != null && shown != null) {
                         agreed = session to shown
-                        if (secret != null) Trusted.offer = TrustOffer(session, secret, null, shown)
+                        if (secret != null) session.trust = TrustOffer(session, secret, null, shown)
                     }
                 }
             }
             Native.NEAR_SENT -> {
-                val session = Transfers.current
+                // None after a step back: another device may have been tapped since.
+                val session = given
                 val secret = fresh
                 fresh = null
-                // Not after a step back: another device may have been tapped since.
-                if (confirmed && session != null && secret != null) Trusted.offer = TrustOffer(session, secret, asked?.name, null)
+                if (session != null) {
+                    if (secret != null) session.trust = TrustOffer(session, secret, asked?.name, null)
+                    given = null
+                    Transfers.handed(session)
+                }
             }
             Native.NEAR_ENDED -> {
                 // After "Different" nothing is asked any more, so that says nothing.
                 failed = asked != null
-                forget()
+                over()
             }
             Native.NEAR_CLOSED -> stop()
         }

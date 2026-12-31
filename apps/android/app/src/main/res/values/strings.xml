@@ -343,6 +343,27 @@
     <string name="compare_code">Compare it with the sender</string>
     <string name="visible_as">Visible as %1$s. Keep this screen open.</string>
     <string name="offer_code">Code %1$s</string>
+    <!-- Several receivers -->
+    <string name="add_receiver">Add a receiver</string>
+    <string name="add_not_listed">Open the Receive page in srsendd on that device.</string>
+    <string name="add_failed">That did not work. Try again.</string>
+    <string name="near_getting">Already receiving</string>
+    <string name="near_name_getting">A device with this name is already receiving</string>
+    <string name="group_count">%1$d of %2$d have it</string>
+    <string name="group_have">Have it</string>
+    <string name="group_have_not">Do not have it</string>
+    <string name="group_full">This send has %1$d receivers, and that is the most.</string>
+    <string name="receiver_waiting">Waiting for the answer</string>
+    <string name="receiver_lost">Connection lost. Waiting for it to come back</string>
+    <string name="receiver_declined">Declined</string>
+    <string name="receiver_stopped">Stopped</string>
+    <string name="receiver_failed">Failed</string>
+    <string name="stop_receiver">Stop sending to %1$s</string>
+    <string name="stop_receiver_question">Stop sending to %1$s?</string>
+    <string name="stop_all">Stop all</string>
+    <string name="stop_all_question">Stop all transfers?</string>
+    <string name="stop_all_text">%1$d of %2$d have it. The others will not get everything.</string>
+    <string name="stop_yes">Yes, stop</string>
     <!-- Trusted devices -->
     <string name="trust_question">Trust %1$s?</string>
     <string name="trust_this">Trust this device</string>
