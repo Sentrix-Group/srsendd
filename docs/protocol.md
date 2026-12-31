@@ -258,7 +258,9 @@ link. It does not change a transfer: the receiver gets the ordinary ticket and
 goes on from there.
 
 Each side opens an endpoint of its own for this, with a new key each time, no
-relay and no port mapping, and the ALPN `srsendd/nearby/1`. The receiver
+relay and no port mapping. The ALPN is `srsendd/nearby/2` or, when one of the
+two does not have it, `srsendd/nearby/1`: the sender offers both in one
+handshake and the receiver takes 2 if it can. The receiver
 announces itself over mDNS under the service name `srsendd-near` (not
 `srsendd`, which `--mdns` uses) with its cleaned device name, only while its
 Receive page is open. The sender only listens, and keeps at most 20 devices.
@@ -271,7 +273,9 @@ When the sender picks a device it connects and opens one stream:
 | commitment | receiver | 32: BLAKE3 (derive key `srsendd nearby 1 commitment`) of the sender's id, the receiver's id and the receiver's nonce |
 | nonce | sender | 32, random |
 | nonce | receiver | 32, the one it committed to; the sender checks it and ends the connection if it does not fit |
-| ticket | sender | `2`, the length as two bytes, the ticket (at most 1024 bytes), only after its person said the codes are the same |
+| proofs | sender | version 2 only: 1024, 32 proofs of 32 bytes, see below |
+| answer | receiver | version 2 only: 32, its own proof or random bytes |
+| ticket | sender | `2`, the length as two bytes, the ticket (at most 1024 bytes), only after its person said the codes are the same or, in version 2, when the receiver is a trusted device |
 | arrived | receiver | `2` |
 
 Both screens show a code: BLAKE3 (derive key `srsendd nearby 1 code`) of both
@@ -283,4 +287,31 @@ A receiver takes one request at a time and refuses the others. Each message has
 10 seconds. The sender has 60 seconds to confirm. "Different", silence or a
 late answer close the connection with nothing sent, and the receiver then
 takes nobody for 3 seconds.
+
+### Trusted devices (version 2)
+
+Two devices that trust each other share a secret of 32 bytes. With it they know
+each other again, and the code can be left out. No app or program uses this yet.
+
+A new pair takes its secret from the TLS exporter (RFC 5705) of the connection
+on which the codes were compared, with the label `srsendd nearby 2 pair secret`
+and, as the context, the sender's id, the receiver's id, the sender's nonce and
+the receiver's nonce (128 bytes). It is never sent. The sender's side offers it
+to its person after the ticket arrived, the receiver's side after it has the
+ticket. Each stores it if its own person says so. The other side is not told,
+and it works only when both did. A pair that knows each other keeps its secret.
+
+A proof is BLAKE3 keyed with the secret, over a label and the same 128 bytes.
+The label is `srsendd nearby 2 sender proof` or `srsendd nearby 2 receiver
+proof`. So a proof fits one session and one side only.
+
+The sender always writes 32 proofs: one for each device it trusts, at most 32,
+and random bytes for the rest, sorted by their bytes. The receiver cannot tell
+how many are real. It compares all of them, in constant time, with those of its
+own secrets. It answers with its proof for the first secret that fits, or with
+32 random bytes. The sender checks the answer in the same way.
+
+When both proofs hold, both sides know which device it is. When none fits,
+nothing ends: both screens show the code, as in version 1. The name is never
+looked at.
 
