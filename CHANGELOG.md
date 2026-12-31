@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: the details of one received file in History have an "Open file" button. Before, only a tap on its name in the list opened it, and nothing said so.
+
 ## [0.2.1] - 2026-12-31
 
 ### Added
