@@ -50,6 +50,7 @@ class TrustedDevicesTest {
         var known = emptyList<ByteArray>()
         var starts = 0
         val nearAnswers = ArrayList<String?>()
+        val asked = ArrayList<String>()
         val answers = ArrayList<Boolean>()
         private var next = 1L
 
@@ -82,6 +83,10 @@ class TrustedDevicesTest {
         override fun nearVisible(listener: Native.Listener, known: Array<ByteArray>) = start(listener, known)
 
         override fun nearFind(listener: Native.Listener, known: Array<ByteArray>) = start(listener, known)
+
+        override fun nearAsk(handle: Long, id: String) {
+            asked += id
+        }
 
         override fun nearAnswer(handle: Long, ticket: String?) {
             nearAnswers += ticket
@@ -197,7 +202,7 @@ class TrustedDevicesTest {
         compose.onNodeWithTag("close").performClick()
         shows("tab-send")
         assertTrue(Trusted.devices.isEmpty())
-        assertNull(Trusted.offer)
+        assertNull(Transfers.current)
     }
 
     @Test
@@ -221,11 +226,18 @@ class TrustedDevicesTest {
         compose.onNodeWithTag("code-same").performClick()
         compose.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
         shows("near-looking")
+        // The first ticket is used up: the next device gets another one.
+        transfer(Native.TICKET, "$ticket-2")
         says(Native.NEAR_LIST, extra = "id-two\tAni\n")
         compose.onNodeWithTag("near-device").performClick()
+        assertEquals(listOf("id-one", "id-two"), engine.asked)
         gives(secret(1))
         says(Native.NEAR_SENT)
-        assertNull(Trusted.offer)
+        assertNull(Transfers.current!!.trust)
+        says(Native.NEAR_CODE, "5566")
+        shows("code-same")
+        compose.onNodeWithTag("code-same").performClick()
+        assertEquals("no device gets the ticket of another", listOf<String?>(ticket, null, "$ticket-2"), engine.nearAnswers)
     }
 
     @Test

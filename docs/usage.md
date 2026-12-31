@@ -56,6 +56,13 @@ it carefully. The list is in the file `trusted` in the settings folder and only
 you can read it. Do not copy it: whoever has it passes for your devices. `send`
 and `recv` do not use it.
 
+On Android one send can go to several devices nearby. Pick the first one under
+"Nearby", then "Add a receiver" opens the list again while the first transfer
+goes on. Each of them, at most 8, compares its own code and has its own row, and
+can be stopped alone. One that declined or failed can be picked again. They share
+the speed of the Wi-Fi: 4 receivers take about 4 times as long as one. A QR code
+or a link is for one receiver.
+
 A text you receive gets a screen of its own: Up and Down scroll, `c` copies all
 of it, `s` saves it as `srsendd-text.txt` in the receive folder, with a number
 when that name is taken. Enter on its row in History opens it again until you

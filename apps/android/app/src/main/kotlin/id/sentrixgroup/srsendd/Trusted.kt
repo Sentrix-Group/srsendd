@@ -32,9 +32,6 @@ object Trusted {
     var devices by mutableStateOf<List<TrustedDevice>>(emptyList())
         private set
 
-    /** The question on the screen of the transfer after a code was compared. Closing it stores nothing. */
-    var offer by mutableStateOf<TrustOffer?>(null)
-
     val full: Boolean get() = devices.size >= LIMIT
 
     private var file: File? = null

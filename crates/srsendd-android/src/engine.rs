@@ -958,6 +958,108 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// One engine sends the same files to three receivers at once, each with a
+    /// ticket of its own. All get the same bytes, one that declines disturbs
+    /// nobody, and no file is opened before its receiver accepted.
+    #[test]
+    fn three_receivers_get_the_same_files_at_once_with_a_ticket_each() {
+        use std::sync::atomic::AtomicUsize;
+
+        const FILES: usize = 6;
+        const SENDS: usize = 4;
+        let dir = std::env::temp_dir().join(format!("srsendd-bridge-m-{}", std::process::id()));
+        let from = dir.join("from");
+        std::fs::create_dir_all(&from).unwrap();
+        // Made up, more than one chunk (4 MiB) in the first file.
+        let data: Vec<Vec<u8>> = (0..FILES)
+            .map(|f| {
+                let len = if f == 0 { 5_000_000 } else { 70_000 + f };
+                (0..len)
+                    .map(|i| ((i * 31 + i / 251) as u8) ^ f as u8)
+                    .collect()
+            })
+            .collect();
+        for (f, bytes) in data.iter().enumerate() {
+            std::fs::write(from.join(format!("{f}.bin")), bytes).unwrap();
+        }
+        let engine = Arc::new(Engine::new());
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+        };
+        let opened: Vec<_> = (0..SENDS).map(|_| Arc::new(AtomicUsize::new(0))).collect();
+        let sends: Vec<_> = opened
+            .iter()
+            .map(|opened| {
+                let items = (0..FILES)
+                    .map(|f| {
+                        let local = from.join(format!("{f}.bin"));
+                        let opened = opened.clone();
+                        let size = to_i64(data[f].len() as u64);
+                        item(format!("{f}.bin"), size, 0, move || {
+                            opened.fetch_add(1, Ordering::SeqCst);
+                            std::fs::File::open(&local)
+                        })
+                    })
+                    .collect();
+                let (cb, events) = collector();
+                engine.start_send(Content::Items(items), Relay::Off, network, cb);
+                let ticket = next(&events, kind::TICKET).text.unwrap();
+                (ticket, events)
+            })
+            .collect();
+        for (n, (ticket, _)) in sends.iter().enumerate() {
+            // Plain assert: a failure must not print a ticket.
+            assert!(sends[..n].iter().all(|(other, _)| other != ticket));
+        }
+        let receivers: Vec<_> = sends
+            .iter()
+            .enumerate()
+            .map(|(n, (ticket, _))| {
+                let (cb, got) = collector();
+                let handle = engine.start_receive(
+                    ticket.clone(),
+                    dir.join(format!("out{n}")),
+                    dir.join(format!("data{n}")),
+                    Relay::Off,
+                    network,
+                    cb,
+                );
+                next(&got, kind::OFFER);
+                (handle, got)
+            })
+            .collect();
+        for opened in &opened {
+            assert_eq!(opened.load(Ordering::SeqCst), 0, "opened before an answer");
+        }
+        assert_eq!(engine.running(), 2 * SENDS, "all of them run at once");
+        // The last one says no. The others go on.
+        for (n, (handle, _)) in receivers.iter().enumerate() {
+            engine.answer(*handle, n + 1 < SENDS);
+        }
+        for (n, (_, events)) in sends.iter().enumerate().take(SENDS - 1) {
+            assert_eq!(next(&receivers[n].1, kind::DONE).a, to_i64(FILES as u64));
+            assert_eq!(next(events, kind::DONE).a, to_i64(FILES as u64));
+            assert_eq!(opened[n].load(Ordering::SeqCst), FILES);
+            for (f, bytes) in data.iter().enumerate() {
+                let got = std::fs::read(dir.join(format!("out{n}/{f}.bin"))).unwrap();
+                // Every byte: stricter than a hash.
+                assert!(got == *bytes, "receiver {n}, file {f}");
+            }
+        }
+        let (_, refused) = &sends[SENDS - 1];
+        let end = loop {
+            let (_, flat) = refused.recv_timeout(Duration::from_secs(60)).unwrap();
+            if flat.kind == kind::FAILED {
+                break flat;
+            }
+        };
+        assert_eq!(end.a, failure::DECLINED);
+        assert_eq!(opened[SENDS - 1].load(Ordering::SeqCst), 0);
+        assert!(!dir.join(format!("out{}", SENDS - 1)).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Each side is told what the other calls itself, cleaned, before the
     /// offer. A name set later is for the transfers that start after it, and
     /// an engine without a name sends none.

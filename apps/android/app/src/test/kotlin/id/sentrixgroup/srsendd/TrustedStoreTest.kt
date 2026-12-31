@@ -26,7 +26,6 @@ class TrustedStoreTest {
         dir = Files.createTempDirectory("srsendd-trusted").toFile()
         file = File(dir, "trusted-store.bin")
         Trusted.use(file)
-        Trusted.offer = null
     }
 
     @After

@@ -41,7 +41,7 @@ class TransferService : Service() {
         ServiceCompat.startForeground(
             this,
             ID,
-            build(this, Transfers.current),
+            build(this, Transfers.sessions),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
         handler.removeCallbacks(tick)
@@ -67,12 +67,12 @@ class TransferService : Service() {
     override fun onTimeout(startId: Int) = onTimeout(startId, 0)
 
     private fun refresh() {
-        val session = Transfers.current
-        if (session == null || session.phase == Phase.Done || session.phase == Phase.Failed) {
+        // With several receivers it stays until the last of them has ended.
+        if (Transfers.sessions.none(Transfers::active)) {
             finish()
             return
         }
-        getSystemService(NotificationManager::class.java).notify(ID, build(this, session))
+        getSystemService(NotificationManager::class.java).notify(ID, build(this, Transfers.sessions))
     }
 
     private fun finish() {
@@ -118,6 +118,27 @@ class TransferService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        /** The notification for a send to several receivers: how many have it, and how far all of them are together. */
+        internal fun build(context: Context, sessions: List<Session>): Notification {
+            if (sessions.size < 2) return build(context, sessions.firstOrNull())
+            val ctx = localized(context)
+            val offer = sessions.firstNotNullOfOrNull { it.offer }
+            val what = if (offer == null) "" else Notices.what(ctx, offer.files, offer.text)
+            val have = sessions.count { it.phase == Phase.Done }
+            val waits = sessions.none { it.phase == Phase.Running }
+            // With the ones that are done, or the number would fall when one ends.
+            val moved = sessions.filter { it.phase == Phase.Running || it.phase == Phase.Done }
+            return note(
+                context,
+                ctx,
+                ctx.getString(R.string.notification_sending, what),
+                ctx.getString(R.string.group_count, have, sessions.size),
+                if (waits) -1 else Format.percent(moved.sumOf { it.done }, moved.sumOf { it.total }),
+                waits,
+                R.string.stop_all,
+            )
+        }
+
         /** The notification for a session: files, percent, speed, time left, Open and Cancel. */
         fun build(context: Context, session: Session?): Notification {
             // In the language chosen in Settings, which the service context does not know.
@@ -152,6 +173,11 @@ class TransferService : Service() {
                     }
                 }
             }
+            val waits = session != null && (session.phase == Phase.Waiting || session.phase == Phase.Connected || session.phase == Phase.Starting)
+            return note(context, ctx, title, text, percent, waits, R.string.notification_cancel)
+        }
+
+        private fun note(context: Context, ctx: Context, title: String, text: String?, percent: Int, waits: Boolean, cancel: Int): Notification {
             val builder = NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)
@@ -163,7 +189,7 @@ class TransferService : Service() {
                 .addAction(0, ctx.getString(R.string.notification_open), open(context))
                 .addAction(
                     0,
-                    ctx.getString(R.string.notification_cancel),
+                    ctx.getString(cancel),
                     PendingIntent.getService(
                         context,
                         1,
@@ -174,8 +200,9 @@ class TransferService : Service() {
             if (percent >= 0) {
                 builder.setContentText("$percent%" + if (text != null) ", $text" else "")
                 builder.setProgress(100, percent, false)
-            } else if (session != null && (session.phase == Phase.Waiting || session.phase == Phase.Connected || session.phase == Phase.Starting)) {
-                builder.setProgress(0, 0, true)
+            } else {
+                if (text != null) builder.setContentText(text)
+                if (waits) builder.setProgress(0, 0, true)
             }
             return builder.build()
         }
