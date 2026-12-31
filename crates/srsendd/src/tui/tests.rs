@@ -7,12 +7,15 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::style::Color;
+use srsendd_core::nearby::{Device, PairSecret};
 use srsendd_core::{Done, Event, Path, Summary, TopEntry};
 
+use super::near::{Found, Near, Say};
 use super::pixels::Depth;
 use super::render;
 use super::settings::Settings;
-use super::state::{App, Role, Screen, Trouble};
+use super::state::{App, Pick, Role, Screen, Trouble};
+use super::trusted::{self, Offer, Step, Trusted};
 
 const SIZES: [(u16, u16); 3] = [(40, 20), (80, 24), (120, 40)];
 const TICKET: &str = "srs2endpointaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -61,6 +64,22 @@ fn text(a: &App, w: u16, h: u16) -> String {
     rows(&draw(a, w, h)).join("\n")
 }
 
+fn device(n: u8, name: &str) -> Device {
+    Device {
+        id: format!("id{n}"),
+        name: name.into(),
+    }
+}
+
+fn trusted(name: &str, n: u8) -> Trusted {
+    Trusted {
+        name: name.into(),
+        added: 1_798_416_000,
+        auto_accept: false,
+        secret: PairSecret::from_bytes([n; 32]),
+    }
+}
+
 fn summary() -> Summary {
     Summary {
         files: 14,
@@ -100,6 +119,12 @@ fn at(screen: Screen) -> App {
             a.role = Role::Send;
             a.ticket = Some(TICKET.into());
         }
+        Screen::Nearby => {
+            a.role = Role::Send;
+            a.ticket = Some(TICKET.into());
+            a.nearby.devices = vec![device(1, "Google Pixel 8"), device(2, "Mac")];
+        }
+        Screen::Trusted => a.trusted = vec![trusted("Google Pixel 8", 1), trusted("", 2)],
         Screen::Move => {
             a.role = Role::Send;
             a.accepted = true;
@@ -132,10 +157,11 @@ fn at(screen: Screen) -> App {
     a
 }
 
-const ALL: [Screen; 12] = [
+const ALL: [Screen; 14] = [
     Screen::Home,
     Screen::Send,
     Screen::Link,
+    Screen::Nearby,
     Screen::Recv,
     Screen::Contact,
     Screen::Offer,
@@ -143,6 +169,7 @@ const ALL: [Screen; 12] = [
     Screen::Done,
     Screen::Problem,
     Screen::Settings,
+    Screen::Trusted,
     Screen::History,
     Screen::Text,
 ];
@@ -1134,11 +1161,11 @@ fn the_update_row_checks_only_after_enter_and_says_what_it_found() {
     a.ssel = 4;
     a.on_key(key(KeyCode::Down));
     assert_eq!(a.ssel, 5);
-    a.ssel = 7;
+    a.ssel = 8;
     a.on_key(key(KeyCode::Down));
     assert_eq!(a.ssel, 0);
     a.on_key(key(KeyCode::Up));
-    assert_eq!(a.ssel, 7);
+    assert_eq!(a.ssel, 8);
 }
 
 #[test]
@@ -1304,7 +1331,6 @@ fn past_transfers_are_written_shown_switched_off_and_cleared() {
 
 #[test]
 fn the_receive_screen_shows_the_code_and_takes_the_ticket_of_a_sender_nearby() {
-    use super::near::Near;
     let mut a = at(Screen::Recv);
     // Not announced, for example without a network: nothing about it, the field works.
     assert!(!text(&a, 80, 24).contains("on this network"));
@@ -1335,10 +1361,13 @@ fn the_receive_screen_shows_the_code_and_takes_the_ticket_of_a_sender_nearby() {
 
 #[tokio::test]
 async fn a_ticket_from_a_sender_nearby_starts_the_receive() {
-    use super::near::Near;
     let mut a = at(Screen::Recv);
     a.on_near(Near::Code("0427".into()));
-    a.on_near(Near::Ticket(TICKET.into()));
+    a.on_near(Near::Ticket {
+        ticket: TICKET.into(),
+        from: None,
+        secret: None,
+    });
     assert_eq!((a.screen, a.near_code.clone()), (Screen::Contact, None));
 }
 
@@ -1507,4 +1536,701 @@ fn what_was_ticked_is_cleared_after_a_send_and_kept_after_a_failure() {
     a.finished(Err(srsendd_core::Error::Cancelled));
     assert_eq!(ticked(&a), 1);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- Nearby from this computer, and trusted devices. Nothing here uses the network.
+
+/// The Nearby screen of a sender with a running transfer, and what the search is told.
+fn picking(dir: &std::path::Path) -> (App, tokio::sync::mpsc::UnboundedReceiver<Say>) {
+    let mut a = at(Screen::Link);
+    a.config = Some(dir.to_path_buf());
+    let _ = a.hold_a_transfer();
+    a.on_key(key(KeyCode::Char('n')));
+    assert_eq!(a.screen, Screen::Nearby);
+    let (orders, told) = tokio::sync::mpsc::unbounded_channel();
+    a.orders = Some(orders);
+    a.on_found(Found::List(vec![
+        device(1, "Google Pixel 8"),
+        device(2, "Mac"),
+    ]));
+    (a, told)
+}
+
+/// The number of the request for the device with this id.
+fn asked(told: &mut tokio::sync::mpsc::UnboundedReceiver<Say>, id: &str) -> u64 {
+    match told.try_recv() {
+        Ok(Say::Ask(turn, to)) if to == id => turn,
+        _ => panic!("{id} was not asked"),
+    }
+}
+
+/// Whether the ticket was handed over, and nothing else said.
+fn handed(told: &mut tokio::sync::mpsc::UnboundedReceiver<Say>) -> bool {
+    matches!(told.try_recv(), Ok(Say::Same(_, t)) if t == TICKET)
+}
+
+fn press(a: &mut App, keys: &str) {
+    for c in keys.chars() {
+        a.on_key(key(KeyCode::Char(c)));
+    }
+}
+
+#[test]
+fn a_receiver_is_picked_and_gets_the_ticket_only_after_same() {
+    let dir = scratch("pick");
+    let (mut a, mut told) = picking(&dir);
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        for word in [
+            "Who are you sending to?",
+            "Google Pixel 8",
+            "Mac",
+            "Looking for devices",
+        ] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    a.on_key(key(KeyCode::Down));
+    // The list changes, and the mark stays on the device.
+    a.on_found(Found::List(vec![
+        device(3, "Another"),
+        device(1, "Google Pixel 8"),
+        device(2, "Mac"),
+    ]));
+    a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut told, "id2");
+    assert!(text(&a, 80, 24).contains("Getting ready"));
+    a.on_found(Found::Code(turn, "0427".into()));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(shown.contains("██████  ██  ██  ██████  ██████"), "{shown}");
+        assert!(shown.contains("Does Mac show the same code?"), "{shown}");
+        assert!(
+            shown.contains("Same, send") && shown.contains("Different"),
+            "{shown}"
+        );
+        assert!(!shown.contains("did not prove"), "{shown}");
+    }
+    // Enter, which picked the device, is no answer.
+    a.on_key(key(KeyCode::Enter));
+    assert!(
+        told.try_recv().is_err(),
+        "something was sent before the answer"
+    );
+    press(&mut a, "y");
+    assert!(handed(&mut told), "the ticket did not go");
+    assert!(text(&a, 80, 24).contains("Waiting for the receiver"));
+    // The transfer is for that device: it is not freed for others.
+    a.on_event(Event::Accepted { resumed: 0 });
+    assert_eq!(a.screen, Screen::Move);
+    assert!(!text(&a, 80, 24).contains("free it"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn different_and_a_step_back_send_nothing_and_the_link_is_still_there() {
+    let dir = scratch("differ");
+    for no in [KeyCode::Char('n'), KeyCode::Esc] {
+        let (mut a, mut told) = picking(&dir);
+        a.on_key(key(KeyCode::Enter));
+        let turn = asked(&mut told, "id1");
+        a.on_found(Found::Code(turn, "0427".into()));
+        a.on_key(key(no));
+        assert!(matches!(told.try_recv(), Ok(Say::Drop)), "not told");
+        assert!(matches!(a.nearby.step, Pick::List) && !a.nearby.failed);
+        // Answers to a request that was left do nothing.
+        a.on_found(Found::Code(turn, "1111".into()));
+        a.on_found(Found::Known(turn, trusted("Google Pixel 8", 1)));
+        a.on_found(Found::Sent(turn, Some(PairSecret::from_bytes([1; 32]))));
+        a.on_found(Found::Ended(turn));
+        assert!(matches!(a.nearby.step, Pick::List) && !a.nearby.failed);
+        assert!(told.try_recv().is_err() && a.trust.is_none());
+        a.on_key(key(KeyCode::Esc));
+        assert_eq!(a.screen, Screen::Link);
+        let shown = text(&a, 80, 24);
+        assert!(
+            shown.contains("copy link") && shown.contains("https://"),
+            "{shown}"
+        );
+    }
+    // One that did not work is said so, and the list stays.
+    let (mut a, mut told) = picking(&dir);
+    a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut told, "id1");
+    a.on_found(Found::Ended(turn));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("That did not work.") && shown.contains("Mac"),
+            "{shown}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_known_device_gets_the_ticket_without_a_code_but_not_under_a_new_name() {
+    let dir = scratch("known");
+    trusted::add(&dir, "Mac", PairSecret::from_bytes([7; 32]), None).unwrap();
+    let mac = || trusted::load(&dir).remove(0);
+    let (mut a, mut told) = picking(&dir);
+    a.on_key(key(KeyCode::Down));
+    a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut told, "id2");
+    a.on_found(Found::Known(turn, mac()));
+    assert!(handed(&mut told), "the ticket did not go");
+    a.on_found(Found::Sent(turn, None));
+    assert!(a.trust.is_none(), "a known device is not offered again");
+
+    // The same device, now with another name.
+    let renamed = || {
+        let (mut a, mut told) = picking(&dir);
+        a.on_key(key(KeyCode::Enter));
+        let turn = asked(&mut told, "id1");
+        a.on_found(Found::Known(turn, mac()));
+        assert!(told.try_recv().is_err(), "sent without asking");
+        (a, told)
+    };
+    let (mut a, mut told) = renamed();
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("This is Mac, a device you trust."),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("Google Pixel 8") && shown.contains("Cancel"),
+            "{shown}"
+        );
+    }
+    press(&mut a, "n");
+    assert!(matches!(told.try_recv(), Ok(Say::Drop)), "not told");
+    assert_eq!(mac().name, "Mac");
+    let (mut a, mut told) = renamed();
+    press(&mut a, "y");
+    assert!(handed(&mut told), "the ticket did not go");
+    assert_eq!(mac().name, "Google Pixel 8");
+    // Removed while the question is open: nothing goes.
+    trusted::rename(&dir, &mac(), "Mac").unwrap();
+    let (mut a, mut told) = renamed();
+    trusted::remove(&dir, &mac()).unwrap();
+    press(&mut a, "y");
+    assert!(
+        matches!(told.try_recv(), Ok(Say::Drop)),
+        "sent to a removed device"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_code_from_the_name_of_a_trusted_device_has_a_note() {
+    let dir = scratch("note");
+    trusted::add(
+        &dir,
+        "google pixel 8",
+        PairSecret::from_bytes([7; 32]),
+        None,
+    )
+    .unwrap();
+    let (mut a, mut told) = picking(&dir);
+    a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut told, "id1");
+    a.on_found(Found::Code(turn, "0427".into()));
+    // The longest name there can be, so nothing is pushed off the screen.
+    a.nearby.picked = Some(device(1, &"W".repeat(32)));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        for word in [
+            "did not prove",
+            "Compare the",
+            "carefully.",
+            "Same, send",
+            "Different",
+        ] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    // The receiver has it on the question to accept, with the code.
+    let mut a = at(Screen::Offer);
+    a.config = Some(dir.clone());
+    a.compared = Some("0427".into());
+    a.on_event(Event::Peer {
+        name: "Google Pixel 8".into(),
+    });
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        for word in ["Code 0427", "did not prove", "carefully.", "Y  Accept"] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The end of a hand over at the sender, with a transfer that moves.
+fn sent(dir: &std::path::Path) -> App {
+    let (mut a, mut told) = picking(dir);
+    a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut told, "id1");
+    a.on_found(Found::Code(turn, "0427".into()));
+    press(&mut a, "y");
+    a.on_found(Found::Sent(turn, Some(PairSecret::from_bytes([9; 32]))));
+    a.on_event(Event::Accepted { resumed: 0 });
+    a.done = a.total / 2;
+    a
+}
+
+#[test]
+fn the_sender_is_offered_trust_and_the_transfer_goes_on() {
+    let dir = scratch("offer");
+    let mut a = sent(&dir);
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        for word in [
+            "Trust Google Pixel 8?",
+            "T  Trust this device",
+            "50%",
+            "Esc stop",
+        ] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    // Left alone, or closed: nothing is stored.
+    a.finished(Ok(Done::default()));
+    assert!(text(&a, 80, 24).contains("Trust Google Pixel 8?"));
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.trust.is_none() && trusted::load(&dir).is_empty());
+    let mut a = sent(&dir);
+    press(&mut a, "n");
+    assert!(a.trust.is_none() && trusted::load(&dir).is_empty());
+    assert_eq!(a.screen, Screen::Move);
+    // Y means stop while that question is open, and the offer waits.
+    let mut a = sent(&dir);
+    a.on_key(key(KeyCode::Esc));
+    assert!(!text(&a, 80, 24).contains("Trust Google"));
+    press(&mut a, "n");
+    assert!(a.trust.is_some());
+    press(&mut a, "t");
+    let list = trusted::load(&dir);
+    assert_eq!((list.len(), list[0].name.as_str()), (1, "Google Pixel 8"));
+    assert!(!list[0].auto_accept);
+    assert!(
+        text(&a, 80, 24).contains("Google Pixel 8 is trusted. You can change that in Settings.")
+    );
+    // No secret, for example from version 1: no offer.
+    let (mut a, mut told) = picking(&dir);
+    a.on_key(key(KeyCode::Down));
+    a.on_key(key(KeyCode::Enter));
+    let turn = asked(&mut told, "id2");
+    a.on_found(Found::Code(turn, "0427".into()));
+    press(&mut a, "y");
+    a.on_found(Found::Sent(turn, None));
+    assert!(a.trust.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_stored_name_is_replaced_or_kept_and_a_full_list_says_so() {
+    let dir = scratch("same-name");
+    trusted::add(
+        &dir,
+        "Google Pixel 8",
+        PairSecret::from_bytes([1; 32]),
+        None,
+    )
+    .unwrap();
+    let mut a = sent(&dir);
+    press(&mut a, "t");
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        for word in [
+            "You already trust Google Pixel 8",
+            "Replace the old one",
+            "Keep both",
+            "Not now",
+        ] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    press(&mut a, "b");
+    assert_eq!(trusted::load(&dir).len(), 2);
+    let old = trusted::load(&dir).remove(0);
+    let mut a = sent(&dir);
+    press(&mut a, "tr");
+    let list = trusted::load(&dir);
+    assert!(list.len() == 1 && trusted::again(Some(&dir), &old).is_none());
+    for n in 100..131 {
+        trusted::add(
+            &dir,
+            &format!("Phone {n}"),
+            PairSecret::from_bytes([n; 32]),
+            None,
+        )
+        .unwrap();
+    }
+    // With the name: only in place of the old one.
+    let mut a = sent(&dir);
+    press(&mut a, "tb");
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("You trust 32 devices") && !shown.contains("Keep both"),
+            "{shown}"
+        );
+    }
+    assert!(matches!(
+        a.trust.as_ref().unwrap().step,
+        Step::SameName { .. }
+    ));
+    // Without it: no place.
+    let first = trusted::load(&dir).remove(0);
+    trusted::add(
+        &dir,
+        "Other",
+        PairSecret::from_bytes([50; 32]),
+        Some(&first),
+    )
+    .unwrap();
+    let mut a = sent(&dir);
+    press(&mut a, "t");
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("You trust 32 devices, and that is the most."),
+        "{shown}"
+    );
+    assert_eq!(trusted::load(&dir).len(), 32);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A receive that began under Nearby and has not ended.
+fn from_nearby(dir: &std::path::Path, code: bool, from: Option<Trusted>) -> App {
+    let mut a = at(Screen::Recv);
+    a.config = Some(dir.to_path_buf());
+    if code {
+        a.on_near(Near::Code("0427".into()));
+    }
+    a.on_near(Near::Ticket {
+        ticket: TICKET.into(),
+        secret: from.is_none().then(|| PairSecret::from_bytes([9; 32])),
+        from,
+    });
+    assert_eq!(a.screen, Screen::Contact);
+    // The made-up ticket leads nowhere.
+    a.start.take().unwrap().task.abort();
+    a.on_event(Event::Peer { name: "Mac".into() });
+    a
+}
+
+/// What the offer of a transfer gets as an answer, if any.
+fn offer_to(a: &mut App) -> Option<bool> {
+    let (reply, mut answer) = tokio::sync::oneshot::channel();
+    a.on_event(Event::Offer {
+        summary: summary(),
+        reply,
+    });
+    answer.try_recv().ok()
+}
+
+#[tokio::test]
+async fn the_receiver_is_asked_about_the_code_before_it_trusts() {
+    let dir = scratch("compare");
+    let start = || {
+        let mut a = from_nearby(&dir, true, None);
+        assert_eq!(offer_to(&mut a), None);
+        assert!(text(&a, 80, 24).contains("Code 0427"));
+        press(&mut a, "y");
+        a.on_event(Event::Accepted { resumed: 0 });
+        press(&mut a, "t");
+        a
+    };
+    let mut a = start();
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        for word in [
+            "Was the code the same?",
+            "showed 0427",
+            "Yes, the same",
+            "No, or not sure",
+        ] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    // T alone stores nothing, however often.
+    press(&mut a, "tt");
+    assert!(trusted::load(&dir).is_empty());
+    press(&mut a, "n");
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("This device is not trusted.") && shown.contains("Close"),
+            "{shown}"
+        );
+    }
+    assert!(a.trust.as_ref().unwrap().secret.is_none());
+    press(&mut a, "ty");
+    assert!(trusted::load(&dir).is_empty());
+    let mut a = start();
+    press(&mut a, "y");
+    assert_eq!(trusted::load(&dir)[0].name, "Mac");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn only_a_trusted_device_with_its_switch_on_is_accepted_without_asking() {
+    let dir = scratch("auto");
+    trusted::add(&dir, "Mac", PairSecret::from_bytes([7; 32]), None).unwrap();
+    let mac = trusted::load(&dir).remove(0);
+    // The switch is off at first: it is asked, with the word that it is trusted.
+    let mut a = from_nearby(&dir, false, Some(mac.clone()));
+    assert_eq!(offer_to(&mut a), None);
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("Trusted device") && shown.contains("From Mac"),
+            "{shown}"
+        );
+    }
+    assert!(a.trust.is_none() && a.screen == Screen::Offer);
+
+    trusted::auto_accept(&dir, &mac, true).unwrap();
+    // The entry from before the switch: the file is what counts.
+    let mut a = from_nearby(&dir, false, Some(mac.clone()));
+    assert_eq!(offer_to(&mut a), Some(true));
+    assert_eq!(a.screen, Screen::Contact);
+    // Not while the question to stop is open.
+    let mut a = from_nearby(&dir, false, Some(mac.clone()));
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.ask_stop && offer_to(&mut a).is_none());
+    // The same name with a code, which is what a stranger can bring about.
+    let mut a = from_nearby(&dir, true, None);
+    assert_eq!(offer_to(&mut a), None);
+    assert!(a.noted);
+    // A link that is pasted after a trusted device was here.
+    let mut a = from_nearby(&dir, false, Some(mac.clone()));
+    a.start_receive(TICKET.into());
+    a.start.take().unwrap().task.abort();
+    a.on_event(Event::Peer { name: "Mac".into() });
+    assert_eq!(offer_to(&mut a), None);
+    assert!(!text(&a, 80, 24).contains("Trusted device"));
+    // Removed between the ticket and the offer.
+    let mut a = from_nearby(&dir, false, Some(mac.clone()));
+    trusted::remove(&dir, &mac).unwrap();
+    assert_eq!(offer_to(&mut a), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_offer_of_trust_leaves_room_for_the_text_it_came_with() {
+    let dir = scratch("trust-text");
+    let mut a = at(Screen::Move);
+    a.config = Some(dir.clone());
+    a.role = Role::Recv;
+    a.summary.text = true;
+    a.peer = Some("Mac".into());
+    a.trust = Some(Offer {
+        secret: Some(PairSecret::from_bytes([9; 32])),
+        picked: None,
+        code: Some("0427".into()),
+        step: Step::Offer,
+    });
+    a.on_event(Event::Text(long_text()));
+    a.finished(Ok(Done::default()));
+    assert_eq!(a.screen, Screen::Text);
+    for (w, h) in SIZES {
+        a.narrow = w < 80;
+        a.rtop = 0;
+        assert!(text(&a, w, h).contains("First line") && text(&a, w, h).contains("Trust Mac?"));
+        for _ in 0..200 {
+            a.on_key(key(KeyCode::Down));
+        }
+        let end = text(&a, w, h);
+        assert!(
+            end.contains("row 40") && end.contains("T  Trust this device"),
+            "{end}"
+        );
+    }
+    // The keys of the text still work.
+    press(&mut a, "c");
+    assert_eq!(a.rnote.as_deref(), Some("Copied"));
+    a.on_key(key(KeyCode::Esc));
+    assert!(a.screen == Screen::Home && a.trust.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn trusted_devices_are_switched_and_removed_in_the_settings() {
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let dir = scratch("settings");
+    let mut a = app(true);
+    a.config = Some(dir.clone());
+    press(&mut a, "3");
+    a.on_key(key(KeyCode::Up));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("Trusted devices") && shown.contains("None"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("Licence") && shown.contains("MIT or Apache-2.0"),
+            "{shown}"
+        );
+    }
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.screen, Screen::Trusted);
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(shown.contains("No trusted devices yet."), "{shown}");
+    }
+    a.on_key(key(KeyCode::Enter));
+    press(&mut a, "ry");
+    a.on_key(key(KeyCode::Esc));
+    assert_eq!(a.screen, Screen::Settings);
+
+    for n in 1..=12 {
+        trusted::add(
+            &dir,
+            &format!("Phone {n}"),
+            PairSecret::from_bytes([n; 32]),
+            None,
+        )
+        .unwrap();
+    }
+    a.on_key(key(KeyCode::Enter));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        for word in [
+            "Phone 1 ",
+            "Off",
+            "Accept automatically",
+            "Added 20",
+            "without asking",
+            "R  Remove",
+        ] {
+            assert!(shown.contains(word), "{w}x{h} {word}\n{shown}");
+        }
+    }
+    let click = MouseEventKind::Down(MouseButton::Left);
+    // The first click marks the second row, the next one switches it.
+    a.on_mouse(click, 5, 9, false);
+    assert!(a.tsel == 1 && !trusted::load(&dir)[1].auto_accept);
+    a.on_mouse(click, 5, 9, false);
+    let on: Vec<bool> = trusted::load(&dir).iter().map(|d| d.auto_accept).collect();
+    assert!(on[1] && on.iter().filter(|on| **on).count() == 1);
+    a.on_key(key(KeyCode::Enter));
+    assert!(!trusted::load(&dir)[1].auto_accept);
+    // The button asks first, and N keeps the device.
+    a.on_mouse(click, 5, 20, false);
+    assert!(a.removing);
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("Remove Phone 2?") && shown.contains("Next time you compare"),
+            "{shown}"
+        );
+    }
+    press(&mut a, "n");
+    assert_eq!(trusted::load(&dir).len(), 12);
+    press(&mut a, "ry");
+    assert!(trusted::load(&dir).iter().all(|d| d.name != "Phone 2"));
+    // The end of the list is reached.
+    for _ in 0..20 {
+        a.on_key(key(KeyCode::Down));
+    }
+    assert!(text(&a, 80, 24).contains("Phone 12") && text(&a, 40, 20).contains("Phone 12"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn nearby_works_with_the_mouse() {
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let click = MouseEventKind::Down(MouseButton::Left);
+    let dir = scratch("mouse");
+    let (mut a, mut told) = picking(&dir);
+    a.on_mouse(click, 6, 10, false);
+    assert!(told.try_recv().is_err());
+    a.on_mouse(click, 6, 10, false);
+    let turn = asked(&mut told, "id2");
+    a.on_found(Found::Code(turn, "0427".into()));
+    // The words on the buttons are where a click answers.
+    let shown = rows(&draw(&a, 80, 24));
+    let place = |word: &str| {
+        let y = shown.iter().position(|r| r.contains(word)).unwrap();
+        let x = shown[y].find(word).unwrap();
+        (shown[y][..x].chars().count() as i32, y as i32)
+    };
+    let (x, y) = place("Same, send");
+    a.on_mouse(click, x, y - 1, false);
+    assert!(told.try_recv().is_err());
+    a.on_mouse(click, x, y, false);
+    assert!(handed(&mut told), "the ticket did not go");
+    // The key bar of the link screen opens it.
+    let mut a = at(Screen::Link);
+    a.size = (120, 40);
+    let bar = rows(&draw(&a, 120, 40)).pop().unwrap();
+    let x = bar.find("nearby").unwrap() as i32;
+    a.on_mouse(click, x + 20, 39, false);
+    assert_eq!(a.screen, Screen::Link);
+    a.on_mouse(click, x, 39, false);
+    assert_eq!(a.screen, Screen::Nearby);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn names_on_the_new_screens_cannot_act_on_the_terminal() {
+    let bad = "evil\x1b[2J\x07\u{202e}\r\nname";
+    let mut a = at(Screen::Nearby);
+    a.nearby.devices = vec![device(1, bad)];
+    a.nearby.picked = Some(device(1, bad));
+    let mut screens = vec![rows(&draw(&a, 80, 24))];
+    a.nearby.step = Pick::Code {
+        code: "0427".into(),
+        noted: true,
+    };
+    screens.push(rows(&draw(&a, 80, 24)));
+    a.nearby.step = Pick::Renamed(trusted(bad, 1));
+    screens.push(rows(&draw(&a, 80, 24)));
+    a.nearby.step = Pick::Waiting;
+    screens.push(rows(&draw(&a, 80, 24)));
+    let mut a = at(Screen::Trusted);
+    a.trusted = vec![trusted(bad, 1)];
+    screens.push(rows(&draw(&a, 80, 24)));
+    for row in screens.iter().flatten() {
+        assert!(
+            !row.chars().any(|c| c.is_control() || c == '\u{202e}'),
+            "{row:?}"
+        );
+    }
+}
+
+#[test]
+fn no_window_size_panics_with_a_question_open() {
+    let mut all = Vec::new();
+    for noted in [true, false] {
+        let mut a = at(Screen::Nearby);
+        a.nearby.picked = Some(device(1, &"W".repeat(32)));
+        a.nearby.step = Pick::Code {
+            code: "0427".into(),
+            noted,
+        };
+        all.push(a);
+    }
+    for screen in [Screen::Move, Screen::Done, Screen::Text] {
+        for step in [Step::Offer, Step::Compare, Step::Full, Step::Differed] {
+            let mut a = at(screen);
+            a.trust = Some(Offer {
+                secret: None,
+                picked: Some("日本語のデバイス".into()),
+                code: None,
+                step,
+            });
+            all.push(a);
+        }
+    }
+    for a in &all {
+        for w in (0..=130).step_by(7) {
+            for h in 0..=45 {
+                let _ = draw(a, w, h);
+            }
+        }
+    }
 }

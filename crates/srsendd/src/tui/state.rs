@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
+use srsendd_core::nearby::Device;
 use srsendd_core::{
     Content, Done, Error, Event, Network, Path, ReceiveConfig, Relay, Release, SendConfig, Summary,
 };
@@ -17,10 +18,11 @@ use tokio::task::JoinHandle;
 use super::browse::Browse;
 use super::history::{self, Past};
 use super::look::Look;
-use super::near::Near;
+use super::near::{Found, Near, Say};
 use super::paths;
 use super::screens::SETTINGS;
 use super::settings::Settings;
+use super::trusted::{self, Offer, Step, Trusted};
 use crate::format::Meter;
 
 pub use crate::WEB;
@@ -30,6 +32,8 @@ pub enum Screen {
     Home,
     Send,
     Link,
+    /// The sender picks a receiver on the same network.
+    Nearby,
     Recv,
     Contact,
     Offer,
@@ -37,6 +41,8 @@ pub enum Screen {
     Done,
     Problem,
     Settings,
+    /// The trusted devices, opened from Settings.
+    Trusted,
     History,
     /// A text that was received, to read.
     Text,
@@ -82,6 +88,67 @@ pub enum Update {
     Said(Result<crate::update::Found, String>),
 }
 
+/// Where the sender is on the Nearby screen.
+#[derive(Debug)]
+pub enum Pick {
+    List,
+    /// The picked device is asked.
+    Asking,
+    /// Both screens show this code. `noted`: a trusted device has the name,
+    /// and this one did not prove to be it.
+    Code {
+        code: String,
+        noted: bool,
+    },
+    /// A trusted device that calls itself something else now.
+    Renamed(Trusted),
+    /// The ticket goes over, and the receiver answers.
+    Waiting,
+}
+
+/// The Nearby screen of the sender, see [`super::near`].
+pub struct Nearby {
+    pub devices: Vec<Device>,
+    /// The id of the marked device: the list may change under the mark.
+    pub marked: String,
+    pub picked: Option<Device>,
+    pub step: Pick,
+    /// The last try did not work.
+    pub failed: bool,
+    turn: u64,
+}
+
+impl Default for Nearby {
+    fn default() -> Self {
+        Self {
+            devices: Vec::new(),
+            marked: String::new(),
+            picked: None,
+            step: Pick::List,
+            failed: false,
+            turn: 0,
+        }
+    }
+}
+
+impl Nearby {
+    /// The row of the marked device, the first when it is gone.
+    pub fn row(&self) -> usize {
+        let at = self.devices.iter().position(|d| d.id == self.marked);
+        at.unwrap_or(0)
+    }
+
+    pub fn name(&self) -> &str {
+        self.picked.as_ref().map_or("", |d| &d.name)
+    }
+
+    /// Back to the list. An answer that still comes belongs to nothing.
+    fn back(&mut self) {
+        self.turn += 1;
+        self.step = Pick::List;
+    }
+}
+
 pub struct App {
     pub screen: Screen,
     pub entered: Instant,
@@ -111,6 +178,24 @@ pub struct App {
     pub visible: bool,
     /// The code to compare with a sender nearby who asked.
     pub near_code: Option<String>,
+    pub nearby: Nearby,
+    /// What the search of the Nearby screen is told; set while it runs.
+    pub orders: Option<mpsc::UnboundedSender<Say>>,
+    /// The ticket was handed over on the Nearby screen: it is for that device.
+    pub handed: bool,
+    /// The trusted device this receive came from. Only its own proof sets it.
+    pub from: Option<Trusted>,
+    /// The code that was compared before this receive.
+    pub compared: Option<String>,
+    /// A trusted device has the sender's name, and this one did not prove to be it.
+    pub noted: bool,
+    pub trust: Option<Offer>,
+    /// The Trusted devices screen: the list as it was read, the marked row,
+    /// the question before one is removed, and what went wrong.
+    pub trusted: Vec<Trusted>,
+    pub tsel: usize,
+    pub removing: bool,
+    pub tnote: Option<&'static str>,
     /// "Clear history" was done on this visit of Settings.
     pub cleared: bool,
     pub text_mode: bool,
@@ -159,6 +244,8 @@ pub struct App {
     rback: Screen,
     /// The narrow layout is drawn. Set before each draw.
     pub narrow: bool,
+    /// The columns and rows that are drawn. Set before each draw.
+    pub size: (i32, i32),
     pub trouble: Option<Trouble>,
     pub saved: PathBuf,
     /// Said on the home screen after something stopped.
@@ -197,6 +284,17 @@ impl App {
             cleared: false,
             visible: false,
             near_code: None,
+            nearby: Nearby::default(),
+            orders: None,
+            handed: false,
+            from: None,
+            compared: None,
+            noted: false,
+            trust: None,
+            trusted: Vec::new(),
+            tsel: 0,
+            removing: false,
+            tnote: None,
             input: String::new(),
             editing_dir: false,
             editing_name: false,
@@ -234,6 +332,7 @@ impl App {
             rnote: None,
             rback: Screen::Home,
             narrow: false,
+            size: (80, 24),
             trouble: None,
             saved: PathBuf::new(),
             note: None,
@@ -250,6 +349,18 @@ impl App {
         self.entered = self.now;
         self.ask_stop = false;
         self.notice = None;
+        // The offer of trust belongs to a transfer and the screen after it.
+        if matches!(
+            screen,
+            Screen::Home
+                | Screen::Send
+                | Screen::Recv
+                | Screen::Problem
+                | Screen::Settings
+                | Screen::History
+        ) {
+            self.trust = None;
+        }
     }
 
     /// Moves on because of the other side. A question that is open stays open, so
@@ -299,6 +410,11 @@ impl App {
     fn reset_transfer(&mut self) {
         self.names.clear();
         self.ticket = None;
+        self.handed = false;
+        self.from = None;
+        self.compared = None;
+        self.noted = false;
+        self.trust = None;
         self.copied_at = None;
         self.accepted = false;
         self.other_tried = 0;
@@ -427,12 +543,19 @@ impl App {
                 self.waiting = 0;
             }
             // Cleaned by the engine already; once more costs nothing.
-            Event::Peer { name } => self.peer = srsendd_proto::name::device(&name),
+            Event::Peer { name } => {
+                self.peer = srsendd_proto::name::device(&name);
+                self.noted = self.compared.is_some() && self.trusts_name(&self.peer_name());
+            }
             Event::Offer { summary, reply } => {
                 self.total = summary.bytes;
                 self.summary = summary;
-                self.offer_reply = Some(reply);
-                self.follow(Screen::Offer);
+                if self.accepts_alone() {
+                    let _ = reply.send(true);
+                } else {
+                    self.offer_reply = Some(reply);
+                    self.follow(Screen::Offer);
+                }
             }
             Event::Accepted { resumed } => {
                 self.accepted = true;
@@ -677,10 +800,15 @@ impl App {
                 _ => {}
             };
         }
+        if self.key_trust(key) {
+            return;
+        }
         match self.screen {
             Screen::Home => self.key_home(key),
             Screen::Send | Screen::Recv => self.key_field(key),
             Screen::Link => self.key_link(key),
+            Screen::Nearby => self.key_nearby(key),
+            Screen::Trusted => self.key_trusted(key),
             Screen::Contact => {
                 if key.code == KeyCode::Esc {
                     self.leave_or_ask();
@@ -705,7 +833,8 @@ impl App {
             Screen::Move => {
                 if key.code == KeyCode::Esc {
                     self.ask_stop = true;
-                } else if key.code == KeyCode::Char('f') && self.role == Role::Send {
+                } else if key.code == KeyCode::Char('f') && self.role == Role::Send && !self.handed
+                {
                     self.free();
                 }
             }
@@ -771,7 +900,7 @@ impl App {
     }
 
     fn key_text(&mut self, key: KeyEvent) {
-        let rows = super::screens::text_rows(self.narrow);
+        let rows = super::screens::text_rows(self.narrow, self.trust.is_some());
         let last = super::screens::text_lines(&self.reading, self.narrow)
             .len()
             .saturating_sub(rows);
@@ -798,7 +927,7 @@ impl App {
 
     /// Ctrl+C: stop what runs, after asking when something is moving; at rest, leave.
     fn interrupt(&mut self) {
-        if self.screen == Screen::Link && !self.connected {
+        if matches!(self.screen, Screen::Link | Screen::Nearby) && !self.connected {
             // Nobody is connected: there is nothing to ask about.
             self.ask_stop = false;
             self.stop_transfer();
@@ -806,7 +935,7 @@ impl App {
         } else if self.busy()
             && matches!(
                 self.screen,
-                Screen::Move | Screen::Link | Screen::Contact | Screen::Offer
+                Screen::Move | Screen::Link | Screen::Nearby | Screen::Contact | Screen::Offer
             )
             && !self.ask_stop
         {
@@ -883,6 +1012,7 @@ impl App {
             2 => {
                 self.ssel = 0;
                 self.cleared = false;
+                self.trusted = self.list();
                 self.go(Screen::Settings);
             }
             _ => {
@@ -952,8 +1082,39 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => 0,
             _ => return,
         };
-        let _ = x;
+        if turn == 0
+            && let Some(key) = super::screens::click(self, x, y, narrow)
+        {
+            return self.on_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
+        }
         match self.screen {
+            Screen::Nearby | Screen::Trusted if turn != 0 => self.on_key(KeyEvent::new(
+                if turn < 0 { KeyCode::Up } else { KeyCode::Down },
+                KeyModifiers::NONE,
+            )),
+            Screen::Nearby if matches!(self.nearby.step, Pick::List) => {
+                let top = super::screens::nearby_top(self, narrow);
+                let Some(i) = super::screens::nearby_row(y, narrow).map(|i| i + top) else {
+                    return;
+                };
+                let Some(id) = self.nearby.devices.get(i).map(|d| d.id.clone()) else {
+                    return;
+                };
+                // The first click marks the row, the next one picks it.
+                if self.nearby.row() == i {
+                    self.pick();
+                } else {
+                    self.nearby.marked = id;
+                }
+            }
+            Screen::Trusted if !self.removing => {
+                let top = super::screens::trusted_top(self, narrow);
+                match super::screens::trusted_row(y, narrow).map(|i| i + top) {
+                    Some(i) if i == self.tsel => self.switch_auto_accept(),
+                    Some(i) if i < self.trusted.len() => self.tsel = i,
+                    _ => {}
+                }
+            }
             Screen::Home if turn != 0 => self.sel = (self.sel as i32 + turn).clamp(0, 3) as usize,
             Screen::History if turn != 0 => {
                 let last = self.past.len().saturating_sub(1) as i32;
@@ -1082,10 +1243,28 @@ impl App {
                 self.near_code = Some(code);
                 self.notice = None;
             }
-            // The sender compared the code first, so this is the ticket it meant to give.
-            Near::Ticket(ticket) => {
-                self.near_code = None;
+            // The sender compared the code first, or proved who it is, so this
+            // is the ticket it meant to give.
+            Near::Ticket {
+                ticket,
+                from,
+                secret,
+            } => {
+                let code = self.near_code.take();
                 self.start_receive(ticket);
+                if !self.running() {
+                    return;
+                }
+                self.from = from;
+                if self.from.is_none() {
+                    self.compared = code.clone();
+                    self.trust = secret.zip(code).map(|(secret, code)| Offer {
+                        secret: Some(secret),
+                        picked: None,
+                        code: Some(code),
+                        step: Step::Offer,
+                    });
+                }
             }
             Near::Ended => {
                 self.near_code = None;
@@ -1115,8 +1294,277 @@ impl App {
             KeyCode::Esc => self.leave_link(),
             KeyCode::Char('f' | 'F') => self.free(),
             KeyCode::Char('c' | 'C') => self.copy_link(),
+            KeyCode::Char('n' | 'N') if self.ticket.is_some() => {
+                self.nearby = Nearby::default();
+                self.go(Screen::Nearby);
+            }
             _ => {}
         }
+    }
+
+    // ---- nearby, the sender
+
+    /// What the search on the Nearby screen said.
+    pub fn on_found(&mut self, said: Found) {
+        if self.screen != Screen::Nearby {
+            return;
+        }
+        let turn = self.nearby.turn;
+        match said {
+            Found::List(list) => self.nearby.devices = list,
+            Found::Closed => {
+                self.nearby.devices.clear();
+                self.nearby.back();
+                self.nearby.failed = true;
+            }
+            Found::Code(of, code) if of == turn => {
+                let noted = self.trusts_name(self.nearby.name());
+                self.nearby.step = Pick::Code { code, noted };
+            }
+            // The person picked a name. If that is not the name they trusted, they say so.
+            Found::Known(of, device) if of == turn => {
+                if self.nearby.name() == device.name {
+                    self.hand_over();
+                } else {
+                    self.nearby.step = Pick::Renamed(device);
+                }
+            }
+            Found::Sent(of, secret) if of == turn => {
+                self.trust = secret.map(|secret| Offer {
+                    secret: Some(secret),
+                    picked: Some(self.nearby.name().to_string()),
+                    code: None,
+                    step: Step::Offer,
+                });
+            }
+            Found::Ended(of) if of == turn => {
+                self.nearby.back();
+                self.nearby.failed = true;
+            }
+            // About a request that was left.
+            _ => {}
+        }
+    }
+
+    fn tell(&self, order: Say) {
+        if let Some(orders) = &self.orders {
+            let _ = orders.send(order);
+        }
+    }
+
+    /// Asks the marked device.
+    fn pick(&mut self) {
+        let near = &mut self.nearby;
+        let Some(device) = near.devices.get(near.row()).cloned() else {
+            return;
+        };
+        near.turn += 1;
+        near.failed = false;
+        near.step = Pick::Asking;
+        near.marked = device.id.clone();
+        let ask = Say::Ask(near.turn, device.id.clone());
+        near.picked = Some(device);
+        self.tell(ask);
+    }
+
+    fn hand_over(&mut self) {
+        let Some(ticket) = self.ticket.clone() else {
+            return;
+        };
+        self.nearby.step = Pick::Waiting;
+        self.handed = true;
+        self.tell(Say::Same(self.nearby.turn, ticket));
+    }
+
+    fn key_nearby(&mut self, key: KeyEvent) {
+        let last = self.nearby.devices.len().saturating_sub(1);
+        let row = self.nearby.row();
+        match (&self.nearby.step, key.code) {
+            (Pick::List, KeyCode::Esc) => {
+                // From here on the link is for whoever gets it.
+                self.handed = false;
+                self.go(Screen::Link);
+            }
+            (Pick::List, KeyCode::Up | KeyCode::Down) => {
+                let to = if key.code == KeyCode::Up {
+                    row.saturating_sub(1)
+                } else {
+                    (row + 1).min(last)
+                };
+                if let Some(device) = self.nearby.devices.get(to) {
+                    self.nearby.marked = device.id.clone();
+                }
+            }
+            (Pick::List, KeyCode::Enter) => self.pick(),
+            // Not Enter: it was just pressed to pick the device.
+            (Pick::Code { .. }, KeyCode::Char('y' | 'Y')) => self.hand_over(),
+            (Pick::Renamed(device), KeyCode::Char('y' | 'Y')) => {
+                // It may have been removed while the question was open.
+                let dir = self.config.as_deref();
+                if let Some(dir) = dir
+                    && trusted::again(Some(dir), device).is_some()
+                {
+                    let _ = trusted::rename(dir, device, self.nearby.name());
+                    self.hand_over();
+                } else {
+                    self.nearby.back();
+                    self.nearby.failed = true;
+                    self.tell(Say::Drop);
+                }
+            }
+            (Pick::Code { .. } | Pick::Renamed(_), KeyCode::Char('n' | 'N'))
+            | (_, KeyCode::Esc) => {
+                self.nearby.back();
+                self.tell(Say::Drop);
+            }
+            _ => {}
+        }
+    }
+
+    // ---- trusted devices
+
+    fn list(&self) -> Vec<Trusted> {
+        self.config
+            .as_deref()
+            .map(trusted::load)
+            .unwrap_or_default()
+    }
+
+    fn trusts_name(&self, name: &str) -> bool {
+        trusted::named(&self.list(), name).is_some()
+    }
+
+    fn peer_name(&self) -> String {
+        self.peer.clone().unwrap_or_default()
+    }
+
+    /// Whether this offer is accepted without a question: it came from a
+    /// trusted device under Nearby, and its switch is on. The list is read
+    /// now, as the device may have been removed since.
+    fn accepts_alone(&self) -> bool {
+        !self.ask_stop
+            && self
+                .from
+                .as_ref()
+                .and_then(|d| trusted::again(self.config.as_deref(), d))
+                .is_some_and(|d| d.auto_accept)
+    }
+
+    /// The offer of trust, where it is shown.
+    pub fn trust_shown(&self) -> Option<&Offer> {
+        let here = matches!(self.screen, Screen::Move | Screen::Done | Screen::Text);
+        self.trust.as_ref().filter(|_| here && !self.ask_stop)
+    }
+
+    /// The name of the device that is offered: what was picked, or what the
+    /// sender of this transfer calls itself.
+    pub fn trust_name(&self, offer: &Offer) -> String {
+        offer.picked.clone().unwrap_or_else(|| self.peer_name())
+    }
+
+    /// A key for the offer of trust. False: it is not one of its keys.
+    fn key_trust(&mut self, key: KeyEvent) -> bool {
+        let KeyCode::Char(c) = key.code else {
+            return false;
+        };
+        let Some(offer) = self.trust_shown() else {
+            return false;
+        };
+        let c = c.to_ascii_lowercase();
+        match (&offer.step, c) {
+            (Step::Offer, 't') if offer.code.is_some() => self.trust_step(Step::Compare),
+            (Step::Offer, 't') | (Step::Compare, 'y') => {
+                let list = self.list();
+                let full = list.len() >= trusted::LIMIT;
+                match trusted::named(&list, &self.trust_name(offer)).cloned() {
+                    Some(old) => self.trust_step(Step::SameName { old, full }),
+                    None => self.store(None),
+                }
+            }
+            // Not the same, or not sure: the secret goes.
+            (Step::Compare, 'n') => self.trust_step(Step::Differed),
+            (Step::SameName { old, .. }, 'r') => {
+                let old = old.clone();
+                self.store(Some(&old));
+            }
+            (Step::SameName { full: false, .. }, 'b') => self.store(None),
+            (_, 'n') => self.trust = None,
+            _ => return false,
+        }
+        true
+    }
+
+    fn trust_step(&mut self, step: Step) {
+        if let Some(offer) = &mut self.trust {
+            if matches!(step, Step::Differed) {
+                offer.secret = None;
+            }
+            offer.step = step;
+        }
+    }
+
+    fn store(&mut self, replace: Option<&Trusted>) {
+        let Some(offer) = &mut self.trust else {
+            return;
+        };
+        let secret = offer.secret.take();
+        let name = offer.picked.clone().or(self.peer.clone());
+        let stored = match (&self.config, secret) {
+            (Some(dir), Some(secret)) => {
+                trusted::add(dir, &name.unwrap_or_default(), secret, replace)
+            }
+            _ => Err(trusted::No::Failed),
+        };
+        offer.step = match stored {
+            Ok(()) => Step::Stored,
+            Err(trusted::No::Full) => Step::Full,
+            Err(trusted::No::Failed) => Step::NotStored,
+        };
+    }
+
+    fn key_trusted(&mut self, key: KeyEvent) {
+        let last = self.trusted.len().saturating_sub(1);
+        if self.removing {
+            match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
+                    self.removing = false;
+                    self.change_trusted(trusted::remove);
+                }
+                KeyCode::Char('n' | 'N') | KeyCode::Esc => self.removing = false,
+                _ => {}
+            }
+            return;
+        }
+        match key.code {
+            KeyCode::Up => self.tsel = self.tsel.saturating_sub(1),
+            KeyCode::Down => self.tsel = (self.tsel + 1).min(last),
+            KeyCode::PageUp => self.tsel = self.tsel.saturating_sub(10),
+            KeyCode::PageDown => self.tsel = (self.tsel + 10).min(last),
+            KeyCode::Enter | KeyCode::Char(' ') => self.switch_auto_accept(),
+            KeyCode::Char('r' | 'R') | KeyCode::Delete => {
+                self.removing = !self.trusted.is_empty();
+                self.tnote = None;
+            }
+            KeyCode::Esc | KeyCode::Char('q' | 'Q') => self.go(Screen::Settings),
+            _ => {}
+        }
+    }
+
+    fn switch_auto_accept(&mut self) {
+        self.change_trusted(|dir, d| trusted::auto_accept(dir, d, !d.auto_accept));
+    }
+
+    /// Changes the marked device in the file and reads the list again.
+    fn change_trusted(
+        &mut self,
+        to: impl FnOnce(&std::path::Path, &Trusted) -> std::io::Result<()>,
+    ) {
+        let (Some(dir), Some(device)) = (&self.config, self.trusted.get(self.tsel)) else {
+            return;
+        };
+        self.tnote = to(dir, device).err().map(|_| super::screens::NOT_STORED);
+        self.trusted = self.list();
+        self.tsel = self.tsel.min(self.trusted.len().saturating_sub(1));
     }
 
     fn key_settings(&mut self, key: KeyEvent) {
@@ -1218,11 +1666,18 @@ impl App {
                 self.settings.history = !self.settings.history;
                 self.save_settings();
             }
-            _ => {
+            7 => {
                 if let Some(dir) = &self.config {
                     history::clear(dir);
                 }
                 self.cleared = true;
+            }
+            _ => {
+                self.trusted = self.list();
+                self.tsel = 0;
+                self.removing = false;
+                self.tnote = None;
+                self.go(Screen::Trusted);
             }
         }
     }

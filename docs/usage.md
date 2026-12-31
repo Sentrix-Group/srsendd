@@ -32,19 +32,29 @@ up, Space chooses files and folders, Enter sends them. You can still type or
 drop a path. Clicks and the mouse wheel work; while they do, most terminals
 select text only with Shift held. "Mouse" in Settings turns them off.
 
-While the Receive screen is open, a phone on the same Wi-Fi or hotspot finds
-this computer under "Nearby". Both show a four digit code, here in large
-digits; when the sender says it is the same, the transfer starts without a link. Windows may ask once whether
+While the Receive screen is open, a phone or another computer on the same Wi-Fi
+or hotspot finds this computer under "Nearby". Both show a four digit code, here
+in large digits; when the sender says it is the same, the transfer starts
+without a link. Windows may ask once whether
 srsendd may use the network: allow it for private networks, or paste the link
 as before.
 
-Two phones with the Android app can skip the code. After the codes were
-compared, the app offers "Trust this device" on the page of the transfer;
-choose it on both. The receiver still taps Receive, unless "Accept
-automatically" is on for that device, and its Receive page must be open.
-"Trusted devices" in Settings has the list, at most 32, and removes a device;
-removing it on one phone is enough. If a trusted device asks for a code again,
-compare it carefully.
+To send that way, choose the files or type the text as usual, and press `n` when
+the link is on the screen. It lists the devices that have their Receive screen
+open, and looks for them only while the list is open. Enter picks one, `y` says
+that the code is the same and sends, `n` that it is different. Esc goes back to
+the QR code and the link.
+
+Two devices can skip the code: phones with the Android app, and computers with
+the full screen. After the codes were compared, both offer "Trust this device"
+with the transfer (`t` here); choose it on both. The receiver still accepts each
+transfer, unless "Accept automatically" is on for that device, and its Receive
+screen must be open. "Trusted devices" in Settings has the list, at most 32:
+Enter turns "Accept automatically" on or off, `r` removes a device. Removing it
+on one of the two is enough. If a trusted device asks for a code again, compare
+it carefully. The list is in the file `trusted` in the settings folder and only
+you can read it. Do not copy it: whoever has it passes for your devices. `send`
+and `recv` do not use it.
 
 A text you receive gets a screen of its own: Up and Down scroll, `c` copies all
 of it, `s` saves it as `srsendd-text.txt` in the receive folder, with a number

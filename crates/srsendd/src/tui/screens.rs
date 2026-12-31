@@ -8,7 +8,8 @@ use std::path::Path;
 use super::look::Look;
 use super::pixels::*;
 use super::sprites;
-use super::state::{App, Role, Screen, Trouble, Update};
+use super::state::{App, Pick, Role, Screen, Trouble, Update};
+use super::trusted::{self, Step};
 use crate::format::{clock, count, shorten, size};
 use crate::update::Found;
 
@@ -43,7 +44,7 @@ impl Canvas {
 }
 
 /// The rows of the Settings screen that can be changed.
-pub const SETTINGS: usize = 8;
+pub const SETTINGS: usize = 9;
 
 /// The first row of the Settings list.
 fn settings_top(n: bool) -> i32 {
@@ -96,10 +97,14 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
-/// The rows of a received text: its own line breaks, long lines broken at a
-/// space where there is one. Nothing in them can act on the terminal.
+/// The rows of a received text, see [`words`].
 pub fn text_lines(text: &str, narrow: bool) -> Vec<String> {
-    let width = if narrow { 34 } else { 74 };
+    words(text, if narrow { 34 } else { 74 })
+}
+
+/// The rows of a text: its own line breaks, long lines broken at a space where
+/// there is one. Nothing in them can act on the terminal.
+fn words(text: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.replace("\r\n", "\n").split('\n') {
         let safe = srsendd_proto::name::escape(&line.replace('\t', "    "), false);
@@ -130,9 +135,14 @@ pub fn text_lines(text: &str, narrow: bool) -> Vec<String> {
     out
 }
 
-/// How many rows of a text its screen shows.
-pub fn text_rows(narrow: bool) -> usize {
-    if narrow { 11 } else { 15 }
+/// How many rows of a text its screen shows, less with the offer of trust under it.
+pub fn text_rows(narrow: bool, trust: bool) -> usize {
+    match (narrow, trust) {
+        (true, false) => 11,
+        (false, false) => 15,
+        (true, true) => 2,
+        (false, true) => 8,
+    }
 }
 
 /// A received text with nothing around it: read, scroll, copy, save.
@@ -151,7 +161,7 @@ fn reading(app: &App, s: &mut Surface, n: bool) {
         false,
     );
     let lines = text_lines(&app.reading, n);
-    let rows = text_rows(n);
+    let rows = text_rows(n, app.trust.is_some());
     let top = app.rtop.min(lines.len().saturating_sub(rows));
     s.put(3, 4, "✓ Received a text", GR, true, None);
     if lines.len() > rows {
@@ -161,6 +171,7 @@ fn reading(app: &App, s: &mut Surface, n: bool) {
     for (i, line) in lines.iter().skip(top).take(rows).enumerate() {
         s.put(3, 6 + i as i32, line, TX, false, None);
     }
+    asked(app, s, n);
     if let Some(note) = &app.rnote {
         let note = srsendd_proto::name::escape(note, false);
         s.put(
@@ -201,6 +212,431 @@ fn big_code(s: &mut Surface, x: i32, y: i32, code: &str) {
     }
 }
 
+/// The start of a name that fits in so many cells.
+fn fit(name: &str, cells: usize) -> String {
+    let mut used = 0;
+    name.chars()
+        .take_while(|c| {
+            used += unicode_width::UnicodeWidthChar::width(*c).unwrap_or(0);
+            used <= cells
+        })
+        .collect()
+}
+
+// ---- questions with keys that can be clicked too
+
+struct Button {
+    x: i32,
+    y: i32,
+    key: char,
+    label: String,
+}
+
+/// Rows of words, a code perhaps, and the keys that answer.
+struct Ask {
+    x: i32,
+    y: i32,
+    width: usize,
+    lines: Vec<(i32, String, u32, bool)>,
+    code: Option<(i32, String)>,
+    buttons: Vec<Button>,
+}
+
+impl Ask {
+    fn at(y: i32, n: bool) -> Self {
+        Self {
+            x: 3,
+            y,
+            width: if n { 36 } else { 74 },
+            lines: Vec::new(),
+            code: None,
+            buttons: Vec::new(),
+        }
+    }
+
+    fn say(&mut self, text: &str, colour: u32, bold: bool) {
+        for line in words(text, self.width) {
+            self.lines.push((self.y, line, colour, bold));
+            self.y += 1;
+        }
+    }
+
+    /// The keys, on a new row where one has no more room.
+    fn keys(&mut self, keys: &[(char, &str)]) {
+        let mut x = self.x;
+        for (key, label) in keys {
+            let label = format!(" {}  {label} ", key.to_ascii_uppercase());
+            let wide = label.chars().count() as i32;
+            if x > self.x && x + wide > self.x + self.width as i32 {
+                x = self.x;
+                self.y += 1;
+            }
+            self.buttons.push(Button {
+                x,
+                y: self.y,
+                key: *key,
+                label,
+            });
+            x += wide + 2;
+        }
+        self.y += 1;
+    }
+}
+
+/// The question on this screen, if there is one.
+fn ask(app: &App, n: bool) -> Option<Ask> {
+    match app.screen {
+        _ if app.ask_stop => None,
+        Screen::Nearby => ask_nearby(app, n),
+        Screen::Trusted => ask_trusted(app, n),
+        _ => ask_trust(app, n),
+    }
+}
+
+/// The key of the button at this place.
+pub fn click(app: &App, x: i32, y: i32, n: bool) -> Option<char> {
+    if app.screen == Screen::Link {
+        let (w, h) = app.size;
+        let bar = bar(w, link_keys(app));
+        let near = bar.into_iter().find(|(_, key, _)| *key == "n")?;
+        let wide = (near.1.len() + near.2.len() + 1) as i32;
+        return (y == h - 1 && (near.0..near.0 + wide).contains(&x)).then_some('n');
+    }
+    let buttons = ask(app, n)?.buttons;
+    let hit = |b: &Button| y == b.y && (b.x..b.x + b.label.chars().count() as i32).contains(&x);
+    buttons.iter().find(|b| hit(b)).map(|b| b.key)
+}
+
+fn asked(app: &App, s: &mut Surface, n: bool) {
+    let Some(ask) = ask(app, n) else { return };
+    for (y, line, colour, bold) in &ask.lines {
+        s.put(ask.x, *y, line, *colour, *bold, None);
+    }
+    if let Some((y, code)) = &ask.code {
+        big_code(s, ask.x, *y, code);
+    }
+    for (i, b) in ask.buttons.iter().enumerate() {
+        let (c, bg) = if i == 0 { (BG, GO) } else { (TX, DIM) };
+        s.put(b.x, b.y, &b.label, c, i == 0, Some(bg));
+    }
+}
+
+const NAME_NOTE: &str = "You trust a device with this name, but this one did not prove to be it. Compare the code carefully.";
+pub const NOT_STORED: &str = "This could not be saved. The storage may be full.";
+
+/// "Trust this device" with the transfer that followed a compared code. It
+/// stops nothing, and leaving it alone stores nothing.
+fn ask_trust(app: &App, n: bool) -> Option<Ask> {
+    let offer = app.trust_shown()?;
+    let y = match (app.screen, n) {
+        (Screen::Move, _) => 4,
+        (Screen::Done, true) => 7,
+        (_, true) => 8,
+        (_, false) => 15,
+    };
+    let mut a = Ask::at(y, n);
+    let name = app.trust_name(offer);
+    let name = trusted::shown(&name);
+    let full = format!(
+        "You trust {} devices, and that is the most. Remove one in Settings first.",
+        trusted::LIMIT
+    );
+    // One row for a title with a name in it.
+    let title = |a: &mut Ask, text: String| a.say(&fit(&text, a.width), TX, true);
+    let mut keys: &[(char, &str)] = &[('n', "Close")];
+    match &offer.step {
+        Step::Offer => {
+            title(&mut a, format!("Trust {name}?"));
+            a.say(
+                "Next time you do not have to compare a code with it. Choose this on both devices.",
+                MU,
+                false,
+            );
+            keys = &[('t', "Trust this device"), ('n', "Not now")];
+        }
+        Step::Compare => {
+            title(&mut a, "Was the code the same?".into());
+            let code = offer.code.as_deref().unwrap_or_default();
+            a.say(
+                &format!(
+                    "This computer showed {code}. Did the other device show the same code?"
+                ),
+                MU,
+                false,
+            );
+            keys = &[('y', "Yes, the same"), ('n', "No, or not sure")];
+        }
+        Step::SameName { old, full: none } => {
+            title(&mut a, format!("You already trust {name}"));
+            let day = super::history::day(old.added);
+            a.say(
+                &format!("You added a device with this name on {day}. If this is the same device, replace the old entry."),
+                MU,
+                false,
+            );
+            if *none {
+                a.say(&full, MU, false);
+                keys = &[('r', "Replace the old one"), ('n', "Not now")];
+            } else {
+                keys = &[
+                    ('r', "Replace the old one"),
+                    ('b', "Keep both"),
+                    ('n', "Not now"),
+                ];
+            }
+        }
+        Step::Full => a.say(&full, OR, false),
+        Step::Differed => a.say(
+            "This device is not trusted. If the codes were different, somebody may be between the two devices: stop the transfer and do not open what you received.",
+            OR,
+            false,
+        ),
+        Step::Stored => a.say(
+            &format!("{name} is trusted. You can change that in Settings."),
+            GR,
+            false,
+        ),
+        Step::NotStored => a.say(NOT_STORED, OR, false),
+    }
+    if !n {
+        a.y += 1;
+    }
+    a.keys(keys);
+    Some(a)
+}
+
+// ---- nearby, the sender
+
+/// The first row of a list, and how many rows it has.
+fn nearby_rows(n: bool) -> (i32, usize) {
+    if n { (7, 6) } else { (9, 9) }
+}
+
+fn trusted_rows(n: bool) -> (i32, usize) {
+    if n { (7, 4) } else { (8, 7) }
+}
+
+fn row_of(y: i32, (first, rows): (i32, usize)) -> Option<usize> {
+    let i = y - first;
+    (0..rows as i32).contains(&i).then_some(i as usize)
+}
+
+/// The row of the list at `y`, counted from the first that is shown.
+pub fn nearby_row(y: i32, n: bool) -> Option<usize> {
+    row_of(y, nearby_rows(n))
+}
+
+pub fn trusted_row(y: i32, n: bool) -> Option<usize> {
+    row_of(y, trusted_rows(n))
+}
+
+/// The first device that is shown.
+pub fn nearby_top(app: &App, n: bool) -> usize {
+    let rows = nearby_rows(n).1;
+    app.nearby.row() / rows * rows
+}
+
+pub fn trusted_top(app: &App, n: bool) -> usize {
+    let rows = trusted_rows(n).1;
+    app.tsel / rows * rows
+}
+
+fn ask_nearby(app: &App, n: bool) -> Option<Ask> {
+    let mut a = Ask::at(if n { 4 } else { 5 }, n);
+    let name = app.nearby.name();
+    match &app.nearby.step {
+        Pick::Code { code, noted } => {
+            a.say(&format!("Does {name} show the same code?"), TX, true);
+            a.y += 1;
+            a.code = Some((a.y, code.clone()));
+            a.y += 6;
+            if *noted {
+                a.say(NAME_NOTE, OR, false);
+                a.y += 1;
+            }
+            a.keys(&[('y', "Same, send"), ('n', "Different")]);
+        }
+        Pick::Renamed(device) => {
+            a.say(
+                &format!(
+                    "This is {}, a device you trust. It now calls itself {name}. Send to it?",
+                    device.shown()
+                ),
+                TX,
+                true,
+            );
+            a.y += 1;
+            a.keys(&[('y', "Send"), ('n', "Cancel")]);
+        }
+        _ => return None,
+    }
+    Some(a)
+}
+
+/// The receivers on this network, and then the code to compare.
+fn nearby(app: &App, s: &mut Surface, n: bool) {
+    let near = &app.nearby;
+    let list = matches!(near.step, Pick::List);
+    let keys: &[(&str, &str)] = if app.ask_stop {
+        ASK_KEYS
+    } else if list {
+        &[("↑↓", "choose"), ("Enter", "pick"), ("Esc", "back")]
+    } else {
+        &[("Esc", "back")]
+    };
+    frame(s, "Send", keys, false, false);
+    let t = if n { 4 } else { 5 };
+    let width = (s.w - 4) as usize;
+    if app.ask_stop {
+        s.put(3, t, ASK_STOP, OR, true, None);
+        return;
+    }
+    let wait = match near.step {
+        Pick::Asking => "Getting ready",
+        Pick::Waiting => "Waiting for the receiver",
+        Pick::List => {
+            s.put(3, t, "Who are you sending to?", TX, true, None);
+            let what = format!("{} · {}", name_of(app), size(app.summary.bytes));
+            s.put(3, t + 1, &shorten(&what, width - 2), MU, false, None);
+            s.put(3, if n { 6 } else { 8 }, "Nearby", GO, true, None);
+            let (first, rows) = nearby_rows(n);
+            let top = nearby_top(app, n);
+            for (i, device) in near.devices.iter().enumerate().skip(top).take(rows) {
+                let y = first + (i - top) as i32;
+                let on = i == near.row();
+                if on {
+                    s.put(3, y, "▸", GO, false, None);
+                }
+                let name = srsendd_proto::name::escape(&device.name, false);
+                s.put(5, y, &name, if on { TX } else { MU }, on, None);
+            }
+            let y = first + rows as i32 + 1;
+            let mut a = Ask::at(y, n);
+            if near.failed {
+                a.say(
+                    "That did not work. Try again or show the QR code.",
+                    OR,
+                    false,
+                );
+            } else {
+                a.say(&format!("Looking for devices{}", dots(app)), MU, false);
+            }
+            a.y = if n { y + 2 } else { y + 1 };
+            a.say("Not on the list? Esc shows the QR and link.", MU, false);
+            for (y, line, colour, _) in &a.lines {
+                s.put(3, *y, line, *colour, false, None);
+            }
+            return;
+        }
+        Pick::Code { .. } | Pick::Renamed(_) => return asked(app, s, n),
+    };
+    s.put(3, t, near.name(), TX, true, None);
+    s.put(3, t + 2, &format!("{wait}{}", dots(app)), MU, false, None);
+}
+
+// ---- trusted devices
+
+fn ask_trusted(app: &App, n: bool) -> Option<Ask> {
+    let device = app.trusted.get(app.tsel)?;
+    let mut a = Ask::at(if n { 11 } else { 16 }, n);
+    if app.removing {
+        a.say(&format!("Remove {}?", device.shown()), OR, true);
+        a.say(
+            "Next time you compare the code again. Removing it on this computer is enough.",
+            MU,
+            false,
+        );
+    } else {
+        let day = super::history::day(device.added);
+        a.say(&format!("Added {day}"), MU, false);
+        a.say(
+            app.tnote.unwrap_or(
+                "Accept automatically: while the Receive screen is open, what it sends comes in without asking.",
+            ),
+            if app.tnote.is_some() { OR } else { MU },
+            false,
+        );
+    }
+    a.y = if n { 16 } else { 20 };
+    if app.removing {
+        a.keys(&[('y', "Remove"), ('n', "Cancel")]);
+    } else {
+        a.keys(&[('r', "Remove")]);
+    }
+    Some(a)
+}
+
+fn trusted_devices(app: &App, s: &mut Surface, n: bool) {
+    let keys: &[(&str, &str)] = if app.trusted.is_empty() {
+        &[("Esc", "back")]
+    } else if app.removing {
+        &[("Y", "remove"), ("N", "cancel")]
+    } else {
+        &[("Enter", "on or off"), ("r", "remove"), ("Esc", "back")]
+    };
+    frame(s, "Trusted devices", keys, false, false);
+    let mut a = Ask::at(if n { 4 } else { 5 }, n);
+    if app.trusted.is_empty() {
+        a.say(
+            "No trusted devices yet. After you compare a code under Nearby, you can trust the other device.",
+            MU,
+            false,
+        );
+        if let Some(note) = app.tnote {
+            a.say(note, OR, false);
+        }
+    } else {
+        a.say(
+            "Under Nearby you do not have to compare a code with these devices.",
+            MU,
+            false,
+        );
+    }
+    for (y, line, colour, _) in &a.lines {
+        s.put(3, *y, line, *colour, false, None);
+    }
+    if app.trusted.is_empty() {
+        return;
+    }
+    let (first, rows) = trusted_rows(n);
+    let top = trusted_top(app, n);
+    s.right(s.w - 3, first - 1, "Accept automatically", MU, false);
+    for (i, device) in app.trusted.iter().enumerate().skip(top).take(rows) {
+        let y = first + (i - top) as i32;
+        let on = i == app.tsel;
+        if on {
+            s.put(3, y, "▸", GO, false, None);
+        }
+        let name = srsendd_proto::name::escape(device.shown(), false);
+        let name = fit(&name, (s.w - 5 - 8) as usize);
+        s.put(5, y, &name, if on { TX } else { MU }, on, None);
+        let auto = if device.auto_accept { "On" } else { "Off" };
+        s.right(
+            s.w - 3,
+            y,
+            auto,
+            if device.auto_accept { GO } else { MU },
+            false,
+        );
+    }
+    asked(app, s, n);
+}
+
+/// The keys that have room in a bar this wide, and where each stands.
+fn bar<'a>(w: i32, keys: &'a [(&'a str, &'a str)]) -> Vec<(i32, &'a str, &'a str)> {
+    let mut out = Vec::new();
+    let mut q = 1;
+    for (k, l) in keys {
+        let used = (k.chars().count() + l.chars().count() + 1) as i32;
+        if q + used > w {
+            continue;
+        }
+        out.push((q, *k, *l));
+        q += used + if w < 60 { 3 } else { 4 };
+    }
+    out
+}
+
 fn frame(s: &mut Surface, crumb: &str, keys: &[(&str, &str)], bare: bool, tag: bool) {
     if !bare {
         if s.color {
@@ -214,22 +650,10 @@ fn frame(s: &mut Surface, crumb: &str, keys: &[(&str, &str)], bare: bool, tag: b
         s.put(x, 2, crumb, if tag { MU } else { TX }, false, None);
     }
     s.rule(1, s.h - 2, s.w - 2);
-    let mut q = 1;
-    for (k, l) in keys {
-        let used = (k.chars().count() + l.chars().count() + 1) as i32;
-        if q + used > s.w {
-            continue;
-        }
-        s.put(q, s.h - 1, k, GO, false, None);
-        s.put(
-            q + k.chars().count() as i32 + 1,
-            s.h - 1,
-            l,
-            MU,
-            false,
-            None,
-        );
-        q += used + if s.w < 60 { 3 } else { 4 };
+    for (x, k, l) in bar(s.w, keys) {
+        s.put(x, s.h - 1, k, GO, false, None);
+        let x = x + k.chars().count() as i32 + 1;
+        s.put(x, s.h - 1, l, MU, false, None);
     }
 }
 
@@ -285,6 +709,8 @@ pub fn draw(app: &App, s: &mut Surface, cv: Canvas) {
         Screen::Home => home(app, s, n),
         Screen::Send => send(app, s, n),
         Screen::Link => link(app, s, n),
+        Screen::Nearby => nearby(app, s, n),
+        Screen::Trusted => trusted_devices(app, s, n),
         Screen::Recv => recv(app, s),
         Screen::Contact => contact(app, s),
         Screen::Offer => offer(app, s, n),
@@ -627,15 +1053,25 @@ fn stacked(s: &mut Surface, link: &str, grid: &[Vec<bool>]) {
 const ASK_STOP: &str = "Stop this transfer?";
 const ASK_KEYS: &[(&str, &str)] = &[("Y", "yes, stop"), ("N", "no, go on")];
 
-fn link(app: &App, s: &mut Surface, n: bool) {
-    let keys: &[(&str, &str)] = if app.ask_stop {
+fn link_keys(app: &App) -> &'static [(&'static str, &'static str)] {
+    if app.ask_stop {
         &[("c", "copy link"), ("Y", "yes, stop"), ("N", "no, go on")]
     } else if app.other_tried > 0 {
-        &[("c", "copy link"), ("f", "free it"), ("Esc", "cancel")]
+        &[
+            ("c", "copy link"),
+            ("f", "free it"),
+            ("Esc", "cancel"),
+            ("n", "nearby"),
+        ]
+    } else if app.ticket.is_some() {
+        &[("c", "copy link"), ("n", "nearby"), ("Esc", "cancel")]
     } else {
         &[("c", "copy link"), ("Esc", "cancel")]
-    };
-    frame(s, "Send", keys, false, false);
+    }
+}
+
+fn link(app: &App, s: &mut Surface, n: bool) {
+    frame(s, "Send", link_keys(app), false, false);
     let Some(link) = app.link() else {
         s.put(
             3,
@@ -809,7 +1245,7 @@ fn recv(app: &App, s: &mut Surface) {
         s.put(3, 17, "Is it the same on the other device?", TX, true, None);
     } else if app.visible {
         let name = srsendd_proto::name::escape(&app.settings.device_name(), false);
-        let line = format!("Or pick \"{name}\" on a phone on this network.");
+        let line = format!("Or pick \"{name}\" on a device on this network.");
         s.put(3, 12, &shorten(&line, room), MU, false, None);
         s.put(3, 13, "Keep this screen open.", MU, false, None);
     }
@@ -853,8 +1289,16 @@ fn offer(app: &App, s: &mut Surface, n: bool) {
     } else {
         s.put(3, t, "Accept these files?", TX, true, None);
     }
-    // What the sender calls itself. Anybody can claim any name.
-    if let Some(peer) = &app.peer {
+    // On the same row: how much is known about the sender.
+    if app.from.is_some() {
+        s.right(r, t, "Trusted device", GO, true);
+    } else if let Some(code) = &app.compared {
+        s.right(r, t, &format!("Code {code}"), MU, false);
+    }
+    // What the sender calls itself. Anybody can claim any name. A trusted
+    // device has the name that was stored.
+    let known = app.from.as_ref().map(|d| d.shown().to_string());
+    if let Some(peer) = known.as_ref().or(app.peer.as_ref()) {
         // The narrow screen has no room for the word before the longest name.
         let room = (r - 3).max(8) as usize;
         let from = format!("From {peer}");
@@ -925,8 +1369,20 @@ fn offer(app: &App, s: &mut Surface, n: bool) {
     );
     s.right(r, base + 1, &size(sum.bytes), GO, true);
     let dir = shorten(&path_text(&app.settings.dir), (s.w - 12).max(10) as usize);
-    s.put(3, base + 3, "Save to", MU, false, None);
-    if n {
+    if app.noted {
+        // The narrow screen gives the rows of the folder to it.
+        let mut a = Ask::at(if n { base + 2 } else { base + 9 }, n);
+        a.say(NAME_NOTE, OR, false);
+        for (y, line, colour, _) in &a.lines {
+            s.put(3, *y, line, *colour, false, None);
+        }
+    }
+    if !(n && app.noted) {
+        s.put(3, base + 3, "Save to", MU, false, None);
+    }
+    if n && app.noted {
+        // No room.
+    } else if n {
         s.put(3, base + 4, &dir, TX, false, None);
     } else {
         s.put(11, base + 3, &dir, TX, false, None);
@@ -980,7 +1436,7 @@ const NEARBY_DIRECT: &str = "Close by? Use the same Wi-Fi.";
 fn moving(app: &App, s: &mut Surface, n: bool) {
     let keys: &[(&str, &str)] = if app.ask_stop {
         ASK_KEYS
-    } else if app.role == Role::Send {
+    } else if app.role == Role::Send && !app.handed {
         &[("f", "free it"), ("Esc", "stop")]
     } else {
         &[("Esc", "stop")]
@@ -1001,7 +1457,10 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
     } else {
         (app.done as f64 / app.total as f64).clamp(0.0, 1.0)
     };
-    if s.color {
+    // The offer of trust takes the place of the pictures, not of the numbers.
+    let trust = app.trust_shown().is_some();
+    asked(app, s, n);
+    if s.color && !trust {
         let mut x = x1 + 2;
         while x < x2 - 1 {
             s.rect(x, y0 + 6, 2, 1, DIM);
@@ -1184,7 +1643,9 @@ fn done(app: &App, s: &mut Surface, n: bool) {
         false,
     );
     let (x, y) = if n { (3, 4) } else { (32, 6) };
-    if !n {
+    let trust = app.trust_shown().is_some();
+    asked(app, s, n);
+    if !n && !trust {
         s.spr(sprites::BOX_OPEN, 7, 19);
         s.spr(sprites::CHECK, 13, 11);
     }
@@ -1208,6 +1669,10 @@ fn done(app: &App, s: &mut Surface, n: bool) {
         false,
         None,
     );
+    if n && trust {
+        // Both have no room there.
+        return;
+    }
     let (stats, took) = app.finished.clone().unwrap_or_default();
     let room = (s.w - x - 12).max(8) as usize;
     let what = if app.received_text.is_some() {
@@ -1395,6 +1860,13 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             "Clear history",
             if app.cleared { "Done" } else { "" }.to_string(),
         ),
+        (
+            "Trusted devices",
+            match app.trusted.len() {
+                0 => "None".to_string(),
+                n => n.to_string(),
+            },
+        ),
     ];
     for (i, (a, b)) in items.iter().enumerate() {
         let on = i == app.ssel;
@@ -1471,9 +1943,14 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             said.as_str(),
             "Past transfers: names and sizes, never a ticket.",
             "Deletes the list of past transfers.",
+            "No code to compare under Nearby.",
         ][app.ssel];
         s.put(5, q, &shorten(hint, (s.w - 5) as usize), MU, false, None);
-        s.rule(3, q + 1 + gap, s.w - 6);
+        // The rows under it. The narrow screen has no room for a line above them.
+        let under = q + 1 + 2 * gap;
+        if !n {
+            s.rule(3, q + 1 + gap, s.w - 6);
+        }
         if let Some(more) = more.filter(|_| app.ssel == 5) {
             let width = (s.w - 8).max(8) as usize;
             for (i, line) in more
@@ -1482,7 +1959,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
                 .take(6)
                 .enumerate()
             {
-                s.put(3, q + 2 + 2 * gap + i as i32, &line, TX, false, None);
+                s.put(3, under + i as i32, &line, TX, false, None);
             }
             return;
         }
@@ -1500,7 +1977,7 @@ fn settings(app: &App, s: &mut Surface, n: bool) {
             ("Licence", "MIT or Apache-2.0"),
         ];
         for (i, (a, b)) in rows.iter().enumerate() {
-            let y = q + 2 + 2 * gap + i as i32;
+            let y = under + i as i32;
             s.put(3, y, a, MU, false, None);
             s.put(
                 if n { 15 } else { 17 },

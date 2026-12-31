@@ -291,7 +291,8 @@ takes nobody for 3 seconds.
 ### Trusted devices (version 2)
 
 Two devices that trust each other share a secret of 32 bytes. With it they know
-each other again, and the code can be left out. The Android app uses this.
+each other again, and the code can be left out. The Android app and the full
+screen of the command line program use this; `send` and `recv` do not.
 
 A new pair takes its secret from the TLS exporter (RFC 5705) of the connection
 on which the codes were compared, with the label `srsendd nearby 2 pair secret`
