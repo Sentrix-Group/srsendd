@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Android: received files go straight into Download/srsendd again, so a gallery shows photos and videos in one album, "srsendd". Version 0.2.1 made a folder, and so an album, for each day. The switch "A folder for each day" is gone. Files that are already in such a folder stay there and open from History.
+
 ## [0.2.1] - 2026-12-31
 
 ### Added

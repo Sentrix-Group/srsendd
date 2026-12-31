@@ -207,8 +207,6 @@ fun SettingsScreen(
     sounds: Boolean = true,
     onSounds: (Boolean) -> Unit = {},
     onWhatsNew: () -> Unit = {},
-    dayFolders: Boolean = true,
-    onDayFolders: (Boolean) -> Unit = {},
 ) {
     Frame(
         header = { RootHeader(title = stringResource(R.string.settings_title)) },
@@ -236,13 +234,6 @@ fun SettingsScreen(
 
         GroupTitle(stringResource(R.string.set_group_files), "group-files")
         SettingRow(stringResource(R.string.set_location), Modifier.testTag("set-location"), value = location, onClick = onLocation)
-        SettingRow(
-            stringResource(R.string.set_day_folders),
-            Modifier.testTag("set-day-folders"),
-            hint = stringResource(R.string.set_day_folders_hint),
-            checked = dayFolders,
-            onToggle = onDayFolders,
-        )
         SettingRow(stringResource(R.string.set_history), Modifier.testTag("set-history"), checked = keepHistory, onToggle = onKeepHistory)
         GroupEnd()
 

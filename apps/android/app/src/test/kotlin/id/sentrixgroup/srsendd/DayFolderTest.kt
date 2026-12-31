@@ -3,7 +3,7 @@ package id.sentrixgroup.srsendd
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** What the person reads of a file in the folder of its day. */
+/** What the person reads of a file that 0.2.1 put in the folder of its day. */
 class DayFolderTest {
     @Test
     fun theDayIsInTheLocationAndNotInTheName() {

@@ -902,8 +902,6 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     Prefs.chooseHistory(on)
                     if (!on && History.entries.isNotEmpty()) historyOffDialog = true
                 },
-                dayFolders = Prefs.dayFolders,
-                onDayFolders = { Prefs.chooseDayFolders(it) },
                 onFeedback = { feedbackDialog = true },
                 onAbout = { page = Page.About },
                 onWhatsNew = {
