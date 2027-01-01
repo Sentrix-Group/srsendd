@@ -903,6 +903,7 @@ async fn agree(
     let mut ext = Ext::from([
         (msg::hello::PROGRESS, vec![1]),
         (msg::hello::CLAIM, token.to_vec()),
+        (msg::hello::ALIVE, vec![1]),
     ]);
     // A sender that does not know the key ignores it.
     if let Some(name) = name.and_then(srsendd_proto::name::device) {
@@ -970,19 +971,31 @@ async fn agree(
     Ok((tx, rx, offer, reports))
 }
 
-/// What the sender says on the control stream after the offer was accepted. The
-/// only thing it sends there is a refusal: another device was first (busy), or
-/// this one was released. It never returns for a stream that simply ends: the
-/// connection says what happened to that.
-async fn from_sender(rx: &mut iroh::endpoint::RecvStream) -> Error {
-    match wire::read(rx).await {
-        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::BUSY => Error::Busy,
-        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::RELEASED => {
-            Error::Released
-        }
-        Ok(_) => Error::Failed("the sender sent something unexpected".to_string()),
-        Err(Error::Lost(_)) => std::future::pending().await,
-        Err(e) => e,
+/// What the sender says on the control stream after the offer was accepted: a
+/// refusal, when another device was first (busy) or this one was released, or
+/// a sign of life while it reads what a resume skips, whose time goes into
+/// `alive` as milliseconds since `born`, plus one. It never returns for a
+/// stream that simply ends: the connection says what happened to that.
+async fn from_sender(
+    rx: &mut iroh::endpoint::RecvStream,
+    born: Instant,
+    alive: &AtomicU64,
+) -> Error {
+    loop {
+        return match wire::read(rx).await {
+            Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::BUSY => Error::Busy,
+            Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::RELEASED => {
+                Error::Released
+            }
+            Ok((Control::Progress { .. }, _)) => {
+                let at = u64::try_from(born.elapsed().as_millis()).unwrap_or(u64::MAX - 1);
+                alive.store(at + 1, Relaxed);
+                continue;
+            }
+            Ok(_) => Error::Failed("the sender sent something unexpected".to_string()),
+            Err(Error::Lost(_)) => std::future::pending().await,
+            Err(e) => e,
+        };
     }
 }
 
@@ -1205,7 +1218,8 @@ async fn receive_files(
     // The sender may still answer on the control stream: a second device that
     // accepts after the first is told it is busy there. The stream stays open
     // for that, so that the sender's answer is not written into a stopped stream.
-    let from_sender = from_sender(rx);
+    let (born, alive) = (Instant::now(), AtomicU64::new(0));
+    let from_sender = from_sender(rx, born, &alive);
     tokio::pin!(from_sender);
     let mut stream = tokio::select! {
         biased;
@@ -1285,18 +1299,30 @@ async fn receive_files(
             // skips, which takes a while for a large one.
             let skipped = start.saturating_mul(CHUNK as u64);
             let mut patience = stall::GIVE_UP + Duration::from_secs(skipped / 20_000_000);
+            #[cfg(test)]
+            if let Some(Item::File { path, .. }) = offer.items.get(index)
+                && path.ends_with(crate::send::slow::ENDING)
+            {
+                patience = crate::send::slow::GIVE_UP;
+            }
             for chunk in start..chunk_count(*size) {
                 if stop_at_chunk.load(Relaxed) {
                     return Ok(true);
                 }
                 let mut data = vec![0; chunk_len(*size, chunk)];
-                stall::read_exact(&mut stream, &mut data, patience, |n| {
+                let progress = |n: usize| {
                     let here = done.fetch_add(n as u64, Relaxed) + n as u64;
                     shown.fetch_max(here, Relaxed);
                     moved.fetch_add(n as u64, Relaxed);
                     session_bytes += n as u64;
-                })
-                .await?;
+                };
+                // While the sender reads what is skipped it says so.
+                let life = || match alive.load(Relaxed) {
+                    0 => None,
+                    at => Some(born + Duration::from_millis(at - 1)),
+                };
+                stall::read_exact_or_alive(&mut stream, &mut data, patience, progress, life)
+                    .await?;
                 patience = stall::GIVE_UP;
                 let mut hash = [0; 32];
                 stall::read_exact(&mut stream, &mut hash, patience, |_| {}).await?;
