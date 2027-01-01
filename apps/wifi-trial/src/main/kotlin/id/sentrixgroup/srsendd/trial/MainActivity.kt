@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
             // Before Android 13 the system searches and makes a group only with Location on.
             Build.VERSION.SDK_INT < 33 && !env.locationOn -> AlertDialog.Builder(this)
                 .setTitle("Lokasi mati")
-                .setMessage("Di Android 12 ke bawah, sambungan langsung biasanya hanya jalan kalau Lokasi menyala.")
+                .setMessage("Di Android 12 ke bawah, sambungan langsung hanya jalan kalau Lokasi menyala. Aplikasi ini tidak membaca lokasi Anda. Nyalakan Lokasi, lalu tekan tombolnya lagi.")
                 .setPositiveButton("Buka pengaturan Lokasi") { _, _ -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                 .setNeutralButton("Tetap coba") { _, _ -> begin(role) }
                 .setNegativeButton("Batal", null)
@@ -284,7 +284,7 @@ class MainActivity : ComponentActivity() {
             title.text = if (machine.total > 1) "Percobaan ${machine.round} dari ${machine.total}: ${step.words}" else step.words
             hint.text = when (step) {
                 Step.Wait -> "Terlihat sebagai \"${live.name}\". Biarkan layar ini terbuka. Kalau ada undangan dari sistem, terima."
-                Step.Search -> if (live.list.isEmpty()) "Di HP satunya, tekan \"Terlihat di sekitar\"." else if (first) "Tekan nama HP satunya." else "Mencari lagi HP yang tadi."
+                Step.Search -> if (machine.chosen) "Mencari lagi HP yang tadi." else if (live.list.isEmpty()) "Di HP satunya, tekan \"Terlihat di sekitar\"." else "Tekan nama HP satunya."
                 Step.Invite -> "Lihat HP satunya dan terima undangannya."
                 Step.Meet -> if (live.role == Role.QrHost && first) "Di HP satunya, tekan \"Scan QR dari HP lain\"." else "Tunggu sebentar."
                 Step.Data -> if (run.size > 0) "${run.done * 100 / run.size}% dari ${run.size / 1_000_000} MB. Untuk mencoba layar mati, tekan tombol daya sekarang." else "Tunggu sebentar."
@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
                 picture.setImageDrawable(BitmapDrawable(resources, Qr.bitmap(code.text())).apply { paint.isFilterBitmap = false })
             }
             picture.visibility = if (drawn && first && step == Step.Meet) View.VISIBLE else View.GONE
-            val choose = if (step == Step.Search && first) live.list else emptyMap()
+            val choose = if (step == Step.Search && !machine.chosen) live.list else emptyMap()
             if (choose != shown) {
                 shown = choose
                 names.removeAllViews()

@@ -23,8 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 32: the location permission, and Location has to be on. 34 and 36: the permission for devices nearby.
-        api: [32, 34, 36]
+        # Up to 32: the location permission, and Location has to be on. 34 and 36: the permission for devices nearby.
+        api: [29, 30, 32, 34, 36]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

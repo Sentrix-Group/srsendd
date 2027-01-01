@@ -101,6 +101,7 @@ class Live(private val app: Context, val role: Role, private val ticket: Ticket?
                 code = ticket!!.at(run.net?.freq ?: 0).also { TestDoor.write(app, "ticket.txt", it.text()) }
             }
             TestDoor.write(app, "step.txt", "${machine.attempt} $step")
+            TestDoor.step(app, "${machine.attempt} $step")
             if (step == Step.Data) data(seen.getOrPut(machine.attempt, ::Seen))
         }
         onChange?.invoke()

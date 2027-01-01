@@ -132,8 +132,16 @@ class PageTest {
     fun locationOffIsSaidOnAndroid10AndCanBeTried() {
         val a = open()
         shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(false)
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        for (way in listOf("Kirim lewat QR", "Scan QR dari HP lain", "Terlihat di sekitar", "Cari di sekitar")) {
+            a.tap(way)
+            assertEquals(way, "Lokasi mati", dialog().title.toString())
+            assertNull("nothing has begun", Live.now)
+            (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            ShadowLooper.idleMainLooper()
+            assertEquals(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS, shadowOf(a).nextStartedActivity.action)
+        }
         a.tap("Cari di sekitar")
-        assertEquals("Lokasi mati", dialog().title.toString())
         (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
         ShadowLooper.idleMainLooper()
         assertTrue("Batal" in a.texts())

@@ -407,6 +407,43 @@ class RunTest {
     }
 
     @Test
+    fun aGroupOfTheListWithoutAnAddressIsMadeAgainByBoth() {
+        // The sender owns the group and gets no address. The receiver is in it and sees it go.
+        val a = RunTest()
+        val b = RunTest()
+        a.air.net = null
+        a.begin(Role.ListSender, 2).pick("b")
+        b.begin(Role.ListReceiver)
+        a.air.onEvent(Event.Connected)
+        b.air.onEvent(Event.Connected)
+        a.air.onEvent(Event.NoAddress("IPv4 0"))
+        b.air.onEvent(Event.Lost)
+        assertEquals(Step.Search, a.machine.step)
+        assertEquals(Step.Wait, b.machine.step)
+        assertEquals(1, a.machine.round)
+        a.air.net = Net(ip(1), ip(1), 24, true)
+        a.air.onEvent(Event.Seen(setOf("b")))
+        assertEquals("nobody has to tap again", "invite b", a.air.calls.last())
+        for (one in listOf(a, b)) {
+            one.air.onEvent(Event.Connected)
+            one.talked(1, 2)
+            assertEquals(1, one.machine.attempts.single().redone)
+            assertEquals(1, one.machine.attempts.single().round)
+        }
+        assertTrue(a.machine.notes.any { it.fail == Fail(Reason.NoAddress, "IPv4 0") })
+        // And not for ever.
+        a.air.net = null
+        repeat(20) {
+            a.air.onEvent(Event.Seen(setOf("b")))
+            a.air.onEvent(Event.Connected)
+            a.air.onEvent(Event.NoAddress("IPv4 0"))
+        }
+        assertEquals(listOf(null, Reason.NoAddress), a.reasons())
+        assertEquals(Machine.REDOS, a.machine.attempts.last().redone)
+        a.ended(group = true)
+    }
+
+    @Test
     fun aJoinThatTheSystemGaveUpIsAskedAgainAtOnce() {
         begin(Role.QrGuest)
         air.onEvent(Event.Broke)

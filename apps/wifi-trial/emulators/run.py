@@ -32,7 +32,8 @@ def plain(line):
     """A log line without anything that names a device, a network or a secret. None: not to be kept at all."""
     if re.search(r"pass|psk|pin\b|key|hexdump|ssid|token", line, re.I):
         return None
-    line = re.sub(r"(?i)\b(?:[0-9a-f]{2}:){2,}[0-9a-f]{2}\b", "<addr>", line)
+    line = re.sub(r"(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b", "<addr>", line)
+    line = re.sub(r"(?i)(?<![\w:])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){3,}", "<ip6>", line)
     line = re.sub(r"DIRECT-\S*", "<group>", line)
     line = re.sub(r"'[^']*'|\"[^\"]*\"", "<text>", line)
     line = re.sub(r"(?i)(name|device|model|serial|manufacturer)\s*[=:].*", r"\1=<cut>", line)
@@ -88,7 +89,7 @@ class Phone:
         while time.time() < end and calm < 4:
             self.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
             nodes = self.nodes()
-            front = self.sh("dumpsys window | grep -m1 mCurrentFocus")
+            front = self.sh("dumpsys window | grep mCurrentFocus")
             calm = calm + 1 if nodes and "auncher" in front else 0
             if not calm:
                 self.sh("input keyevent KEYCODE_HOME")
@@ -101,6 +102,27 @@ class Phone:
         count = collections.Counter(x for x in map(plain, text.splitlines()) if x and "p2p" in x.lower() and not re.search(r"P2P: ( ?\*|Attribute|Parsing|Config Methods|Primary Device)|radio.?work|WifiP2pService:  ", x))
         (out / f"{name}-{self.name}-log.txt").write_text("".join(f"{n}x {x}\n" for x, n in count.most_common(150)))
         return count
+
+    def network(self, out, name):
+        """In the order of time: what the system did with the address of the group, beside the steps of the app."""
+        lines = self.read("steps.txt").splitlines()
+        tags = "Tethering:V IpServer:V WifiP2pService:I wpa_supplicant:I *:S"
+        log = self.adb("logcat", "-d", "-v", "time", "-s", *tags.split()).decode(errors="replace").splitlines()
+        # Without the day, as the app writes it.
+        lines += [re.sub(r"^\d\d-\d\d ", "", x) for x in log if re.search(r"GROUP-|AP-STA|ether|IpServer|owner address|INVITATION", x)]
+        dump = self.sh("dumpsys tethering 2>/dev/null") or self.sh("dumpsys connectivity tethering")
+        text = [x for x in map(plain, sorted(lines)) if x] + ["", "dumpsys"] + [x for x in map(plain, dump.splitlines()[-250:]) if x]
+        (out / f"{name}-{self.name}-net.txt").write_text("\n".join(text) + "\n")
+
+    def cards(self):
+        """The network cards of Wi-Fi Direct right now, without addresses."""
+        found = []
+        for line in self.sh("ip -o link show").splitlines():
+            m = re.match(r"\d+: (p2p[^:@]*)\S* <([^>]*)>", line)
+            if m:
+                n = len(re.findall(r"inet ", self.sh(f"ip -4 -o addr show dev {m.group(1)}")))
+                found.append(f"{m.group(1)} [{m.group(2)}] IPv4: {n}")
+        return "; ".join(found) or "no card"
 
     def remade(self):
         """How often the system made the page of the app anew since the log was cleared."""
@@ -243,11 +265,19 @@ def follow(a, b, way, limit, answer=("Accept", "Terima"), on_data=None, ends=Non
     done = False
     follow.answered = 0
     follow.data = False
+    follow.cards = []
+    since = {}
     end = time.time() + limit
     while time.time() < end:
         if all(p.read("result.txt") for p in ends):
             return True
         step = a.read("step.txt")
+        for p in (a, b):
+            now = p.read("step.txt")
+            if "Address" not in now:
+                since.pop(p.name, None)
+            elif time.time() - since.setdefault(p.name, time.time()) > 2 and len(follow.cards) < 12:
+                follow.cards.append(f"{p.name} {now}: {p.cards()}")
         follow.data = follow.data or "Data" in step
         if on_data and not done and "Data" in step:
             on_data()
@@ -288,6 +318,7 @@ class Report:
             (self.out / f"{name}-{p.name}.txt").write_text(p.read("result.txt") + "\n")
             p.shot(self.out, name)
             p.log(self.out, name)
+            p.network(self.out, name)
 
 
 MISSED = "NOT REACHED"
@@ -349,6 +380,8 @@ def main():
             again = sum(map(int, re.findall(r"grup diulang (\d+) kali", x.read("result.txt") + other)))
             clean = gone(x, y)
             text = f"{n} of 5 good, the other one says {good(other)[0]} in rounds {rounds}, in step: {same}, groups made or joined again: {again}, both ended: {ended}, group gone: {clean}, page made anew: {x.remade()} and {y.remade()}"
+            if follow.cards:
+                text += ", no address yet: " + " | ".join(follow.cards)
             report.say(name, MISSED if way == "list" and not follow.answered else ended and n == of == 5 and same and clean, text)
         return work
 
@@ -371,6 +404,10 @@ def main():
     for way in ("qr", "list"):
         case(f"{way}-a-to-b", five(a, b, way))
         case(f"{way}-b-to-a", five(b, a, way))
+
+        if way == "qr" and not any(re.search(r": [1-5] of 5 good", x) for x in report.lines):
+            report.say("rest", MISSED, "these two emulators do not reach each other at all")
+            return 1
 
     case("page-made-anew", remade)
 

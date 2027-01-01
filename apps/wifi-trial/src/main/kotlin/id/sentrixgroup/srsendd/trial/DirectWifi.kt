@@ -199,6 +199,7 @@ class DirectWifi(
         invited = null
         joins = 0
         lastOwn = null
+        ownSince = 0
         otherAddress = false
         broke = false
         air = Air()
@@ -350,22 +351,39 @@ class DirectWifi(
         manager!!.requestConnectionInfo(c) { info ->
             if (shut) return@requestConnectionInfo
             val owner = info?.takeIf { it.groupFormed }?.groupOwnerAddress as? Inet4Address
-            if (owner == null) return@requestConnectionInfo done(null)
-            if (!info.isGroupOwner) return@requestConnectionInfo done(netOf(owner))
+            if (info == null || !info.groupFormed) return@requestConnectionInfo done(null)
+            if (!info.isGroupOwner) return@requestConnectionInfo done(owner?.let(::netOf))
+            if (ownSince == 0L) ownSince = SystemClock.elapsedRealtime()
             groupNow(manager, c) { group ->
                 val at = group?.frequency?.takeIf { it > 0 } ?: 0
                 val net = group?.`interface`?.let { ownNet(it, at) }
                 // Twice the same: right after the start it may still change.
                 val steady = net != null && net.mine == lastOwn
                 lastOwn = net?.mine
-                if (!steady) return@groupNow done(null)
-                otherAddress = net!!.mine != owner
+                if (!steady) {
+                    if (SystemClock.elapsedRealtime() - ownSince > OWN_ADDRESS) {
+                        onEvent(Event.NoAddress(shape(group?.`interface`, owner != null)))
+                    }
+                    return@groupNow done(null)
+                }
+                otherAddress = owner != null && net!!.mine != owner
                 groupMissing = false
                 freq = at
                 done(net)
             }
         }
     }
+
+    private var ownSince = 0L
+
+    /** What the network cards look like, in counts only: for the result when there is no address. */
+    private fun shape(card: String?, named: Boolean): String = runCatching {
+        val all = NetworkInterface.getNetworkInterfaces().asSequence().filter { it.name.contains("p2p") }.toList()
+        val own = card?.let(NetworkInterface::getByName)
+        val ip4 = own?.interfaceAddresses?.count { it.address is Inet4Address } ?: 0
+        val state = if (card == null) "tanpa nama" else if (own == null) "tidak ada" else if (own.isUp) "hidup" else "mati"
+        "kartu grup $state, IPv4 $ip4, kartu p2p ${all.size}, alamat menurut sistem ${if (named) "ada" else "tidak ada"}"
+    }.getOrElse { it.javaClass.simpleName }
 
     private var lastOwn: Inet4Address? = null
 
@@ -429,6 +447,9 @@ class DirectWifi(
 
     private companion object {
         const val OURS = "ours"
+
+        /** Measured: the address is there after half a second to a second. */
+        const val OWN_ADDRESS = 5_000L
         const val TYPE = "_srstrial._tcp"
     }
 }

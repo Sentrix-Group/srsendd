@@ -34,6 +34,7 @@ enum class Reason(val words: String, val again: Boolean = false, val final: Bool
     Busy("sistem sedang sibuk", again = true),
     System("ditolak sistem tanpa alasan", again = true),
     Away("perangkatnya tidak terlihat lagi", again = true),
+    NoAddress("grup tidak punya alamat"),
     NoGroup("grup gagal terbentuk"),
     Nobody("tidak ada yang terlihat", final = true),
     Declined("undangan ditolak atau tidak dijawab"),
@@ -46,7 +47,7 @@ enum class Reason(val words: String, val again: Boolean = false, val final: Bool
     Left("dibatalkan", final = true),
 }
 
-/** [detail] is only ever a class name or an errno name, never a message: those can hold addresses. */
+/** [detail] is only ever a class name, an errno name or counts of our own, never a message: those can hold addresses. */
 data class Fail(val reason: Reason, val detail: String? = null) {
     val words get() = reason.words + if (detail != null) " ($detail)" else ""
 }
@@ -80,6 +81,9 @@ sealed interface Event {
 
     /** The system gave up making or joining the group, and says so. */
     data object Broke : Event
+
+    /** The group is ours and up, but its network card got no address in time. [shape]: what there was, in counts. */
+    data class NoAddress(val shape: String) : Event
 
     /** The invited device no longer counts as invited. */
     data object Declined : Event
@@ -142,6 +146,9 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     private var left = false
     private var picked: String? = null
 
+    /** The device in the list was tapped: from then on it is found again without asking. */
+    val chosen get() = picked != null
+
     /** The receiver in the list does not know how many rounds come until the driver says so. */
     private var told = role != Role.ListReceiver
 
@@ -168,7 +175,9 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
                 else -> emptyList()
             }
             // In the data step the socket finds out by itself, and says more about it.
-            Event.Lost -> if (step == Step.Meet) failed(Fail(Reason.Lost)) else emptyList()
+            // The one that makes the group by code is in the address step before there is one.
+            Event.Lost -> if (step == Step.Meet || step == Step.Address && role != Role.QrHost) failed(Fail(Reason.Lost)) else emptyList()
+            is Event.NoAddress -> if (step == Step.Address) failed(Fail(Reason.NoAddress, e.shape)) else emptyList()
             Event.Declined -> if (step == Step.Invite) declined() else emptyList()
             is Event.Seen -> if (step == Step.Search && picked != null && picked in e.ids) enter(Step.Invite) else emptyList()
             is Event.Picked -> if (step == Step.Search) {
@@ -270,13 +279,13 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
         if (step == Step.Close) next(Fail(Reason.TimedOut)) else failed(Fail(if (step != Step.Invite) Reason.TimedOut else if (why == null && refusals > 0) Reason.Away else Reason.Declined))
 
     /**
-     * With the code both know the name of the group, so what goes wrong before they met is done again within
-     * the round. Otherwise one phone would count a round that the other one never saw.
+     * Both know how to find each other again: by the name of the group, or by the token in the list. So what
+     * goes wrong before they met is done again within the round. Otherwise one phone would count a round that the other one never saw.
      */
     private fun redo(f: Fail): Boolean = !f.reason.final && !f.reason.again && redone < REDOS && when (role) {
         Role.QrHost -> step == Step.Create || step == Step.Address || step == Step.Meet && f.reason == Reason.Lost
         Role.QrGuest -> (step == Step.Address || step == Step.Meet) && f.reason != Reason.WrongPeer
-        else -> false
+        else -> (step == Step.Address || step == Step.Meet) && f.reason != Reason.WrongPeer
     }
 
     private fun failed(cause: Fail): List<Act> {

@@ -15,6 +15,11 @@ object TestDoor {
         if (OPEN) File(context.filesDir, name).writeText(text)
     }
 
+    /** When each step began, to lay beside the log of the system. */
+    fun step(context: Context, text: String) {
+        if (OPEN) File(context.filesDir, "steps.txt").appendText("${java.time.LocalTime.now()} $text\n")
+    }
+
     /** How much test data: less for the many rounds of the emulators. */
     fun bytes(context: Context): Long =
         if (OPEN) runCatching { File(context.filesDir, "bytes.txt").readText().trim().toLong() }.getOrDefault(Wire.BYTES) else Wire.BYTES
