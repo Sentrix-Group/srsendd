@@ -44,6 +44,33 @@ class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
 
     private fun named(name: String) = if (name == top) this else Pick(name, folder, items.map { it.at(name + it.path.removePrefix(top)) })
 
+    /**
+     * The same pick under names the engine takes, see [SendName]. Two names
+     * in one folder that become the same are told apart with a number.
+     */
+    private fun fitted(): Pick {
+        if (!folder) {
+            val items = items.map { it.at(SendName.clean(it.path)) }
+            val name = items.firstOrNull()?.path ?: SendName.clean(label)
+            return if (name == label && items.map { it.path } == this.items.map { it.path }) this else Pick(name, false, items)
+        }
+        // A folder as it is named here, and the path it is sent under.
+        val folders = HashMap<String, String>()
+        val taken = HashSet<String>()
+        fun fit(path: String, isFolder: Boolean): String {
+            if (isFolder) folders[path]?.let { return it }
+            val slash = path.lastIndexOf('/')
+            val parent = if (slash < 0) "" else fit(path.substring(0, slash), true) + "/"
+            val sent = parent + Storage.uniqueName(SendName.clean(path.substring(slash + 1))) { parent + it in taken }
+            taken += sent
+            if (isFolder) folders[path] = sent
+            return sent
+        }
+        val moved = items.map { it.at(fit(it.path, it.size < 0)) }
+        val name = moved.firstOrNull()?.path?.substringBefore('/') ?: SendName.clean(label)
+        return if (name == label && moved.map { it.path } == items.map { it.path }) this else Pick(name, true, moved)
+    }
+
     /** Whether [other] is the same file or folder, picked again. */
     private fun sameAs(other: Pick): Boolean {
         fun sources(p: Pick) = p.items.map { it.uri to it.path.removePrefix(p.top) }
@@ -60,7 +87,8 @@ class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
             // The receiver compares names in this form.
             fun key(name: String) = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
             val out = have.toMutableList()
-            for (pick in added) {
+            for (raw in added) {
+                val pick = raw.fitted()
                 val again = out.indexOfFirst { it.sameAs(pick) }
                 if (again >= 0) {
                     out[again] = pick.named(out[again].top)

@@ -1241,6 +1241,86 @@ mod tests {
         }
     }
 
+    /// The pairs of `tests/fixtures/send-names.tsv`: a name as another app or
+    /// a folder gives it, and the name the Android app sends the file under.
+    fn send_names() -> Vec<(String, String)> {
+        fn plain(text: &str) -> String {
+            let mut out = String::new();
+            let mut rest = text.chars();
+            while let Some(c) = rest.next() {
+                match (c, rest.clone().next()) {
+                    ('\\', Some('\\')) => {
+                        rest.next();
+                        out.push('\\');
+                    }
+                    ('\\', Some('u')) => {
+                        rest.next();
+                        let code: String = rest.by_ref().take(4).collect();
+                        let code = u32::from_str_radix(&code, 16).unwrap();
+                        out.push(char::from_u32(code).unwrap());
+                    }
+                    _ => out.push(c),
+                }
+            }
+            out
+        }
+        include_str!("../tests/fixtures/send-names.tsv")
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| {
+                let (raw, sent) = line.split_once('\t').unwrap();
+                (plain(raw), plain(sent))
+            })
+            .collect()
+    }
+
+    /// A file whose name the engine refuses fails the whole send, before a
+    /// ticket exists. The app cannot rename a file of another app, so it
+    /// sends it under a name the engine takes: every one of them is offered.
+    #[test]
+    fn a_refused_name_fails_the_send_and_the_name_the_app_sends_is_taken() {
+        fn unopened() -> std::io::Result<std::fs::File> {
+            Err(std::io::Error::other("not opened in this test"))
+        }
+        let engine = Arc::new(Engine::new());
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+        };
+        let names = send_names();
+        assert!(names.len() > 10);
+        for (raw, _) in names.iter().filter(|(raw, sent)| raw != sent) {
+            let (cb, events) = collector();
+            let items = vec![item(raw.clone(), 1, 0, unopened)];
+            engine.start_send(Content::Items(items), Relay::Off, network, cb);
+            let end = loop {
+                let (_, flat) = events.recv_timeout(Duration::from_secs(30)).unwrap();
+                assert_ne!(flat.kind, kind::TICKET, "{raw:?} was offered");
+                if flat.kind == kind::FAILED {
+                    break flat;
+                }
+            };
+            assert_eq!(end.a, failure::FAILED, "{raw:?}");
+            let why = end.text.unwrap();
+            assert!(why.starts_with("cannot send"), "{raw:?}: {why}");
+        }
+        // Two names of the list may become one: the app tells them apart, see its test.
+        let sent: std::collections::BTreeSet<&String> =
+            names.iter().map(|(_, sent)| sent).collect();
+        let items = sent
+            .iter()
+            .map(|name| item((*name).clone(), 1, 0, unopened))
+            .collect();
+        let (cb, events) = collector();
+        let handle = engine.start_send(Content::Items(items), Relay::Off, network, cb);
+        let summary = next(&events, kind::TICKET).extra.unwrap();
+        assert!(
+            summary.contains(&format!("\"files\":{}", sent.len())),
+            "{summary}"
+        );
+        engine.stop(handle);
+    }
+
     #[test]
     fn answers_and_stops_for_unknown_handles_do_nothing() {
         let engine = Engine::new();

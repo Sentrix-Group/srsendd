@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: when the phone loses every network during a transfer, the page says so at once. Before, it showed the old speed, then "Waiting for the other device", and named the network only after half a minute.
 - Android: a transfer under Nearby also works when you switch on a hotspot or change Wi-Fi while the list of devices is open. Before, the device could get a link with only the old address, and without internet the transfer could fail.
 - Android: a receive that is continued asks only for the room it still needs. Before, it asked for the room of the whole offer again and could decline, for lack of room, a transfer whose bytes were mostly on the phone already.
+- Android: a file whose name has a character that other systems do not allow, such as `Report: Q3?.pdf`, can be sent. It is sent under a name with `_` in place of such a character; the file on the phone keeps its name. Before, one such name failed the whole send.
 - Android: a finished receive puts only its own files into Download/srsendd, not what an earlier transfer that was stopped had left behind.
 - Android: a second tap on the offer while the transfer gets ready changes nothing. Before, a tap on Decline after Receive marked a running transfer as declined, and it could not be continued.
 - Android: opening the app from the list of recent apps does not send an old share again.

@@ -74,7 +74,7 @@ object Apps {
     /** The file name an app is sent under. Its label comes from that app, so it is cleaned. */
     fun fileName(label: String, version: String, parts: Boolean = false): String {
         val name = "$label $version".map { if (it == '/' || it == '\\' || it == ':' || it.isISOControl()) '_' else it }.joinToString("")
-        return name.trim().take(100).ifEmpty { "app" } + if (parts) ".apks" else ".apk"
+        return SendName.clean(name.trim().take(100).ifEmpty { "app" } + if (parts) ".apks" else ".apk")
     }
 
     fun matching(apps: List<InstalledApp>, search: String): List<InstalledApp> {
