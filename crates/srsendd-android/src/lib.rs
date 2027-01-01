@@ -325,8 +325,8 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_release(
     guard((), || Engine::global().release(handle));
 }
 
-/// Holds a sender while its person is asked something, or lets it go on. While
-/// it is held it sends nothing; the transfer is not over.
+/// Holds a transfer to the networks this phone is on itself, or lets it use
+/// all again. The transfer is not over.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_hold(
     _env: JNIEnv,
@@ -352,6 +352,25 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_deviceName(
             string(&mut env, &name)
         };
         Engine::global().set_name(name);
+    });
+}
+
+/// The networks this phone is on itself, a Wi-Fi or its own hotspot, as
+/// `address/prefix` with commas between. Only the app can tell them from
+/// mobile data or a VPN. A held transfer uses nothing else.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_networks(
+    mut env: JNIEnv,
+    _class: JClass,
+    list: JString,
+) {
+    guard((), || {
+        let list = if list.as_raw().is_null() {
+            None
+        } else {
+            string(&mut env, &list)
+        };
+        Engine::global().networks(list.as_deref().unwrap_or(""));
     });
 }
 

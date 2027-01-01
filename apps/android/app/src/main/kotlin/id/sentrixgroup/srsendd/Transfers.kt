@@ -93,7 +93,7 @@ interface Engine {
 
     fun release(handle: Long)
 
-    /** A sender sends nothing while it is held. */
+    /** While it is held a transfer uses only the networks this phone is on itself, see [Native.hold]. */
     fun hold(handle: Long, held: Boolean) {}
 
     // Nearby, see Native. 0: it could not start.
@@ -399,60 +399,86 @@ object Transfers {
     private fun all() = sessions + listOfNotNull(spare)
 
     /**
-     * Stops every transfer and asks once when the phone fell to mobile data, and goes
-     * on without asking when Wi-Fi is back. Called when the default network
+     * Keeps every transfer without a yes to the phone's own networks while its
+     * default network is mobile data, and lets it use everything again when
+     * Wi-Fi is back. On a Wi-Fi or a hotspot that both devices are on, the
+     * transfer goes on and nobody is asked. Called when the default network
      * changes and when a transfer is accepted.
      */
     internal fun mobileDataCheck() {
-        val stop = all().filter { !it.waitingWifi && MobileData.mustAsk(Link.cellular, it.mobileAllowed || it.overHotspot, it.sending, it.accepted, active(it)) }
-        for (s in stop) {
-            s.waitingWifi = true
-            s.goOnAllowed = null
-            // A sender is held and its transfer stays; a receiver stops the way the Stop
-            // button does: the sender waits for it and what was verified is kept.
-            if (s.sending) engine.hold(s.handle, true) else engine.stop(s.handle)
+        // Before anything is held: the engine must know what "own" means now.
+        networks()
+        for (s in all()) {
+            val keep = MobileData.mustAsk(Link.cellular, s.mobileAllowed, s.sending, s.accepted, active(s))
+            if (!keep) s.waitingWifi = false
+            if (keep == s.localOnly) continue
+            s.localOnly = keep
+            engine.hold(s.handle, keep)
         }
-        if (stop.isNotEmpty()) {
-            mobileQuestion = sessions.filter { it.waitingWifi }.sumOf { MobileData.left(it.total, it.done, it.offer?.bytes ?: 0) }
-        } else if (!Link.cellular && all().any { it.waitingWifi }) {
-            goOn(allow = false)
+        ask()
+        watch()
+    }
+
+    /** Tells the engine which networks are this phone's own; the app sets it, a test leaves it empty. */
+    internal var networks: () -> Unit = {}
+
+    /** Runs something on the main thread after so many milliseconds; the app sets it. */
+    internal var later: (Long, Runnable) -> Unit = { _, _ -> }
+
+    private var watching = false
+
+    /**
+     * While a transfer runs, looks every few seconds which networks are this phone's own: Android says
+     * nothing when the hotspot is switched on. The engine keeps a held transfer to them, and a sender
+     * that lost its receiver says only its addresses on them. Stops by itself.
+     */
+    private fun watch() {
+        if (watching || all().none { active(it) }) return
+        watching = true
+        later(NETWORKS_EVERY) {
+            watching = false
+            if (all().any { active(it) }) {
+                networks()
+                watch()
+            }
         }
     }
 
-    /** The person said yes: this transfer, to all its receivers, may use mobile data from now on. */
-    fun continueOnMobile() = goOn(allow = true)
+    private const val NETWORKS_EVERY = 3_000L
 
-    /** The person said no. A sender cancels; a receiver stays stopped and can be continued by hand. */
+    /** The question is up for what still waits, with what is left of it, and gone when nothing waits. */
+    private fun ask() {
+        val waiting = all().filter { it.waitingWifi }
+        mobileQuestion = if (waiting.isEmpty()) null else waiting.sumOf { MobileData.left(it.total, it.done, it.offer?.bytes ?: 0) }
+    }
+
+    /** The other device of [s] is there again, or [s] is over: nothing is left to ask about it. */
+    private fun settled(s: Session) {
+        if (!s.waitingWifi) return
+        s.waitingWifi = false
+        ask()
+    }
+
+    /** The engine found no way to the other device of [s] on this phone's own networks: only now the person is asked. */
+    private fun far(s: Session) {
+        if (!s.localOnly || s.waitingWifi || !active(s)) return
+        s.waitingWifi = true
+        ask()
+    }
+
+    /** The person said yes: this transfer, to all its receivers, may use mobile data from now on. */
+    fun continueOnMobile() {
+        for (s in all()) s.mobileAllowed = true
+        mobileDataCheck()
+    }
+
+    /** The person said no: what was asked about stops. A receive can be continued by hand. */
     fun stopOnMobile() {
         mobileQuestion = null
         for (s in all().filter { it.waitingWifi }) {
             s.waitingWifi = false
-            if (s.sending) engine.stop(s.handle)
+            engine.stop(s.handle)
         }
-    }
-
-    private fun goOn(allow: Boolean) {
-        mobileQuestion = null
-        for (s in all().filter { it.waitingWifi }) goOn(s, allow)
-    }
-
-    private fun goOn(s: Session, allow: Boolean) {
-        s.waitingWifi = false
-        // Also for a receiver that is still stopping: more news of the network asks nothing again.
-        if (allow) s.mobileAllowed = true
-        if (s.sending) {
-            engine.hold(s.handle, false)
-            return
-        }
-        // The engine is still stopping: this goes on when it has.
-        if (active(s)) s.goOnAllowed = allow else continueReceive(s, allow)
-    }
-
-    private fun continueReceive(s: Session, allow: Boolean) {
-        // The sender waited only so long: after that there is nothing to continue.
-        if (!s.continuable()) return
-        val (out, data) = receivePaths() ?: return
-        if (retry(out, data) && allow) current?.mobileAllowed = true
     }
 
     /** Writes the end of [s] to the history (which skips it when the history is off). */
@@ -794,6 +820,8 @@ object Transfers {
             override fun open(index: Int): Int = items.getOrNull(index)?.opener?.invoke() ?: -1
         }
         session.onCue = { cue(it) }
+        session.onFar = ::far
+        session.onSettled = ::settled
         session.addresses = Link.addresses()
         session.handle = engine.startSend(
             session,
@@ -840,8 +868,7 @@ object Transfers {
         if (if (adding) full else !unused(first)) return
         val session = Session(sending = true)
         // One question is for the whole send, and so is its answer.
-        session.mobileAllowed = sessions.any { it.mobileAllowed } || Link.cellular && sessions.none { it.waitingWifi }
-        session.overHotspot = sessions.any { it.overHotspot }
+        session.mobileAllowed = sessions.any { it.mobileAllowed } || Link.cellular && sessions.none { it.localOnly }
         spare = session
         launch(session, text)
         if (session.phase == Phase.Failed) Nearby.notReady()
@@ -857,7 +884,6 @@ object Transfers {
         if (last == null || !unused(old) || old.waitingWifi || Nearby.asked != null || old.addresses.containsAll(now)) return
         val session = Session(sending = true)
         session.mobileAllowed = old.mobileAllowed
-        session.overHotspot = old.overHotspot
         if (old === spare) {
             spare = session
         } else {
@@ -869,16 +895,9 @@ object Transfers {
         mobileDataCheck()
     }
 
-    /** The person goes to switch on the hotspot, which may end the Wi-Fi: that is no reason to ask about mobile data. */
-    fun hotspotChosen() {
-        unseen?.overHotspot = true
-    }
-
-    /** The QR code and the link of [s] are on the screen: whoever comes with them may be far away, over mobile data. */
+    /** The QR code and the link of [s] are on the screen: no device nearby gets this ticket any more. */
     fun shown(s: Session) {
         s.out = true
-        s.overHotspot = false
-        mobileDataCheck()
     }
 
     /** Nobody has come for this ticket yet. */
@@ -971,11 +990,9 @@ object Transfers {
         session.onAccepted = { mobileDataCheck() }
         // A receive that went well is written after its files are in place, with where they are.
         session.onEnded = { if (it.phase != Phase.Done) remember(it) }
-        session.onCue = {
-            if (!acceptTrusted(it)) cue(it)
-            val allow = it.goOnAllowed
-            if (allow != null && it === current && it.phase == Phase.Failed) continueReceive(it, allow)
-        }
+        session.onCue = { if (!acceptTrusted(it)) cue(it) }
+        session.onFar = ::far
+        session.onSettled = ::settled
         sessions = listOf(session)
         session.handle = engine.startReceive(session, ticket, out, data)
         if (session.handle == 0L) {
@@ -1049,7 +1066,6 @@ object Transfers {
 
     /** Stops the transfer, to all its receivers. */
     fun stop() {
-        current?.goOnAllowed = null
         sessions.forEach { engine.stop(it.handle) }
         stopAdding()
     }
@@ -1070,6 +1086,7 @@ object Transfers {
     /** Stops and forgets the session but keeps what "Kirim lagi" needs. */
     private fun drop() {
         mobileQuestion = null
+        watching = false
         Awake.release()
         replace()
         sessions = emptyList()

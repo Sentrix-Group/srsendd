@@ -581,6 +581,7 @@ impl App {
             network: Network::default(),
             changes: None,
             name: Some(self.settings.device_name()),
+            hold: srsendd_core::Hold::new(),
         };
         let (run, stop) =
             launch(|events, stopped| tokio::spawn(srsendd_core::receive(config, events, stopped)));
@@ -688,6 +689,8 @@ impl App {
             Event::OtherDeviceTried => self.other_tried += 1,
             // Nobody is there any more: leaving needs no question again.
             Event::Left => self.connected = false,
+            // Only a front end that holds a transfer hears this.
+            Event::Far => {}
             Event::Released => {
                 // The sender took the transfer back: it waits for a device again.
                 self.other_tried = 0;

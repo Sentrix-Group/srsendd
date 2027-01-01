@@ -40,6 +40,9 @@ object Native {
     /** What the other device calls itself, in the text. Anybody can claim any name. */
     const val PEER = 16
     const val LEFT = 17
+
+    /** Held to this phone's own networks, and the other device can only be reached beyond them. */
+    const val ONLY_FAR = 18
     const val DONE = 20
     const val FAILED = 21
 
@@ -91,13 +94,22 @@ object Native {
 
     @JvmStatic external fun stop(handle: Long)
 
-    /** A sender sends nothing while it is held; the transfer is not over. */
+    /**
+     * While it is held a transfer uses only the networks this phone is on itself, a Wi-Fi or a hotspot:
+     * no data through the relay, over mobile data or through a VPN. The engine stays connected to the relay. It is not over, and says [ONLY_FAR] when that is not enough.
+     */
     @JvmStatic external fun hold(handle: Long, held: Boolean)
 
     /** A sender takes the transfer back from the device that holds it. */
     @JvmStatic external fun release(handle: Long)
 
     @JvmStatic external fun networkChanged()
+
+    /**
+     * The networks this phone is on itself, a Wi-Fi or its own hotspot, as `address/prefix` with commas
+     * between, see [Link.own]. A held transfer uses nothing else.
+     */
+    @JvmStatic external fun networks(list: String)
 
     /** Nearby, receiver: announces this device on the local network until [nearStop]. [known]: the secrets of the trusted devices. */
     @JvmStatic external fun nearVisible(callback: Listener, known: Array<ByteArray>): Long

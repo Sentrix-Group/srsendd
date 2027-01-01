@@ -154,17 +154,20 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** The person started this transfer on mobile data, or said yes to it: it is not asked about (again). */
     var mobileAllowed = false
 
-    /** Sender: the person went to switch on the hotspot, which may end the Wi-Fi. Not asked while no QR code or link was shown. */
-    var overHotspot = false
-
     /** Sender: the addresses this phone had when the ticket was made. The ticket names no others. */
     var addresses: Set<String> = emptySet()
 
-    /** Stopped by the app because the phone fell to mobile data, and no yes yet. */
+    /** The phone is on mobile data and no yes was given: the engine keeps this transfer to the phone's own networks. */
+    var localOnly = false
+
+    /** The other device is not on a network of this phone, and the person is asked whether mobile data may be used. */
     var waitingWifi by mutableStateOf(false)
 
-    /** Receiver: continue as soon as the engine has stopped, and whether mobile data is allowed then. */
-    var goOnAllowed: Boolean? = null
+    /** Called when the engine, kept to the phone's own networks, finds the other device only beyond them. */
+    var onFar: ((Session) -> Unit)? = null
+
+    /** Called when the other device is there again or the transfer is over: nothing is left to ask about. */
+    var onSettled: ((Session) -> Unit)? = null
 
     /** Called when the other side accepted and data is about to move. */
     var onAccepted: (() -> Unit)? = null
@@ -251,6 +254,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 phase = Phase.Waiting
             }
             Native.CONNECTED -> {
+                onSettled?.invoke(this)
                 away = false
                 connected = true
                 reconnecting = 0
@@ -280,6 +284,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 logRoute()
             }
             Native.PROGRESS -> {
+                if (waitingWifi) onSettled?.invoke(this)
                 phase = Phase.Running
                 reconnecting = 0
                 if (dataStartedAt == 0L) dataStartedAt = System.currentTimeMillis()
@@ -313,6 +318,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
             }
             Native.TEXT -> receivedText = text
             Native.WARNING -> if (text != null) log += Entry.Warning(a.toInt(), text)
+            Native.ONLY_FAR -> onFar?.invoke(this)
             Native.LEFT -> if (accepted) {
                 Awake.waiting(this)
                 away = true
@@ -353,6 +359,7 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 message = text
                 reconnecting = 0
                 phase = Phase.Failed
+                onSettled?.invoke(this)
                 ended()
                 onCue?.invoke(this)
             }

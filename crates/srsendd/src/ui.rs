@@ -272,6 +272,8 @@ impl Ui {
             }
             // The warning line before it already says so.
             Event::Left => {}
+            // Only a front end that holds a transfer hears this.
+            Event::Far => {}
             Event::Accepted { resumed } => {
                 self.started = Some(Instant::now());
                 self.resumed = resumed;

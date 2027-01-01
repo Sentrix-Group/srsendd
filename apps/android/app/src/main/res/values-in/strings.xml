@@ -74,7 +74,7 @@
     <string name="waiting_back">Perangkat lain terputus. Menunggu sampai tersambung lagi.</string>
     <string name="waiting_accept_named">Menunggu %1$s menerima</string>
     <string name="mobile_question_title">Lanjut pakai data seluler?</string>
-    <string name="mobile_question_text">Sisa %1$s. HP ini tidak lagi di Wi-Fi, jadi transfer dihentikan. Yang sudah sampai tetap tersimpan. Transfer lanjut sendiri kalau Wi-Fi kembali dalam 5 menit.</string>
+    <string name="mobile_question_text">Sisa %1$s. Perangkat lain tidak ada di Wi-Fi atau hotspot HP ini, jadi transfer menunggu. Yang sudah sampai tetap tersimpan. Transfer lanjut sendiri kalau keduanya ada di satu jaringan dalam 5 menit.</string>
     <string name="mobile_continue">Lanjut pakai data seluler</string>
     <string name="mobile_stop">Berhenti</string>
     <string name="nearby_hint">Sedang bersebelahan? Pakai aplikasi di kedua perangkat dan Wi-Fi yang sama, jauh lebih cepat.</string>
@@ -101,6 +101,9 @@
     <string name="lost_text">Yang sudah masuk aman, jadi tidak mulai dari nol.</string>
     <string name="lost_title_no_network">Tidak ada jaringan</string>
     <string name="lost_text_no_network">HP ini tidak terhubung ke apa pun. Nyalakan Wi-Fi atau data seluler, lalu transfer lanjut sendiri. Yang sudah masuk aman.</string>
+    <string name="lost_title_looking">Mencari perangkat lain</string>
+    <string name="lost_text_looking">HP ini ada di jaringan tanpa internet, misalnya hotspot. Transfer lanjut sendiri begitu perangkat lain ada di jaringan yang sama. Yang sudah masuk aman.</string>
+    <string name="lost_looking">mencari di jaringan ini</string>
     <string name="lost_title_no_answer">Perangkat lain tidak menjawab</string>
     <string name="lost_text_no_answer">HP ini online, tetapi perangkat lain tidak menjawab. Pastikan perangkat itu menyala dan srsendd masih terbuka di sana, lalu coba lagi. Yang sudah masuk aman.</string>
     <string name="lost_open_wifi">Buka pengaturan Wi-Fi</string>
@@ -185,6 +188,7 @@
     <string name="notification_sending">Mengirim %1$s</string>
     <string name="notification_waiting">Menunggu penerima</string>
     <string name="notification_no_network">Tidak ada jaringan. Menunggu untuk lanjut.</string>
+    <string name="notification_looking">Mencari perangkat lain di jaringan ini.</string>
     <string name="notification_reconnecting">Koneksi putus. Menyambung lagi.</string>
     <string name="notification_no_answer">Perangkat lain tidak menjawab.</string>
     <string name="notification_open">Buka</string>

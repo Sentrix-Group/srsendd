@@ -255,6 +255,9 @@ class GroupTest {
         }
         network(cellular = true)
         assertEquals(listOf(one, two, spare).map { it.handle to true }, engine.held)
+        assertNull("nobody is asked while the receivers may be on a network of this phone", Transfers.mobileQuestion)
+        one.apply(Native.ONLY_FAR, null, null, 0, 0)
+        two.apply(Native.ONLY_FAR, null, null, 0, 0)
         assertEquals("what is left for both receivers", 16L, Transfers.mobileQuestion)
         // A send that starts while the question is open waits for the answer too.
         Transfers.stopAdding()
@@ -278,8 +281,10 @@ class GroupTest {
         val two = next("two")
         Link.cellular = true
         Transfers.mobileDataCheck()
+        one.apply(Native.ONLY_FAR, null, null, 0, 0)
+        two.apply(Native.ONLY_FAR, null, null, 0, 0)
         Transfers.stopOnMobile()
-        assertEquals(listOf(one.handle, two.handle), engine.stopped)
+        assertEquals("all that were asked about", listOf(one.handle, two.handle), engine.stopped)
     }
 
     @Test

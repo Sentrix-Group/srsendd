@@ -72,8 +72,14 @@ class LostTest {
         session.apply(Native.RECONNECTING, null, null, 1, 0)
         fun shown(): String =
             TransferService.build(context, session).extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
+        val real = Link.addresses
         Link.online = false
+        Link.addresses = { emptySet() }
         check(shown().startsWith(text(R.string.notification_no_network)) || text(R.string.notification_no_network) in shown()) { shown() }
+        // A network without internet, such as this phone's own hotspot.
+        Link.addresses = { setOf("192.0.2.1") }
+        check(text(R.string.notification_looking) in shown()) { shown() }
+        Link.addresses = real
         Link.online = true
         check(text(R.string.notification_reconnecting) in shown()) { shown() }
         session.apply(Native.RECONNECTING, null, null, Link.ATTEMPTS_BEFORE_NO_ANSWER.toLong(), 0)

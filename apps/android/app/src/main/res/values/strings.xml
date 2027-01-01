@@ -81,7 +81,7 @@
     <string name="waiting_back">The other device is gone. Waiting for it to come back.</string>
     <string name="waiting_accept_named">Waiting for %1$s to accept</string>
     <string name="mobile_question_title">Continue on mobile data?</string>
-    <string name="mobile_question_text">%1$s left. This phone is no longer on Wi-Fi, so the transfer is stopped. What already arrived is kept. It goes on by itself if Wi-Fi comes back within 5 minutes.</string>
+    <string name="mobile_question_text">%1$s left. The other device is not on a Wi-Fi or hotspot of this phone, so the transfer waits. What already arrived is kept. It goes on by itself if both are on one network within 5 minutes.</string>
     <string name="mobile_continue">Continue on mobile data</string>
     <string name="mobile_stop">Stop</string>
     <string name="nearby_hint">Next to each other? Use the app on both devices and the same Wi-Fi, it is much faster.</string>
@@ -109,6 +109,9 @@
     <string name="lost_text">What already arrived is safe, so it does not start from zero.</string>
     <string name="lost_title_no_network">No network</string>
     <string name="lost_text_no_network">This phone is not connected to anything. Turn on Wi-Fi or mobile data and the transfer continues by itself. What already arrived is safe.</string>
+    <string name="lost_title_looking">Looking for the other device</string>
+    <string name="lost_text_looking">This phone is on a network without internet, such as a hotspot. The transfer goes on by itself when the other device is on the same network. What already arrived is safe.</string>
+    <string name="lost_looking">looking on this network</string>
     <string name="lost_title_no_answer">The other device does not answer</string>
     <string name="lost_text_no_answer">This phone is online, but the other device is not answering. Check that it is on and that srsendd is still open there, then try again. What already arrived is safe.</string>
     <string name="lost_open_wifi">Open Wi-Fi settings</string>
@@ -199,6 +202,7 @@
     <string name="notification_sending">Sending %1$s</string>
     <string name="notification_waiting">Waiting for the receiver</string>
     <string name="notification_no_network">No network. Waiting to continue.</string>
+    <string name="notification_looking">Looking for the other device on this network.</string>
     <string name="notification_reconnecting">Connection lost. Reconnecting.</string>
     <string name="notification_no_answer">The other device does not answer.</string>
     <string name="notification_open">Open</string>

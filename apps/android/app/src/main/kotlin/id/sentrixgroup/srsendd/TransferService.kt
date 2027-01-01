@@ -162,6 +162,7 @@ class TransferService : Service() {
                         text = ctx.getString(
                             when (Link.lost(attempt = session.reconnecting)) {
                                 Lost.NoNetwork -> R.string.notification_no_network
+                                Lost.Looking -> R.string.notification_looking
                                 Lost.Reconnecting -> R.string.notification_reconnecting
                                 Lost.NoAnswer -> R.string.notification_no_answer
                             },

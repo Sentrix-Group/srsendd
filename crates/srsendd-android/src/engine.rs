@@ -52,6 +52,8 @@ pub mod kind {
     pub const PEER: i32 = 16;
     /// Sender: the device that was connected is gone.
     pub const LEFT: i32 = 17;
+    /// Held to this phone's own networks, and the other device is not there.
+    pub const ONLY_FAR: i32 = 18;
     /// Nearby, sender: the receivers found. `extra` has one line for each, id, a tab, name.
     pub const NEAR_LIST: i32 = 30;
     /// Nearby, both sides: the code to compare, in `text`. `a` is 0, or the
@@ -124,6 +126,7 @@ struct Transfer {
     reply: Option<oneshot::Sender<bool>>,
     /// A sender's way to take the transfer back from the device that holds it.
     release: Option<srsendd_core::Release>,
+    /// Keeps the transfer to the networks this phone is on itself.
     hold: Option<srsendd_core::Hold>,
 }
 
@@ -152,6 +155,8 @@ pub struct Engine {
     changes: NetworkChanges,
     /// What this device calls itself in the transfers that start from now on.
     name: Mutex<Option<String>>,
+    /// The networks this phone is on itself, as the app last named them.
+    own: Mutex<Vec<srsendd_core::Net>>,
 }
 
 impl Engine {
@@ -173,6 +178,7 @@ impl Engine {
             next: AtomicI64::new(1),
             changes: NetworkChanges::new(),
             name: Mutex::new(None),
+            own: Mutex::new(Vec::new()),
         }
     }
 
@@ -204,7 +210,7 @@ impl Engine {
         let name = self.name();
         let release = srsendd_core::Release::new();
         let kept = release.clone();
-        let hold = srsendd_core::Hold::new();
+        let hold = self.new_hold();
         let held = hold.clone();
         let handle = self.launch(callback, move |events, stop| async move {
             let config = SendConfig {
@@ -226,9 +232,33 @@ impl Engine {
         handle
     }
 
-    /// Holds a sender, or lets it go on: while it is held it sends nothing and
-    /// takes nobody in, and the transfer is not over. Does nothing for a
-    /// receiver or an unknown handle.
+    /// Names the networks this phone is on itself, a Wi-Fi or its own
+    /// hotspot: `address/prefix` with commas between. What cannot be read is
+    /// left out, so a held transfer never uses a network by mistake.
+    pub fn networks(&self, list: &str) {
+        let nets: Vec<srsendd_core::Net> = list
+            .split(',')
+            .filter_map(srsendd_core::Net::parse)
+            .take(32)
+            .collect();
+        for t in self.transfers.lock().expect("transfers").values() {
+            if let Some(hold) = &t.hold {
+                hold.networks(&nets);
+            }
+        }
+        *self.own.lock().expect("own") = nets;
+    }
+
+    /// A handle for a new transfer, which knows the networks of this phone.
+    fn new_hold(&self) -> srsendd_core::Hold {
+        let hold = srsendd_core::Hold::new();
+        hold.networks(&self.own.lock().expect("own"));
+        hold
+    }
+
+    /// Holds a transfer to the networks this phone is on itself, or lets it use
+    /// all again, see [`srsendd_core::Hold`]. The transfer is not over. Does
+    /// nothing for an unknown handle.
     pub fn hold(&self, handle: i64, held: bool) {
         let hold = self
             .transfers
@@ -267,7 +297,9 @@ impl Engine {
     ) -> i64 {
         let changes = Some(self.changes.clone());
         let name = self.name();
-        self.launch(callback, move |events, stop| async move {
+        let hold = self.new_hold();
+        let held = hold.clone();
+        let handle = self.launch(callback, move |events, stop| async move {
             let config = ReceiveConfig {
                 ticket,
                 out,
@@ -276,9 +308,14 @@ impl Engine {
                 network,
                 changes,
                 name,
+                hold,
             };
             srsendd_core::receive(config, events, stop).await
-        })
+        });
+        if let Some(t) = self.transfers.lock().expect("transfers").get_mut(&handle) {
+            t.hold = Some(held);
+        }
+        handle
     }
 
     fn launch<F, Fut>(self: &Arc<Self>, callback: Arc<dyn Callback>, run: F) -> i64
@@ -638,6 +675,7 @@ fn flatten(event: Event) -> Option<Flat> {
         Event::OtherDeviceTried => num(kind::OTHER_DEVICE_TRIED, 0, 0),
         Event::Released => num(kind::RELEASED, 0, 0),
         Event::Left => num(kind::LEFT, 0, 0),
+        Event::Far => num(kind::ONLY_FAR, 0, 0),
         Event::Offer { .. } => None,
         Event::Accepted { resumed } => num(kind::ACCEPTED, to_i64(resumed), 0),
         Event::Path(path) => num(
@@ -1148,8 +1186,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A held sender takes nobody in, and the same receiver gets the offer
-    /// once the sender is let go. Holding a receiver or nothing does nothing.
+    /// A held sender takes in nobody from a network the app did not name, and
+    /// the same receiver gets the offer once the sender is let go. Holding
+    /// an unknown handle does nothing.
     #[test]
     fn a_held_sender_shows_its_offer_only_when_it_is_let_go() {
         let engine = Arc::new(Engine::new());
@@ -1157,6 +1196,8 @@ mod tests {
             mdns: false,
             port_mapping: false,
         };
+        // A network this machine is not on, and text that is none.
+        engine.networks("10.99.0.1/16,nonsense,10.1.1.1/40");
         let (cb, events) = collector();
         let sender = engine.start_send(Content::Text("x".to_string()), Relay::Off, network, cb);
         let ticket = next(&events, kind::TICKET).text.unwrap();
@@ -1172,14 +1213,21 @@ mod tests {
             network,
             cb,
         );
-        engine.hold(receiver, true);
-        let until = std::time::Instant::now() + Duration::from_secs(4);
+        let until = std::time::Instant::now() + Duration::from_secs(8);
+        let mut far = false;
         while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
-            if let Ok((_, flat)) = got.recv_timeout(left) {
+            if let Ok((_, flat)) = got.recv_timeout(left.min(Duration::from_millis(200))) {
                 assert_ne!(flat.kind, kind::OFFER, "a held sender showed its offer");
                 assert_ne!(flat.kind, kind::FAILED, "{flat:?}");
             }
+            while let Ok((_, flat)) = events.try_recv() {
+                far |= flat.kind == kind::ONLY_FAR;
+            }
         }
+        assert!(
+            far,
+            "the app was not told that the receiver is not on its networks"
+        );
         engine.hold(sender, false);
         next(&got, kind::OFFER);
         engine.answer(receiver, true);

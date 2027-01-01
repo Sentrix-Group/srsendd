@@ -245,23 +245,22 @@ class NoWifiTest {
     }
 
     @Test
-    fun theHotspotAsksNothingUntilTheQrCodeIsShown() = launched { scenario ->
+    fun theHotspotAsksNothingWhileTheOtherDeviceIsOnIt() = launched { scenario ->
         offering(scenario)
-        instrumentation.runOnMainSync { Transfers.hotspotChosen() }
         fallToMobile()
         assertNull(Transfers.mobileQuestion)
         instrumentation.runOnMainSync { Transfers.shown(Transfers.current!!) }
-        assertTrue(Transfers.current!!.waitingWifi)
+        assertNull(Transfers.mobileQuestion)
+        assertFalse(Transfers.current!!.waitingWifi)
     }
 
     @Test
-    fun aDeviceOnTheHotspotIsNotAskedAbout() = launched { scenario ->
+    fun aDeviceThatIsNotOnTheHotspotIsAskedAbout() = launched { scenario ->
         offering(scenario)
-        instrumentation.runOnMainSync { Transfers.hotspotChosen() }
-        give("made-up-1")
         fallToMobile()
-        assertNull(Transfers.mobileQuestion)
-        assertFalse(Transfers.current!!.waitingWifi)
+        send(engine.sends.size, Native.ONLY_FAR)
+        compose.waitUntil(10_000) { Transfers.current!!.waitingWifi }
+        assertTrue(Transfers.mobileQuestion != null)
     }
 
     @Test
