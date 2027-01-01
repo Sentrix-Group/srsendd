@@ -76,7 +76,11 @@ impl Place {
     /// and so on. An existing file is never touched.
     pub(crate) fn reserve(&self) -> io::Result<String> {
         let (stem, ext) = match self.name.rfind('.') {
-            Some(dot) if dot > 0 => self.name.split_at(dot),
+            // An ending that leaves no room for a number in front of it is
+            // not kept apart: the number goes at the very end.
+            Some(dot) if dot > 0 && self.name.len() - dot + " (9999)".len() < MAX_COMPONENT => {
+                self.name.split_at(dot)
+            }
             _ => (self.name.as_str(), ""),
         };
         for n in 0..10_000 {
@@ -307,6 +311,22 @@ mod tests {
             second.len() <= 255 && second.ends_with(" (1).txt"),
             "{second}"
         );
+        assert!(d.join(&second).is_file());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A name whose ending after the dot fills nearly all of it, and that is
+    /// taken: the next one still gets a number and fits.
+    #[test]
+    fn a_second_file_with_a_very_long_ending_gets_a_name_that_fits() {
+        let d = temp("long-ending");
+        let out = Output::create(&d).unwrap();
+        let name = format!("a.{}", "e".repeat(253));
+        assert_eq!(name.len(), 255);
+        let place = out.place(&name).unwrap();
+        assert_eq!(place.reserve().unwrap(), name);
+        let second = place.reserve().expect("no free name for the second file");
+        assert!(second.len() <= 255 && second.ends_with(" (1)"), "{second}");
         assert!(d.join(&second).is_file());
         let _ = std::fs::remove_dir_all(&d);
     }
