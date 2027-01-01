@@ -188,10 +188,10 @@ class MainActivity : ComponentActivity() {
                 tell("Tidak bisa di HP ini", "HP ini tidak punya Wi-Fi Direct.", null) {}
             !getSystemService(WifiManager::class.java).isWifiEnabled ->
                 tell("Wi-Fi mati", "Nyalakan Wi-Fi dulu, lalu coba lagi. Tidak perlu tersambung ke jaringan mana pun.", "Buka pengaturan Wi-Fi") { open(Intent(Settings.Panel.ACTION_WIFI)) }
-            // Before Android 13 the system searches only with Location on.
-            role.list && Build.VERSION.SDK_INT < 33 && !env.locationOn -> AlertDialog.Builder(this)
+            // Before Android 13 the system searches and makes a group only with Location on.
+            Build.VERSION.SDK_INT < 33 && !env.locationOn -> AlertDialog.Builder(this)
                 .setTitle("Lokasi mati")
-                .setMessage("Di Android 12 ke bawah, pencarian perangkat biasanya hanya jalan kalau Lokasi menyala.")
+                .setMessage("Di Android 12 ke bawah, sambungan langsung biasanya hanya jalan kalau Lokasi menyala.")
                 .setPositiveButton("Buka pengaturan Lokasi") { _, _ -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                 .setNeutralButton("Tetap coba") { _, _ -> begin(role) }
                 .setNegativeButton("Batal", null)

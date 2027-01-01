@@ -270,7 +270,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
      * With the code both know the name of the group, so what goes wrong before they met is done again within
      * the round. Otherwise one phone would count a round that the other one never saw.
      */
-    private fun redo(f: Fail): Boolean = !f.reason.final && redone < REDOS && when (role) {
+    private fun redo(f: Fail): Boolean = !f.reason.final && !f.reason.again && redone < REDOS && when (role) {
         Role.QrHost -> step == Step.Create || step == Step.Address || step == Step.Meet && f.reason == Reason.Lost
         Role.QrGuest -> (step == Step.Address || step == Step.Meet) && f.reason != Reason.WrongPeer
         else -> false

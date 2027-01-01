@@ -59,7 +59,8 @@ class Phone:
         return self.sh(f"run-as {APP} sh -c 'cat files/{name} 2>/dev/null'")
 
     def put(self, name, text):
-        self.sh(f"run-as {APP} sh -c 'mkdir -p files; cat > files/{name}'", data=text.encode())
+        # In one go: the app looks for it all the time and must not read half of it.
+        self.sh(f"run-as {APP} sh -c 'mkdir -p files; cat > files/{name}.new; mv files/{name}.new files/{name}'", data=text.encode())
 
     def nodes(self):
         self.sh("rm -f /sdcard/w.xml; uiautomator dump /sdcard/w.xml")
@@ -93,7 +94,7 @@ class Phone:
     def log(self, out, name):
         """How often the Wi-Fi Direct of the system said what, without names, addresses or secrets."""
         text = self.adb("logcat", "-d", "-v", "tag", "-s", *LOG_TAGS.split()).decode(errors="replace")
-        count = collections.Counter(x for x in map(plain, text.splitlines()) if x and ("p2p" in x.lower() or "P2P" in x))
+        count = collections.Counter(x for x in map(plain, text.splitlines()) if x and "p2p" in x.lower() and not re.search(r"P2P: ( ?\*|Attribute|Parsing|Config Methods|Primary Device)|radio.?work|WifiP2pService:  ", x))
         (out / f"{name}-{self.name}-log.txt").write_text("".join(f"{n}x {x}\n" for x, n in count.most_common(150)))
         return count
 
@@ -134,14 +135,19 @@ class Phone:
             self.sh(f"pm {'grant' if allow else 'revoke'} {APP} {p}")
             if not allow:
                 self.sh(f"pm clear-permission-flags {APP} {p} user-set user-fixed")
-        self.sh(f"run-as {APP} sh -c 'rm -f files/*.txt'")
+        self.sh(f"run-as {APP} sh -c 'rm -f files/*.txt files/*.new'")
         self.put("bytes.txt", str(size))
         self.forget_log()
         self.sh(f"am start -W -n {APP}/.MainActivity")
-        end = time.time() + 60
+        end = time.time() + 120
+        turn = 0
         while not find(self.nodes(), (HOST,)):
             if time.time() > end:
                 raise Failed(f"{self.name}: the app does not open")
+            turn += 1
+            if turn % 5 == 0:
+                # A system that is still busy with its own start may have put its start page in front.
+                self.sh(f"am start -W -n {APP}/.MainActivity")
             time.sleep(1)
 
     def location(self, on):
@@ -207,21 +213,25 @@ def start(a, b, way, five):
     """[a] is the one that counts the rounds."""
     if five:
         a.need("Ulangi 5 kali")
+
+    def press(phone, button):
+        phone.need(button)
+        # Only before Android 13, with Location off.
+        if phone.api < 33 and "0" == phone.sh("settings get secure location_mode"):
+            phone.need("Tetap coba")
+
     if way == "qr":
-        a.need(HOST)
+        press(a, HOST)
         end = time.time() + 90
         while "Meet" not in a.read("step.txt"):
             if time.time() > end or a.read("result.txt"):
                 raise Failed("the one that sends never showed its code")
             time.sleep(0.5)
-        b.need(GUEST)
+        press(b, GUEST)
         b.put("scan.txt", a.read("ticket.txt"))
     else:
         for phone, button in ((b, SEEN), (a, FIND)):
-            phone.need(button)
-            # Only before Android 13, with Location off.
-            if phone.api < 33 and "0" == phone.sh("settings get secure location_mode"):
-                phone.need("Tetap coba")
+            press(phone, button)
 
 
 def follow(a, b, way, limit, answer=("Accept", "Terima"), on_data=None, ends=None):
@@ -295,7 +305,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     report = Report(out)
     for p in (a, b):
-        p.sh("settings put global hide_error_dialogs 1; logcat -G 16M; svc wifi enable; locksettings set-disabled true")
+        p.sh("settings put global hide_error_dialogs 1; settings put system screen_off_timeout 1800000; svc power stayon true; logcat -G 16M; svc wifi enable; locksettings set-disabled true")
         p.location(True)
         if "true" not in p.sh("pm has-feature android.hardware.wifi.direct"):
             report.say("start", False, f"emulator {p.name} has no Wi-Fi Direct: nothing can be proven here")
@@ -357,20 +367,19 @@ def main():
     case("plain-search", probe)
 
     def remade(name):
-        """Dark mode on in the middle of a run: the system makes the page anew, and the run has to go on."""
+        """An overlay comes on, like the colours after the start of Android 12: the page is made anew, and the run has to go on."""
+        bars = "com.android.internal.systemui.navbar.threebutton"
         a.fresh()
         b.fresh()
-        a.sh("cmd uimode night no")
-        b.sh("cmd uimode night no")
         before = a.remade() + b.remade()
         start(a, b, "qr", False)
         for p in (a, b):
-            p.sh("cmd uimode night yes")
+            p.sh(f"cmd overlay enable {bars}")
         ended = follow(a, b, "qr", 400)
         count = a.remade() + b.remade() - before
         report.keep(name, a, b)
         for p in (a, b):
-            p.sh("cmd uimode night no")
+            p.sh(f"cmd overlay disable {bars}; cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
         report.say(name, MISSED if not count else ended and good(a.read("result.txt"))[0] == 1, f"page made anew: {count}, ended: {ended}, good: {good(a.read('result.txt'))[0]} of 1")
 
     for way in ("qr", "list"):
@@ -411,7 +420,12 @@ def main():
             for p in (a, b):
                 p.fresh()
                 p.location(False)
-            start(a, b, way, False)
+            try:
+                start(a, b, way, False)
+            except Failed:
+                # No group without Location: an answer too, if the app says so.
+                if not a.read("result.txt"):
+                    raise
             ended = follow(a, b, way, 500, ends=(a,))
             b.tap("Batal", 5)
             time.sleep(5)

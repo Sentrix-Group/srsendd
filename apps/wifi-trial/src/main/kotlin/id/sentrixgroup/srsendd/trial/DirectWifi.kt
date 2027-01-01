@@ -295,7 +295,8 @@ class DirectWifi(
         }
         val now = turn
         // Once for a round: to clear it again and again breaks off what the system is asking just then.
-        val request = WifiP2pDnsSdServiceRequest.newInstance(TYPE)
+        // For all services: a request for one type brings only its name, never the text with the token.
+        val request = WifiP2pDnsSdServiceRequest.newInstance()
         all(if (asked == turn) emptyList() else listOf({ m.clearServiceRequests(c, it) }, { m.addServiceRequest(c, request, it) })) {
             asked = now
             guarded(now, done) { m.discoverServices(c, listener(done)) }
