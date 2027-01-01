@@ -229,6 +229,58 @@ class HistoryTest {
         assertEquals("f0.jpg" to 249, History.title(e))
     }
 
+    /** Accepted without a tap: the entry says so and has the stored name, not the one the sender gave itself. */
+    @Test
+    fun whatWasAcceptedAutomaticallyIsMarkedWithTheStoredName() {
+        val s = Session(sending = false)
+        s.offer = Summary(1, 10, false, listOf(TopEntry("a.jpg", false, 1, 10)))
+        s.phase = Phase.Done
+        s.peer = "Somebody"
+        assertEquals(false, History.entryFor(s, Outcome.Done)!!.auto)
+        assertEquals("Somebody", History.entryFor(s, Outcome.Done)!!.peer)
+        s.autoFrom = "Budi"
+        History.add(History.entryFor(s, Outcome.Done)!!)
+        // A trusted device without a stored name: the mark, and no name that it could choose.
+        s.autoFrom = ""
+        History.add(History.entryFor(s, Outcome.Done)!!)
+        History.use(file)
+        val (unnamed, named) = History.entries
+        assertTrue(named.auto && unnamed.auto)
+        assertEquals("Budi", named.peer)
+        assertEquals(null, unnamed.peer)
+    }
+
+    /** Version 3 had no mark: its entries were all accepted by hand. */
+    @Test
+    fun aHistoryOfVersionThreeIsStillReadAndNothingInItIsAutomatic() {
+        java.io.DataOutputStream(file.outputStream()).use { out ->
+            out.writeInt(3)
+            out.writeInt(1)
+            out.writeLong(7)
+            out.writeBoolean(false)
+            out.writeInt(1)
+            out.writeLong(300)
+            out.writeLong(1_000)
+            out.writeInt(Outcome.Done.ordinal)
+            out.writeBoolean(false)
+            out.writeInt(1)
+            out.writeUTF("a.jpg")
+            out.writeInt(1)
+            out.writeUTF("a.jpg")
+            out.writeUTF("Budi")
+            out.writeInt(Session.Route.WiFi.ordinal + 1)
+            out.writeLong(2_000)
+            out.writeInt(1)
+            out.writeUTF("a.jpg")
+            out.writeLong(300)
+        }
+        History.use(file)
+        val e = History.entries.single()
+        assertEquals("Budi", e.peer)
+        assertEquals(Session.Route.WiFi, e.route)
+        assertEquals(false, e.auto)
+    }
+
     @Test
     fun withoutAListWhatWasOfferedStandsInAndATextHasNone() {
         val s = Session(sending = true)

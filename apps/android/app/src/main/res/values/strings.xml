@@ -381,7 +381,7 @@
     <!-- Trusted devices -->
     <string name="trust_question">Trust %1$s?</string>
     <string name="trust_this">Trust this device</string>
-    <string name="trust_text">Next time you do not have to compare a code with it. Choose this on both devices.</string>
+    <string name="trust_text">Next time you do not have to compare a code with it. Whoever holds that device, unlocked, then passes as it here, so trust only a device of yours or of somebody you know. Choose this on both devices.</string>
     <string name="trust_compare">Was the code the same?</string>
     <string name="trust_compare_text">This phone showed %1$s. Did the other device show the same code?</string>
     <string name="trust_compare_yes">Yes, the same</string>
@@ -402,7 +402,12 @@
     <string name="trusted_empty">No trusted devices yet. After you compare a code under Nearby, you can trust the other device.</string>
     <string name="trusted_added">Added %1$s</string>
     <string name="trusted_auto">Accept automatically</string>
-    <string name="trusted_auto_hint">While the Receive page is open, what it sends comes in without asking</string>
+    <string name="trusted_auto_hint">While the Receive page is open and the phone is not on mobile data, what it sends is saved to Download without asking. Only the free storage limits how much. Nothing checks the files: do not open what you did not expect.</string>
+    <string name="auto_from">Accepted automatically from %1$s</string>
+    <string name="fact_accepted">Accepted</string>
+    <string name="fact_accepted_auto">Automatically</string>
+    <string name="near_waiting_for">Waiting for %1$s, a device you trust</string>
+    <string name="near_stop_waiting">Stop waiting</string>
     <string name="trusted_auto_from">Accept automatically from %1$s</string>
     <string name="trusted_remove">Remove</string>
     <string name="trusted_remove_question">Remove %1$s?</string>

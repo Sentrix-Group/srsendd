@@ -37,6 +37,8 @@ class HistoryEntry(
     val millis: Long = 0,
     /** The files with their sizes, at most [History.LIST]. Received and done: paths below Download/srsendd. */
     val list: List<Listed> = emptyList(),
+    /** Received: accepted without a tap, from a trusted device. [peer] is then the name stored for it. */
+    val auto: Boolean = false,
 )
 
 /** The history kept in a file in the app's private storage (excluded from backup). */
@@ -48,8 +50,8 @@ object History {
     const val LIST = 200
     private const val PATH_LENGTH = 1000
 
-    /** Version 1 has no name of the other device. Version 2 has no route, duration and file list. */
-    private const val VERSION = 3
+    /** Version 1 has no name of the other device. Version 2 has no route, duration and file list. Version 3 does not say what was accepted without a tap. */
+    private const val VERSION = 4
 
     var entries by mutableStateOf<List<HistoryEntry>>(emptyList())
         private set
@@ -91,6 +93,7 @@ object History {
         val offer = s.offer ?: return null
         val text = offer.text
         val top = published.map { it.substringBefore('/') }.distinct()
+        val auto = s.autoFrom
         return HistoryEntry(
             id = nextId(),
             sent = s.sending,
@@ -101,8 +104,10 @@ object History {
             outcome = outcome,
             text = text,
             paths = if (s.sending) emptyList() else top.take(PATHS),
+            // Accepted without a tap: the name the person stored, not what the sender says now.
             // One that never connected said no name: then the one that was tapped.
-            peer = s.peer ?: s.nearName?.let(DeviceName::clean),
+            peer = if (auto != null) auto.ifEmpty { null } else s.peer ?: s.nearName?.let(DeviceName::clean),
+            auto = auto != null,
             route = s.route,
             millis = s.tookMillis(),
             // Without a list of the files, what was offered at the top level stands in.
@@ -170,6 +175,7 @@ object History {
                         out.writeUTF(f.name)
                         out.writeLong(f.bytes)
                     }
+                    out.writeBoolean(e.auto)
                 }
             }
             if (!temp.renameTo(target)) {
@@ -203,7 +209,8 @@ object History {
                     val route = Session.Route.entries.getOrNull(input.readInt() - 1)
                     val millis = input.readLong()
                     val list = List(input.readInt().coerceIn(0, LIST)) { Listed(input.readUTF(), input.readLong()) }
-                    HistoryEntry(id, sent, names, files, bytes, at, outcome, text, paths, peer, route, millis, list)
+                    val auto = version >= 4 && input.readBoolean()
+                    HistoryEntry(id, sent, names, files, bytes, at, outcome, text, paths, peer, route, millis, list, auto)
                 }
             }
         } catch (_: Exception) {

@@ -56,9 +56,13 @@ link is still for one receiver. The Android app does the same with its button
 
 Two devices can skip the code: phones with the Android app, and computers with
 the full screen. After the codes were compared, both offer "Trust this device"
-with the transfer (`t` here); choose it on both. The receiver still accepts each
-transfer, unless "Accept automatically" is on for that device, and its Receive
-screen must be open. "Trusted devices" in Settings has the list, at most 32:
+with the transfer (`t` here); choose it on both. Whoever holds a trusted device,
+unlocked, passes as it, so trust only a device you know. The receiver still
+accepts each transfer, unless "Accept automatically" is on for that device. Then
+what it sends is saved without a question, when its Receive screen is open and
+the offer comes within half a minute; the screens and the history say "accepted
+automatically" and the name you stored. Only the free disk limits how much, and
+nothing checks the files. "Trusted devices" in Settings has the list, at most 32:
 Enter turns "Accept automatically" on or off, `r` removes a device. Removing it
 on one of the two is enough. If a trusted device asks for a code again, compare
 it carefully. The list is in the file `trusted` in the settings folder and only

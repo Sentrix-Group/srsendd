@@ -17,6 +17,9 @@ pub enum Near {
     Visible,
     /// A sender asked: the code to compare.
     Code(String),
+    /// A trusted device proved itself and has not sent yet: its stored name.
+    /// No code is shown for it.
+    Known(String),
     /// The sender handed its ticket over: it said the codes are the same, or
     /// it proved to be the trusted device `from`.
     Ticket {
@@ -46,6 +49,9 @@ pub fn show(name: String, dir: Option<PathBuf>) -> (mpsc::UnboundedReceiver<Near
                     return;
                 };
                 let from = asked.known.and_then(|at| known.get(at));
+                if let Some(d) = from.filter(|d| trusted::again(dir.as_deref(), d).is_some()) {
+                    let _ = say.send(Near::Known(d.shown().to_string()));
+                }
                 if asked.known.is_none() {
                     let _ = say.send(Near::Code(asked.code.clone()));
                 } else if from.is_none_or(|d| trusted::again(dir.as_deref(), d).is_none()) {
@@ -319,8 +325,13 @@ mod tests {
         assert_eq!(device.name, "The receiver");
         two.same(1);
         assert!(matches!(two.answer().await, Found::Sent(1, None)));
-        let Near::Ticket { from, secret, .. } = soon(two.near.recv()).await else {
+        // The screen hears whom it waits for, by the stored name, and no code.
+        let Near::Known(waiting) = soon(two.near.recv()).await else {
             panic!("a code was shown to a known pair");
+        };
+        assert_eq!(waiting, "The sender");
+        let Near::Ticket { from, secret, .. } = soon(two.near.recv()).await else {
+            panic!("no ticket from a known pair");
         };
         assert_eq!(from.unwrap().name, "The sender");
         assert!(secret.is_none(), "a known pair keeps its secret");

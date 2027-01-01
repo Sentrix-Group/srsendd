@@ -44,6 +44,14 @@ object Nearby : Native.Listener {
     var agreed by mutableStateOf<Pair<Session, String>?>(null)
         private set
 
+    /**
+     * Receiver: the stored name of the trusted device that proved itself and
+     * has not handed its ticket over yet, "" when it has none. No code is
+     * shown for it, so the page says whom it waits for.
+     */
+    var waitingFor by mutableStateOf<String?>(null)
+        private set
+
     /** Sender: the trusted device that answered, when it now has another name than the one stored: asked first. */
     var renamed by mutableStateOf<TrustedDevice?>(null)
         private set
@@ -113,6 +121,7 @@ object Nearby : Native.Listener {
         confirmed = false
         renamed = null
         friend = null
+        waitingFor = null
         given = null
         fresh = null
     }
@@ -198,7 +207,10 @@ object Nearby : Native.Listener {
                 listChanged()
                 failed = tapped
             }
-            !finding -> friend = device
+            !finding -> {
+                friend = device
+                waitingFor = device.name
+            }
             // The person tapped a name. If that is not the name they trusted, they say so.
             next != null && ticket != null && asked?.name == device.name -> handOver(next, ticket, device.id)
             else -> renamed = device
@@ -220,7 +232,7 @@ object Nearby : Native.Listener {
                 stop()
                 if (text != null && (shown != null || from != null) && context != null && Transfers.receive(context, text)) {
                     val session = Transfers.current
-                    session?.trusted = from?.id
+                    if (session != null) Transfers.fromTrusted(session, from?.id)
                     if (session != null && shown != null) {
                         agreed = session to shown
                         if (secret != null) session.trust = TrustOffer(session, secret, null, shown)

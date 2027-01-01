@@ -152,7 +152,12 @@ object Alerts {
         )
     }
 
-    /** The notification for [cue]: the texts of its screen, no file names, nothing about the sender. [all] stands for several receivers. */
+    /**
+     * The notification for [cue]: the texts of its screen, no file names, and
+     * nothing about the sender but this: when nobody tapped Receive, that it
+     * was accepted automatically and the name stored for that trusted device.
+     * [all] stands for several receivers.
+     */
     fun build(context: Context, session: Session, cue: Cue, all: String? = null): android.app.Notification {
         val ctx = localized(context)
         val offer = session.offer
@@ -169,11 +174,12 @@ object Alerts {
             }
             Cue.Failed -> ctx.getString(R.string.alert_failed)
         }
+        val auto = session.autoFrom?.let { name -> ctx.getString(R.string.auto_from, Format.safe(name).ifEmpty { ctx.getString(R.string.trusted_no_name) }) }
         // A received text has no second line on its screen either.
-        val text = if (cue == Cue.Done && !receivedText && all == null) {
-            ctx.getString(if (session.sending) R.string.done_sent_text else R.string.done_received_text)
-        } else {
-            null
+        val text = when {
+            auto != null && all == null -> auto
+            cue == Cue.Done && !receivedText && all == null -> ctx.getString(if (session.sending) R.string.done_sent_text else R.string.done_received_text)
+            else -> null
         }
         val open = PendingIntent.getActivity(
             context,

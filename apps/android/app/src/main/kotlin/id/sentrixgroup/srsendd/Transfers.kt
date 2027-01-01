@@ -981,16 +981,37 @@ object Transfers {
         return true
     }
 
+    /** The ticket of [session] came from the trusted device [id] under Nearby, now. */
+    internal fun fromTrusted(session: Session, id: String?) {
+        session.trusted = id
+        session.trustedAt = uptime()
+    }
+
+    /** How long after its ticket an offer is still accepted without a tap. A sender cannot hold it back for later. */
+    const val AUTO_WITHIN = 30_000L
+
+    /** Milliseconds that only go forward; a test gives its own. */
+    internal var uptime: () -> Long = android.os.SystemClock::elapsedRealtime
+
+    /** Whether the person can see the app now; a test gives its own. */
+    internal var inFront: () -> Boolean = { Alerts.onScreen }
+
     /**
      * Accepts the offer of a trusted device without asking, if its switch is
      * on. The list is looked at now: the device may have been removed since.
+     * Only when the offer comes soon after the ticket, the app is in front and
+     * the phone is not on mobile data, which would cost the person money
+     * nobody asked them about. Otherwise the question is shown as for anybody.
      * The checks of [answer] are the same as for a tap.
      */
     private fun acceptTrusted(session: Session): Boolean {
         if (session.phase != Phase.Offered || session !== current) return false
-        if (Trusted.get(session.trusted)?.autoAccept != true) return false
+        val device = Trusted.get(session.trusted) ?: return false
+        if (!device.autoAccept) return false
+        if (uptime() - session.trustedAt !in 0..AUTO_WITHIN || !inFront() || Link.cellular) return false
         val context = app ?: return false
         session.autoAccepted = true
+        session.autoFrom = device.name
         answer(context, true)
         return true
     }

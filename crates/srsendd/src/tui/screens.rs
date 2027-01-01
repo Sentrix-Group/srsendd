@@ -367,7 +367,7 @@ fn ask_trust(app: &App, n: bool) -> Option<Ask> {
         Step::Offer => {
             title(&mut a, format!("Trust {name}?"));
             a.say(
-                "Next time you do not have to compare a code with it. Choose this on both devices.",
+                "No code with it next time. Whoever holds that device, unlocked, passes as it here: trust only one you know. Choose this on both devices.",
                 MU,
                 false,
             );
@@ -614,7 +614,7 @@ fn ask_trusted(app: &App, n: bool) -> Option<Ask> {
         a.say(&format!("Added {day}"), MU, false);
         a.say(
             app.tnote.unwrap_or(
-                "Accept automatically: while the Receive screen is open, what it sends comes in without asking.",
+                "Accept automatically: while the Receive screen is open, what it sends is saved without asking. Only the free disk limits how much, and nothing checks the files.",
             ),
             if app.tnote.is_some() { OR } else { MU },
             false,
@@ -1308,6 +1308,11 @@ fn recv(app: &App, s: &mut Surface) {
         big_code(s, 3, 11, code);
         s.put(3, 17, "Is it the same on the other device?", TX, true, None);
     } else if app.visible {
+        if let Some(waiting) = &app.near_waiting {
+            let line = format!("Waiting for {waiting},");
+            s.put(3, 10, &shorten(&line, room), GO, false, None);
+            s.put(3, 11, "a device you trust.", GO, false, None);
+        }
         let name = srsendd_proto::name::escape(&app.settings.device_name(), false);
         let line = format!("Or pick \"{name}\" on a device on this network.");
         s.put(3, 12, &shorten(&line, room), MU, false, None);
@@ -1737,6 +1742,11 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
     // The offer of trust takes the place of the pictures, not of the numbers.
     let trust = app.trust_shown().is_some();
     asked(app, s, n);
+    // Nobody was asked about this one: say so, with the stored name.
+    if let Some(from) = app.auto_from.as_ref().filter(|_| !trust && !app.ask_stop) {
+        let line = format!("Accepted automatically from {from}");
+        s.put(3, 4, &shorten(&line, (s.w - 6) as usize), GO, false, None);
+    }
     if s.color && !trust {
         let mut x = x1 + 2;
         while x < x2 - 1 {
@@ -1783,8 +1793,10 @@ fn moving(app: &App, s: &mut Surface, n: bool) {
             false,
             None,
         );
-        // The name the other device gave itself, once it said one.
-        let other = shorten(app.peer.as_deref().unwrap_or("Other device"), 20);
+        // The name the other device gave itself, once it said one. Accepted
+        // without a question: the stored name, which it cannot choose.
+        let known = app.auto_from.as_deref().or(app.peer.as_deref());
+        let other = shorten(known.unwrap_or("Other device"), 20);
         if back {
             s.put(3, 13, &other, MU, false, None);
         } else {
@@ -1968,6 +1980,10 @@ fn done(app: &App, s: &mut Surface, n: bool) {
     if !send && app.received_text.is_none() {
         rows.push(("Saved", shorten(&path_text(&app.saved), room)));
     }
+    if let Some(from) = &app.auto_from {
+        rows.push(("From", shorten(from, room)));
+        rows.push(("Accepted", "automatically".to_string()));
+    }
     for (i, (a, b)) in rows.iter().enumerate() {
         s.put(x, y + 3 + i as i32, a, MU, false, None);
         s.put(x + 10, y + 3 + i as i32, b, TX, false, None);
@@ -2060,7 +2076,12 @@ fn past(app: &App, s: &mut Surface, n: bool) {
         s.put(3, y, if n { &day[5..] } else { &day }, MU, false, None);
         let x = if n { 9 } else { 14 };
         s.put(x, y, if p.sent { "↑" } else { "↓" }, GO, false, None);
-        let end = format!("{}  {}", size(p.bytes), p.result);
+        // "done, automatic from <name>": the narrow screen has room for the mark only.
+        let result = match p.result.split_once(", automatic") {
+            Some((how, _)) if n => format!("{how}, auto"),
+            _ => shorten(&p.result, 48),
+        };
+        let end = format!("{}  {}", size(p.bytes), result);
         let more = if p.more > 0 {
             format!(" +{}", p.more)
         } else {

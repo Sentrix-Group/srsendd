@@ -28,6 +28,10 @@ use crate::format::Meter;
 
 pub use crate::WEB;
 
+/// How long after its ticket the offer of a trusted device is still accepted
+/// without a question.
+pub const AUTO_WITHIN: Duration = Duration::from_secs(30);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Home,
@@ -214,6 +218,14 @@ pub struct App {
     pub(super) served: Which,
     /// The trusted device this receive came from. Only its own proof sets it.
     pub from: Option<Trusted>,
+    /// When its ticket came. An offer that comes much later is asked about.
+    pub from_at: Option<Instant>,
+    /// The stored name of the trusted device whose offer was accepted without
+    /// a question. Not what the sender calls itself.
+    pub auto_from: Option<String>,
+    /// Receive screen: the trusted device that proved itself and has not sent
+    /// yet, by its stored name.
+    pub near_waiting: Option<String>,
     /// The code that was compared before this receive.
     pub compared: Option<String>,
     /// A trusted device has the sender's name, and this one did not prove to be it.
@@ -344,6 +356,9 @@ impl App {
             leaving: Vec::new(),
             served: Which::One,
             from: None,
+            from_at: None,
+            auto_from: None,
+            near_waiting: None,
             compared: None,
             noted: false,
             trust: None,
@@ -476,6 +491,8 @@ impl App {
         self.adding = None;
         self.drop_fresh();
         self.from = None;
+        self.from_at = None;
+        self.auto_from = None;
         self.compared = None;
         self.noted = false;
         self.trust = None;
@@ -620,7 +637,8 @@ impl App {
             Event::Offer { summary, reply } => {
                 self.total = summary.bytes;
                 self.summary = summary;
-                if self.accepts_alone() {
+                if let Some(name) = self.accepts_alone() {
+                    self.auto_from = Some(name);
                     let _ = reply.send(true);
                 } else {
                     self.offer_reply = Some(reply);
@@ -705,7 +723,11 @@ impl App {
             Past {
                 when,
                 sent: self.role == Role::Send,
-                result: result.to_string(),
+                // Nobody said yes to this one: who it was, by the stored name.
+                result: match &self.auto_from {
+                    Some(name) => format!("{result}, automatic from {name}"),
+                    None => result.to_string(),
+                },
                 bytes: self.summary.bytes,
                 name,
                 more: names.len() as u64 - 1,
@@ -1348,10 +1370,17 @@ impl App {
         if self.screen != Screen::Recv {
             return;
         }
+        if !matches!(said, Near::Known(_)) {
+            self.near_waiting = None;
+        }
         match said {
             Near::Visible => self.visible = true,
             Near::Code(code) => {
                 self.near_code = Some(code);
+                self.notice = None;
+            }
+            Near::Known(name) => {
+                self.near_waiting = Some(name);
                 self.notice = None;
             }
             // The sender compared the code first, or proved who it is, so this
@@ -1366,6 +1395,7 @@ impl App {
                 if !self.running() {
                     return;
                 }
+                self.from_at = from.as_ref().map(|_| self.now);
                 self.from = from;
                 if self.from.is_none() {
                     self.compared = code.clone();
@@ -1598,15 +1628,22 @@ impl App {
     }
 
     /// Whether this offer is accepted without a question: it came from a
-    /// trusted device under Nearby, and its switch is on. The list is read
-    /// now, as the device may have been removed since.
-    fn accepts_alone(&self) -> bool {
-        !self.ask_stop
-            && self
-                .from
-                .as_ref()
-                .and_then(|d| trusted::again(self.config.as_deref(), d))
-                .is_some_and(|d| d.auto_accept)
+    /// trusted device under Nearby, its switch is on, and the offer came soon
+    /// after the ticket, so that a sender cannot hold it back for later. The
+    /// list is read now, as the device may have been removed since. Gives the
+    /// stored name of that device.
+    fn accepts_alone(&self) -> Option<String> {
+        let soon = self
+            .from_at
+            .is_some_and(|at| self.now.saturating_duration_since(at) <= AUTO_WITHIN);
+        if self.ask_stop || !soon {
+            return None;
+        }
+        self.from
+            .as_ref()
+            .and_then(|d| trusted::again(self.config.as_deref(), d))
+            .filter(|d| d.auto_accept)
+            .map(|d| d.shown().to_string())
     }
 
     /// The offer of trust, where it is shown.

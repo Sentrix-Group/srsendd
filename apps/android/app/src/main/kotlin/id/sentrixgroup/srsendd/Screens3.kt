@@ -319,6 +319,22 @@ fun TrustedScreen(devices: List<TrustedDevice>, onBack: () -> Unit, onAutoAccept
 @Composable
 private fun trustedName(device: TrustedDevice): String = Format.safe(device.name).ifEmpty { stringResource(R.string.trusted_no_name) }
 
+/**
+ * Receiver: a trusted device proved itself under Nearby and has not sent yet.
+ * No code is shown for it, so this says whom the phone waits for. [name] is
+ * the stored one.
+ */
+@Composable
+fun WaitingForScreen(name: String, onBack: () -> Unit) {
+    Frame(
+        header = { SubHeader(stringResource(R.string.nearby), onBack) },
+        center = true,
+        footer = { OutlineButton(stringResource(R.string.near_stop_waiting), onBack, Modifier.fillMaxWidth().testTag("near-stop-waiting")) },
+    ) {
+        T(stringResource(R.string.near_waiting_for, name), Modifier.fillMaxWidth().testTag("near-waiting"), size = 17.sp, align = TextAlign.Center)
+    }
+}
+
 /** Asked before a trusted device goes. */
 @Composable
 fun RemoveTrustedDialog(device: TrustedDevice, onYes: () -> Unit, onNo: () -> Unit) {
