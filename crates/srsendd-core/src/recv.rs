@@ -1460,7 +1460,9 @@ impl Writer {
         while let Some(work) = queue.blocking_recv() {
             result = (|| {
                 match work {
-                    Work::Begin { item, start } => open = Some(self.begin(item, start)?),
+                    Work::Begin { item, start } => {
+                        open = Some(self.begin(item, start, &mut ready)?);
+                    }
                     Work::Chunk { data, hash } => {
                         let o = open.as_mut().ok_or_else(out_of_order)?;
                         if hash::chunk(&data) != hash {
@@ -1502,11 +1504,16 @@ impl Writer {
         Ok((self.out, self.store, self.keys))
     }
 
-    fn begin(&self, item: usize, start: u64) -> Result<Open, Error> {
+    fn begin(&self, item: usize, start: u64, ready: &mut Vec<Ready>) -> Result<Open, Error> {
         let Item::File { path, size, .. } = &self.offer.items[item] else {
             return Err(out_of_order());
         };
         let place = self.out.place(path).map_err(disk)?;
+        // On a disk that ignores case, `Dir/a` and `dir/a` have one partial
+        // file. A file that waits for its name gets it before that is reused.
+        if !ready.is_empty() && place.file_len(&place.part()).is_some() {
+            self.place(ready)?;
+        }
         let file = place.open(&place.part(), true).map_err(disk)?;
         file.set_len((*size).min(start.saturating_mul(CHUNK as u64)))
             .map_err(disk)?;
@@ -1629,6 +1636,95 @@ mod tests {
     use iroh::SecretKey;
 
     use super::*;
+
+    /// An empty folder for one test.
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("srsendd-recv-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn file(path: &str, size: usize, mtime: u64) -> Item {
+        Item::File {
+            path: path.to_string(),
+            size: size as u64,
+            mtime,
+            ext: Ext::new(),
+        }
+    }
+
+    /// The disk side of a receiver of these items, writing below `dir`.
+    fn writer(dir: &std::path::Path, items: Vec<Item>) -> Writer {
+        let out = Output::create(&dir.join("out")).unwrap();
+        let store = Store::open(&dir.join("data"), out.path()).unwrap();
+        let keys = items
+            .iter()
+            .map(|item| match item {
+                Item::File {
+                    path, size, mtime, ..
+                } => file_key(out.path(), path, *size, *mtime),
+                _ => [0; 32],
+            })
+            .collect();
+        let total_bytes = items.iter().map(Item::size).sum();
+        Writer {
+            offer: Arc::new(Offer { items, total_bytes }),
+            out,
+            store,
+            keys,
+            // Nobody listens: a front end that is gone is not an error.
+            events: mpsc::unbounded_channel().0,
+            checkpoint: CHECKPOINT_BYTES,
+        }
+    }
+
+    /// What the network side hands over for one whole file.
+    fn whole(item: usize, data: &[u8]) -> Vec<Work> {
+        let mut works = vec![Work::Begin { item, start: 0 }];
+        let mut root = Root::new();
+        for chunk in data.chunks(CHUNK) {
+            let hash = hash::chunk(chunk);
+            root.push(&hash);
+            works.push(Work::Chunk {
+                data: chunk.to_vec(),
+                hash,
+            });
+        }
+        works.push(Work::End {
+            root: root.finish(),
+        });
+        works
+    }
+
+    /// Runs the writer over this work, to its end.
+    fn feed(writer: Writer, works: Vec<Work>) -> Result<(Output, Store, Vec<Hash>), Error> {
+        let (work, queue) = mpsc::channel(works.len().max(1));
+        for w in works {
+            assert!(work.try_send(w).is_ok());
+        }
+        drop(work);
+        writer.run(queue)
+    }
+
+    /// `Dir/a.txt` and `dir/a.txt` are one folder and one partial file on a
+    /// disk that ignores case. The test folds folder names itself, so it
+    /// shows this on every system.
+    #[test]
+    fn folders_that_differ_only_in_case_keep_both_files() {
+        let dir = temp("case-folders");
+        let items = vec![file("Dir/a.txt", 5, 1), file("dir/a.txt", 5, 1)];
+        let mut writer = writer(&dir, items);
+        writer.out.fold = true;
+        let mut works = whole(0, b"first");
+        works.extend(whole(1, b"other"));
+        let result = feed(writer, works).map(drop);
+        let read = |name: &str| std::fs::read(dir.join("out/dir").join(name)).ok();
+        assert_eq!(
+            (result, read("a.txt"), read("a (1).txt")),
+            (Ok(()), Some(b"first".to_vec()), Some(b"other".to_vec()))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// 2, 4, 8, 16 and 32 s, then every minute. One connection that came up
     /// and stayed on the relay changes nothing; after the second the next try

@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: after you said yes to mobile data, a receive is not asked about it again. Before, the question could come back while the transfer was still stopping, or after you continued it by hand without mobile data, and the yes was lost.
 - Android: when the phone loses every network during a transfer, the page says so at once. Before, it showed the old speed, then "Waiting for the other device", and named the network only after half a minute.
 - Android: a transfer under Nearby also works when you switch on a hotspot or change Wi-Fi while the list of devices is open. Before, the device could get a link with only the old address, and without internet the transfer could fail.
+- Two folders whose names differ only in capital letters, each with a file of the same name, both arrive whole on a disk that ignores capital letters (Windows, macOS, Android). Before, one file could get the content of the other and the transfer failed.
 
 ## [0.2.1] - 2026-12-31
 

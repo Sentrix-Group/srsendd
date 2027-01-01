@@ -21,6 +21,10 @@ const PART_STEM: usize = 200;
 pub(crate) struct Output {
     root: Dir,
     path: PathBuf,
+    /// Tests only: folder names are folded, as on a disk that ignores case,
+    /// which the system of a test may not have.
+    #[cfg(test)]
+    pub(crate) fold: bool,
 }
 
 /// The folder a file goes into, and its name there.
@@ -119,6 +123,8 @@ impl Output {
         Ok(Self {
             root: Dir::open_ambient_dir(&path, ambient_authority())?,
             path,
+            #[cfg(test)]
+            fold: false,
         })
     }
 
@@ -130,6 +136,14 @@ impl Output {
     fn descend(&self, folders: &str) -> io::Result<Dir> {
         let mut dir = self.root.try_clone()?;
         for part in folders.split('/').filter(|p| !p.is_empty()) {
+            #[cfg(test)]
+            let folded = if self.fold {
+                part.to_lowercase()
+            } else {
+                part.to_string()
+            };
+            #[cfg(test)]
+            let part = folded.as_str();
             match dir.create_dir(part) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
