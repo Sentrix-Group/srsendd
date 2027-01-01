@@ -2878,3 +2878,30 @@ fn no_size_or_name_breaks_the_list_of_receivers() {
         }
     }
 }
+
+#[test]
+fn the_first_click_on_a_trusted_device_only_marks_it() {
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let dir = scratch("first-click");
+    trusted::add(&dir, "Phone", PairSecret::from_bytes([1; 32]), None).unwrap();
+    let mut a = app(true);
+    a.config = Some(dir.clone());
+    press(&mut a, "3");
+    a.on_key(key(KeyCode::Up));
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.screen, Screen::Trusted);
+    // The screen opens with the mark on this row: that is not a first click.
+    let click = MouseEventKind::Down(MouseButton::Left);
+    a.on_mouse(click, 5, 8, false);
+    assert!(
+        !trusted::load(&dir)[0].auto_accept,
+        "one click turned automatic accept on"
+    );
+    a.on_mouse(click, 5, 8, false);
+    assert!(trusted::load(&dir)[0].auto_accept);
+    // A key in between: the next click is a first one again.
+    a.on_key(key(KeyCode::Down));
+    a.on_mouse(click, 5, 8, false);
+    assert!(trusted::load(&dir)[0].auto_accept);
+    let _ = std::fs::remove_dir_all(&dir);
+}

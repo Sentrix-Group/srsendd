@@ -237,6 +237,8 @@ pub struct App {
     /// the question before one is removed, and what went wrong.
     pub trusted: Vec<Trusted>,
     pub tsel: usize,
+    /// The row a click marked. Only the next click on it switches it.
+    tclick: Option<usize>,
     pub removing: bool,
     pub tnote: Option<&'static str>,
     /// "Clear history" was done on this visit of Settings.
@@ -367,6 +369,7 @@ impl App {
             trust: None,
             trusted: Vec::new(),
             tsel: 0,
+            tclick: None,
             removing: false,
             tnote: None,
             input: String::new(),
@@ -1246,8 +1249,13 @@ impl App {
             Screen::Trusted if !self.removing => {
                 let top = super::screens::trusted_top(self, narrow);
                 match super::screens::trusted_row(y, narrow).map(|i| i + top) {
-                    Some(i) if i == self.tsel => self.switch_auto_accept(),
-                    Some(i) if i < self.trusted.len() => self.tsel = i,
+                    // The first click on a row only marks it, also on the
+                    // row that had the mark when the screen opened.
+                    Some(i) if self.tclick == Some(i) => self.switch_auto_accept(),
+                    Some(i) if i < self.trusted.len() => {
+                        self.tsel = i;
+                        self.tclick = Some(i);
+                    }
                     _ => {}
                 }
             }
@@ -1744,6 +1752,7 @@ impl App {
 
     fn key_trusted(&mut self, key: KeyEvent) {
         let last = self.trusted.len().saturating_sub(1);
+        self.tclick = None;
         if self.removing {
             match key.code {
                 KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
@@ -1895,6 +1904,7 @@ impl App {
             _ => {
                 self.trusted = self.list();
                 self.tsel = 0;
+                self.tclick = None;
                 self.removing = false;
                 self.tnote = None;
                 self.go(Screen::Trusted);
