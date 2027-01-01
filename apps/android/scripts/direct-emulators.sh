@@ -32,9 +32,11 @@ else
 fi
 adb start-server
 port=5554
+# What the kernel says when this version starts itself anew in a transfer.
+kernel=; [ "$api" = 32 ] && kernel=-show-kernel
 for n in a b; do
   nohup "$ANDROID_HOME/emulator/emulator" -avd "$n" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
-    -gpu swiftshader_indirect -memory 4096 -cores 2 > "$logs/emulator-$n.txt" 2>&1 &
+    -gpu swiftshader_indirect -memory 4096 -cores 2 $kernel > "$logs/emulator-$n.txt" 2>&1 &
   port=$((port + 2))
 done
 sleep 10
