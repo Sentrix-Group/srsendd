@@ -107,6 +107,18 @@ pub fn parse(line: &str, exists: impl Fn(&std::path::Path) -> bool) -> Vec<PathB
     paths
 }
 
+/// The folder a person meant, from its start: `~` is the home folder, and a
+/// path without its start is below the folder the program runs in now. Stored
+/// as typed, such a path would be another folder on each start.
+pub fn whole(path: PathBuf, home: Option<PathBuf>) -> PathBuf {
+    let path = match (path.strip_prefix("~"), home) {
+        (Ok(rest), Some(home)) if rest.as_os_str().is_empty() => home,
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path,
+    };
+    std::path::absolute(&path).unwrap_or(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

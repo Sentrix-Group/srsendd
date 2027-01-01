@@ -1811,7 +1811,8 @@ impl App {
                 KeyCode::Enter => {
                     let path = paths::parse(self.input.trim(), |p| p.exists())
                         .into_iter()
-                        .next();
+                        .next()
+                        .map(|p| paths::whole(p, super::settings::home()));
                     match path {
                         Some(p) if p.is_dir() || !p.exists() => {
                             self.settings.dir = p;

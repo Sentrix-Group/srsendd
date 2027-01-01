@@ -2956,3 +2956,31 @@ fn a_panic_on_another_thread_leaves_the_terminal_alone() {
     assert_eq!(elsewhere, 0, "the terminal was put back under a running screen");
     assert_eq!(here, 1);
 }
+
+#[test]
+fn a_save_folder_is_stored_as_a_whole_path() {
+    let mut a = app(true);
+    let type_folder = |a: &mut App, folder: &str| {
+        a.screen = Screen::Home;
+        press(a, "3");
+        a.on_key(key(KeyCode::Enter));
+        assert!(a.editing_dir);
+        a.input.clear();
+        press(a, folder);
+        a.on_key(key(KeyCode::Enter));
+        a.settings.dir.clone()
+    };
+    // The home folder, not a folder called "~" where the program was started.
+    let home = super::settings::home().unwrap();
+    assert_eq!(
+        type_folder(&mut a, "~/srsendd-not-there"),
+        home.join("srsendd-not-there")
+    );
+    assert_eq!(type_folder(&mut a, "~"), home);
+    // A folder without its start is below the folder of now, and stays there.
+    let here = std::env::current_dir().unwrap();
+    assert_eq!(
+        type_folder(&mut a, "srsendd-not-there"),
+        here.join("srsendd-not-there")
+    );
+}
