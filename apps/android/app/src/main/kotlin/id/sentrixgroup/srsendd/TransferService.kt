@@ -103,9 +103,11 @@ class TransferService : Service() {
 
         fun channel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)
+            // In the language chosen in the app, like the notifications themselves.
+            val ctx = localized(context)
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, context.getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW).apply {
-                    description = context.getString(R.string.channel_description)
+                NotificationChannel(CHANNEL, ctx.getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = ctx.getString(R.string.channel_description)
                     setShowBadge(false)
                 },
             )

@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: a text that is too long to send says so. Before, the send failed without a reason.
 - Android: an offer from a trusted device that was declined for lack of room is no longer recorded as "accepted automatically".
 - Android: turning the phone while a code under Nearby is compared keeps the code.
+- Android: the names of the notification channels and the notification about a new version follow the language chosen in the app.
 
 ## [0.2.1] - 2026-12-31
 
