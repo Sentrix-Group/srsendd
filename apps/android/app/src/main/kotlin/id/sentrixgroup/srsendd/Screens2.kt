@@ -663,16 +663,18 @@ fun LostScreen(
     }
     val title = when (kind) {
         Lost.NoNetwork -> R.string.lost_title_no_network
+        Lost.Looking -> R.string.lost_title_looking
         Lost.Reconnecting -> R.string.lost_title
         Lost.NoAnswer -> R.string.lost_title_no_answer
     }
     val text = when (kind) {
         Lost.NoNetwork -> R.string.lost_text_no_network
+        Lost.Looking -> R.string.lost_text_looking
         Lost.Reconnecting -> R.string.lost_text
         Lost.NoAnswer -> R.string.lost_text_no_answer
     }
     val button = when (kind) {
-        Lost.NoNetwork -> R.string.lost_open_wifi
+        Lost.NoNetwork, Lost.Looking -> R.string.lost_open_wifi
         Lost.Reconnecting -> R.string.reconnect_now
         Lost.NoAnswer -> R.string.lost_try_again
     }
@@ -693,9 +695,10 @@ fun LostScreen(
         T(stringResource(R.string.stopped_at, percent))
         Box(Modifier.padding(top = 22.dp)) {
             val line = when {
-                answered && kind == Lost.NoNetwork -> stringResource(R.string.lost_opened_settings)
+                answered && (kind == Lost.NoNetwork || kind == Lost.Looking) -> stringResource(R.string.lost_opened_settings)
                 answered -> stringResource(R.string.lost_trying_now)
                 kind == Lost.NoNetwork -> stringResource(R.string.lost_waiting_network)
+                kind == Lost.Looking -> stringResource(R.string.lost_looking)
                 kind == Lost.NoAnswer -> stringResource(R.string.lost_no_answer_attempts, attempt)
                 else -> stringResource(R.string.reconnecting, attempt)
             }

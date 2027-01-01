@@ -270,7 +270,9 @@ do it is served as before.
 - The sender announces that name over mDNS, service `srsendd-again`, on every
   IPv4 network it is on, with its port and only those of its addresses that
   are on an interface of its own and are private, link-local or unique local:
-  not the address a relay or a router sees it under. It does so only while the
+  not the address a relay or a router sees it under. A front end that knows
+  which networks are the device's own (the Android app) says only the
+  addresses on those. It does so only while the
   device that holds the transfer is away: after an `Accept`, from the moment
   no connection of the holder is running, until it is back, the transfer
   ends, the sender frees it, or the sender's wait (5 minutes) is over and the

@@ -375,12 +375,16 @@ class SeveralReceiversTest {
         }
         first(scenario)
         network(cellular = true)
+        // Kept to the networks of this phone: asked only when the receiver is not there.
+        gone("mobile-question")
+        send(1, Native.ONLY_FAR)
         shows("mobile-question")
         network(cellular = false)
         gone("mobile-question")
         second()
         engine.held.clear()
         network(cellular = true)
+        send(2, Native.ONLY_FAR)
         shows("mobile-question")
         assertEquals(listOf(true, true), engine.held)
         compose.onNodeWithTag("mobile-continue").performClick()

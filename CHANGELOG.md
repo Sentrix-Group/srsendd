@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Android: a transfer is no longer stopped to ask about mobile data when the other device is on a Wi-Fi or a hotspot of this phone, its own hotspot too. While the phone's internet is mobile data and you have not said yes, the transfer uses only those networks: no data goes through the relay, over mobile data or through a VPN, and on those networks it goes on by itself. The question comes only when the other device is not there, says so, and goes away when the other device is there again. After a yes the same transfer goes on; before, a receive was stopped and dialled again.
 - While the device has no network at all, a receive does not use up its attempts: it looks again every few seconds and waits as long as the sender does, 5 minutes. Before, it gave up after 8 attempts. This is so in the Android app, the full screen and the command line. The Android app also dials again the moment Android reports a network.
+- Android: a transfer page says "Looking for the other device" while the phone is on a network without internet and has not found the other device yet.
 - Android: when the phone falls from Wi-Fi to mobile data during a transfer, the question whether to go on shows. Before, the transfer stopped to ask, but the question stayed hidden behind the page of the transfer.
 - Android: a link that was shown, or handed to a device under Nearby that did not answer, is not given to the next device you pick. That one gets a new link.
 - Android: the details of one received file in History have an "Open file" button. Before, only a tap on its name in the list opened it, and nothing said so.

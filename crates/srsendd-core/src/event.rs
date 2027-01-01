@@ -135,6 +135,9 @@ pub enum Event {
     /// Sender: the last device that was connected went away and the transfer
     /// goes on waiting. An [`Event::Connected`] follows when one comes.
     Left,
+    /// The transfer is held to this device's own networks (see [`crate::Hold`])
+    /// and the other device was not reached there. It goes on looking.
+    Far,
     /// Sender: another device found this transfer and was turned away before
     /// it saw what is offered, because a device already holds it.
     OtherDeviceTried,

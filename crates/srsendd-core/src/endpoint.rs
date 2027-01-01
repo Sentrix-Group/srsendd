@@ -513,6 +513,50 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
     })
 }
 
+/// Returns once the transfer is held while the selected path of `conn` does
+/// not stay on a network of this device's own: the relay, or an address the
+/// front end did not name. Never otherwise. Says nothing to anybody.
+pub(crate) async fn far(
+    conn: &Connection,
+    held: &mut tokio::sync::watch::Receiver<crate::hold::Kept>,
+) {
+    // Subscribe before the snapshot so that nothing is missed.
+    let mut changes = conn.path_events();
+    loop {
+        let kept = held.borrow_and_update().clone();
+        if kept.held() {
+            // Asked from the connection each time: an event may be missed
+            // when many come at once, and a selection that is cleared sends none.
+            let selected = conn
+                .paths()
+                .iter()
+                .find(|p| p.is_selected())
+                .map(|p| p.remote_addr().clone());
+            match selected {
+                // No path: nothing moves.
+                None => {}
+                Some(TransportAddr::Ip(at)) if kept.own(at.ip()) => {}
+                Some(_) => return,
+            }
+        }
+        tokio::select! {
+            changed = held.changed() => {
+                if changed.is_err() {
+                    return std::future::pending().await;
+                }
+            }
+            change = changes.next() => {
+                if change.is_none() {
+                    return std::future::pending().await;
+                }
+            }
+            () = tokio::time::sleep(FAR_LOOK), if kept.held() => {}
+        }
+    }
+}
+
+/// How often a held transfer looks at its path without being told of a change.
+const FAR_LOOK: Duration = Duration::from_secs(2);
 /// How often the addresses of this device are read while data moves.
 const ADDRESS_LOOK: Duration = Duration::from_secs(2);
 /// After the addresses of this device changed, a connection on which nothing
@@ -800,6 +844,16 @@ mod tests {
         ticket: String,
         at_ready: Option<crate::recv::Hook>,
     ) -> Receiving {
+        receiving_held(relays, ticket, at_ready, crate::Hold::new())
+    }
+
+    /// A receiver that the test can hold to the networks of its device.
+    fn receiving_held(
+        relays: Relays,
+        ticket: String,
+        at_ready: Option<crate::recv::Hook>,
+        hold: crate::Hold,
+    ) -> Receiving {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = empty_folder(&format!(
             "srsendd-core-{}-{}",
@@ -816,6 +870,7 @@ mod tests {
             changes: None,
             at_ready,
             name: Some("A receiver".to_string()),
+            hold,
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -1274,13 +1329,30 @@ mod tests {
         format!("http://{address}")
     }
 
-    /// Issue #109. A sender that is held ends the session without ending the
-    /// transfer and takes nobody in. The receiver sees a lost connection,
-    /// keeps what it has, and gets the rest once the sender is let go.
+    /// Issue #109. A sender that is held to the networks of its device ends a
+    /// session through the relay without ending the transfer, takes nobody in
+    /// from there and says that the other device is far. The receiver sees a
+    /// lost connection, keeps what it has, and gets the rest once the sender
+    /// is let go.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_held_sender_sends_nothing_and_goes_on_when_it_is_let_go() {
+    async fn a_held_sender_leaves_the_relay_and_goes_on_when_it_is_let_go() {
+        held_and_let_go(false).await;
+    }
+
+    /// The same for a receiver that is held: it leaves the relay, says that
+    /// the sender is far, counts no attempt while it waits, and goes on by
+    /// itself when it is let go.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_receiver_leaves_the_relay_and_goes_on_when_it_is_let_go() {
+        held_and_let_go(true).await;
+    }
+
+    async fn held_and_let_go(at_receiver: bool) {
         use std::io::Write;
-        let dir = empty_folder(&format!("srsendd-hold-{}", std::process::id()));
+        let dir = empty_folder(&format!(
+            "srsendd-hold-{}-{at_receiver}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let body: Vec<u8> = (0..16 * 1024 * 1024)
             .map(|i| (i % 251) as u8 ^ (i >> 16) as u8)
@@ -1296,9 +1368,14 @@ mod tests {
         let speed = Arc::new(std::sync::atomic::AtomicU64::new(1024 * 1024));
         let url = narrow(&url, speed.clone()).await;
         let hold = crate::send::Hold::new();
+        let (at_sender, theirs) = if at_receiver {
+            (crate::Hold::new(), hold.clone())
+        } else {
+            (hold.clone(), crate::Hold::new())
+        };
         let config = SendConfig {
             release: Default::default(),
-            hold: hold.clone(),
+            hold: at_sender,
             content: Content::Paths(vec![file.clone()]),
             name: None,
             relay: Relay::Default,
@@ -1314,7 +1391,7 @@ mod tests {
                 break ticket;
             }
         };
-        let mut receiver = receiving(relay_only(&[&url]), ticket);
+        let mut receiver = receiving_held(relay_only(&[&url]), ticket, None, theirs);
         // Until the receiver holds more than one whole chunk: whole chunks
         // are what it keeps after a loss. Not a time: a slow machine starts late.
         let chunk = srsendd_proto::limits::CHUNK as u64;
@@ -1337,25 +1414,40 @@ mod tests {
         })
         .await;
         assert!(lost.is_ok(), "the receiver did not see the hold as a loss");
-        while sent.try_recv().is_ok() {}
-        // Held: the receiver dials, nobody takes it in, and nothing moves.
-        let got_in = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut far = false;
+        while let Ok(event) = sent.try_recv() {
+            far |= matches!(event, Event::Far);
+        }
+        // Held: nothing moves. The receiver of a held sender dials and nobody
+        // takes it in. A held receiver does not dial the relay, and counts no
+        // attempt: four would be counted in this time.
+        let mut far_there = false;
+        let got_in = tokio::time::timeout(Duration::from_secs(12), async {
             loop {
-                if let Event::Accepted { .. } | Event::Progress { .. } =
-                    receiver.events.recv().await.unwrap()
-                {
-                    break;
+                match receiver.events.recv().await.unwrap() {
+                    Event::Accepted { .. } | Event::Progress { .. } => break,
+                    Event::Far => far_there = true,
+                    Event::Reconnecting { attempt } if at_receiver => {
+                        assert_eq!(attempt, 1, "a held receiver counted its attempts");
+                    }
+                    _ => {}
                 }
             }
         })
         .await;
-        assert!(got_in.is_err(), "data moved while the sender was held");
+        assert!(got_in.is_err(), "data moved while one side was held");
         while let Ok(event) = sent.try_recv() {
+            far |= matches!(event, Event::Far);
             assert!(
                 !matches!(event, Event::Connected | Event::Accepted { .. }),
-                "the held sender took a receiver in"
+                "a receiver was taken in while one side was held"
             );
         }
+        assert_eq!(far, !at_receiver, "what the sender said about the hold");
+        assert_eq!(
+            far_there, at_receiver,
+            "what the receiver said about the hold"
+        );
 
         // Let go: the same receiver comes back by itself and gets the rest.
         speed.store(1 << 40, std::sync::atomic::Ordering::Relaxed);

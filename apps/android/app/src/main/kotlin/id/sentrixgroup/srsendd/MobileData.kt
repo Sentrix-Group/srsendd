@@ -1,19 +1,23 @@
 package id.sentrixgroup.srsendd
 
 /**
- * When the app stops a transfer and asks before it uses mobile data (issue #109).
+ * When a transfer may not use mobile data without a yes (issue #109).
  *
- * The rule is about the phone's default network and nothing else: it is the
- * one the data would leave on. A transfer that its person started while the
- * phone was on mobile data is theirs to pay for and is never asked about; that
- * also covers the phone that is the hotspot for the other device.
+ * The rule is about the phone's default network: it is the one data for the
+ * internet would leave on. While that is mobile data and nobody said yes, the
+ * engine keeps the transfer to the networks the phone is on itself, a Wi-Fi or
+ * a hotspot, its own too: there it goes on and nobody is asked. The question
+ * comes only when the other device is not there. A transfer that its person
+ * started while the phone was on mobile data is theirs to pay for and is
+ * never asked about.
  */
 object MobileData {
     /**
-     * True when the transfer must stop and the person be asked: the default
-     * network is mobile data, nobody said yes for this transfer, and data
-     * would move. A sender is held from the moment it waits for a receiver,
-     * a receiver from the moment its offer was accepted.
+     * True when the transfer must stay on the phone's own networks until the
+     * person says yes: the default network is mobile data, nobody said yes
+     * for this transfer, and data would move. That holds for a sender from
+     * the moment it waits for a receiver, for a receiver from the moment its
+     * offer was accepted.
      */
     fun mustAsk(cellular: Boolean, allowed: Boolean, sending: Boolean, accepted: Boolean, active: Boolean): Boolean =
         active && cellular && !allowed && (sending || accepted)

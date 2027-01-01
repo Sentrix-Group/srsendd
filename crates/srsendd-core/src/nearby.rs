@@ -212,6 +212,8 @@ pub(crate) struct Said {
     pub(crate) signed: Option<(&'static str, Signer)>,
     /// Starts afresh this often: all that was heard is let go of.
     pub(crate) renew: Option<Duration>,
+    /// Which of this device's addresses may be said; all when `None`.
+    pub(crate) only: Option<Box<dyn Fn(IpAddr) -> bool + Send + Sync>>,
 }
 
 /// mDNS for `service` on every IPv4 network of this device, as `id`. With the
@@ -229,6 +231,7 @@ pub(crate) fn mdns(
         name,
         signed,
         renew,
+        only,
     } = said;
     let service = service.to_string();
     let make = move || -> Result<DropGuard, Error> {
@@ -277,6 +280,7 @@ pub(crate) fn mdns(
                 .addr()
                 .ip_addrs()
                 .filter(|a| ours.contains(&a.ip()) && endpoint::is_local(&a.ip()))
+                .filter(|a| only.as_ref().is_none_or(|says| says(a.ip())))
                 .copied()
                 .collect();
             if now != known {

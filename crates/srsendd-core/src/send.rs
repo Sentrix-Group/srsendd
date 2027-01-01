@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use iroh::Endpoint;
-use iroh::endpoint::{Connection, ConnectionError, Incoming};
+use iroh::endpoint::{Connection, ConnectionError, Incoming, IncomingAddr};
 use srsendd_proto::hash::{self, Root, chunk_count, chunk_len};
 use srsendd_proto::limits::{CHUNK, MAX_FRAME, VERSION};
 use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
@@ -20,6 +20,8 @@ use crate::claim::{Check, Claims, Token};
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary, Warned};
+pub use crate::hold::Hold;
+use crate::hold::Kept;
 use crate::inbound::{Gate, plausible};
 use crate::sink::at;
 use crate::source::{self, Entry, Local, Source};
@@ -109,41 +111,6 @@ impl Release {
     }
 }
 
-/// Lets a front end hold a sender without ending the transfer: a phone that
-/// fell from Wi-Fi to mobile data and has to ask first. While it is held the
-/// sender sends nothing and takes nobody in. The receiver sees a lost
-/// connection, keeps what it has and dials again, as after any loss, and the
-/// sender waits for it as long as for a receiver that went away. Cheap to
-/// clone; all clones act together.
-#[derive(Debug, Clone)]
-pub struct Hold(Arc<watch::Sender<bool>>);
-
-impl Default for Hold {
-    fn default() -> Self {
-        Self(Arc::new(watch::channel(false).0))
-    }
-}
-
-impl Hold {
-    /// A handle for one sender, not held.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Holds the sender, or lets it go on.
-    pub fn set(&self, held: bool) {
-        self.0.send_if_modified(|now| {
-            let changed = *now != held;
-            *now = held;
-            changed
-        });
-    }
-
-    fn watch(&self) -> watch::Receiver<bool> {
-        self.0.subscribe()
-    }
-}
-
 /// Settings of a sender.
 #[derive(Debug, Clone)]
 pub struct SendConfig {
@@ -190,6 +157,15 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 /// How long a device that connected has to greet. Without a limit a silent
 /// connection would keep its place for as long as it liked.
 const GREETING: Duration = Duration::from_secs(15);
+/// How long after a device beyond this one's networks knocked the front end
+/// is told, unless a device on them has come by then: a receiver dials the
+/// relay and the addresses together, and the relay may be first.
+const FAR_WAIT: Duration = Duration::from_secs(5);
+/// The front end is told only when such a device starts a second time, this
+/// long after the first: a receiver goes on dialling, a stray packet does
+/// not. A first start is forgotten after [`KNOCK_FORGET`].
+const KNOCK_AGAIN: Duration = Duration::from_secs(3);
+const KNOCK_FORGET: Duration = Duration::from_secs(60);
 
 /// How far one receiver got.
 #[derive(Default)]
@@ -332,7 +308,16 @@ async fn serve_until_done(
     let mut deadline = None::<Instant>;
     // Says where this sender is now, only while the device that accepted is away.
     let mut beacon = None::<again::Beacon>;
+    // Held, and the front end was told that a device is beyond this device's
+    // networks; and when it is told, if nobody on them comes first.
+    let mut told = false;
+    let mut far_at = None::<Instant>;
+    // When a device from beyond those networks first started a connection.
+    let mut knocked = None::<Instant>;
     loop {
+        if !held.borrow().held() || present.load(SeqCst) > 0 {
+            (told, far_at, knocked) = (false, None, None);
+        }
         // The device that accepted is away: the transfer ends when it has
         // been for the whole wait, whoever else is connected. Without a
         // holder (an older receiver) it is as before: the wait runs while
@@ -344,7 +329,7 @@ async fn serve_until_done(
         match claims.away() {
             Some(token) if finds_again => {
                 if beacon.is_none() {
-                    beacon = again::announce(ep, &token);
+                    beacon = again::announce(ep, &token, held.clone());
                 }
             }
             _ => beacon = None,
@@ -356,22 +341,35 @@ async fn serve_until_done(
                 let Some(incoming) = incoming else {
                     return Err(Error::Failed("the network endpoint closed".to_string()));
                 };
-                // Held: nobody is taken in, and no reply uses the network.
-                if *held.borrow() {
+                // What cannot be a receiver says nothing to anybody.
+                let mut take = plausible(&incoming);
+                // Held: only a device on a network of this one is taken in.
+                // To any other no reply uses the network.
+                if take && !from_own(&incoming, &held.borrow()) {
                     incoming.ignore();
+                    let now = Instant::now();
+                    match knocked {
+                        Some(first) if now - first > KNOCK_FORGET => knocked = Some(now),
+                        Some(first) if now - first >= KNOCK_AGAIN => {
+                            if !told && far_at.is_none() {
+                                far_at = Some(now.max(first + FAR_WAIT));
+                            }
+                        }
+                        Some(_) => {}
+                        None => knocked = Some(now),
+                    }
                     continue;
                 }
                 // Every place is taken: the device that was in longest without
                 // greeting makes room, so that eight silent ones do not keep
                 // the receiver of this transfer out.
-                let likely = plausible(&incoming);
-                let instead = if likely && gate.full() {
+                let instead = if take && gate.full() {
                     let waits = |r: &Running| !r.gave && !r.greeted.load(Relaxed);
                     running.iter().position(waits)
                 } else {
                     None
                 };
-                let take = likely
+                take = take
                     && match instead {
                         Some(_) => gate.admit_instead(),
                         None => gate.admit(),
@@ -453,6 +451,9 @@ async fn serve_until_done(
                     }
                     // The receiver may come back.
                     Err(e) => {
+                        if reached.held && held.borrow().held() && !told && far_at.is_none() {
+                            far_at = Some(Instant::now() + FAR_WAIT);
+                        }
                         if reached.accepted {
                             deadline = Some(Instant::now() + wait);
                         }
@@ -486,6 +487,12 @@ async fn serve_until_done(
                 // Over, and for everybody: it is not freed for another device.
                 return Err(Error::Lost("the receiver did not come back".to_string()));
             }
+            () = tokio::time::sleep_until(far_at.unwrap_or_else(Instant::now)), if far_at.is_some() => {
+                far_at = None;
+                if held.borrow().held() && present.load(SeqCst) == 0 && !std::mem::replace(&mut told, true) {
+                    let _ = events.send(Event::Far);
+                }
+            }
             () = wait_stop(stop) => {
                 // Sessions watch the same flag and close their connections.
                 while !running.is_empty() {
@@ -497,6 +504,18 @@ async fn serve_until_done(
                 return Err(Error::Cancelled);
             }
         }
+    }
+}
+
+/// Whether a device that dials may be taken in: always when nothing is held,
+/// else only from a network this device is on itself.
+fn from_own(incoming: &Incoming, kept: &Kept) -> bool {
+    if !kept.held() {
+        return true;
+    }
+    match incoming.remote_addr() {
+        IncomingAddr::Ip(from) => kept.own(from.ip()),
+        _ => false,
     }
 }
 
@@ -519,7 +538,7 @@ async fn session(
     events: Sink,
     stops: (
         watch::Receiver<bool>,
-        watch::Receiver<bool>,
+        watch::Receiver<Kept>,
         watch::Receiver<bool>,
     ),
     changes: Option<watch::Receiver<u64>>,
@@ -551,11 +570,12 @@ async fn session(
         () = &mut pushed => Err(Error::Lost(NO_ROOM.to_string())),
         r = serve(&conn, entries, &events, claims, reached, &mut watcher) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
-        // Held: the connection ends the way a lost one does, so the receiver
-        // keeps what it has and comes back.
-        () = wait_stop(&mut held) => {
+        // Held, and the path left the networks of this device: the connection
+        // ends the way a lost one does, so the receiver keeps what it has and
+        // comes back.
+        () = endpoint::far(&conn, &mut held) => {
             reached.held = true;
-            Err(Error::Lost("held on this side".to_string()))
+            Err(Error::Lost("held to the networks of this device".to_string()))
         }
         // The addresses of this device changed while data moved, and nothing
         // comes back: the receiver is not where it was. Not waited out.

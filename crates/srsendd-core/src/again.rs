@@ -54,7 +54,11 @@ impl Drop for Beacon {
 
 /// Announces the local addresses of `ep` for the receiver that has `token`.
 /// `None` when the local network cannot be used: the transfer goes on without.
-pub(crate) fn announce(ep: &Endpoint, token: &Token) -> Option<Beacon> {
+pub(crate) fn announce(
+    ep: &Endpoint,
+    token: &Token,
+    held: watch::Receiver<crate::hold::Kept>,
+) -> Option<Beacon> {
     let id = text(token, ep.id());
     let key = key(token, ep.id().as_bytes());
     let sign = move |addrs: &BTreeSet<SocketAddr>| {
@@ -66,6 +70,8 @@ pub(crate) fn announce(ep: &Endpoint, token: &Token) -> Option<Beacon> {
         name: None,
         signed: Some((SAID, Box::new(sign))),
         renew: Some(RENEW),
+        // Not an address of mobile data or a VPN, where the front end can tell.
+        only: Some(Box::new(move |ip| held.borrow().says(ip))),
     };
     mdns(ep, SERVICE, id, said, mpsc::channel(1).0)
         .ok()
@@ -307,7 +313,7 @@ mod tests {
             ear.heard()
         );
         assert!(ear.dropped() > 0, "no answer of the flood was seen at all");
-        let beacon = announce(&sender, &token).unwrap();
+        let beacon = announce(&sender, &token, crate::Hold::new().watch()).unwrap();
         tokio::time::timeout(Duration::from_secs(20), ear.news())
             .await
             .expect("the sender was not heard through the flood");
@@ -387,6 +393,18 @@ mod tests {
         mpsc::UnboundedReceiver<Event>,
         watch::Sender<bool>,
     ) {
+        receiver_with(dir, ticket, crate::Hold::new())
+    }
+
+    fn receiver_with(
+        dir: &Path,
+        ticket: String,
+        hold: crate::Hold,
+    ) -> (
+        tokio::task::JoinHandle<Result<crate::event::Done, Error>>,
+        mpsc::UnboundedReceiver<Event>,
+        watch::Sender<bool>,
+    ) {
         let config = ReceiveConfig {
             ticket,
             out: dir.join("out"),
@@ -396,6 +414,7 @@ mod tests {
             changes: None,
             at_ready: None,
             name: None,
+            hold,
         };
         let (sink, events) = mpsc::unbounded_channel();
         let (stop, stopped) = watch::channel(false);
@@ -686,6 +705,135 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// M3 of both reviews: noise from beyond the networks of a held sender
+    /// raises no question, and neither does one start of a connection from
+    /// there. A second start three seconds or more after the first does: a
+    /// receiver goes on dialling. The first packet does not show what it
+    /// speaks, and held, the sender does not answer beyond its networks to
+    /// find out.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_sender_asks_only_when_a_device_from_beyond_starts_a_second_time() {
+        let (dir, file) = folder("stray", 1);
+        let hold = crate::Hold::new();
+        hold.set(true);
+        let (sending, ticket, mut events) = sender_with(&file, off(), hold).await;
+        let port = port_of(&ticket);
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        for _ in 0..20 {
+            socket.send_to(&[0xc3; 1200], ("127.0.0.1", port)).unwrap();
+            socket.send_to(b"hello", ("127.0.0.1", port)).unwrap();
+        }
+        let far = |events: &mut mpsc::UnboundedReceiver<Event>| {
+            let mut far = false;
+            while let Ok(event) = events.try_recv() {
+                far |= matches!(event, Event::Far);
+            }
+            far
+        };
+        // One start of a real connection, given up at once. Nothing is
+        // named, so this machine itself is beyond the sender's networks.
+        let id = crate::ticket::decode(&ticket).unwrap().id;
+        let here: SocketAddr = ([127, 0, 0, 1], port).into();
+        let at = EndpointAddr::from_parts(id, [TransportAddr::Ip(here)]);
+        let once = || async {
+            let other = crate::endpoint::bind(&off(), false, None).await.unwrap();
+            let dial = other.connect(at.clone(), srsendd_proto::limits::ALPN);
+            let _ = tokio::time::timeout(Duration::from_millis(150), dial).await;
+            other.close().await;
+        };
+        once().await;
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        assert!(!far(&mut events), "one start raised the question");
+        once().await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(far(&mut events), "a second start raised no question");
+        sending.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// M1 of the review: held, both sides use a network only when the front
+    /// end named it, whatever kind of address it has. Nothing happens on a
+    /// network that was not named; on one that is, the transfer runs while
+    /// held and nobody is asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_transfer_runs_only_on_a_network_that_was_named() {
+        let (dir, file) = folder("named", 8);
+        let (theirs, ours) = (crate::Hold::new(), crate::Hold::new());
+        let elsewhere = [crate::Net::parse("10.99.0.1/16").unwrap()];
+        for hold in [&theirs, &ours] {
+            hold.networks(&elsewhere);
+            hold.set(true);
+        }
+        let (sending, ticket, mut sent) = sender_with(&file, off(), theirs.clone()).await;
+        // The sender on this machine itself: private, and not named.
+        let id = crate::ticket::decode(&ticket).unwrap().id;
+        let here: SocketAddr = ([127, 0, 0, 1], port_of(&ticket)).into();
+        let ticket = crate::ticket::encode(EndpointAddr::from_parts(id, [TransportAddr::Ip(here)]));
+        let (done, mut events, _stop) = receiver_with(&dir, ticket, ours.clone());
+        let offered = tokio::time::timeout(Duration::from_secs(6), async {
+            loop {
+                if let Some(Event::Offer { .. }) = events.recv().await {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(offered.is_err(), "a network that was not named was used");
+        // The receiver names it and the sender does not: still nothing.
+        let named = [crate::Net::parse("127.0.0.1/8").unwrap()];
+        ours.networks(&named);
+        let offered = tokio::time::timeout(Duration::from_secs(6), async {
+            loop {
+                if let Some(Event::Offer { .. }) = events.recv().await {
+                    break;
+                }
+            }
+        })
+        .await;
+        assert!(
+            offered.is_err(),
+            "the sender took in a device from a network it did not name"
+        );
+        // The sender was knocked at from a network it did not name, and said so.
+        let mut asked = false;
+        while let Ok(event) = sent.try_recv() {
+            asked |= matches!(event, Event::Far);
+        }
+        assert!(
+            asked,
+            "the sender said nothing about the device it did not take in"
+        );
+        theirs.networks(&named);
+        let end = tokio::time::timeout(Duration::from_secs(60), async {
+            // Until the sender is reached, a question may still be on its
+            // way from the time it had not named the network.
+            let mut reached = false;
+            while let Some(event) = events.recv().await {
+                match event {
+                    Event::Offer { reply, .. } => {
+                        reached = true;
+                        reply.send(true).unwrap();
+                    }
+                    Event::Far if reached => panic!("asked on a network that was named"),
+                    _ => {}
+                }
+            }
+            done.await.unwrap()
+        })
+        .await
+        .expect("held to a network both are on, and it did not run");
+        end.unwrap();
+        sending.await.unwrap().unwrap();
+        while let Ok(event) = sent.try_recv() {
+            assert!(
+                !matches!(event, Event::Far),
+                "the sender asked on a network that was named"
+            );
+        }
+        assert!(std::fs::read(dir.join("out/big.bin")).unwrap() == std::fs::read(&file).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A session that the sender itself ends in the middle, here because it
     /// is held, leaves its device away like any other end: the sender says
     /// where it is. Found with the two in network namespaces: without this
@@ -765,6 +913,52 @@ mod tests {
         }
         sending.abort();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Second review, L2: where the front end names the networks of this
+    /// device, the sender says only its addresses on those, not a private
+    /// address of mobile data or a VPN.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_addresses_on_a_named_network_are_announced() {
+        let ours = crate::nearby::local_v4().await;
+        let Some(one) = ours
+            .iter()
+            .find(|ip| crate::endpoint::is_local(&(**ip).into()))
+        else {
+            // A machine without a private address announces nothing anyway.
+            return;
+        };
+        let sender = crate::endpoint::bind(&off(), true, None).await.unwrap();
+        let port = sender.bound_sockets()[0].port();
+        let other = crate::endpoint::bind(&off(), false, None).await.unwrap();
+        let (listener, mut heard) = listening(&other);
+        let hold = crate::Hold::new();
+        // Named, and this machine is not on it.
+        hold.networks(&[crate::Net::parse("10.99.0.1/16").unwrap()]);
+        let beacon = announce(&sender, &[4; 16], hold.watch()).unwrap();
+        assert!(
+            !hears(&mut heard, port, Duration::from_secs(6)).await,
+            "an address on a network that was not named was announced"
+        );
+        hold.networks(&[crate::Net::parse(&format!("{one}/32")).unwrap()]);
+        let said = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let (_, peer) = heard.recv().await.unwrap();
+                if peer.addrs().iter().any(|(_, p)| *p == port) {
+                    break peer.addrs().to_vec();
+                }
+            }
+        })
+        .await
+        .expect("the address on the named network was not announced");
+        assert!(
+            said.iter().all(|(ip, _)| *ip == std::net::IpAddr::V4(*one)),
+            "more than the named network was announced"
+        );
+        drop(beacon);
+        listener.abort();
+        sender.close().await;
+        other.close().await;
     }
 
     #[test]

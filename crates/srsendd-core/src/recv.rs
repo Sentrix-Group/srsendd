@@ -24,6 +24,7 @@ use crate::endpoint::changed;
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
 use crate::event::{Done, Event, Sink, Summary, Warned};
+use crate::hold::{Hold, Kept};
 use crate::resume::{Store, file_key};
 use crate::send::{progress, resume_wait, wait_stop};
 use crate::sink::{Output, Place, at, set_received};
@@ -49,6 +50,8 @@ pub struct ReceiveConfig {
     /// What this device calls itself to the sender, see
     /// [`crate::device_name`]. `None` sends no name.
     pub name: Option<String>,
+    /// Lets a front end keep the transfer to the networks this device is on.
+    pub hold: Hold,
     /// Tests only: runs when a direct connection is ready, before the receiver
     /// does anything with it. A test that waits for the event instead acts
     /// some time later, and the receiver may have greeted by then.
@@ -74,10 +77,13 @@ const HEDGE: Duration = Duration::from_secs(5);
 /// How long an address where the sender was heard on this network has to answer.
 const NEAR: Duration = Duration::from_secs(3);
 /// How long until the sender is looked for again while no attempt is counted:
-/// this device has no network.
+/// this device has no network, or is held to its own and waits for a yes.
 const LOOK: Duration = Duration::from_secs(3);
 /// Endpoints kept for addresses the sender announced, and addresses tried in one attempt.
 const NEAR_ENDPOINTS: usize = 8;
+/// Why a session was ended from this side without a stop.
+const FAR: u8 = 1;
+const MOVED: u8 = 2;
 /// An unanswered dial is repeated for this long before the offer is accepted. A
 /// sender whose relay died takes up to about a minute to move to another one.
 const REACH: Duration = Duration::from_secs(90);
@@ -180,12 +186,25 @@ pub(crate) async fn receive_on(
     let mut direct = None::<Connection>;
     let mut parked = Parked::default();
     let shown = AtomicU64::new(0);
+    let mut held = config.hold.watch();
     let mut changes = config.changes.as_ref().map(NetworkChanges::subscribe);
-    // Since when no attempt is counted.
+    // Set when a connection was ended because it left this device's networks,
+    // and whether that happened before while this hold lasts: the first time
+    // the sender is looked for at once, later ones wait first.
+    let mut left = false;
+    let mut cut_before = false;
+    // Set when the hold or its networks changed in the middle of a dial.
+    let mut again_now = false;
+    // Since when no attempt is counted, and whether the front end was told
+    // that the sender is not on a network of this device.
     let mut quiet = None::<Instant>;
+    let mut told = false;
     let result = loop {
         let before = moved.load(Relaxed);
         let mut cancel = stop.clone();
+        if !held.borrow().held() {
+            (told, cut_before) = (false, false);
+        }
         // A session that continues one that moved: to the front end it is the same one.
         let continued = direct.is_some();
         // After accepting, the loop below does the repeating.
@@ -198,9 +217,16 @@ pub(crate) async fn receive_on(
             let conn = match direct.take() {
                 Some(conn) => conn,
                 None => {
+                    let kept = held.borrow().clone();
                     tokio::select! {
-                        c = dialer.reach(&addr, &mut ear, patience, &policy, &events) => c?,
+                        c = dialer.reach(&addr, &mut ear, &kept, patience, &policy, &events) => c?,
                         () = wait_stop(&mut cancel) => return Err(Error::Stopped),
+                        // Held or let go, or other networks: what may be
+                        // dialled is not the same.
+                        _ = held.changed() => {
+                            again_now = true;
+                            return Err(Error::Lost("what may be dialled changed".to_string()));
+                        }
                     }
                 }
             };
@@ -208,10 +234,7 @@ pub(crate) async fn receive_on(
             if let Some(ear) = ear.take()
                 && ear.dropped() > 0
             {
-                let line = format!(
-                    "answers under the sender's name that it did not make: {}",
-                    ear.dropped()
-                );
+                let line = format!("answers under the sender's name that it did not make: {}", ear.dropped());
                 let _ = events.send(Event::Debug(line));
             }
             if !continued {
@@ -230,11 +253,12 @@ pub(crate) async fn receive_on(
                 watcher: &mut watcher,
             };
             // The session stops in good order when it is told to, and also
-            // when this device moved to another network and nothing arrives.
+            // when it is held and its path leaves the networks of this device.
             let (cut_tx, mut cut) = watch::channel(false);
+            let why = Arc::new(std::sync::atomic::AtomicU8::new(0));
             let guard = tokio::spawn({
-                let (conn, mut stop) = (conn.clone(), cancel.clone());
-                let moved = moved.clone();
+                let (conn, mut stop, mut held) = (conn.clone(), cancel.clone(), held.clone());
+                let (moved, why) = (moved.clone(), why.clone());
                 let changes = changes.clone();
                 async move {
                     // Only once data arrived in this session: before the
@@ -242,7 +266,8 @@ pub(crate) async fn receive_on(
                     let data = move || moved.load(Relaxed) > before;
                     tokio::select! {
                         () = wait_stop(&mut stop) => {}
-                        () = endpoint::moved_away(&conn, data, changes) => {}
+                        () = endpoint::far(&conn, &mut held) => why.store(FAR, Relaxed),
+                        () = endpoint::moved_away(&conn, data, changes) => why.store(MOVED, Relaxed),
                     }
                     let _ = cut_tx.send(true);
                     cut_tx.closed().await;
@@ -263,9 +288,14 @@ pub(crate) async fn receive_on(
             .map_err(|e| wire::explain(&conn, e));
             guard.abort();
             let result = match result {
-                Err(Error::Stopped) if !*cancel.borrow() => Err(Error::Lost(
-                    "the network of this device changed".to_string(),
-                )),
+                Err(Error::Stopped) if !*cancel.borrow() => {
+                    if why.load(Relaxed) == FAR {
+                        left = true;
+                        Err(Error::Lost("held to the networks of this device".to_string()))
+                    } else {
+                        Err(Error::Lost("the network of this device changed".to_string()))
+                    }
+                }
                 other => other,
             };
             if let Some(watcher) = watcher {
@@ -303,10 +333,19 @@ pub(crate) async fn receive_on(
             Err(Error::Lost(_)) if direct.is_some() => {
                 dialer.via_relay = false;
             }
-            // No network: no attempt is counted, for as long as the sender waits.
-            Err(Error::Lost(why)) if accepted.is_some() && offline => {
+            // Dialled again at once, with what may be dialled now.
+            Err(Error::Lost(_)) if std::mem::take(&mut again_now) => {}
+            // Looked for on this device's own networks at once, the first
+            // time. A connection that is cut again waits like any other
+            // that is not there, so that nothing goes round without a pause.
+            Err(Error::Lost(_))
+                if std::mem::take(&mut left) && !std::mem::replace(&mut cut_before, true) => {}
+            // No network, or held to this device's own and the sender is not
+            // there: no attempt is counted, for as long as the sender waits.
+            Err(Error::Lost(why)) if accepted.is_some() && (held.borrow().held() || offline) => {
                 if moved.load(Relaxed) > before {
-                    (failures, quiet) = (0, None);
+                    // It was there in between: the question may come again.
+                    (failures, quiet, told) = (0, None, false);
                 }
                 let first = quiet.is_none();
                 if quiet.get_or_insert_with(Instant::now).elapsed() >= resume_wait() {
@@ -318,6 +357,9 @@ pub(crate) async fn receive_on(
                         attempt: failures.max(1),
                     });
                 }
+                if held.borrow().held() && !std::mem::replace(&mut told, true) {
+                    let _ = events.send(Event::Far);
+                }
                 if ear.is_none() && finds_again {
                     ear = again::listen(&ep, &token, addr.id, &newest);
                 }
@@ -325,6 +367,7 @@ pub(crate) async fn receive_on(
                     () = tokio::time::sleep(LOOK) => {}
                     () = wait_stop(&mut stop) => break Err(Error::Stopped),
                     () = news(&mut ear) => {}
+                    _ = held.changed() => {}
                     () = changed(&mut changes) => {}
                 }
             }
@@ -548,7 +591,7 @@ struct Dialer {
     /// from one attempt to the next and closed with the dialer. One for
     /// each, because an endpoint that met somebody else at one address does
     /// not reach the sender at the next.
-    near: Vec<(SocketAddr, Endpoint)>,
+    near: Vec<(Near, Endpoint)>,
     /// Whether the last connection went through the relay-only endpoint.
     via_relay: bool,
     told: bool,
@@ -573,6 +616,7 @@ impl Dialer {
         &mut self,
         addr: &EndpointAddr,
         ear: &mut Option<again::Ear>,
+        kept: &Kept,
         patience: Duration,
         policy: &RetryPolicy,
         events: &Sink,
@@ -580,7 +624,7 @@ impl Dialer {
         let start = Instant::now();
         let mut attempt = 0;
         loop {
-            match self.dial(addr, ear, events).await {
+            match self.dial(addr, ear, kept, events).await {
                 Ok(conn) => return Ok(conn),
                 Err((_, Silent(true))) if start.elapsed() < patience => {
                     attempt += 1;
@@ -605,6 +649,7 @@ impl Dialer {
         &mut self,
         addr: &EndpointAddr,
         ear: &mut Option<again::Ear>,
+        kept: &Kept,
         events: &Sink,
     ) -> Result<Connection, (Error, Silent)> {
         let Self {
@@ -618,6 +663,10 @@ impl Dialer {
         } = self;
         let relay_first = *via_relay;
         let ticket = async {
+            if kept.held() {
+                let e = Error::Lost("the sender is not on a network of this device".to_string());
+                return Err((e, Silent(true)));
+            }
             dial_ticket(
                 direct,
                 relayed.as_ref(),
@@ -633,7 +682,7 @@ impl Dialer {
         let mut ticket_failed = None;
         let mut tried = Vec::new();
         loop {
-            let fresh = targets(ear, &tried);
+            let fresh = targets(addr, ear, kept, &tried);
             if fresh.is_empty()
                 && let Some(failure) = ticket_failed.take()
             {
@@ -647,7 +696,7 @@ impl Dialer {
                     }
                     Err(e) => ticket_failed = Some(e),
                 },
-                conn = dial_near(local, near, addr.id, &fresh), if !fresh.is_empty() => {
+                conn = dial_near(local, near, kept, addr.id, &fresh), if !fresh.is_empty() => {
                     if let Some(conn) = conn {
                         *via_relay = false;
                         return Ok(conn);
@@ -671,10 +720,20 @@ impl Dialer {
     }
 }
 
-/// Where the sender said it is on a network of this device, and was not
-/// tried in this attempt.
-fn targets(ear: &mut Option<again::Ear>, tried: &[SocketAddr]) -> Vec<SocketAddr> {
-    let all = ear.as_mut().map(again::Ear::heard).unwrap_or_default();
+/// Where the sender may be on a network of this device and was not tried in
+/// this attempt: what it announced, and while held also what of the ticket
+/// is on a network the front end named.
+fn targets(
+    addr: &EndpointAddr,
+    ear: &mut Option<again::Ear>,
+    kept: &Kept,
+    tried: &[SocketAddr],
+) -> Vec<SocketAddr> {
+    let mut all = ear.as_mut().map(again::Ear::heard).unwrap_or_default();
+    if kept.held() {
+        all.extend(addr.ip_addrs().copied());
+        all.retain(|at| kept.own(at.ip()));
+    }
     let mut fresh = Vec::new();
     for at in all {
         if !tried.contains(&at) && !fresh.contains(&at) && fresh.len() < NEAR_ENDPOINTS {
@@ -684,25 +743,36 @@ fn targets(ear: &mut Option<again::Ear>, tried: &[SocketAddr]) -> Vec<SocketAddr
     fresh
 }
 
+/// What an endpoint for an announced address was made for: where the sender
+/// is, and the address of this device it is bound to, if any.
+type Near = (SocketAddr, Option<std::net::IpAddr>);
+
 /// Dials the sender at each of `at`, one after the other.
 async fn dial_near(
     local: &Relays,
-    near: &mut Vec<(SocketAddr, Endpoint)>,
+    near: &mut Vec<(Near, Endpoint)>,
+    kept: &Kept,
     id: EndpointId,
     at: &[SocketAddr],
 ) -> Option<Connection> {
     for at in at {
-        let ep = match near.iter().find(|(known, _)| known == at) {
+        // From the address of this device on that network, when the front
+        // end named it: no other path can then be taken. An endpoint is
+        // bound to that address, so one made for another is not used: this
+        // device may be back on the network with a new address.
+        let key = (*at, kept.ours(at.ip()));
+        let ep = match near.iter().find(|(known, _)| *known == key) {
             Some((_, ep)) => ep.clone(),
             None => {
-                let Ok(ep) = endpoint::bind(local, false, None).await else {
+                let from = local.local(key.1);
+                let Ok(ep) = endpoint::bind(&from, false, None).await else {
                     continue;
                 };
                 if near.len() >= NEAR_ENDPOINTS {
                     let (_, old) = near.remove(0);
                     let _ = tokio::time::timeout(Duration::from_secs(1), old.close()).await;
                 }
-                near.push((*at, ep.clone()));
+                near.push((key, ep.clone()));
                 ep
             }
         };
@@ -1629,6 +1699,60 @@ mod tests {
     use iroh::SecretKey;
 
     use super::*;
+
+    /// N1 of the second review: this device leaves a network and is back on
+    /// it with another address, and the sender is where it was. The endpoint
+    /// that was made for the old address is not used again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_endpoint_for_an_address_this_device_had_before_is_not_used_again() {
+        let mut off = Relays::of(&Relay::Off, Network::default()).unwrap();
+        off.no_lookup = true;
+        let mut there = off.clone();
+        there.only = Some([127, 0, 0, 1].into());
+        let sender = endpoint::bind(&there, true, None).await.unwrap();
+        let at = SocketAddr::from(([127, 0, 0, 1], sender.bound_sockets()[0].port()));
+        let (seen, mut from) = mpsc::unbounded_channel();
+        let door = tokio::spawn({
+            let sender = sender.clone();
+            async move {
+                while let Some(incoming) = sender.accept().await {
+                    if let iroh::endpoint::IncomingAddr::Ip(from) = incoming.remote_addr() {
+                        let _ = seen.send(from.ip());
+                    }
+                    incoming.ignore();
+                }
+            }
+        });
+        let kept = |own: &str| {
+            let hold = Hold::new();
+            hold.networks(&[crate::Net::parse(own).unwrap()]);
+            hold.watch().borrow().clone()
+        };
+        let local = off.local(None);
+        let mut near = Vec::new();
+        for own in ["127.0.0.2", "127.0.0.3"] {
+            let kept = kept(&format!("{own}/8"));
+            let to = [at];
+            let dial = dial_near(&local, &mut near, &kept, sender.id(), &to);
+            // Nobody answers: only where the knock came from is looked at.
+            let _ = tokio::time::timeout(Duration::from_millis(1500), dial).await;
+            let mut last = None;
+            while let Ok(ip) = from.try_recv() {
+                last = Some(ip);
+            }
+            assert_eq!(
+                last,
+                Some(own.parse().unwrap()),
+                "dialled from an address this device does not have now"
+            );
+        }
+        assert_eq!(near.len(), 2);
+        door.abort();
+        for (_, ep) in near {
+            ep.close().await;
+        }
+        sender.close().await;
+    }
 
     /// 2, 4, 8, 16 and 32 s, then every minute. One connection that came up
     /// and stayed on the relay changes nothing; after the second the next try

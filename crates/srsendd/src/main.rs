@@ -269,6 +269,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
                 network,
                 changes: None,
                 name: Some(name),
+                hold: srsendd_core::Hold::new(),
             };
             tokio::spawn(srsendd_core::receive(config, events, stopped.clone()))
         }

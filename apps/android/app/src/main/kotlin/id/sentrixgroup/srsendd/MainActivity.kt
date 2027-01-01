@@ -240,7 +240,6 @@ private fun NoWifiPage(onBack: () -> Unit, visibleAs: String? = null) {
     val context = LocalContext.current
     NoWifiScreen(
         onHotspot = {
-            Transfers.hotspotChosen()
             openSettings(context, HOTSPOT_SETTINGS)
         },
         onWifi = { openSettings(context, WIFI_SETTINGS) },
@@ -609,8 +608,8 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         page = toPage
     }
 
-    // The phone fell to mobile data during a transfer: it is stopped, and this asks. A sender
-    // that ended meanwhile has nothing left to ask about.
+    // The phone is on mobile data and the other device is not on a Wi-Fi or hotspot of this phone:
+    // the transfer waits, and this asks. It goes away when the other device is there again.
     Transfers.mobileQuestion?.let { left ->
         if (Transfers.sessions.any { it.waitingWifi && it.phase != Phase.Done && !(it.sending && it.phase == Phase.Failed) }) {
             MobileDataDialog(Format.bytes(left), onContinue = { Transfers.continueOnMobile() }, onStop = { Transfers.stopOnMobile() })
@@ -774,7 +773,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     onBack = { asking = true },
                     onAction = {
                         taps++
-                        if (kind == Lost.NoNetwork) {
+                        if (kind == Lost.NoNetwork || kind == Lost.Looking) {
                             // Nothing the engine can do: the phone's own settings can.
                             openSettings(context, WIFI_SETTINGS)
                         } else {
