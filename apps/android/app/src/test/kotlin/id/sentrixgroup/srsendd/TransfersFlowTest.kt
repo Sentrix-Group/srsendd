@@ -82,6 +82,18 @@ class TransfersFlowTest {
         assertEquals("the old pick is still there, unsent", listOf("old.jpg"), Transfers.picks.map { it.label })
     }
 
+    // A text has a limit in the engine: it is not offered when it is over it.
+    @Test
+    fun aTextThatIsTooLongIsNotOffered() {
+        assertNotNull("as long as the engine takes", Transfers.sendText("a".repeat(32 * 1024)))
+        Transfers.clear()
+        engine.texts.clear()
+        assertNull(Transfers.sendText("a".repeat(32 * 1024 + 1)))
+        // Counted in bytes, as the engine does.
+        assertNull(Transfers.sendText("\u00e9".repeat(16 * 1024 + 1)))
+        assertEquals("nothing was started", emptyList<String?>(), engine.texts)
+    }
+
     // A receive is done when its files are in Download, and says which could not go there.
     @Test
     fun aReceiveIsDoneWhenItsFilesAreInPlace() {

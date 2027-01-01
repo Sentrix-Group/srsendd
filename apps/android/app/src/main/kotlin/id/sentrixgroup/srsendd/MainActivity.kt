@@ -381,6 +381,12 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             Transfers.busy = false
         }
     }
+    if (Transfers.textTooLong) {
+        LaunchedEffect(Unit) {
+            Toast.makeText(context, R.string.text_too_long, Toast.LENGTH_LONG).show()
+            Transfers.textTooLong = false
+        }
+    }
     Transfers.unreadable?.let {
         UnreadableDialog(
             names = it.names,

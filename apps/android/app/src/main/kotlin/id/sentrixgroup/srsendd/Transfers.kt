@@ -749,8 +749,16 @@ object Transfers {
         return ok
     }
 
+    /** The longest text the engine offers, in bytes of UTF-8 (MAX_TEXT in crates/srsendd-proto). */
+    const val MAX_TEXT = 32 * 1024
+
+    /** Set when a text was too long to offer, for the screen to say so. */
+    var textTooLong by mutableStateOf(false)
+
     fun sendText(text: String): Session? {
         if (text.isEmpty()) return null
+        textTooLong = text.toByteArray().size > MAX_TEXT
+        if (textTooLong) return null
         val session = Session(sending = true)
         if (!start(session, emptyList(), text)) return null
         last = emptyList<Pick>() to text
