@@ -32,7 +32,8 @@ else
 fi
 adb start-server
 port=5554
-# What the kernel says when this version starts itself anew in a transfer.
+# The simulated Wi-Fi driver of this version (mac80211_hwsim) can bring its kernel
+# down in a large transfer. The log then says so.
 kernel=; [ "$api" = 32 ] && kernel=-show-kernel
 for n in a b; do
   nohup "$ANDROID_HOME/emulator/emulator" -avd "$n" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \

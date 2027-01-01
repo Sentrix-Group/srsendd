@@ -25,8 +25,6 @@ OUT = Path(sys.argv[3])
 LOGS = OUT.parent / "logs"
 STUCK = re.compile(r"(isn.t responding|keeps stopping|has stopped)", re.I)
 MISSED = "NOT REACHED"
-# What both ends get in every transfer.
-ALWAYS = {}
 
 
 class Failed(Exception):
@@ -220,8 +218,8 @@ class Transfer:
             p.sh("logcat -c")
         self.before = {p.name: p.cards() for p in (x, y)}
         self.seen = {p.name: {} for p in (x, y)}
-        y.start("guest", size=size, **ALWAYS, **(guest or {}))
-        x.start("host", size=size, **ALWAYS, **(host or {}))
+        y.start("guest", size=size, **(guest or {}))
+        x.start("host", size=size, **(host or {}))
         self.wait(150, lambda: x.read("code.txt") or x.read("result.txt"), "the sender has no code")
         code = x.read("code.txt")
         if not code:
@@ -383,10 +381,6 @@ def main():
                        f"plain TCP over the same kind of group: {LARGE / MB / (ms or 1) * 1000:.1f} MB/s" if ms else "no time")
         return work
 
-    if a.api == 32:
-        # This version breaks down here: once as it is, then all without batches of packets.
-        case("large-with-batches", large(a, b))
-        ALWAYS["batches"] = 0
     case("large-a-to-b", large(a, b))
     case("tcp-a-to-b", tcp(a, b))
     case("large-b-to-a", large(b, a))
@@ -409,7 +403,7 @@ def main():
         moved_before = a.read("step.txt")
         b.remove("result.txt", "notes.txt")
         # The same code again, as the person would scan it or the app would remember it.
-        b.start("guest", size=LARGE, keep=1, **ALWAYS)
+        b.start("guest", size=LARGE, keep=1)
         end = time.time() + 400
         while time.time() < end and not (a.read("result.txt") and b.read("result.txt")) and not radio_dead():
             t.look()

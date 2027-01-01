@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
-import android.system.Os
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.DataInputStream
@@ -173,7 +172,6 @@ class DirectTransferTest {
     fun oneEnd() {
         val role = args.getString("direct_role")
         assumeTrue("only for two phones", role != null)
-        if (args.getString("batches") == "0") Os.setenv("SRSENDD_NO_BATCHES", "1", true)
         val locks = SystemLocks(context)
         // In front, as for a person: up to Android 12 the system makes no group for an app that is not.
         ActivityScenario.launch(MainActivity::class.java).use {

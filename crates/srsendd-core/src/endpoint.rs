@@ -227,12 +227,6 @@ impl Relays {
     }
 }
 
-/// Test setting: whether the system gets several packets in one call. Only to
-/// find out if a device breaks down on that.
-fn batches() -> bool {
-    std::env::var_os("SRSENDD_NO_BATCHES").is_none()
-}
-
 /// Binds an endpoint. A sender listens and announces itself on the LAN; a
 /// receiver only looks. `port` fixes the UDP port instead of a random one.
 pub(crate) async fn bind(
@@ -253,7 +247,6 @@ pub(crate) async fn bind(
         .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
         .max_concurrent_bidi_streams(VarInt::from_u32(bidi))
         .max_concurrent_uni_streams(VarInt::from_u32(uni))
-        .enable_segmentation_offload(batches())
         .build();
     let mut builder = Endpoint::builder(presets::Minimal)
         .relay_mode(relays.mode.clone())
