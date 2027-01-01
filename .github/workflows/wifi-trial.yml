@@ -34,6 +34,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: The sound library that the emulator does not start without
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse0 > /dev/null
       - name: Unit tests and the APK with the test door
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
@@ -55,6 +57,8 @@ jobs:
         if: always()
         with:
           name: wifi-trial-api${{ matrix.api }}
-          path: out/results
+          path: |
+            out/results
+            out/logs
           if-no-files-found: warn
           retention-days: 14
