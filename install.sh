@@ -73,7 +73,14 @@ fetch() { # url file
   if command -v curl > /dev/null 2>&1; then
     curl -fsSL --proto '=https,file' --tlsv1.2 -o "$2" "$1"
   elif command -v wget > /dev/null 2>&1; then
-    case "$1" in file://*) cp "${1#file://}" "$2" ;; *) wget -q --https-only -O "$2" "$1" ;; esac
+    case "$1" in
+      file://*) cp "${1#file://}" "$2" ;;
+      *)
+        # The wget of BusyBox (Alpine) cannot be told to stay on HTTPS.
+        wget --help 2>&1 | grep -q -- --https-only || die "this wget cannot keep a download on HTTPS: install curl and run this again"
+        wget -q --https-only -O "$2" "$1"
+        ;;
+    esac
   else
     die "needs curl or wget"
   fi
