@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: a receive that is continued asks only for the room it still needs. Before, it asked for the room of the whole offer again and could decline, for lack of room, a transfer whose bytes were mostly on the phone already.
 - Android: a finished receive puts only its own files into Download/srsendd, not what an earlier transfer that was stopped had left behind.
 - Android: a second tap on the offer while the transfer gets ready changes nothing. Before, a tap on Decline after Receive marked a running transfer as declined, and it could not be continued.
+- Android: opening the app from the list of recent apps does not send an old share again.
 - Android: empty folders of a received folder are in Download/srsendd too, on Android 11 and later.
 
 ## [0.2.1] - 2026-12-31

@@ -88,6 +88,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         intent ?: return
+        // Opened again from the list of recent apps: Android gives the old share once more, and it was sent already.
+        val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (again && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) return
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 incoming = intent.data?.toString().orEmpty()
