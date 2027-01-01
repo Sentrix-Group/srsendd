@@ -1623,20 +1623,41 @@ impl Writer {
             return Ok(());
         }
         let mut names = Vec::with_capacity(ready.len());
+        // A name that is kept free and then not used is given back.
+        let give_back = |ready: &[Ready], names: &[(String, String)]| {
+            for (r, (_, name)) in ready.iter().zip(names) {
+                unreserve(&r.place, name);
+            }
+        };
         for r in ready.iter() {
-            let name = r.place.reserve().map_err(disk)?;
+            let name = match r.place.reserve() {
+                Ok(name) => name,
+                Err(e) => {
+                    give_back(ready, &names);
+                    return Err(disk(e));
+                }
+            };
             names.push((format!("{}{name}", r.place.folder), name));
         }
-        self.store.set_done(
+        let recorded = self.store.set_done(
             ready
                 .iter()
                 .zip(&names)
                 .map(|(r, (path, _))| (&self.keys[r.item], path.as_str())),
             &self.sender,
-        )?;
+        );
+        if let Err(e) = recorded {
+            give_back(ready, &names);
+            return Err(e);
+        }
         let mut folders = BTreeMap::new();
         let mut done = Vec::with_capacity(names.len());
+        let mut failed = None;
         for (r, (path, name)) in ready.drain(..).zip(names) {
+            if failed.is_some() {
+                unreserve(&r.place, &name);
+                continue;
+            }
             let part = r.place.part();
             // Marked while still partial, so the final name is never unmarked.
             if let Err(e) = self
@@ -1652,10 +1673,17 @@ impl Writer {
             if let Ok(file) = r.place.open(&part, false) {
                 set_received(&file);
             }
-            r.place.commit(&part, &name).map_err(disk)?;
+            if let Err(e) = r.place.commit(&part, &name) {
+                unreserve(&r.place, &name);
+                failed = Some(disk(e));
+                continue;
+            }
             let size = self.offer.items[r.item].size();
             done.push((path, size));
             folders.entry(r.place.folder.clone()).or_insert(r.place);
+        }
+        if let Some(e) = failed {
+            return Err(e);
         }
         // Each folder once, then the files count as done.
         for place in folders.values() {
@@ -1665,6 +1693,13 @@ impl Writer {
             let _ = self.events.send(Event::FileDone { path, size });
         }
         Ok(())
+    }
+}
+
+/// Removes the empty file that kept a name free, when nothing took its place.
+fn unreserve(place: &Place, name: &str) {
+    if place.file_len(name) == Some(0) {
+        let _ = place.dir.remove_file(name);
     }
 }
 
@@ -1847,6 +1882,36 @@ mod tests {
         assert!(plan(&offer, &out, &store, &[1; 32]).is_ok());
         assert!(!dir.join("out/new").exists());
         drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A finished file gets its name in two steps: an empty file keeps the
+    /// name free, then the partial file is renamed onto it. When the second
+    /// step fails, the empty file must not stay.
+    #[test]
+    fn a_name_that_was_kept_free_and_not_used_is_given_back() {
+        let dir = temp("kept-free");
+        let writer = writer(&dir, vec![file("a.txt", 5, 1), file("b.txt", 5, 1)]);
+        let verified = |item: usize, name: &str, data: &[u8]| {
+            let place = writer.out.place(name).unwrap();
+            let part = place.open(&place.part(), true).unwrap();
+            at::write_all(&part, data, 0).unwrap();
+            Ready { item, place }
+        };
+        let mut ready = vec![
+            verified(0, "a.txt", b"first"),
+            verified(1, "b.txt", b"other"),
+        ];
+        // The partial file of b.txt is gone before it gets its name.
+        std::fs::remove_file(dir.join("out").join(ready[1].place.part())).unwrap();
+        assert!(writer.place(&mut ready).is_err());
+        assert_eq!(std::fs::read(dir.join("out/a.txt")).unwrap(), b"first");
+        let left: Vec<_> = std::fs::read_dir(dir.join("out"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(left, ["a.txt"], "an empty b.txt was left behind");
+        drop((ready, writer));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
