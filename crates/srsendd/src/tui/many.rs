@@ -8,7 +8,6 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use srsendd_core::nearby::{Device, PairSecret};
 use srsendd_core::{Done, Error, Event};
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
 
 use super::near::Say;
 use super::state::{App, Pick, Role, Running, Screen, Trouble};

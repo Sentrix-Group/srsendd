@@ -60,12 +60,21 @@ fn asked_to_end_it_stops_as_after_ctrl_c() {
         let mut out = BufReader::new(child.stdout.take().unwrap());
         assert!(waits(&mut out), "no ticket");
         let pid = child.id().to_string();
-        assert!(Command::new("kill").args([signal, &pid]).status().unwrap().success());
+        assert!(
+            Command::new("kill")
+                .args([signal, &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
         let mut rest = String::new();
         let _ = out.read_to_string(&mut rest);
         let code = child.wait().unwrap().code();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(code, Some(3), "after kill {signal}");
-        assert!(rest.contains("\"status\":\"cancelled\""), "after kill {signal}");
+        assert!(
+            rest.contains("\"status\":\"cancelled\""),
+            "after kill {signal}"
+        );
     }
 }

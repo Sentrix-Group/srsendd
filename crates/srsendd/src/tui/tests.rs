@@ -2953,7 +2953,10 @@ fn a_panic_on_another_thread_leaves_the_terminal_alone() {
     let _ = std::panic::catch_unwind(|| panic!("the screen"));
     let here = RESTORED.load(SeqCst);
     std::panic::set_hook(previous);
-    assert_eq!(elsewhere, 0, "the terminal was put back under a running screen");
+    assert_eq!(
+        elsewhere, 0,
+        "the terminal was put back under a running screen"
+    );
     assert_eq!(here, 1);
 }
 

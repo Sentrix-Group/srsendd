@@ -181,7 +181,8 @@ mod tests {
     #[test]
     fn a_name_that_is_not_unicode_keeps_its_path() {
         use std::os::unix::ffi::OsStrExt;
-        let root = std::env::temp_dir().join(format!("srsendd-browse-bytes-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("srsendd-browse-bytes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
