@@ -35,6 +35,9 @@ object Awake {
         fun hold(millis: Long)
 
         fun release()
+
+        /** Lets the Wi-Fi hear what is said to everybody on the network, or stops that. */
+        fun hear(on: Boolean) {}
     }
 
     internal var locks: Locks? = null
@@ -60,6 +63,18 @@ object Awake {
     /** The transfers that need the locks. */
     private val users = HashSet<Session>()
 
+    /**
+     * The transfers that lost their connection and look for the other device on
+     * this network. Android drops what is said to everybody unless the app asks
+     * for it, and that costs battery: only while one of them looks.
+     */
+    private val seekers = HashSet<Session>()
+
+    /** The Wi-Fi hears what is said to everybody. */
+    internal var hearing = false
+        private set
+    private var cancelHear: (() -> Unit)? = null
+
     private var heldAt = 0L
     private var cancelHold: (() -> Unit)? = null
     private var cancelScreen: (() -> Unit)? = null
@@ -71,6 +86,7 @@ object Awake {
     /** Bytes of [who] moved just now. */
     fun moved(who: Session) {
         users += who
+        found(who)
         val now = clock()
         if (on && now - heldAt < RENEW) return
         heldAt = now
@@ -85,16 +101,56 @@ object Awake {
         users += who
         screenMayGoOff()
         hold()
+        // The end of the hold ends this too.
+        seekers += who
+        hear()
     }
 
-    /** [who] ended, or nobody is connected to it yet. Another transfer that needs the locks keeps them. */
-    fun release(who: Session) {
+    /** [who] has no connection yet and looks for the other device on this network, for at most [WAIT]. */
+    fun looking(who: Session) {
+        seekers += who
+        cancelHear?.invoke()
+        cancelHear = later(WAIT) {
+            seekers.clear()
+            hear()
+        }
+        hear()
+    }
+
+    /** [who] has its connection again, or ended. */
+    private fun found(who: Session) {
+        if (seekers.remove(who)) hear()
+    }
+
+    private fun hear() {
+        val on = seekers.isNotEmpty()
+        if (!on) {
+            cancelHear?.invoke()
+            cancelHear = null
+        }
+        if (hearing == on) return
+        hearing = on
+        locks?.hear(on)
+    }
+
+    /**
+     * [who] ended, or nobody is connected to it yet. Another transfer that needs the locks keeps them.
+     * One that is not [over] may still look for the other device.
+     */
+    fun release(who: Session, over: Boolean = true) {
+        if (over) found(who)
         users -= who
-        if (users.isEmpty()) release()
+        if (users.isEmpty()) release(all = false)
     }
 
     /** Lets go, whoever needed it. */
-    fun release() {
+    fun release() = release(all = true)
+
+    private fun release(all: Boolean) {
+        if (all) {
+            seekers.clear()
+            hear()
+        }
         users.clear()
         screenMayGoOff()
         cancelHold?.invoke()
@@ -132,6 +188,12 @@ internal class SystemLocks(context: Context) : Awake.Locks {
             ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "srsendd:transfer")?.apply { setReferenceCounted(false) }
     }
 
+    private val multicast = context.getSystemService(WifiManager::class.java)
+        ?.createMulticastLock("srsendd:again")?.apply { setReferenceCounted(false) }
+
+    /** Whether the Wi-Fi hears what is said to everybody on the network. */
+    val hears: Boolean get() = multicast?.isHeld == true
+
     /** Whether the wake lock is held, and the Wi-Fi lock where there is one. */
     val held: Pair<Boolean, Boolean?> get() = wake.isHeld to wifi?.isHeld
 
@@ -143,6 +205,10 @@ internal class SystemLocks(context: Context) : Awake.Locks {
     override fun release() {
         runCatching { if (wake.isHeld) wake.release() }
         runCatching { if (wifi?.isHeld == true) wifi.release() }
+    }
+
+    override fun hear(on: Boolean) {
+        runCatching { if (on) multicast?.acquire() else if (multicast?.isHeld == true) multicast.release() }
     }
 }
 

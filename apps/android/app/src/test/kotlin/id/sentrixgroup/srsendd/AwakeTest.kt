@@ -10,6 +10,9 @@ import org.junit.Test
 /** The locks are held while bytes move and while a lost connection is tried again, on both sides, and never after that. */
 class AwakeTest {
     private val said = ArrayList<String>()
+
+    /** Each time the Wi-Fi was told to hear everybody, or to stop. */
+    private val heard = ArrayList<Boolean>()
     private var now = 100_000L
 
     /** The timers that run: how long, and what they do. */
@@ -26,7 +29,12 @@ class AwakeTest {
             override fun release() {
                 said += "release"
             }
+
+            override fun hear(on: Boolean) {
+                heard += on
+            }
         }
+        heard.clear()
         Awake.clock = { now }
         Awake.later = { millis, block ->
             val timer = millis to block
@@ -134,6 +142,43 @@ class AwakeTest {
             assertFalse(Awake.held)
             assertEquals("release", said.last())
         }
+    }
+
+    @Test
+    fun theWifiHearsEverybodyOnlyWhileALostTransferLooksForTheOtherDevice() {
+        for (sending in listOf(true, false)) {
+            heard.clear()
+            val s = moving(sending)
+            assertTrue("not while data moves, sending $sending", heard.isEmpty())
+            if (sending) s.apply(Native.LEFT, null, null, 0, 0) else s.apply(Native.RECONNECTING, null, null, 1, 0)
+            assertEquals(listOf(true), heard)
+            assertTrue(Awake.hearing)
+            // Connected again is not enough: bytes are.
+            s.apply(Native.CONNECTED, null, null, 0, 0)
+            s.apply(Native.PROGRESS, null, null, 50, 1000)
+            assertEquals(listOf(true, false), heard)
+            if (sending) s.apply(Native.LEFT, null, null, 0, 0) else s.apply(Native.RECONNECTING, null, null, 1, 0)
+            s.apply(Native.FAILED, null, null, Native.LOST, 0)
+            assertEquals("the end stops it", listOf(true, false, true, false), heard)
+            assertFalse(Awake.hearing)
+        }
+    }
+
+    @Test
+    fun aReceiveThatIsContinuedHearsUntilItHasItsSenderOrTheTimeIsUp() {
+        val s = Session(sending = false)
+        Awake.looking(s)
+        assertEquals(listOf(true), heard)
+        assertFalse("no other lock for it", Awake.held)
+        // The sender has not answered yet: it still looks.
+        s.apply(Native.WAITING, null, null, 1, 0)
+        assertEquals(listOf(true), heard)
+        timeIsUp(Awake.WAIT)
+        assertEquals(listOf(true, false), heard)
+        Awake.looking(s)
+        s.apply(Native.FAILED, null, null, Native.LOST, 0)
+        assertEquals(listOf(true, false, true, false), heard)
+        assertTrue(timers.isEmpty())
     }
 
     @Test
