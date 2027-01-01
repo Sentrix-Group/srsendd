@@ -49,7 +49,7 @@ amber and red for status.
 |---|---|---|
 | `SENT`, `RECEIVED` | The transfer finished | 0 |
 | `VERIFIED` | BLAKE3 matched on the receiver | 0 |
-| `CANCELLED` | Declined, or stopped with Ctrl+C | 3 |
+| `CANCELLED` | Declined, or stopped with Ctrl+C or `kill` | 3 |
 | `FAILED` | It could not finish | 1 |
 | `FAILED` | Data did not match its hash | 4 |
 | `REFUSED` | Another device is receiving, or the sender freed the transfer | 5 |
