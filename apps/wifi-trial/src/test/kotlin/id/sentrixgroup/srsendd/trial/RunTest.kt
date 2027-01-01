@@ -301,6 +301,26 @@ class RunTest {
     }
 
     @Test
+    fun aDeviceThatIsOutOfSightIsInvitedAgain() {
+        var away = 2
+        air.says["invite a"] = { if (away-- > 0) Fail(Reason.Away) else null }
+        begin(Role.ListSender).pick("a")
+        time.pass(2 * Machine.PAUSE)
+        assertEquals(3, air.calls.count { it == "invite a" })
+        air.onEvent(Event.Connected)
+        talked(1, 1)
+        assertEquals(listOf(null), reasons())
+        ended(group = true)
+        // And not for ever, with the right words.
+        val one = RunTest()
+        one.air.says["invite a"] = { Fail(Reason.Away) }
+        one.begin(Role.ListSender).pick("a")
+        one.time.pass(100_000)
+        assertEquals(listOf(Reason.Away), one.reasons())
+        one.ended(group = true)
+    }
+
+    @Test
     fun leavingTakesTheGroupDownAtEveryStep() {
         for (after in 0..3) {
             val one = RunTest()

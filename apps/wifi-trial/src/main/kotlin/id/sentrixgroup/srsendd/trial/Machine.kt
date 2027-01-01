@@ -33,6 +33,7 @@ enum class Reason(val words: String, val again: Boolean = false, val final: Bool
     InUse("Wi-Fi Direct sedang dipakai aplikasi lain", final = true),
     Busy("sistem sedang sibuk", again = true),
     System("ditolak sistem tanpa alasan", again = true),
+    Away("perangkatnya tidak terlihat lagi", again = true),
     NoGroup("grup gagal terbentuk"),
     Nobody("tidak ada yang terlihat", final = true),
     Declined("undangan ditolak atau tidak dijawab"),
@@ -266,7 +267,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     }
 
     private fun limit(): List<Act> =
-        if (step == Step.Close) next(Fail(Reason.TimedOut)) else failed(Fail(if (step == Step.Invite) Reason.Declined else Reason.TimedOut))
+        if (step == Step.Close) next(Fail(Reason.TimedOut)) else failed(Fail(if (step != Step.Invite) Reason.TimedOut else if (why == null && refusals > 0) Reason.Away else Reason.Declined))
 
     /**
      * With the code both know the name of the group, so what goes wrong before they met is done again within

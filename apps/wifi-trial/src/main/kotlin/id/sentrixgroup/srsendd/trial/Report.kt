@@ -14,6 +14,7 @@ class Seen {
     var band: String? = null
     var screenOff = false
     var vpn = false
+    var otherAddress = false
 
     /** C: what the search and the waiting saw. Null for the way with the code. */
     var air: Air? = null
@@ -45,6 +46,7 @@ object Report {
             }
             seen[a.number]?.let { s ->
                 s.air?.let { appendLine("- Perangkat Wi-Fi Direct terlihat: ${it.devices}, jawaban layanan: ${it.answers}, sedang mencari: ${it.searching} dari ${it.looks} kali dicek") }
+                if (s.otherAddress) appendLine("- Alamat grup dari sistem tidak cocok, dipakai yang sebenarnya")
                 s.band?.let { appendLine("- Pita: $it") }
                 s.during?.let { appendLine("- Selama data: ${look(it)}, VPN ${on(s.vpn)}") }
                 if (machine.notes.any { it.attempt == a.number && it.step == Step.Data }) appendLine("- Layar mati selama data: ${if (s.screenOff) "ya" else "tidak"}")

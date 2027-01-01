@@ -198,6 +198,8 @@ class DirectWifi(
         found.clear()
         invited = null
         joins = 0
+        lastOwn = null
+        otherAddress = false
         broke = false
         air = Air()
         if (!listening) {
@@ -320,11 +322,26 @@ class DirectWifi(
         invited = address
         wasInvited = false
         val config = invitation(address)
-        if (!retry) return@ready m.connect(c, config, listener(done))
-        // The system knows only devices it saw a moment ago: look again before asking again.
         val now = turn
-        m.discoverPeers(c, null)
-        handler.postDelayed({ guarded(now, done) { m.connect(c, config, listener(done)) } }, 2500)
+        val end = SystemClock.elapsedRealtime() + 15_000
+        var searched = false
+        // The system refuses a device that it has just lost sight of: wait until it is there again.
+        fun whenSeen() {
+            if (shut || turn != now || invited != address) return
+            m.requestPeers(c) { peers ->
+                if (shut || turn != now || invited != address) return@requestPeers
+                when {
+                    peers.deviceList.any { it.deviceAddress == address } -> guarded(now, done) { m.connect(c, config, listener(done)) }
+                    SystemClock.elapsedRealtime() > end -> done(Fail(Reason.Away))
+                    else -> {
+                        if (!searched) m.discoverPeers(c, null)
+                        searched = true
+                        handler.postDelayed({ guarded(now, done, ::whenSeen) }, 500)
+                    }
+                }
+            }
+        }
+        whenSeen()
     }
 
     override fun address(done: (Net?) -> Unit) {
@@ -333,26 +350,45 @@ class DirectWifi(
         manager!!.requestConnectionInfo(c) { info ->
             if (shut) return@requestConnectionInfo
             val owner = info?.takeIf { it.groupFormed }?.groupOwnerAddress as? Inet4Address
-            val net = owner?.let { netOf(it, info.isGroupOwner, 0) } ?: return@requestConnectionInfo done(null)
-            groupMissing = false
-            if (!net.isOwner || ticket == null) return@requestConnectionInfo done(net)
+            if (owner == null) return@requestConnectionInfo done(null)
+            if (!info.isGroupOwner) return@requestConnectionInfo done(netOf(owner))
             groupNow(manager, c) { group ->
-                freq = group?.frequency?.takeIf { it > 0 } ?: 0
-                done(Net(net.mine, net.owner, net.prefix, true, freq))
+                val at = group?.frequency?.takeIf { it > 0 } ?: 0
+                val net = group?.`interface`?.let { ownNet(it, at) }
+                // Twice the same: right after the start it may still change.
+                val steady = net != null && net.mine == lastOwn
+                lastOwn = net?.mine
+                if (!steady) return@groupNow done(null)
+                otherAddress = net!!.mine != owner
+                groupMissing = false
+                freq = at
+                done(net)
             }
         }
     }
 
+    private var lastOwn: Inet4Address? = null
+
+    /** The system named another address for our group than the one it has. Android 12 does that after a few groups. */
+    var otherAddress = false
+        private set
+
+    /** Our group: the address that its network card really has. */
+    private fun ownNet(card: String, freq: Int): Net? = runCatching {
+        NetworkInterface.getByName(card)?.takeIf { it.isUp }?.interfaceAddresses?.firstNotNullOfOrNull { at ->
+            (at.address as? Inet4Address)?.let { Net(it, it, at.networkPrefixLength.toInt(), true, freq) }
+        }
+    }.getOrNull()
+
     /** The address of this phone in the network of the group owner, from the system and never written here. */
-    private fun netOf(owner: Inet4Address, isOwner: Boolean, freq: Int): Net? = runCatching {
+    private fun netOf(owner: Inet4Address): Net? = runCatching {
         NetworkInterface.getNetworkInterfaces().asSequence()
             .filter { it.isUp }
             .flatMap { card -> card.interfaceAddresses.asSequence().map { card.name to it } }
             .mapNotNull { (card, at) ->
                 val mine = at.address as? Inet4Address ?: return@mapNotNull null
                 val prefix = at.networkPrefixLength.toInt()
-                val fits = if (isOwner) mine == owner else mine != owner && sameNet(mine.address, owner.address, prefix)
-                if (fits) card to Net(mine, owner, prefix, isOwner, freq) else null
+                if (mine != owner && sameNet(mine.address, owner.address, prefix)) card to Net(mine, owner, prefix, false) else null
             }
             // The home network may use the same numbers.
             .sortedBy { !it.first.contains("p2p") }
