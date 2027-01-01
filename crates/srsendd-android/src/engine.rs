@@ -920,6 +920,7 @@ mod tests {
         let network = Network {
             mdns: false,
             port_mapping: false,
+            only: None,
         };
         let (cb, events) = collector();
         let sender = engine.start_send(
@@ -986,6 +987,7 @@ mod tests {
         let network = Network {
             mdns: false,
             port_mapping: false,
+            only: None,
         };
         let opened: Vec<_> = (0..SENDS).map(|_| Arc::new(AtomicUsize::new(0))).collect();
         let sends: Vec<_> = opened
@@ -1069,6 +1071,7 @@ mod tests {
         let network = Network {
             mdns: false,
             port_mapping: false,
+            only: None,
         };
         engine.set_name(Some("Google\u{202e} Pixel 8\n".to_string()));
         let (cb, events) = collector();
@@ -1151,6 +1154,7 @@ mod tests {
         let network = Network {
             mdns: false,
             port_mapping: false,
+            only: None,
         };
         let (cb, events) = collector();
         let sender = engine.start_send(Content::Text("x".to_string()), Relay::Off, network, cb);
@@ -1189,6 +1193,7 @@ mod tests {
         let network = Network {
             mdns: false,
             port_mapping: false,
+            only: None,
         };
         let (cb, events) = collector();
         engine.start_send(Content::Text("x".to_string()), Relay::Off, network, cb);
@@ -1221,6 +1226,7 @@ mod tests {
         let network = Network {
             mdns: false,
             port_mapping: false,
+            only: None,
         };
         let (cb, events) = collector();
         let handle = engine.start_send(Content::Text("x".to_string()), Relay::Off, network, cb);

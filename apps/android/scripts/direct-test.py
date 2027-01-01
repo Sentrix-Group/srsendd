@@ -31,6 +31,11 @@ class Failed(Exception):
     pass
 
 
+def boots():
+    """How often the two emulators have started: one that starts anew in a case has broken down."""
+    return sum(p.read_text(errors="replace").count("Boot completed") for p in LOGS.glob("emulator-?.txt"))
+
+
 def radio_dead():
     """The simulated Wi-Fi of the emulator can break down for good. That says nothing about the app."""
     return any("Netsim Wifi" in t and "is gone" in t for t in (p.read_text(errors="replace") for p in LOGS.glob("emulator-?.txt")))
@@ -314,7 +319,7 @@ def main():
 
     def case(name, work):
         for _ in range(3):
-            at, bad = len(report.lines), report.bad
+            at, bad, up = len(report.lines), report.bad, boots()
             try:
                 work(name)
             except (Failed, subprocess.TimeoutExpired) as e:
@@ -326,6 +331,11 @@ def main():
                 except subprocess.TimeoutExpired:
                     pass
             if not radio_dead():
+                if boots() > up:
+                    report.say(f"{name}-restart", None, "an emulator started itself anew in this case")
+                    for p in (a, b):
+                        p.sh("true", timeout=60)
+                        prepare(p)
                 return
             # What came out of it counts for nothing, good or bad.
             del report.lines[at:]
@@ -390,10 +400,10 @@ def main():
         t.close()
         had = next((x for _, k, x in t.guest.events if k == ACCEPTED), None)
         clean = gone(a, b)
-        t.way()
+        way = t.way()
         report.say(name, t.good() and bool(had) and clean,
                    f"same SHA-256 after the resume: {t.same()}, sent before the kill: {moved_before}, kept by the receiver: {had}, moved after it: {t.guest.get('moved')}, "
-                   f"the sender saw it leave: {t.host.count(LEFT) > 0}, {t.times()}, group gone: {clean}")
+                   f"the sender saw it leave: {t.host.count(LEFT) > 0}, {t.times()}, {way}, group gone: {clean}")
 
     case("receiver-killed-and-resumed", receiver_killed)
 
@@ -422,7 +432,7 @@ def main():
         t = Transfer(a, b, name, LARGE, on_data=sleep, at=0.02)
         off = min(t.host.num("dark_bytes") or 0, t.guest.num("dark_bytes") or 0)
         way = t.way()
-        report.say(name, MISSED if off < LARGE / 2 else t.good() and gone(a, b), f"same SHA-256: {t.same()}, moved with both screens off: {off / MB:.0f} MB, {way}; {t.times()}")
+        report.say(name, MISSED if off < LARGE / 2 else t.good() and t.by_group and gone(a, b), f"same SHA-256: {t.same()}, moved with both screens off: {off / MB:.0f} MB, {way}; {t.times()}")
 
     case("screens-off", dark)
 

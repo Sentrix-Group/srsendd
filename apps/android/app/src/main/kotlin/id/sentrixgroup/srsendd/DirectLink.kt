@@ -49,8 +49,9 @@ interface DirectAir {
 
 /**
  * The network between two phones for one transfer: the sender makes a group,
- * the receiver joins it. [onReady] comes when this phone has its address there,
- * for a receiver again after it lost the group and found it again. [onEnd]
+ * the receiver joins it. [onReady] comes when this phone has its address there.
+ * For a receiver it comes again after it lost the group and found it again: the
+ * address may be another one, so it receives again with the same ticket. [onEnd]
  * comes once, when the group is down, with the reason if nobody asked for it.
  *
  * Every step has a limit. All on one thread; it knows nothing about Android.

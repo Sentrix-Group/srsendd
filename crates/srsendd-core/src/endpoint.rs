@@ -38,6 +38,10 @@ pub struct Network {
     pub mdns: bool,
     /// Ask the router to open a port (UPnP, NAT-PMP, PCP).
     pub port_mapping: bool,
+    /// Use this address of this device and no other, such as the one in a
+    /// network that two phones made for themselves. Nothing then goes over
+    /// another network, and the ticket names no other address.
+    pub only: Option<std::net::IpAddr>,
 }
 
 impl Default for Network {
@@ -45,6 +49,7 @@ impl Default for Network {
         Self {
             mdns: false,
             port_mapping: true,
+            only: None,
         }
     }
 }
@@ -174,11 +179,6 @@ pub(crate) struct Relays {
     /// are dialled.
     #[cfg(test)]
     pub(crate) no_lookup: bool,
-    /// Tests bind to this address alone. With the sender on IPv4 and the
-    /// receiver on IPv6 the two cannot reach each other but through what the
-    /// test puts between them.
-    #[cfg(test)]
-    pub(crate) only: Option<std::net::IpAddr>,
 }
 
 impl Relays {
@@ -208,8 +208,6 @@ impl Relays {
             relay_only: false,
             #[cfg(test)]
             no_lookup: false,
-            #[cfg(test)]
-            only: None,
         })
     }
 
@@ -278,8 +276,7 @@ pub(crate) async fn bind(
     if relays.relay_only {
         builder = builder.clear_ip_transports();
     }
-    #[cfg(test)]
-    let port = match relays.only {
+    let port = match relays.network.only.filter(|_| !relays.relay_only) {
         Some(ip) => {
             let addr = std::net::SocketAddr::new(ip, port.unwrap_or(0));
             builder = builder
@@ -384,8 +381,6 @@ pub(crate) async fn listen(
                 relay_only: relays.relay_only,
                 #[cfg(test)]
                 no_lookup: relays.no_lookup,
-                #[cfg(test)]
-                only: relays.only,
             };
             ep = bind(&others, true, port).await?;
             online_within(&ep, RELAY_WAIT).await;
@@ -557,6 +552,25 @@ mod tests {
     use crate::event::Done;
     use crate::recv::{ReceiveConfig, receive_on};
     use crate::send::{Content, SendConfig, send_on};
+
+    /// Two phones in a network of their own: no other address of this device is
+    /// used, or told to the other side.
+    #[tokio::test]
+    async fn with_one_address_no_other_is_used_or_named() {
+        let only: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+            only: Some(only),
+        };
+        let relays = Relays::of(&Relay::Off, network).unwrap();
+        let (events, _inbox) = tokio::sync::mpsc::unbounded_channel();
+        let ep = listen(&relays, None, &events).await.unwrap();
+        let named: Vec<_> = address(&ep, &relays).ip_addrs().map(|a| a.ip()).collect();
+        assert_eq!(named, [only]);
+        assert!(ep.bound_sockets().iter().all(|a| a.ip() == only));
+        ep.close().await;
+    }
 
     /// The terminal screen and the Android app build their configuration from
     /// `Network::default()`, so this is what they do.
@@ -1443,7 +1457,9 @@ mod tests {
         let relays = |only: std::net::IpAddr| {
             let mut relays = Relays::choose(&Relay::Default, &[&url], RelayMap::empty()).unwrap();
             relays.no_lookup = true;
-            relays.only = Some(only);
+            // The sender on IPv4 and the receiver on IPv6 cannot reach each
+            // other but through what the test puts between them.
+            relays.network.only = Some(only);
             relays
         };
         let v4 = std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST);

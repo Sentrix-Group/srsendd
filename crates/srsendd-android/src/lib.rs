@@ -227,24 +227,33 @@ fn descriptor(_fd: jint) -> Option<File> {
     None
 }
 
-/// How a transfer finds the other side. `direct`: the two devices have a network
-/// of their own, so no relay is asked and no router is told to open a port.
-fn route(direct: bool) -> (Relay, Network) {
-    if direct {
-        let network = Network {
-            mdns: false,
-            port_mapping: false,
-        };
-        (Relay::Off, network)
-    } else {
-        (Relay::Default, Network::default())
+/// How a transfer finds the other side. `only`: the address of this device in a
+/// network that the two devices made for themselves. Then nothing else is used:
+/// no relay, no router and no other network. `None` when that is no address.
+fn route(only: Option<&str>) -> Option<(Relay, Network)> {
+    let Some(only) = only else {
+        return Some((Relay::Default, Network::default()));
+    };
+    let network = Network {
+        mdns: false,
+        port_mapping: false,
+        only: Some(only.parse().ok()?),
+    };
+    Some((Relay::Off, network))
+}
+
+/// The same for a Java string or null.
+fn route_of(env: &mut JNIEnv, only: &JString) -> Option<(Relay, Network)> {
+    if only.is_null() {
+        return route(None);
     }
+    route(Some(&string(env, only)?))
 }
 
 /// Offers files or a text and waits for a receiver; returns a handle, or 0 when
 /// the arguments are not usable. `text` set means a text; else the arrays list
 /// the files (a negative size is an empty folder) and `opener.open(index)`
-/// returns a detached file descriptor. `direct`: see [`route`].
+/// returns a detached file descriptor. `only`: see [`route`].
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_startSend(
     mut env: JNIEnv,
@@ -255,7 +264,7 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_startSend(
     sizes: JLongArray,
     mtimes: JLongArray,
     text: JString,
-    direct: jboolean,
+    only: JString,
 ) -> jlong {
     guard(0, || {
         let Some(cb) = listener(&mut env, &callback) else {
@@ -272,13 +281,15 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_startSend(
             };
             Content::Text(t)
         };
-        let (relay, network) = route(direct != 0);
+        let Some((relay, network)) = route_of(&mut env, &only) else {
+            return 0;
+        };
         Engine::global().start_send(content, relay, network, cb)
     })
 }
 
 /// Dials the sender of `ticket`; returns a handle, or 0 for unusable arguments.
-/// Nothing is written before the offer is answered with true. `direct`: see [`route`].
+/// Nothing is written before the offer is answered with true. `only`: see [`route`].
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_startReceive(
     mut env: JNIEnv,
@@ -287,7 +298,7 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_startReceive(
     ticket: JString,
     out: JString,
     data: JString,
-    direct: jboolean,
+    only: JString,
 ) -> jlong {
     guard(0, || {
         let Some(cb) = listener(&mut env, &callback) else {
@@ -300,7 +311,9 @@ pub extern "system" fn Java_id_sentrixgroup_srsendd_Native_startReceive(
         ) else {
             return 0;
         };
-        let (relay, network) = route(direct != 0);
+        let Some((relay, network)) = route_of(&mut env, &only) else {
+            return 0;
+        };
         Engine::global().start_receive(
             ticket,
             PathBuf::from(out),
@@ -486,10 +499,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_direct_transfer_asks_no_relay_and_no_router() {
-        let (relay, network) = route(true);
+    fn a_transfer_in_a_network_of_its_own_uses_nothing_else() {
+        let (relay, network) = route(Some("192.0.2.1")).unwrap();
         assert_eq!(relay, Relay::Off);
         assert!(!network.mdns && !network.port_mapping);
-        assert_eq!(route(false), (Relay::Default, Network::default()));
+        assert_eq!(network.only, Some("192.0.2.1".parse().unwrap()));
+        assert_eq!(route(None), Some((Relay::Default, Network::default())));
+        // Never the usual way instead of the one that was asked for.
+        assert_eq!(route(Some("")), None);
     }
 }

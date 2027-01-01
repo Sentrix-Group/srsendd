@@ -45,12 +45,12 @@ class NearbyTest {
         val received = ArrayList<String>()
         private var next = 1L
 
-        override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?, direct: Boolean): Long {
+        override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?, only: String?): Long {
             transfer = listener
             return next++
         }
 
-        override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String, direct: Boolean): Long {
+        override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String, only: String?): Long {
             received += ticket
             transfer = listener
             return next++

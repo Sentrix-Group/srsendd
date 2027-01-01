@@ -71,7 +71,10 @@ object Native {
 
     @JvmStatic external fun version(): String?
 
-    /** [direct]: the two devices have a network of their own. No relay is asked, and no router is told to open a port. */
+    /**
+     * [only]: the address of this phone in a network that the two phones made for themselves, see [DirectLink].
+     * Then nothing else is used: no relay, no other Wi-Fi and no mobile data. Null is the usual way.
+     */
     @JvmStatic
     external fun startSend(
         callback: Listener,
@@ -80,12 +83,12 @@ object Native {
         sizes: LongArray,
         mtimes: LongArray,
         text: String?,
-        direct: Boolean,
+        only: String?,
     ): Long
 
-    /** [direct]: as in [startSend]. */
+    /** [only]: as in [startSend]. */
     @JvmStatic
-    external fun startReceive(callback: Listener, ticket: String, out: String, data: String, direct: Boolean): Long
+    external fun startReceive(callback: Listener, ticket: String, out: String, data: String, only: String?): Long
 
     /** What this device calls itself in the transfers that start from now on. The other side sees it. */
     @JvmStatic external fun deviceName(name: String?)

@@ -80,7 +80,6 @@ class DirectTransferTest {
                         net = it
                         ready++
                         note("ready", now())
-                        if (ready > 1) Native.networkChanged()
                     },
                     onEnd = {
                         ended = true
@@ -92,10 +91,12 @@ class DirectTransferTest {
             }
         }
 
+        /** Before the end: the other phone may take the group down while this one still counts. */
+        fun count() = note("group_redone", link.redone)
+
         fun close() {
             onMain { link.leave() }
             note("group_closed", over.await(40, TimeUnit.SECONDS))
-            note("group_redone", link.redone)
         }
     }
 
@@ -227,7 +228,7 @@ class DirectTransferTest {
             val opener = object : Native.Opener {
                 override fun open(index: Int) = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
             }
-            val handle = NativeEngine.startSend(ear, opener, arrayOf("big.bin"), longArrayOf(size), longArrayOf(0), null, direct = true)
+            val handle = NativeEngine.startSend(ear, opener, arrayOf("big.bin"), longArrayOf(size), longArrayOf(0), null, only = net.mine.hostAddress)
             wait(ear, group, handle)
         }
         carried(before)
@@ -255,6 +256,7 @@ class DirectTransferTest {
             }
             dead || ear.last != null
         }
+        group.count()
         note("dark_bytes", dark)
         note("ended", ear.last?.let { "${it.first} ${it.second}" })
     }
@@ -294,7 +296,7 @@ class DirectTransferTest {
                     }.start()
                 }
             }
-            handle = NativeEngine.startReceive(ear, code.ticket, out.path, data.path, direct = true)
+            handle = NativeEngine.startReceive(ear, code.ticket, out.path, data.path, only = group.net!!.mine.hostAddress)
             wait(ear, group, handle)
             note("out", inside(out))
             File(out, "big.bin").takeIf { it.exists() }?.let { note("sha", sha(it)) }

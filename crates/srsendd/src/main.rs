@@ -205,6 +205,7 @@ async fn run(cli: Cli, command: Command) -> u8 {
     let network = Network {
         mdns: cli.mdns,
         port_mapping: !cli.no_port_mapping,
+        only: None,
     };
     // A name that is empty once it is cleaned is no name: the default stands.
     let name = cli
