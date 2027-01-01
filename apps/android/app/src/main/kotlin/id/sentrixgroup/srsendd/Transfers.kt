@@ -200,6 +200,19 @@ object Transfers {
     var reading by mutableStateOf(false)
         private set
 
+    /** The reads that run: a share can come while a pick is still read. Main thread only. */
+    private var reads = 0
+
+    private fun readBegins() {
+        reads++
+        reading = true
+    }
+
+    private fun readEnds() {
+        reads = (reads - 1).coerceAtLeast(0)
+        reading = reads > 0
+    }
+
     /** Pasted or scanned text that was not a ticket, for the screen to say so. */
     var badLink by mutableStateOf(false)
 
@@ -311,7 +324,7 @@ object Transfers {
             val stop = AtomicBoolean(false)
             stopPreparing = stop
             preparing = true
-            reading = true
+            readBegins()
             onWorker {
                 val dir = File(root, UUID.randomUUID().toString())
                 val set = File(dir, "f")
@@ -554,7 +567,7 @@ object Transfers {
     fun addUris(context: Context, uris: List<Uri>, thenSend: Boolean = false) {
         val ok = uris.filter { allowed(context, it) }
         if (ok.isEmpty()) return
-        reading = true
+        readBegins()
         onWorker {
             val added = ArrayList<Pick>()
             val bad = ArrayList<String>()
@@ -569,7 +582,7 @@ object Transfers {
     /** A folder picked with the tree picker; read off the main thread. */
     fun addTree(context: Context, tree: Uri, thenSend: Boolean = false) {
         if (!allowed(context, tree)) return
-        reading = true
+        readBegins()
         onWorker {
             val root = DocumentFile.fromTreeUri(context, tree)
             val items = ArrayList<Item>()
@@ -582,7 +595,7 @@ object Transfers {
 
     /** What reading produced, back on the main thread. */
     internal fun collected(added: List<Pick>, bad: List<String>, thenSend: Boolean) {
-        reading = false
+        readEnds()
         if (bad.isNotEmpty()) {
             // Nothing is added or offered until the person has seen which files are left out.
             unreadable = Unreadable(bad, added, thenSend)
