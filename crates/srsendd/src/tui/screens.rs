@@ -1320,7 +1320,7 @@ fn recv(app: &App, s: &mut Surface) {
         if app.near_quiet {
             let lines = [
                 "No new code for about a minute:",
-                "two were shown and not confirmed.",
+                "a device asked twice and left.",
                 "Trusted devices and the link work.",
             ];
             for (row, line) in (15..).zip(lines) {

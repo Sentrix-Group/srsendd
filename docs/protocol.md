@@ -289,13 +289,19 @@ late answer close the connection with nothing sent, and the receiver then
 takes nobody for 3 seconds.
 
 A receiver shows few codes. Each code that was shown counts for 90 seconds
-from when it left the screen, whether a ticket came or not. While 2 count, a
+from when it left the screen, whether a ticket came or not. A sender that has
+the receiver's nonce knows the code, so one that then goes away, or sends no
+proofs, counts in the same way from that moment, with nothing shown. A sender
+whose proof fits does not count. While 2 count, a
 sender that is not a trusted device gets no code: in version 1 the connection
 is closed after `hello`, in version 2 after the proofs and before the answer,
 so the sender shows no code either. A trusted device shows no code and is
 served as always. 90 seconds is more than one code of a sender lasts (two
 messages of 10 seconds and 60 seconds to confirm), so whoever sits between
-two devices gets at most 2 codes of the receiver for one code of the sender.
+two devices gets to know at most 2 codes of the receiver for one code of the
+sender. While 2 count, a sender of version 2 still gets the nonce, because a
+trusted device needs it for its proof; that code is never shown and does not
+count again.
 A sender asks a device a second time by itself only when it could not
 connect, never after it sent its nonce. Nothing of this changes a message:
 a device of an older version on the other side works as before.
