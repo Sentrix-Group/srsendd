@@ -8,7 +8,10 @@ const MOST: usize = 2000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
+    /// The name to show.
     pub name: String,
+    /// The name as the disk has it, which need not be text.
+    file: std::ffi::OsString,
     pub dir: bool,
     pub bytes: u64,
 }
@@ -36,6 +39,7 @@ fn read(dir: &Path) -> Vec<Entry> {
             let meta = std::fs::metadata(e.path()).ok()?;
             (!name.starts_with('.')).then(|| Entry {
                 name,
+                file: e.file_name(),
                 dir: meta.is_dir(),
                 bytes: if meta.is_dir() { 0 } else { meta.len() },
             })
@@ -72,7 +76,7 @@ impl Browse {
     }
 
     pub fn path_of(&self, entry: &Entry) -> PathBuf {
-        self.dir.join(&entry.name)
+        self.dir.join(&entry.file)
     }
 
     /// Goes into the marked folder. False when the mark is not on a folder.
@@ -170,5 +174,22 @@ mod tests {
         b.step(2);
         assert_eq!(b.top(2), 2);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Linux keeps any bytes as a name. macOS refuses to make such a file.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_is_not_unicode_keeps_its_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("srsendd-browse-bytes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let name = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+        std::fs::write(root.join(name), b"1").unwrap();
+        let b = Browse::at(root.clone());
+        let path = b.path_of(b.marked().unwrap());
+        let there = path.exists();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(there, "{path:?} is not there");
     }
 }
