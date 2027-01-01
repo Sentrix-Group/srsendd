@@ -154,6 +154,11 @@ private fun copy(context: Context, text: String, label: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
+/** "Accepted automatically from ...", with the stored name, for a transfer nobody tapped Receive for. */
+@Composable
+private fun autoFrom(s: Session): String? =
+    s.autoFrom?.let { name -> stringResource(R.string.auto_from, Format.safe(name).ifEmpty { stringResource(R.string.trusted_no_name) }) }
+
 /** Nearby runs only while its page is in front: [start] when it is, and a stop when it is not or is left. */
 @Composable
 private fun InFront(start: () -> Unit) {
@@ -736,6 +741,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         Hint.Nearby -> stringResource(R.string.nearby_hint)
                         Hint.None -> null
                     },
+                    auto = autoFrom(session),
                     onFree = if (session.sending && !session.nearby) ({ freeing = true }) else null,
                     onAdd = add,
                     trust = trust,
@@ -782,6 +788,11 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         if (average > 0) add(stringResource(R.string.fact_average) to stringResource(R.string.speed, Format.bytes(average)))
                     }
                     if (location != null) add(stringResource(R.string.fact_location) to location)
+                    // Nobody tapped Receive: who it was, by the stored name, and that it came in by itself.
+                    session.autoFrom?.let { name ->
+                        add(stringResource(R.string.fact_device) to Format.safe(name).ifEmpty { stringResource(R.string.trusted_no_name) })
+                        add(stringResource(R.string.fact_accepted) to stringResource(R.string.fact_accepted_auto))
+                    }
                 }
                 DoneScreen(
                     received = received,
@@ -873,7 +884,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
     }
 
     BackHandler(enabled = page != Page.Home) {
-        if (page == Page.Receive && Nearby.code != null) {
+        if (page == Page.Receive && (Nearby.code != null || Nearby.waitingFor != null)) {
             Nearby.show(context)
             return@BackHandler
         }
@@ -1025,7 +1036,11 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
             InFront(start = { Nearby.show(context) })
             val code = Nearby.code
             val visibleAs = if (Nearby.visible) Format.safe(Prefs.shownDeviceName()) else null
-            if (code != null) {
+            val waitingFor = Nearby.waitingFor
+            if (waitingFor != null) {
+                // A trusted device shows no code. Back lets it go; the device stays visible for the next one.
+                WaitingForScreen(Format.safe(waitingFor).ifEmpty { stringResource(R.string.trusted_no_name) }, onBack = { Nearby.show(context) })
+            } else if (code != null) {
                 // Back refuses this sender; the device stays visible for the next one.
                 CodeScreen(code = code, name = null, waiting = false, onSame = {}, onDiffer = {}, onBack = { Nearby.show(context) })
             } else if (noWifi) {
@@ -1189,6 +1204,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     add(stringResource(R.string.fact_contents) to whatText(entry.files.toLong(), entry.text))
                     add(stringResource(R.string.fact_when) to remember(entry.at) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(entry.at)) })
                     entry.peer?.let { add(stringResource(R.string.fact_device) to Format.safe(it)) }
+                    if (entry.auto) add(stringResource(R.string.fact_accepted) to stringResource(R.string.fact_accepted_auto))
                     add(stringResource(R.string.fact_size) to Format.bytes(entry.bytes))
                     entry.route?.let { add(stringResource(R.string.fact_via) to routeName(it)) }
                     if (entry.millis > 0) add(stringResource(R.string.fact_time) to tookText(entry.millis))

@@ -435,6 +435,8 @@ fun MovingScreen(
     waiting: String? = null,
     /** A line under the progress, for two people who may sit next to each other on different networks. */
     hint: String? = null,
+    /** Nobody tapped Receive for this one: the line that says so, with the stored name of the trusted device. */
+    auto: String? = null,
     onFree: (() -> Unit)? = null,
     /** One more receiver nearby. Not with [onFree]: that is for the QR code and the link. */
     onAdd: (() -> Unit)? = null,
@@ -473,6 +475,9 @@ fun MovingScreen(
                 }
             }
             Blocks(percent, 20.dp, Modifier.padding(top = 16.dp, bottom = 22.dp), label = stringResource(R.string.progress_description))
+        }
+        if (auto != null) {
+            T(auto, Modifier.fillMaxWidth().padding(bottom = 18.dp).testTag("auto-from"), color = Colors.Gold, lineHeight = 1.4f)
         }
         if (hint != null) {
             T(hint, Modifier.fillMaxWidth().padding(bottom = 18.dp).testTag("nearby-hint"), color = Colors.Body, lineHeight = 1.4f)

@@ -39,6 +39,11 @@ addresses to the same network, so that a phone there can pick it. It may ask
 your router to open a port (UPnP, NAT-PMP, PCP); `--no-port-mapping` turns that
 off. `--relay off` changes neither.
 
+From version 0.3.0: when a trusted device sent something that the full screen
+accepted automatically, the history on your computer says so for that transfer,
+with the name you stored for the device. The history is a file in the settings
+folder of srsendd. You can turn it off in Settings.
+
 `srsendd check-update`, and the "Updates" row in the Settings of the full
 screen when you press Enter there, ask github.com which release is the newest.
 GitHub sees your IP address and the name "srsendd" in the request. Nothing else
@@ -82,6 +87,11 @@ Nearby, from version 0.2.0: while the Receive page is open, the phone shows
 its device name and local addresses to the devices on the same Wi-Fi or hotspot,
 and the page where you choose a receiver listens for such phones. This stops
 when you leave the page or the app. Nothing of it goes to a server.
+
+From version 0.3.0: when a trusted device sent something that the app accepted
+automatically, History on your phone says so for that transfer, with the name
+you stored for the device. History stays on the phone and is in no backup. You
+can clear it or turn it off in Settings.
 
 "Add an app", in the build published on GitHub, reads the list of apps that have
 an icon on your home screen, so that you can pick one to send. The list stays on

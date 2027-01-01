@@ -102,8 +102,15 @@ class TrustedDevicesTest {
         Transfers.engine = engine
         // A gigabyte: the JVM tests have a disk of their own with no room.
         Transfers.free = { 1_000_000_000 }
+        Transfers.uptime = { now }
+        Transfers.inFront = { inFront }
+        Link.cellular = false
         Trusted.use(file)
     }
+
+    // The clock and the place of the app, as the rules of automatic accept see them.
+    private var now = 1_000_000L
+    private var inFront = true
 
     @After
     fun real() {
@@ -112,6 +119,9 @@ class TrustedDevicesTest {
             Nearby.stop()
             Transfers.engine = NativeEngine
             Transfers.free = Storage::free
+            Transfers.uptime = android.os.SystemClock::elapsedRealtime
+            Transfers.inFront = { Alerts.onScreen }
+            Link.cellular = false
             Trusted.init(context.noBackupFilesDir)
         }
         file.delete()
@@ -293,10 +303,75 @@ class TrustedDevicesTest {
         trust("Budi", 1, auto = true)
         receiving()
         says(Native.NEAR_CODE, "0421", a = 2)
+        // While it waits for the ticket the page says for whom, by the stored name.
+        shows("near-waiting")
+        compose.onNodeWithTag("near-waiting").assertTextEquals(context.getString(R.string.near_waiting_for, "Budi"))
         says(Native.NEAR_TICKET, ticket)
+        now += Transfers.AUTO_WITHIN
+        // Another name changes nothing: the stored one is shown and kept.
+        transfer(Native.PEER, "Ani")
         transfer(Native.OFFER, extra = offer)
         assertEquals(listOf(true), engine.answers)
         assertFalse(there("accept"))
+        transfer(Native.ACCEPTED)
+        shows("auto-from")
+        compose.onNodeWithTag("auto-from").assertTextEquals(context.getString(R.string.auto_from, "Budi"))
+        val session = Transfers.current!!
+        assertEquals("Budi", session.autoFrom)
+        // The notification and the history say the same.
+        val extras = Alerts.build(context, session, Cue.Done).extras
+        assertEquals(context.getString(R.string.auto_from, "Budi"), extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        val entry = History.entryFor(session, Outcome.Done)!!
+        assertTrue(entry.auto)
+        assertEquals("Budi", entry.peer)
+    }
+
+    /** Each rule alone brings the question back: the offer is late, the app is not in front, the phone is on mobile data. */
+    @Test
+    fun automaticAcceptAsksWhenTheOfferIsLateTheAppIsBehindOrOnMobileData() = launched {
+        trust("Budi", 1, auto = true)
+        for (rule in listOf("late", "behind", "mobile data")) {
+            receiving()
+            says(Native.NEAR_CODE, "0421", a = 1)
+            says(Native.NEAR_TICKET, ticket)
+            when (rule) {
+                "late" -> now += Transfers.AUTO_WITHIN + 1
+                "behind" -> inFront = false
+                else -> instrumentation.runOnMainSync { Link.cellular = true }
+            }
+            transfer(Native.OFFER, extra = offer)
+            // Still the trusted device, and still a question.
+            shows("offer-trusted")
+            assertEquals(rule, emptyList<Boolean>(), engine.answers)
+            val session = Transfers.current!!
+            assertFalse(rule, session.autoAccepted)
+            assertNull(rule, session.autoFrom)
+            assertFalse(rule, History.entryFor(session, Outcome.Done)!!.auto)
+            inFront = true
+            instrumentation.runOnMainSync {
+                Link.cellular = false
+                Transfers.clear()
+            }
+        }
+    }
+
+    @Test
+    fun theReceiverCanStopWaitingForATrustedDevice() = launched {
+        trust("Budi", 1)
+        receiving()
+        val starts = engine.starts
+        says(Native.NEAR_CODE, "0421", a = 1)
+        shows("near-waiting")
+        compose.onNodeWithTag("near-stop-waiting").performClick()
+        shows("visible-as")
+        assertFalse(there("near-waiting"))
+        assertEquals(starts + 1, engine.starts)
+        // One that went away by itself leaves the page as it was.
+        says(Native.NEAR_CODE, "0421", a = 1)
+        shows("near-waiting")
+        says(Native.NEAR_ENDED, "gone")
+        shows("visible-as")
+        assertFalse(there("near-waiting"))
     }
 
     @Test

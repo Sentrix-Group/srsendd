@@ -1992,6 +1992,24 @@ async fn the_receiver_is_asked_about_the_code_before_it_trusts() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_receive_screen_says_which_trusted_device_it_waits_for() {
+    let mut a = at(Screen::Recv);
+    a.on_near(Near::Visible);
+    a.on_near(Near::Known("Mac".into()));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("Waiting for Mac,") && shown.contains("a device you trust."),
+            "{shown}"
+        );
+    }
+    // Whatever comes next takes the note away: here the code of another device.
+    a.on_near(Near::Code("0427".into()));
+    assert!(a.near_waiting.is_none());
+    assert!(!text(&a, 80, 24).contains("Waiting for Mac"));
+}
+
 #[tokio::test]
 async fn only_a_trusted_device_with_its_switch_on_is_accepted_without_asking() {
     let dir = scratch("auto");
@@ -2012,8 +2030,43 @@ async fn only_a_trusted_device_with_its_switch_on_is_accepted_without_asking() {
     trusted::auto_accept(&dir, &mac, true).unwrap();
     // The entry from before the switch: the file is what counts.
     let mut a = from_nearby(&dir, false, Some(mac.clone()));
+    // Half a minute after the ticket is still soon.
+    a.now += super::state::AUTO_WITHIN;
     assert_eq!(offer_to(&mut a), Some(true));
     assert_eq!(a.screen, Screen::Contact);
+    // Nobody was asked: the screens say so, with the stored name and not the
+    // one the sender gives itself.
+    a.on_event(Event::Peer {
+        name: "Somebody".into(),
+    });
+    a.on_event(Event::Accepted { resumed: 0 });
+    assert_eq!(a.screen, Screen::Move);
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(shown.contains("Accepted automatically from Mac"), "{shown}");
+    }
+    a.settings.history = true;
+    a.remember("done", 1_798_416_000);
+    let past = super::history::load(&dir);
+    assert_eq!(past.last().unwrap().result, "done, automatic from Mac");
+    a.past = past;
+    a.screen = Screen::Done;
+    let shown = text(&a, 80, 24);
+    assert!(
+        shown.contains("From") && shown.contains("Mac") && shown.contains("automatically"),
+        "{shown}"
+    );
+    a.screen = Screen::History;
+    assert!(text(&a, 80, 24).contains("done, automatic from Mac"));
+    assert!(text(&a, 40, 20).contains("done, auto"));
+    super::history::clear(&dir);
+    // An offer that comes later than that is asked about: a sender cannot
+    // hold it back until nobody looks.
+    let mut a = from_nearby(&dir, false, Some(mac.clone()));
+    a.now += super::state::AUTO_WITHIN + Duration::from_secs(1);
+    assert_eq!(offer_to(&mut a), None);
+    assert!(a.screen == Screen::Offer && a.auto_from.is_none());
+    assert!(text(&a, 80, 24).contains("Trusted device"));
     // Not while the question to stop is open.
     let mut a = from_nearby(&dir, false, Some(mac.clone()));
     a.on_key(key(KeyCode::Esc));
