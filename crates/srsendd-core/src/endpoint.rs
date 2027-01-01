@@ -174,11 +174,15 @@ pub(crate) struct Relays {
     /// are dialled.
     #[cfg(test)]
     pub(crate) no_lookup: bool,
-    /// Tests bind to this address alone. With the sender on IPv4 and the
-    /// receiver on IPv6 the two cannot reach each other but through what the
-    /// test puts between them.
-    #[cfg(test)]
+    /// Binds to this address alone: an endpoint that dials the sender on one
+    /// network of this device stays on that network, whatever other paths
+    /// there are. Tests also use it: with the sender on IPv4 and the receiver
+    /// on IPv6 the two cannot reach each other but through what the test
+    /// puts between them.
     pub(crate) only: Option<std::net::IpAddr>,
+    /// Tests make the wait for a receiver that went away short.
+    #[cfg(test)]
+    pub(crate) resume_wait: Option<Duration>,
 }
 
 impl Relays {
@@ -208,8 +212,9 @@ impl Relays {
             relay_only: false,
             #[cfg(test)]
             no_lookup: false,
-            #[cfg(test)]
             only: None,
+            #[cfg(test)]
+            resume_wait: None,
         })
     }
 
@@ -220,6 +225,38 @@ impl Relays {
             relay_only: true,
             ..self.clone()
         })
+    }
+
+    /// The same without any relay, for addresses on a network of this
+    /// device, bound to the address `from` of this device if there is one.
+    pub(crate) fn local(&self, from: Option<std::net::IpAddr>) -> Self {
+        Self {
+            only: from,
+            mode: RelayMode::Disabled,
+            fallback: None,
+            ours: Vec::new(),
+            relay_only: false,
+            // Nothing is asked of a router for an endpoint that only dials
+            // an address on this network.
+            network: Network {
+                mdns: false,
+                port_mapping: false,
+            },
+            #[cfg(test)]
+            no_lookup: self.no_lookup,
+            #[cfg(test)]
+            resume_wait: self.resume_wait,
+        }
+    }
+
+    /// Whether the two sides look for each other on the local network after
+    /// an accepted transfer lost its connection, see [`crate::again`].
+    pub(crate) fn finds_again(&self) -> bool {
+        #[cfg(test)]
+        if self.no_lookup {
+            return false;
+        }
+        !self.relay_only
     }
 
     pub(crate) fn of(relay: &Relay, network: Network) -> Result<Self, Error> {
@@ -278,7 +315,6 @@ pub(crate) async fn bind(
     if relays.relay_only {
         builder = builder.clear_ip_transports();
     }
-    #[cfg(test)]
     let port = match relays.only {
         Some(ip) => {
             let addr = std::net::SocketAddr::new(ip, port.unwrap_or(0));
@@ -384,8 +420,9 @@ pub(crate) async fn listen(
                 relay_only: relays.relay_only,
                 #[cfg(test)]
                 no_lookup: relays.no_lookup,
-                #[cfg(test)]
                 only: relays.only,
+                #[cfg(test)]
+                resume_wait: relays.resume_wait,
             };
             ep = bind(&others, true, port).await?;
             online_within(&ep, RELAY_WAIT).await;
@@ -474,6 +511,59 @@ pub(crate) fn watch_path(conn: &Connection, events: Sink) -> tokio::task::JoinHa
             }
         }
     })
+}
+
+/// How often the addresses of this device are read while data moves.
+const ADDRESS_LOOK: Duration = Duration::from_secs(2);
+/// After the addresses of this device changed, a connection on which nothing
+/// arrives for this long is taken for lost. QUIC alone would say so after 30 s.
+/// Longer than the 5 s after which an idle path is pinged, so that a session
+/// that is well and only has nothing to send is not cut when some other
+/// interface of the device changes.
+const MOVED_QUIET: Duration = Duration::from_secs(8);
+
+/// Returns when the front end says that the network changed. Never without
+/// such a front end.
+pub(crate) async fn changed(changes: &mut Option<tokio::sync::watch::Receiver<u64>>) {
+    let heard = match changes {
+        Some(changes) => changes.changed().await.is_ok(),
+        None => false,
+    };
+    if !heard {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Returns once the addresses of this device changed while `data` was set and
+/// nothing arrived on `conn` for [`MOVED_QUIET`] after that: this device, or
+/// both, moved to another network, and the other end is not where it was.
+/// Never without a change of addresses: a weak link is left to QUIC.
+pub(crate) async fn moved_away(
+    conn: &Connection,
+    data: impl Fn() -> bool,
+    mut changes: Option<tokio::sync::watch::Receiver<u64>>,
+) {
+    let mut here = crate::nearby::local_v4().await;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep(ADDRESS_LOOK) => {}
+            () = changed(&mut changes) => {}
+        }
+        let now = crate::nearby::local_v4().await;
+        if now == here {
+            continue;
+        }
+        here = now;
+        // Before the offer is accepted a lost connection ends the receive.
+        if !data() {
+            continue;
+        }
+        let before = conn.stats().udp_rx.bytes;
+        tokio::time::sleep(MOVED_QUIET).await;
+        if conn.stats().udp_rx.bytes == before {
+            return;
+        }
+    }
 }
 
 /// Returns once the selected path of `conn` is a direct one, and never if it

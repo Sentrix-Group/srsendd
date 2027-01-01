@@ -140,10 +140,13 @@ transfer, or be shown what is offered, while the first one is still there.
   the chunks it has stored, for as long as the tab is open. After a lost
   connection it dials again with the same token and sends `Resume`. A refresh
   makes a new token and starts again.
-- The holder is away when no connection of it is running. After the sender's
-  wait (5 minutes) it no longer holds the transfer, and any device may have it.
-  The transfer also ends for the holder at once when it finishes, declines, or
-  fails verification.
+- The holder is away when no connection of it is running. When it has been
+  away for the sender's whole wait (5 minutes), the transfer ends: it is never
+  given to another device by time alone, and connections of other devices do
+  not make the wait longer. A device that connects has 15 seconds to send its
+  `Hello`, and makes room before that when every place is taken and it is the
+  one that was in longest without one. The transfer also ends for the holder
+  at once when it finishes, declines, or fails verification.
 - The sender can free it at any time (the command line: `f` and Enter; the
   app: a button). The running connection of the holder is closed and
   the holder's token is refused afterwards with `Cancel` reason 4 (released).
@@ -250,6 +253,51 @@ sending. A sender that hears nothing at all ends by the idle timeout and
 waits for the receiver as for any lost connection; a retry by the receiver
 would need it to dial again after its process has finished, which is not
 simple and is not done.
+
+## Finding each other again
+
+A ticket names the addresses the sender had when it was made. When both devices
+move to another network at once, such as a hotspot without internet, those
+addresses are wrong, and without a relay nothing can pass on the new ones. This
+is outside `srsendd/1`: nothing on the wire changes, and a side that does not
+do it is served as before.
+
+- The name: BLAKE3 (derive key `srsendd 1 find again name`) of the receiver's
+  claim token (16 bytes) and the sender's id (32 bytes), the first 16 bytes, in
+  base32 without padding, lower case. Only the two devices know the token, so
+  the name shows neither the sender's id nor anything else of the ticket. It
+  is the same for as long as the transfer lasts, on every network.
+- The sender announces that name over mDNS, service `srsendd-again`, on every
+  IPv4 network it is on, with its port and only those of its addresses that
+  are on an interface of its own and are private, link-local or unique local:
+  not the address a relay or a router sees it under. It does so only while the
+  device that holds the transfer is away: after an `Accept`, from the moment
+  no connection of the holder is running, until it is back, the transfer
+  ends, the sender frees it, or the sender's wait (5 minutes) is over and the
+  transfer ends with it. No device name is sent. Nothing is announced for a
+  receiver without a token.
+- What counts is the TXT attribute `a`: base64 (URL alphabet, no padding) of
+  a number of 8 bytes that only grows (a count of what this sender has
+  said in this run, not a clock), one byte with the count of addresses
+  (at most 8), for each address one byte `4` or `6`, the address and 2 bytes
+  of port, and then 16 bytes of check. The check is keyed BLAKE3 over all
+  before it, with the key BLAKE3 (derive key `srsendd 1 find again check`) of
+  the claim token and the sender's id. Numbers are big endian.
+- The receiver listens for that one name: after its accepted transfer lost the
+  connection, and from the start when it continues a transfer it accepted in
+  an earlier run. It drops every other name. Of an answer under the name it
+  reads only the attribute `a`, and the check first: an answer without it,
+  with a wrong one, or with a number that is not higher than the highest it
+  has taken, changes nothing. It dials the addresses of the newest answer
+  beside the ticket's addresses. What it hears ends the pause between two
+  attempts, never an attempt that is running. It announces nothing, and stops
+  listening once it is connected.
+- The connection is the ordinary one: the sender's key is checked against the
+  ticket, the claim token is sent, and within one run of the receiver the
+  offer must have the hash that was accepted. A receiver that is started
+  again shows the offer again.
+- Both sides start mDNS afresh every minute while they announce or listen, so
+  that what other devices say under the service is not kept for longer.
 
 ## Nearby
 
