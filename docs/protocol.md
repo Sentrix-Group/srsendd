@@ -119,7 +119,8 @@ dialled first and last would win, and a second device could take over a
 transfer, or be shown what is offered, while the first one is still there.
 
 - The receiver keeps a random 16 byte token for each sender and output folder,
-  written to its data folder when it starts, before it dials, and removed when
+  written to its data folder when the offer is accepted, before the sender is
+  told, and removed when
   the transfer is finished, declined or refused. It sends the token in its
   `Hello`, `ext` key `2`.
 - The sender gives the transfer to the first token that sends `Accept`. From
