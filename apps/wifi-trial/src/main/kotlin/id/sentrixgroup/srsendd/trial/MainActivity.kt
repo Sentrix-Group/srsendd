@@ -140,7 +140,6 @@ class MainActivity : ComponentActivity() {
             },
         )
         words("Centang di HP yang menekan \"Kirim lewat QR\" atau \"Cari di sekitar\". HP satunya mengikuti.", 15f)
-        if (TestDoor.OPEN) button("Uji cari polos") { PlainProbe(applicationContext).start() }
     }
 
     // ---- Permissions and what has to be on -----------------------------------

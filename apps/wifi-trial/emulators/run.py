@@ -65,7 +65,14 @@ class Phone:
     def nodes(self):
         self.sh("rm -f /sdcard/w.xml; uiautomator dump /sdcard/w.xml")
         nodes = nodes_of(self.sh("cat /sdcard/w.xml 2>/dev/null"))
-        if not any(STUCK.search(n.get("text", "")) for n in nodes):
+        texts = [n.get("text", "") for n in nodes]
+        if "No location access" in texts:
+            # Android 16 says so over the app when Location goes off.
+            hit = find(nodes, ("Close",))
+            if hit:
+                self.sh(f"input tap {hit[0]} {hit[1]}")
+            return []
+        if not any(STUCK.search(t) for t in texts):
             return nodes
         # A slow emulator, not the app: the window of the system lies over everything.
         self.stuck += 1
@@ -88,9 +95,6 @@ class Phone:
             time.sleep(5)
         return calm >= 4
 
-    def loud(self, on):
-        self.sh(f"cmd wifi set-verbose-logging {'enabled' if on else 'disabled'}")
-
     def log(self, out, name):
         """How often the Wi-Fi Direct of the system said what, without names, addresses or secrets."""
         text = self.adb("logcat", "-d", "-v", "tag", "-s", *LOG_TAGS.split()).decode(errors="replace")
@@ -102,6 +106,13 @@ class Phone:
         """How often the system made the page of the app anew since the log was cleared."""
         text = self.adb("logcat", "-d", "-b", "events").decode(errors="replace")
         return sum("relaunch" in x and APP in x for x in text.splitlines())
+
+    def state(self):
+        """For a page that hangs: what the system thinks of it, without texts."""
+        page = re.search(r"state=(\w+)", self.sh(f"dumpsys activity activities | grep -A40 '{APP}/.MainActivity' | grep -m1 'state='"))
+        crash = re.findall(r"\b[\w.]+(?:Exception|Error)\b", self.sh("logcat -d -b crash"))
+        front = APP in self.sh("dumpsys window | grep mCurrentFocus")
+        return f"process: {bool(self.sh(f'pidof {APP}'))}, page: {page and page.group(1)}, in front: {front}, crashes: {sorted(set(crash))[:4]}"
 
     def forget_log(self):
         self.sh("logcat -b all -c")
@@ -160,20 +171,6 @@ class Phone:
         png = self.adb("exec-out", "screencap", "-p")
         (out / f"{name}-{self.name}.png").write_bytes(png)
 
-    def air_start(self):
-        """What the simulated radio sends, as numbers. Needs root, which these images have."""
-        self.sh("su 0 sh -c 'ip link set hwsim0 up; rm -f /data/local/tmp/air.txt; (timeout 100 tcpdump -i hwsim0 -n -e -l > /data/local/tmp/air.txt 2>/dev/null &)' > /dev/null 2>&1")
-
-    def air_sent(self):
-        text = self.sh("su 0 cat /data/local/tmp/air.txt 2>/dev/null; su 0 rm -f /data/local/tmp/air.txt")
-        count = collections.Counter()
-        for line in text.splitlines():
-            kind = re.search(r"Probe Request \(DIRECT-\)|Probe Request|Probe Response|Beacon|Action|Data|Acknowledgment", line)
-            at = re.search(r"\b(\d{4}) MHz", line)
-            if kind and kind.group() not in ("Beacon", "Data", "Acknowledgment"):
-                count[f"{kind.group().replace(' (DIRECT-)', ' for Wi-Fi Direct')} {at.group(1) if at else '?'}"] += 1
-        return dict(count.most_common(12)) or "nothing seen"
-
     def group(self):
         """Whether there is a group: its network card has an address."""
         return bool(re.search(r"p2p[^\n]*inet |^\d+: p2p\S*\s+inet ", self.sh("ip -4 -o addr show"), re.M))
@@ -229,6 +226,11 @@ def start(a, b, way, five):
             time.sleep(0.5)
         press(b, GUEST)
         b.put("scan.txt", a.read("ticket.txt"))
+        end = time.time() + 60
+        while not b.read("step.txt"):
+            if time.time() > end:
+                raise Failed(f"the one that scans never began: {b.state()}")
+            time.sleep(1)
     else:
         for phone, button in ((b, SEEN), (a, FIND)):
             press(phone, button)
@@ -312,8 +314,13 @@ def main():
             return 1
         calm = p.settle()
         report.say(f"settled-{p.name}", None if calm else False, f"start page in front: {calm}, windows of a stuck system closed: {p.stuck}")
-    # Once more: the first one may have been disturbed while the second one was settling.
-    a.settle(120)
+    # The first start of the app falls into the work that the system does after its own start.
+    for p in (a, b):
+        p.fresh()
+    time.sleep(30)
+    for p in (a, b):
+        p.sh("input keyevent KEYCODE_HOME")
+        report.say(f"still-settled-{p.name}", None if p.settle() else False, f"page made anew meanwhile: {p.remade()}, {p.state()}")
 
     def case(name, work):
         try:
@@ -344,27 +351,6 @@ def main():
             text = f"{n} of 5 good, the other one says {good(other)[0]} in rounds {rounds}, in step: {same}, groups made or joined again: {again}, both ended: {ended}, group gone: {clean}, page made anew: {x.remade()} and {y.remade()}"
             report.say(name, MISSED if way == "list" and not follow.answered else ended and n == of == 5 and same and clean, text)
         return work
-
-    def probe(name):
-        """The plainest search of Android on both at once. Tells a fault of the app from one of the emulator."""
-        for p in (a, b):
-            p.fresh()
-            p.loud(True)
-            p.air_start()
-        for p in (a, b):
-            p.need("Uji cari polos")
-        end = time.time() + 150
-        while time.time() < end and not all(p.read("probe.txt") for p in (a, b)):
-            time.sleep(2)
-        said = [p.read("probe.txt") for p in (a, b)]
-        for p in (a, b):
-            p.log(out, name)
-            p.loud(False)
-        saw = [int(m.group(1)) if (m := re.search(r"devices=(\d+)", x)) else 0 for x in said]
-        sent = [p.air_sent() for p in (a, b)]
-        report.say(name, MISSED if not all(said) else all(saw), f"a: {said[0]}, b: {said[1]}; sent by the radio, a: {sent[0]}, b: {sent[1]}")
-
-    case("plain-search", probe)
 
     def remade(name):
         """An overlay comes on, like the colours after the start of Android 12: the page is made anew, and the run has to go on."""

@@ -163,17 +163,12 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
             Event.Broke -> when {
                 step == Step.Join -> listOf(Act.Again(SOON))
                 step == Step.Address && role == Role.QrHost -> failed(Fail(Reason.NoGroup))
+                step == Step.Invite -> declined()
                 else -> emptyList()
             }
             // In the data step the socket finds out by itself, and says more about it.
             Event.Lost -> if (step == Step.Meet) failed(Fail(Reason.Lost)) else emptyList()
-            Event.Declined -> if (step == Step.Invite && why == null) {
-                // It may still be on its way: a moment, then it counts.
-                why = Reason.Declined
-                listOf(Act.Limit(GRACE))
-            } else {
-                emptyList()
-            }
+            Event.Declined -> if (step == Step.Invite) declined() else emptyList()
             is Event.Seen -> if (step == Step.Search && picked != null && picked in e.ids) enter(Step.Invite) else emptyList()
             is Event.Picked -> if (step == Step.Search) {
                 picked = e.id
@@ -187,6 +182,13 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
                 if (step != Step.Close) failed(Fail(Reason.Left)) else emptyList()
             }
         }
+    }
+
+    /** It may still be on its way: a moment, then it counts. */
+    private fun declined(): List<Act> {
+        if (why != null) return emptyList()
+        why = Reason.Declined
+        return listOf(Act.Limit(GRACE))
     }
 
     private fun enter(next: Step): List<Act> {
@@ -264,7 +266,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     }
 
     private fun limit(): List<Act> =
-        if (step == Step.Close) next(Fail(Reason.TimedOut)) else failed(Fail(why ?: Reason.TimedOut))
+        if (step == Step.Close) next(Fail(Reason.TimedOut)) else failed(Fail(if (step == Step.Invite) Reason.Declined else Reason.TimedOut))
 
     /**
      * With the code both know the name of the group, so what goes wrong before they met is done again within
@@ -335,7 +337,8 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     /** Steps that are asked for again while nothing happens: a search ends by itself after a while. */
     private fun repeatAfter(s: Step): Long? = when (s) {
         Step.Join, Step.Wait -> 30_000L
-        Step.Search -> 20_000L
+        // A question that the other one did not hear is not always asked again by the system.
+        Step.Search -> 6_000L
         else -> null
     }
 
@@ -345,7 +348,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
         const val PAUSE = 3_000L
         const val SOON = 300L
         const val REDOS = 3
-        const val GRACE = 6_000L
+        const val GRACE = 20_000L
 
         /** No phone goes on for ever, whatever the other one says. */
         const val MOST = 10

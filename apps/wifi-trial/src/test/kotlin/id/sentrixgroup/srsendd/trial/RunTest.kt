@@ -224,7 +224,7 @@ class RunTest {
             if (stop == Step.Data) one.wires.met!!(Hello(1, 1), null)
             assertEquals(stop, one.machine.step)
             one.time.pass(1_000_000)
-            assertEquals("$stop", listOf(Reason.TimedOut), one.reasons())
+            assertEquals("$stop", listOf(if (stop == Step.Invite) Reason.Declined else Reason.TimedOut), one.reasons())
             assertTrue("the socket is closed", one.wires.calls.last() == "close")
             one.ended(group = true)
         }

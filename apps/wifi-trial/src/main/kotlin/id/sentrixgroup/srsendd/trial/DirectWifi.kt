@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.MacAddress
 import android.net.NetworkInfo
 import android.net.wifi.WifiManager
+import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pGroup
@@ -303,12 +304,22 @@ class DirectWifi(
         }
     }
 
+    /** Up to Android 12 the builder wants a network name, which an invitation does not have. Then the system remembers the group. */
+    private fun invitation(address: String): WifiP2pConfig = try {
+        WifiP2pConfig.Builder().setDeviceAddress(MacAddress.fromString(address)).enablePersistentMode(false).build()
+    } catch (_: IllegalStateException) {
+        WifiP2pConfig().apply {
+            deviceAddress = address
+            wps.setup = WpsInfo.PBC
+        }
+    }
+
     override fun invite(id: String, retry: Boolean, done: (Fail?) -> Unit) = ready(done) { m, c ->
         val address = found[id]?.second ?: return@ready done(Fail(Reason.Lost))
         ours()
         invited = address
         wasInvited = false
-        val config = WifiP2pConfig.Builder().setDeviceAddress(MacAddress.fromString(address)).enablePersistentMode(false).build()
+        val config = invitation(address)
         if (!retry) return@ready m.connect(c, config, listener(done))
         // The system knows only devices it saw a moment ago: look again before asking again.
         val now = turn
