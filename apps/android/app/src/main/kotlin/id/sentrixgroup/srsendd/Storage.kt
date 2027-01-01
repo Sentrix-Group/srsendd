@@ -152,6 +152,19 @@ object Storage {
         return root.walkTopDown().filter { it.isFile && !it.name.endsWith(PART_SUFFIX) }.toList()
     }
 
+    private fun below(root: File, file: File) = file.relativeTo(root).path.replace(File.separatorChar, '/')
+
+    /** Every file below [root] now, as paths below it. */
+    fun stagedNow(root: File): Set<String> = root.walkTopDown().filter { it.isFile }.map { below(root, it) }.toSet()
+
+    /**
+     * The bytes below [root] in files that were not there [before]: what a
+     * transfer wrote so far. The engine cuts a partial file to what it keeps
+     * before it writes on, so its length is room that is not needed again.
+     */
+    fun heldSince(root: File, before: Set<String>): Long =
+        root.walkTopDown().filter { it.isFile && !it.name.startsWith(".move-probe-") && below(root, it) !in before }.sumOf { it.length() }
+
     /** The folder of a file below the staging folder, "" or "a/b/". */
     fun relativeFolder(root: File, file: File): String {
         val rel = file.parentFile?.relativeTo(root)?.path.orEmpty()

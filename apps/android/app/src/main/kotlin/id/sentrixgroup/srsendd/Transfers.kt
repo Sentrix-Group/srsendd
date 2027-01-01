@@ -383,9 +383,14 @@ object Transfers {
         val from = current?.trusted
         // A yes to mobile data is for the transfer, also when it is continued.
         val allowed = current?.mobileAllowed == true
+        // What the transfer wrote so far is its own, also after it is continued.
+        val before = current?.stagedBefore
         clear()
         val began = beginReceive(ticket, out, data)
         if (began) current?.trusted = from
+        if (began) current?.let {
+            it.stagedBefore = before
+        }
         // Continued by hand on mobile data: that is a yes.
         if (began) current?.mobileAllowed = allowed || Link.cellular
         return began
@@ -1024,8 +1029,13 @@ object Transfers {
         val session = current ?: return
         if (accept) {
             val need = session.offer?.bytes ?: 0
-            val free = this.free(Storage.staging(context))
-            val room = Storage.neededFor(need, Storage.canMove(context))
+            val staging = Storage.staging(context)
+            val free = this.free(staging)
+            // A transfer that is continued has part of its bytes on the disk already.
+            val before = session.stagedBefore
+            val held = if (before == null) 0 else Storage.heldSince(staging, before).coerceAtMost(need)
+            if (before == null) session.stagedBefore = Storage.stagedNow(staging)
+            val room = (Storage.neededFor(need, Storage.canMove(context)) - held).coerceAtLeast(0)
             if (room > free) {
                 session.declinedHere = true
                 session.neededBytes = room
