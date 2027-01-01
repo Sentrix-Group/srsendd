@@ -144,6 +144,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
     /** Sender: how many times another device found this transfer and was turned away. */
     var otherTried by mutableIntStateOf(0)
 
+    /** Receiver: the offer was answered, by a tap or by the app. A second tap changes nothing. */
+    var answered by mutableStateOf(false)
+
     /**
      * Receiver: what was in the staging folder when this transfer was first
      * accepted, as paths below it. What came later is this transfer's own. Null until then.

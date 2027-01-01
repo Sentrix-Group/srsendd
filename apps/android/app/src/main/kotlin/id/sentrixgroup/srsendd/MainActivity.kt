@@ -134,7 +134,8 @@ private fun viewOf(s: Session): View = when (s.phase) {
     Phase.Starting -> if (s.sending) View.Waiting else View.Contacting
     Phase.Connected -> if (s.sending) View.Moving else View.Contacting
     Phase.Waiting -> View.Waiting
-    Phase.Offered -> if (s.autoAccepted) View.Contacting else View.Offer
+    // After the yes the engine may take a while to begin: the question is not shown a second time.
+    Phase.Offered -> if (s.autoAccepted || (s.answered && !s.declinedHere)) View.Contacting else View.Offer
     Phase.Running -> if (s.reconnecting > 0) View.Lost else View.Moving
     Phase.Done -> View.Done
     Phase.Failed ->

@@ -1027,6 +1027,9 @@ object Transfers {
     /** Answers the offer. Declines instead when the phone has no room for it. */
     fun answer(context: Context, accept: Boolean) {
         val session = current ?: return
+        // Once: the engine may take a while to begin, and the offer is shown until it does.
+        if (session.answered) return
+        session.answered = true
         if (accept) {
             val need = session.offer?.bytes ?: 0
             val staging = Storage.staging(context)
