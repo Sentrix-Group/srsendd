@@ -1321,6 +1321,51 @@ mod tests {
         engine.stop(handle);
     }
 
+    /// The engine checks the length of a file and reads it at any place. What
+    /// an app hands over through a pipe or a socket has no length, so after
+    /// the receiver accepted its transfer fails and the sender waits on with
+    /// a warning: the app must copy such a file first.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_a_pipe_fails_the_receiver_after_it_accepted() {
+        use std::io::Write;
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+
+        let engine = Arc::new(Engine::new());
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+        };
+        let open = || {
+            let (mut write, read) = UnixStream::pair()?;
+            write.write_all(b"hello")?;
+            Ok(std::fs::File::from(OwnedFd::from(read)))
+        };
+        let (cb, events) = collector();
+        let items = vec![item("voice.ogg".to_string(), 5, 0, open)];
+        let sender = engine.start_send(Content::Items(items), Relay::Off, network, cb);
+        let ticket = next(&events, kind::TICKET).text.unwrap();
+        let (cb, got) = collector();
+        let dir = std::env::temp_dir().join(format!("srsendd-bridge-p-{}", std::process::id()));
+        let receiver = engine.start_receive(
+            ticket,
+            dir.join("out"),
+            dir.join("data"),
+            Relay::Off,
+            network,
+            cb,
+        );
+        next(&got, kind::OFFER);
+        engine.answer(receiver, true);
+        let warned = next(&events, kind::WARNING).text.unwrap();
+        assert_eq!(warned, "voice.ogg changed while sending; still waiting");
+        let end = next(&got, kind::FAILED).text.unwrap();
+        assert_eq!(end, "the other side reported a failure");
+        engine.stop(sender);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn answers_and_stops_for_unknown_handles_do_nothing() {
         let engine = Engine::new();

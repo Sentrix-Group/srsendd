@@ -712,7 +712,9 @@ object Transfers {
         // sender fails a file whose length differs from the offer. The descriptor knows the real one.
         try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
-                if (fd.statSize >= 0) size = fd.statSize
+                // Below zero for a pipe or a socket. The engine checks the length and reads
+                // at any place, so whatever the column said, such a file is copied below.
+                size = fd.statSize
             }
         } catch (_: Exception) {
             // Keep what the column said; the open for sending reports a real problem.

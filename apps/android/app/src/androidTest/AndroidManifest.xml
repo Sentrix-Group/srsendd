@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- For PipeFileTest: an app of somebody else that hands a file over through a pipe. -->
+        <provider
+            android:name="id.sentrixgroup.srsendd.PipeProvider"
+            android:authorities="pipes.example"
+            android:exported="true" />
+    </application>
+</manifest>

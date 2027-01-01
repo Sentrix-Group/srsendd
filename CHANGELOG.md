@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: a file whose name has a character that other systems do not allow, such as `Report: Q3?.pdf`, can be sent. It is sent under a name with `_` in place of such a character; the file on the phone keeps its name. Before, one such name failed the whole send.
 - Android: a finished receive puts only its own files into Download/srsendd, not what an earlier transfer that was stopped had left behind.
 - Android: a second tap on the offer while the transfer gets ready changes nothing. Before, a tap on Decline after Receive marked a running transfer as declined, and it could not be continued.
+- Android: a file that another app hands over as a stream is copied before it is sent, also when that app says its size. Before, the transfer failed after the receiver had accepted.
 - Android: opening the app from the list of recent apps does not send an old share again.
 - Android: a share that arrives while another pick is still read no longer loses files.
 - Android: empty folders of a received folder are in Download/srsendd too, on Android 11 and later.
