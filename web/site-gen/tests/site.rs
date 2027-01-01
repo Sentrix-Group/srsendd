@@ -2089,7 +2089,14 @@ fn the_home_page_describes_the_app_for_search_engines() {
             assert!(blocks.is_empty(), "{url}");
             continue;
         }
-        assert_eq!(blocks.len(), 1, "{url}");
+        // The name of the site belongs to the root only.
+        assert_eq!(blocks.len(), if url == "/" { 2 } else { 1 }, "{url}");
+        if let Some(site) = blocks.get(1) {
+            let site: serde_json::Value = serde_json::from_str(site).unwrap();
+            assert_eq!(site["@type"], "WebSite");
+            assert_eq!(site["name"], "srsendd");
+            assert_eq!(site["url"], "https://srsendd.com/");
+        }
         let about: serde_json::Value = serde_json::from_str(blocks[0]).unwrap();
         assert_eq!(about["@type"], "SoftwareApplication");
         assert_eq!(about["name"], "srsendd");
