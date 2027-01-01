@@ -385,11 +385,13 @@ object Transfers {
         val allowed = current?.mobileAllowed == true
         // What the transfer wrote so far is its own, also after it is continued.
         val before = current?.stagedBefore
+        val got = current?.let { it.receivedBefore + it.received }.orEmpty()
         clear()
         val began = beginReceive(ticket, out, data)
         if (began) current?.trusted = from
         if (began) current?.let {
             it.stagedBefore = before
+            it.receivedBefore = got
         }
         // Continued by hand on mobile data: that is a yes.
         if (began) current?.mobileAllowed = allowed || Link.cellular
@@ -469,21 +471,26 @@ object Transfers {
     internal class Placed(val files: List<Storage.Published>, val left: Int)
 
     /** Puts what arrived into Download; a test gives its own. */
-    internal var place: () -> Placed? = {
+    internal var place: (Session) -> Placed? = { session ->
         app?.let { context ->
+            // Only what this transfer brought. A transfer that was stopped earlier may have
+            // left files in the same folder: they are not this one's to hand out.
+            val root = Storage.staging(context)
+            val top = session.offer?.top
+            val got = session.receivedBefore + session.received
             val files = try {
-                Storage.publish(context)
+                Storage.publish(context, Storage.ours(root, top, got), Storage.emptyFolders(root, top))
             } catch (_: Exception) {
                 emptyList()
             }
-            Placed(files, Storage.pending(context).size)
+            Placed(files, Storage.ours(root, top, got).size)
         }
     }
 
     /** Publishes what a finished receive left, off the main thread; the transfer is done after that. */
     private fun publishAsync(session: Session) {
         onWorker {
-            val result = place()
+            val result = place(session)
             onMain {
                 keep(session, result)
                 session.placed()
@@ -501,7 +508,7 @@ object Transfers {
         if (session.publishing || session.unplaced == 0) return
         session.publishing = true
         onWorker {
-            val result = place()
+            val result = place(session)
             onMain {
                 keep(session, result)
                 session.publishing = false

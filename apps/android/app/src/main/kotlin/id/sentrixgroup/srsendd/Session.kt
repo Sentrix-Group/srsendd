@@ -153,6 +153,9 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
      */
     var stagedBefore: Set<String>? = null
 
+    /** Receiver: the files finished before this transfer was continued, as the engine named them. */
+    var receivedBefore: List<String> = emptyList()
+
     /** Set when the receiver chose to decline or the app declined for lack of room. */
     var declinedHere by mutableStateOf(false)
 
