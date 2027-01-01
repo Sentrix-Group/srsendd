@@ -71,6 +71,7 @@ object Native {
 
     @JvmStatic external fun version(): String?
 
+    /** [direct]: the two devices have a network of their own. No relay is asked, and no router is told to open a port. */
     @JvmStatic
     external fun startSend(
         callback: Listener,
@@ -79,10 +80,12 @@ object Native {
         sizes: LongArray,
         mtimes: LongArray,
         text: String?,
+        direct: Boolean,
     ): Long
 
+    /** [direct]: as in [startSend]. */
     @JvmStatic
-    external fun startReceive(callback: Listener, ticket: String, out: String, data: String): Long
+    external fun startReceive(callback: Listener, ticket: String, out: String, data: String, direct: Boolean): Long
 
     /** What this device calls itself in the transfers that start from now on. The other side sees it. */
     @JvmStatic external fun deviceName(name: String?)

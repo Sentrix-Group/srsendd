@@ -50,12 +50,12 @@ class SeveralReceiversTest {
         /** The handle of a send is its place, counted from 1. Nearby has others. */
         private var next = 100L
 
-        override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?): Long {
+        override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?, direct: Boolean): Long {
             sends += listener
             return sends.size.toLong()
         }
 
-        override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String): Long = 0
+        override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String, direct: Boolean): Long = 0
 
         override fun answer(handle: Long, accept: Boolean) {}
 

@@ -19,13 +19,13 @@ private class FakeEngine : Engine {
     val stopped = ArrayList<Long>()
     private var next = 1L
 
-    override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?): Long {
+    override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?, direct: Boolean): Long {
         sent += paths.toList()
         texts += text
         return next++
     }
 
-    override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String): Long {
+    override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String, direct: Boolean): Long {
         received += ticket
         return next++
     }

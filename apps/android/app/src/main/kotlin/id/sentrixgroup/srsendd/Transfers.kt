@@ -83,9 +83,10 @@ class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
 
 /** What the transfers call into: the library in the app, a fake in the unit tests. */
 interface Engine {
-    fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?): Long
+    /** [direct] here and below: see Native. */
+    fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?, direct: Boolean): Long
 
-    fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String): Long
+    fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String, direct: Boolean): Long
 
     fun answer(handle: Long, accept: Boolean)
 
@@ -109,11 +110,11 @@ interface Engine {
 }
 
 object NativeEngine : Engine {
-    override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?) =
-        Native.startSend(listener, opener, paths, sizes, mtimes, text)
+    override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?, direct: Boolean) =
+        Native.startSend(listener, opener, paths, sizes, mtimes, text, direct)
 
-    override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String) =
-        Native.startReceive(listener, ticket, out, data)
+    override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String, direct: Boolean) =
+        Native.startReceive(listener, ticket, out, data, direct)
 
     override fun answer(handle: Long, accept: Boolean) = Native.answer(handle, accept)
 
@@ -797,6 +798,7 @@ object Transfers {
             LongArray(items.size) { items[it].size },
             LongArray(items.size) { items[it].mtime },
             text,
+            direct = false,
         )
         if (session.handle == 0L) {
             session.message = "could not start"
@@ -972,7 +974,7 @@ object Transfers {
             if (allow != null && it === current && it.phase == Phase.Failed) continueReceive(it, allow)
         }
         sessions = listOf(session)
-        session.handle = engine.startReceive(session, ticket, out, data)
+        session.handle = engine.startReceive(session, ticket, out, data, direct = false)
         if (session.handle == 0L) {
             session.message = "could not start"
             session.failure = Native.FAILURE

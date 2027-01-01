@@ -35,9 +35,9 @@ class ContactingTest {
         val stopped = ArrayList<Long>()
         private var next = 1L
 
-        override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?): Long = 0
+        override fun startSend(listener: Native.Listener, opener: Native.Opener, paths: Array<String>, sizes: LongArray, mtimes: LongArray, text: String?, direct: Boolean): Long = 0
 
-        override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String): Long = next++
+        override fun startReceive(listener: Native.Listener, ticket: String, out: String, data: String, direct: Boolean): Long = next++
 
         override fun answer(handle: Long, accept: Boolean) {}
 
