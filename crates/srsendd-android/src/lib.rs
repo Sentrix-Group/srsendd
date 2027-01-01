@@ -62,6 +62,10 @@ impl Callback for Listener {
             if env.exception_check().unwrap_or(false) {
                 let _ = env.exception_clear();
             }
+            // This thread never returns to Java, which would free them: without
+            // this every event leaves its two strings in the table.
+            let _ = env.delete_local_ref(text);
+            let _ = env.delete_local_ref(extra);
         }));
     }
 
@@ -70,16 +74,20 @@ impl Callback for Listener {
             return;
         };
         let _ = catch_unwind(AssertUnwindSafe(|| {
-            if let Ok(bytes) = env.byte_array_from_slice(&secret.to_bytes()) {
+            let bytes = env.byte_array_from_slice(&secret.to_bytes());
+            if let Ok(bytes) = &bytes {
                 let _ = env.call_method(
                     &self.target,
                     "onSecret",
                     "(J[B)V",
-                    &[JValue::Long(handle), JValue::Object(&bytes)],
+                    &[JValue::Long(handle), JValue::Object(bytes)],
                 );
             }
             if env.exception_check().unwrap_or(false) {
                 let _ = env.exception_clear();
+            }
+            if let Ok(bytes) = bytes {
+                let _ = env.delete_local_ref(bytes);
             }
         }));
     }
@@ -179,7 +187,10 @@ fn listed(
             .get_object_array_element(paths, i32::try_from(index).ok()?)
             .ok()?
             .into();
-        let name = string(env, &name)?;
+        let text = string(env, &name);
+        // One for each file, up to 100 000: not kept until the call returns.
+        let _ = env.delete_local_ref(name);
+        let name = text?;
         let (vm, opener) = (Arc::clone(&vm), opener.clone());
         let at = jint::try_from(index).ok()?;
         items.push(item(name, size[index], mtime[index], move || {
