@@ -79,6 +79,7 @@
     <string name="mobile_stop">Berhenti</string>
     <string name="nearby_hint">Sedang bersebelahan? Pakai aplikasi di kedua perangkat dan Wi-Fi yang sama, jauh lebih cepat.</string>
     <string name="waiting_other">Menunggu perangkat lain</string>
+    <string name="no_network_now">HP ini tidak terhubung ke jaringan apa pun. Transfer lanjut sendiri begitu terhubung lagi.</string>
     <string name="vpn_hint">VPN sedang aktif. Bersebelahan? Matikan dan pakai Wi-Fi yang sama, jauh lebih cepat.</string>
     <string name="cancel">Batalkan</string>
     <string name="speed">%1$s/dtk</string>
