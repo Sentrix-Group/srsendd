@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A file from a sender that gives no date for it (some Android apps) is received again when another sender offers a file with the same name and size into the same folder after a transfer that was not finished. Before, the receiver could call it received and keep the older file.
 - When a folder that is sent has the name of a file you already have, the receiver says so at once and nothing of the transfer is written. Before, it failed in the middle, after other files had arrived.
 - A file that could not get its final name leaves no empty file with that name. Before, an empty file could stay, and the real one came later as ` (1)`.
+- A file that is refused because it is not what the sender said leaves no partial file (`.srsendd.part`) behind. Before, that file stayed in the folder and nothing could continue it.
 
 ## [0.2.1] - 2026-12-31
 

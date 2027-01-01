@@ -57,6 +57,8 @@ async fn a_sender_that_sends_more_than_it_offered_is_refused() {
     .await;
     assert_ne!(code, 0, "{out}");
     assert!(!s.path("out/a").exists(), "{out}");
+    // Refused for good: no partial file stays either.
+    assert!(!s.part("out", "a").exists(), "{out}");
 }
 
 /// A stream that ends before the file is complete is a lost connection, not a short

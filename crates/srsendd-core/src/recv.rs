@@ -1605,6 +1605,9 @@ impl Writer {
         }
         if actual.finish() != root {
             self.store.forget(&[self.keys[open.item]])?;
+            // Nothing can continue it without its records: the partial file goes.
+            drop(open.file);
+            let _ = open.place.dir.remove_file(open.place.part());
             return Err(Error::Verify(format!(
                 "{}: the file does not match its root hash",
                 open.place.name
@@ -1912,6 +1915,86 @@ mod tests {
             .collect();
         assert_eq!(left, ["a.txt"], "an empty b.txt was left behind");
         drop((ready, writer));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn left_in(dir: &std::path::Path) -> Vec<String> {
+        let mut left: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        left
+    }
+
+    /// A file whose bytes on disk do not give the root the sender named is
+    /// refused and its records are dropped. Nothing can continue it, so its
+    /// partial file must not stay either.
+    #[test]
+    fn a_file_that_fails_its_root_check_leaves_no_partial_file() {
+        let dir = temp("bad-root");
+        let mut works = whole(0, b"first");
+        works.pop();
+        works.push(Work::End { root: [7; 32] });
+        let result = feed(writer(&dir, vec![file("a.bin", 5, 1)]), works).map(drop);
+        assert!(matches!(result, Err(Error::Verify(_))), "{result:?}");
+        let left = left_in(&dir.join("out"));
+        assert!(left.is_empty(), "left behind: {left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What stays when a file is cut off in the middle: the connection was
+    /// lost, the person stopped, the sender cancelled or the receiver gave
+    /// up. The disk side sees the same each time, the work ends. The partial
+    /// file and the records of its whole chunks stay, so that a later run
+    /// continues. Nothing removes them when no later run comes.
+    #[test]
+    fn a_file_cut_off_in_the_middle_keeps_its_partial_file_and_records() {
+        let dir = temp("cut-off");
+        let data = vec![3; CHUNK + 5];
+        let mut works = whole(0, &data);
+        // The second chunk and the root never come.
+        works.truncate(2);
+        let items = vec![file("a.bin", data.len(), 1)];
+        let (out, store, keys) = feed(writer(&dir, items), works).unwrap();
+        let left = left_in(&dir.join("out"));
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(left[0].starts_with("a.bin.") && left[0].ends_with(".srsendd.part"));
+        assert_eq!(
+            std::fs::metadata(dir.join("out").join(&left[0]))
+                .unwrap()
+                .len(),
+            CHUNK as u64
+        );
+        assert_eq!(store.chunks(&keys[0]).unwrap().len(), 1);
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A chunk that does not match its hash ends the transfer. The chunks
+    /// before it were good: they and their records stay for a later run.
+    #[test]
+    fn a_damaged_chunk_keeps_the_good_chunks_before_it() {
+        let dir = temp("bad-chunk");
+        let data = vec![3; CHUNK + 5];
+        let mut works = whole(0, &data);
+        if let Work::Chunk { data, .. } = &mut works[2] {
+            data[0] ^= 1;
+        }
+        let items = vec![file("a.bin", data.len(), 1)];
+        let key = {
+            let writer = writer(&dir, items);
+            let key = writer.keys[0];
+            let result = feed(writer, works).map(drop);
+            assert!(matches!(result, Err(Error::Verify(_))), "{result:?}");
+            key
+        };
+        let left = left_in(&dir.join("out"));
+        assert_eq!(left.len(), 1, "{left:?}");
+        let out = Output::create(&dir.join("out")).unwrap();
+        let store = Store::open(&dir.join("data"), out.path()).unwrap();
+        assert_eq!(store.chunks(&key).unwrap().len(), 1);
+        drop((out, store));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
