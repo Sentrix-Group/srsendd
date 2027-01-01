@@ -2984,3 +2984,23 @@ fn a_save_folder_is_stored_as_a_whole_path() {
         here.join("srsendd-not-there")
     );
 }
+
+#[test]
+fn the_end_of_a_declined_transfer_leaves_the_next_screen_alone() {
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    let mut a = app(true);
+    a.role = Role::Recv;
+    let _stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Offer {
+        summary: summary(),
+        reply: tx,
+    });
+    press(&mut a, "n");
+    assert_eq!(a.screen, Screen::Home);
+    // The sender has not closed yet, and the person goes on.
+    press(&mut a, "3");
+    a.on_key(key(KeyCode::Enter));
+    assert!(a.screen == Screen::Settings && a.editing_dir);
+    a.finished(Err(srsendd_core::Error::Declined));
+    assert_eq!(a.screen, Screen::Settings, "thrown out of Settings");
+}

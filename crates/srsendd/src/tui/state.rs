@@ -276,6 +276,9 @@ pub struct App {
     pub ask_stop: bool,
     /// This side asked the transfer to stop, so its end is not a failure.
     stopping: bool,
+    /// The person declined the offer and went on: how that transfer ends
+    /// changes no screen.
+    declined: bool,
     pub started: Option<Instant>,
     pub finished: Option<(Done, Duration)>,
     pub received_text: Option<String>,
@@ -400,6 +403,7 @@ impl App {
             warn: None,
             ask_stop: false,
             stopping: false,
+            declined: false,
             started: None,
             finished: None,
             received_text: None,
@@ -522,6 +526,7 @@ impl App {
         self.warn = None;
         self.ask_stop = false;
         self.stopping = false;
+        self.declined = false;
         self.started = None;
         self.finished = None;
         self.received_text = None;
@@ -763,12 +768,16 @@ impl App {
         self.offer_reply = None;
         let when = history::now();
         let how = match &result {
+            _ if self.declined => "declined",
             Ok(_) => "done",
             Err(Error::Declined) => "declined",
             Err(Error::Cancelled | Error::Stopped) => "stopped",
             Err(_) => "failed",
         };
         self.remember(how, when);
+        if self.declined {
+            return;
+        }
         let name = self.names.first().cloned().unwrap_or_default();
         match result {
             Ok(done) => {
@@ -945,6 +954,7 @@ impl App {
                     if let Some(reply) = self.offer_reply.take() {
                         let _ = reply.send(false);
                     }
+                    self.declined = true;
                     self.note = Some("Declined. Nothing was saved.".into());
                     self.go(Screen::Home);
                 }
