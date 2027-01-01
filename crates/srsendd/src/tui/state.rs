@@ -191,6 +191,8 @@ pub struct App {
     pub visible: bool,
     /// The code to compare with a sender nearby who asked.
     pub near_code: Option<String>,
+    /// Several codes were shown and none confirmed: no new one for a while.
+    pub near_quiet: bool,
     pub nearby: Nearby,
     /// What the search of the Nearby screen is told; set while it runs.
     pub orders: Option<mpsc::UnboundedSender<Say>>,
@@ -341,6 +343,7 @@ impl App {
             cleared: false,
             visible: false,
             near_code: None,
+            near_quiet: false,
             nearby: Nearby::default(),
             orders: None,
             handed: false,
@@ -1374,9 +1377,13 @@ impl App {
             self.near_waiting = None;
         }
         match said {
-            Near::Visible => self.visible = true,
+            Near::Visible => {
+                self.visible = true;
+                self.near_quiet = false;
+            }
             Near::Code(code) => {
                 self.near_code = Some(code);
+                self.near_quiet = false;
                 self.notice = None;
             }
             Near::Known(name) => {
@@ -1407,8 +1414,9 @@ impl App {
                     });
                 }
             }
-            Near::Ended => {
+            Near::Ended(quiet) => {
                 self.near_code = None;
+                self.near_quiet = quiet;
                 self.notice = Some("The sender did not go on.".into());
             }
         }

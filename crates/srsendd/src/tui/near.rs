@@ -28,8 +28,9 @@ pub enum Near {
         /// What to store if the person trusts the sender.
         secret: Option<PairSecret>,
     },
-    /// The sender said no, went away or took too long.
-    Ended,
+    /// The sender said no, went away or took too long. True when this was
+    /// one code too many: for a while no new one is shown.
+    Ended(bool),
 }
 
 /// Announces `name` until the task is aborted. Without a network it says
@@ -59,14 +60,15 @@ pub fn show(name: String, dir: Option<PathBuf>) -> (mpsc::UnboundedReceiver<Near
                     drop(asked);
                     break;
                 }
-                let _ = say.send(match asked.ticket_and_secret().await {
+                let said = match asked.ticket_and_secret().await {
                     Ok((ticket, secret)) => Near::Ticket {
                         ticket,
                         from: from.cloned(),
                         secret,
                     },
-                    Err(_) => Near::Ended,
-                });
+                    Err(_) => Near::Ended(seen.quiet().is_some()),
+                };
+                let _ = say.send(said);
             }
             seen.close().await;
         }
@@ -364,7 +366,7 @@ mod tests {
         assert!(matches!(soon(two.near.recv()).await, Near::Code(_)));
         // "Different": the receiver gets nothing.
         two.orders.send(Say::Drop).unwrap();
-        assert!(matches!(soon(two.near.recv()).await, Near::Ended));
+        assert!(matches!(soon(two.near.recv()).await, Near::Ended(_)));
         two.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -154,6 +154,7 @@ where
                 task.abort();
                 app.visible = false;
                 app.near_code = None;
+                app.near_quiet = false;
             } else {
                 near = Some(near::show(app.settings.device_name(), app.config.clone()));
             }

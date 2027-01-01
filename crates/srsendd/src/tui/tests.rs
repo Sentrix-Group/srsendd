@@ -1347,13 +1347,29 @@ fn the_receive_screen_shows_the_code_and_takes_the_ticket_of_a_sender_nearby() {
             "{shown}"
         );
     }
-    a.on_near(Near::Ended);
+    a.on_near(Near::Ended(false));
     let shown = text(&a, 40, 20);
     assert!(
         !shown.contains("0427") && shown.contains("did not go on"),
         "{shown}"
     );
     assert!(shown.contains("Keep this screen open"), "{shown}");
+    assert!(!shown.contains("No new code"), "{shown}");
+    // One code too many: the screen says why the next sender gets none.
+    a.on_near(Near::Code("1188".into()));
+    a.on_near(Near::Ended(true));
+    for (w, h) in SIZES {
+        let shown = text(&a, w, h);
+        assert!(
+            shown.contains("No new code for about a minute")
+                && shown.contains("Trusted devices and the link work."),
+            "{shown}"
+        );
+    }
+    // The next code takes the note away.
+    a.on_near(Near::Code("0001".into()));
+    assert!(!text(&a, 40, 20).contains("No new code"));
+    a.on_near(Near::Ended(false));
     assert_eq!(a.screen, Screen::Recv);
     // Away from the screen nothing is taken.
     let mut home = app(true);

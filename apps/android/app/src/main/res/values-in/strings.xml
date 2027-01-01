@@ -327,6 +327,7 @@
     <string name="same_send">Sama, kirim</string>
     <string name="different">Beda</string>
     <string name="compare_code">Cocokkan dengan pengirim</string>
+    <string name="near_quiet">Kode baru tidak ditampilkan selama kira-kira satu menit, karena dua kode sudah tampil dan tidak dikonfirmasi. Perangkat yang Anda percayai, kode QR, dan link tetap bisa dipakai.</string>
     <string name="visible_as">Terlihat sebagai %1$s. Biarkan layar ini terbuka.</string>
     <string name="offer_code">Kode %1$s</string>
     <!-- Tidak satu Wi-Fi: hotspot dari salah satu HP -->

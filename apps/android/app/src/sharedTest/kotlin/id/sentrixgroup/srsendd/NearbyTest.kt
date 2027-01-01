@@ -111,8 +111,8 @@ class NearbyTest {
     }
 
     /** The library says something about nearby. */
-    private fun says(kind: Int, text: String? = null, extra: String? = null) {
-        engine.near!!.onEvent(engine.handle, kind, text, extra, 0, 0)
+    private fun says(kind: Int, text: String? = null, extra: String? = null, a: Long = 0) {
+        engine.near!!.onEvent(engine.handle, kind, text, extra, a, 0)
         instrumentation.waitForIdleSync()
     }
 
@@ -299,6 +299,30 @@ class NearbyTest {
             instrumentation.waitForIdleSync()
             shows("offer-code")
             compose.onNodeWithTag("offer-code").assertTextEquals(context.getString(R.string.offer_code, "5566"))
+        }
+    }
+
+    /** After codes that nobody confirmed the engine shows no new one for a while, and the page says so. */
+    @Test
+    fun theReceiverSaysWhenItShowsNoNewCodeForAWhile() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithTag("tab-receive").performClick()
+            shows("visible-as")
+            says(Native.NEAR_CODE, "0421")
+            shows("near-code")
+            says(Native.NEAR_ENDED, "refused")
+            gone("near-code")
+            assertEquals(0, compose.onAllNodes(hasTestTag("near-quiet")).fetchSemanticsNodes().size)
+            says(Native.NEAR_CODE, "5566")
+            shows("near-code")
+            says(Native.NEAR_ENDED, "refused", a = 88)
+            shows("near-quiet")
+            compose.onNodeWithTag("near-quiet").assertTextEquals(context.getString(R.string.near_quiet))
+            // Leaving the page and coming back starts anew.
+            compose.onNodeWithTag("tab-send").performClick()
+            compose.onNodeWithTag("tab-receive").performClick()
+            shows("visible-as")
+            assertEquals(false, Nearby.quiet)
         }
     }
 

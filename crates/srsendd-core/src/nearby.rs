@@ -12,8 +12,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::{
@@ -45,6 +45,13 @@ const STEP: Duration = Duration::from_secs(10);
 const COMPARE: Duration = Duration::from_secs(COMPARE_SECS);
 /// After a request that ended without a ticket, nobody is heard for this long.
 const PAUSE: Duration = Duration::from_secs(3);
+/// The codes a receiver shows before it is quiet.
+const CODES: usize = 2;
+/// How long a code that was shown counts, from when it left the screen. Longer
+/// than one code of a sender can last: the other side knows it two [`STEP`]s
+/// before the sender shows it (its nonce, then its answer), and the sender
+/// then has [`COMPARE`].
+const QUIET: Duration = Duration::from_secs(COMPARE_SECS + 30);
 
 /// A receiver on the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,6 +153,37 @@ fn agreed(conn: &Connection, session: &Session, known: Option<usize>) -> Result<
         &session.receiver_nonce,
     );
     Ok(Agreed { code, known, fresh })
+}
+
+/// When the codes a receiver showed left its screen.
+///
+/// Somebody between two devices needs both screens to show one code. The
+/// sender's code is fixed for the time to compare, so every new code on the
+/// receiver's screen in that time is one more try. After [`CODES`] codes no
+/// new one is shown until [`QUIET`] has passed since one of them left. A
+/// trusted device shows no code and is not held up by this.
+#[derive(Debug, Default)]
+struct Shown(Mutex<Vec<Instant>>);
+
+impl Shown {
+    fn left(&self, at: Instant) {
+        let mut ended = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        ended.retain(|e| at.saturating_duration_since(*e) < QUIET);
+        ended.push(at);
+    }
+
+    /// How long no new code is shown, counted from `now`.
+    fn quiet(&self, now: Instant) -> Option<Duration> {
+        let ended = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut left: Vec<Duration> = ended
+            .iter()
+            .filter_map(|e| QUIET.checked_sub(now.saturating_duration_since(*e)))
+            .filter(|d| !d.is_zero())
+            .collect();
+        left.sort_unstable();
+        // Until so many have gone that fewer than `CODES` count.
+        left.len().checked_sub(CODES).map(|at| left[at])
+    }
 }
 
 // ---- mDNS ------------------------------------------------------------------
@@ -258,6 +296,7 @@ pub struct Visible {
     asked: mpsc::Receiver<Asked>,
     task: tokio::task::JoinHandle<()>,
     mdns: tokio::task::JoinHandle<()>,
+    shown: Arc<Shown>,
     _follow: Follow,
 }
 
@@ -285,13 +324,15 @@ pub async fn visible_knowing(
     // A receiver does not look at what the others say.
     let mdns = mdns(&ep, Some(name), mpsc::channel(1).0)?;
     let (tx, asked) = mpsc::channel(1);
-    let task = tokio::spawn(listen(ep.clone(), tx, known.into()));
+    let shown = Arc::new(Shown::default());
+    let task = tokio::spawn(listen(ep.clone(), tx, known.into(), shown.clone()));
     Ok(Visible {
         _follow: endpoint::follow(&ep, changes),
         ep,
         asked,
         task,
         mdns,
+        shown,
     })
 }
 
@@ -300,6 +341,13 @@ impl Visible {
     /// `None` when the announcement has ended.
     pub async fn asked(&mut self) -> Option<Asked> {
         self.asked.recv().await
+    }
+
+    /// How long this device shows no new code, because it showed several
+    /// that nobody confirmed. `None` when the next sender gets one. A trusted
+    /// device is let in all the same.
+    pub fn quiet(&self) -> Option<Duration> {
+        self.shown.quiet(Instant::now())
     }
 
     /// Ends the announcement and tells a sender that is still there.
@@ -323,7 +371,12 @@ impl Drop for Visible {
 }
 
 /// Takes one sender at a time. The others are refused at the door.
-async fn listen(ep: Endpoint, tx: mpsc::Sender<Asked>, known: Arc<[PairSecret]>) {
+async fn listen(
+    ep: Endpoint,
+    tx: mpsc::Sender<Asked>,
+    known: Arc<[PairSecret]>,
+    shown: Arc<Shown>,
+) {
     let busy = Arc::new(AtomicBool::new(false));
     while let Some(incoming) = ep.accept().await {
         if busy.swap(true, SeqCst) {
@@ -331,14 +384,20 @@ async fn listen(ep: Endpoint, tx: mpsc::Sender<Asked>, known: Arc<[PairSecret]>)
             continue;
         }
         let (ep, tx, busy, known) = (ep.clone(), tx.clone(), busy.clone(), known.clone());
+        let shown = shown.clone();
         tokio::spawn(async move {
-            let free = Free(busy.clone());
+            let mut free = Free(busy.clone(), None);
             let agreed = async {
                 let conn = step(incoming.accept().map_err(lost)?).await?;
-                agree_as_receiver(&ep, conn, &known).await
+                agree_as_receiver(&ep, conn, &known, &shown).await
             };
-            match agreed.await {
+            let agreed = agreed.await;
+            match agreed {
                 Ok((agreed, conn, recv, send)) => {
+                    // A code goes on the screen: it counts when it leaves.
+                    if agreed.known.is_none() {
+                        free.1 = Some(shown);
+                    }
                     let asked = Asked {
                         code: agreed.code,
                         known: agreed.known,
@@ -361,12 +420,15 @@ async fn listen(ep: Endpoint, tx: mpsc::Sender<Asked>, known: Arc<[PairSecret]>)
     }
 }
 
-/// Lets the next sender in when it is dropped.
+/// Lets the next sender in when it is dropped, and notes a code that was shown.
 #[derive(Debug)]
-struct Free(Arc<AtomicBool>);
+struct Free(Arc<AtomicBool>, Option<Arc<Shown>>);
 
 impl Drop for Free {
     fn drop(&mut self) {
+        if let Some(shown) = &self.1 {
+            shown.left(Instant::now());
+        }
         self.0.store(false, SeqCst);
     }
 }
@@ -375,12 +437,21 @@ async fn agree_as_receiver(
     ep: &Endpoint,
     conn: Connection,
     known: &[PairSecret],
+    shown: &Shown,
 ) -> Result<(Agreed, Connection, RecvStream, SendStream), Error> {
     let (mut send, mut recv) = step(conn.accept_bi()).await?;
     let mut hello = [0; 1];
     step(recv.read_exact(&mut hello)).await?;
     if hello[0] != HELLO {
         return Err(Error::Failed("not a nearby request".to_string()));
+    }
+    let quiet = || {
+        conn.close(VarInt::from_u32(1), b"quiet");
+        Error::Failed("too many codes were shown".to_string())
+    };
+    // Version 1 has no proof: it can only ask for a code.
+    if conn.alpn() != ALPN_2 && shown.quiet(Instant::now()).is_some() {
+        return Err(quiet());
     }
     let (sender, receiver) = (conn.remote_id(), ep.id());
     let mine = random();
@@ -400,6 +471,10 @@ async fn agree_as_receiver(
         let mut proofs = [[0; 32]; MAX_TRUSTED];
         step(recv.read_exact(proofs.as_flattened_mut())).await?;
         found = find(&session, known, Side::Sender, &proofs);
+        // Before the answer, so that the sender shows no code either.
+        if found.is_none() && shown.quiet(Instant::now()).is_some() {
+            return Err(quiet());
+        }
         // Without a match the answer has the same size and says nothing.
         let answer = match found {
             Some(at) => *session.proof(&known[at].0, Side::Receiver).as_bytes(),
@@ -456,7 +531,11 @@ impl Asked {
 
     fn refused(self, e: Error) -> Error {
         self.conn.close(VarInt::from_u32(1), b"no ticket");
-        let free = self.free;
+        let mut free = self.free;
+        // The code leaves the screen now: the page can say at once if it is quiet.
+        if let Some(shown) = free.1.take() {
+            shown.left(Instant::now());
+        }
         // The door opens again after a pause, without making the page wait.
         tokio::spawn(async move {
             tokio::time::sleep(PAUSE).await;
@@ -587,12 +666,18 @@ impl Finder {
 
     /// Asks the device with this id and agrees on a code with it. When that
     /// fails, the network is looked at again and the device is asked once more.
+    ///
+    /// Only a device that could not be reached is asked again. Once this side
+    /// sent its nonce the other one knows the code, and a second try would be
+    /// a second code for one pick.
     pub async fn ask(&mut self, id: &str) -> Result<Code, Error> {
         let first = match self.addr_of(id) {
-            Some(addr) => self.ask_at(addr).await,
-            None => Err(Error::Failed("that device is gone".to_string())),
+            Some(addr) => match self.reach(addr).await {
+                Ok(conn) => return self.agree(conn).await,
+                Err(e) => e,
+            },
+            None => Error::Failed("that device is gone".to_string()),
         };
-        let Err(first) = first else { return first };
         self.ep.network_change().await;
         // Until the device says where it is now, or for a few seconds.
         let _ = tokio::time::timeout(AGAIN, async {
@@ -612,23 +697,30 @@ impl Finder {
         }
     }
 
+    async fn ask_at(&self, addr: EndpointAddr) -> Result<Code, Error> {
+        self.agree(self.reach(addr).await?).await
+    }
+
     fn addr_of(&self, id: &str) -> Option<EndpointAddr> {
         let found = self.seen.iter().find(|(seen, _)| seen.to_string() == id);
         found.map(|(_, (_, addr))| addr.clone())
     }
 
-    async fn ask_at(&self, addr: EndpointAddr) -> Result<Code, Error> {
-        let receiver = addr.id;
+    async fn reach(&self, addr: EndpointAddr) -> Result<Connection, Error> {
         // A receiver that has only version 1 takes that one.
         let both = ConnectOptions::new().with_additional_alpns(vec![ALPN.to_vec()]);
-        let conn = step(async {
+        step(async {
             let connecting = self.ep.connect_with_opts(addr, ALPN_2, both).await;
             connecting
                 .map_err(|e| e.to_string())?
                 .await
                 .map_err(|e| e.to_string())
         })
-        .await?;
+        .await
+    }
+
+    async fn agree(&self, conn: Connection) -> Result<Code, Error> {
+        let receiver = conn.remote_id();
         let (mut send, mut recv) = step(conn.open_bi()).await?;
         step(send.write_all(&[HELLO])).await?;
         let fixed = read32(&mut recv).await?;
@@ -1255,16 +1347,13 @@ mod tests {
         let stranger = finder_knowing(None, (100..132).map(secret).collect())
             .await
             .unwrap();
-        let (mut code, _) = ask_after_the_pause(&stranger, receiver.addr()).await;
-        for _ in 0..2 {
-            let asked = receiver.asked().await.unwrap();
-            assert_eq!((code.known, asked.known), (None, None));
-            code.differ();
-            assert!(asked.ticket().await.is_err());
-            let took;
-            (code, took) = ask_after_the_pause(&stranger, receiver.addr()).await;
-            assert!(took > PAUSE / 2, "no pause: {took:?}");
-        }
+        let (code, _) = ask_after_the_pause(&stranger, receiver.addr()).await;
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (None, None));
+        code.differ();
+        assert!(asked.ticket().await.is_err());
+        let (code, took) = ask_after_the_pause(&stranger, receiver.addr()).await;
+        assert!(took > PAUSE / 2, "no pause: {took:?}");
         let asked = receiver.asked().await.unwrap();
         code.differ();
         assert!(asked.ticket().await.is_err());
@@ -1286,6 +1375,118 @@ mod tests {
         let asked = receiver.asked().await.unwrap();
         assert_eq!((code.known, asked.known), (Some(0), Some(0)));
         hand_over(code, asked).await;
+    }
+
+    // ---- The codes a receiver shows ----
+
+    #[test]
+    fn after_two_codes_no_new_one_until_the_first_is_old() {
+        let shown = Shown::default();
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        assert_eq!(shown.quiet(start), None);
+        shown.left(at(0));
+        assert_eq!(shown.quiet(at(1)), None);
+        shown.left(at(10));
+        // Until the first one is old, then there is room for one more.
+        assert_eq!(shown.quiet(at(10)), Some(QUIET - Duration::from_secs(10)));
+        assert_eq!(
+            shown.quiet(at(QUIET.as_secs() - 1)),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(shown.quiet(at(QUIET.as_secs())), None);
+        shown.left(at(QUIET.as_secs() + 5));
+        assert_eq!(
+            shown.quiet(at(QUIET.as_secs() + 5)),
+            Some(Duration::from_secs(5))
+        );
+        assert_eq!(shown.quiet(at(3 * QUIET.as_secs())), None);
+        // One code of a sender lasts less than the time a shown code counts.
+        assert!(QUIET > COMPARE + 2 * STEP);
+    }
+
+    /// Somebody between the two has the sender's code fixed for the time to
+    /// compare. Every code it gets onto the receiver's screen in that time is
+    /// one more try.
+    #[tokio::test]
+    async fn one_device_gets_few_codes_from_a_receiver_in_one_compare() {
+        let (mut receiver, between) = pair().await;
+        let addr = receiver.addr();
+        let page = tokio::spawn(async move {
+            // The page: every request shows its code, then waits for the ticket.
+            while let Some(asked) = receiver.asked().await {
+                let _ = asked.ticket().await;
+            }
+        });
+        let start = Instant::now();
+        let mut codes = BTreeSet::new();
+        while start.elapsed() < COMPARE {
+            match between.ask_at(addr.clone()).await {
+                // It looks at the code and leaves: "gone", no ticket.
+                Ok(code) => drop(codes.insert(code.code.clone())),
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+        page.abort();
+        assert!(
+            (1..=CODES).contains(&codes.len()),
+            "{} codes in one compare",
+            codes.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_quiet_receiver_still_lets_a_trusted_device_in() {
+        let (mut receiver, friend) = pair_knowing(vec![secret(1)], vec![secret(1)]).await;
+        let stranger = finder_knowing(None, vec![secret(2)]).await.unwrap();
+        assert!(receiver.quiet().is_none());
+        for _ in 0..CODES {
+            let (code, _) = ask_after_the_pause(&stranger, receiver.addr()).await;
+            let asked = receiver.asked().await.unwrap();
+            code.differ();
+            assert!(asked.ticket().await.is_err());
+        }
+        let quiet = receiver.quiet().expect("not quiet after its codes");
+        assert!(quiet > COMPARE && quiet <= QUIET, "{quiet:?}");
+        // Neither version gets a code now, and the page hears of neither.
+        tokio::time::sleep(PAUSE + Duration::from_millis(500)).await;
+        assert!(stranger.ask_at(receiver.addr()).await.is_err());
+        tokio::time::sleep(PAUSE + Duration::from_millis(500)).await;
+        let ep = builder().bind().await.unwrap();
+        let old = sender_by_hand(&ep, receiver.addr(), ALPN).await;
+        assert!(old.is_err(), "version 1 got a code from a quiet receiver");
+        let (code, _) = ask_after_the_pause(&friend, receiver.addr()).await;
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (Some(0), Some(0)));
+        hand_over(code, asked).await;
+        // A device that shows no code does not count as one.
+        assert!(receiver.quiet().is_some_and(|left| left <= quiet));
+    }
+
+    /// A device that leaves after it has the sender's nonce knows the code.
+    /// Asking it again by itself would give it a second one for one pick.
+    #[tokio::test]
+    async fn a_device_that_leaves_with_the_nonce_is_not_asked_again() {
+        let ep = builder().alpns(vec![ALPN_2.to_vec()]).bind().await.unwrap();
+        let (id, addr) = (ep.id(), ep.addr());
+        let leaver = tokio::spawn(async move {
+            let mut asked = 0;
+            while let Ok(Some(incoming)) = tokio::time::timeout(AGAIN * 2, ep.accept()).await {
+                let conn = incoming.await.unwrap();
+                let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+                let mut hello = [0; 1];
+                recv.read_exact(&mut hello).await.unwrap();
+                send.write_all(&random()).await.unwrap();
+                let _ = read32(&mut recv).await.unwrap();
+                conn.close(VarInt::from_u32(1), b"gone");
+                asked += 1;
+            }
+            asked
+        });
+        let mut sender = finder(None).await.unwrap();
+        sender.seen.insert(id, ("Budi's phone".to_string(), addr));
+        assert!(sender.ask(&id.to_string()).await.is_err());
+        assert_eq!(leaver.await.unwrap(), 1);
     }
 
     #[tokio::test]
