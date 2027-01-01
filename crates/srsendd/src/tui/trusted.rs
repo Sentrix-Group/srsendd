@@ -218,7 +218,7 @@ fn from_hex(text: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn private() -> OpenOptions {
+pub(super) fn private() -> OpenOptions {
     let mut options = OpenOptions::new();
     options.write(true);
     #[cfg(unix)]
@@ -259,7 +259,7 @@ fn change(dir: &Path, to: impl FnOnce(&mut Vec<Trusted>) -> bool) -> io::Result<
     done
 }
 
-fn locked(lock: &File) -> io::Result<bool> {
+pub(super) fn locked(lock: &File) -> io::Result<bool> {
     for _ in 0..TRIES {
         match lock.try_lock() {
             Ok(()) => return Ok(true),
