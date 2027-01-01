@@ -219,6 +219,40 @@ class MobileDataTest {
     }
 
     @Test
+    fun newsOfTheNetworkAfterAYesDoesNotAskAgainWhileTheReceiveIsStillStopping() {
+        val s = receiving()
+        network(cellular = true)
+        Transfers.continueOnMobile()
+        // Android reports the same mobile network again, as it does when the signal changes.
+        network(cellular = true)
+        assertNull("the yes stands", Transfers.mobileQuestion)
+        assertEquals("not stopped a second time", listOf(s.handle), engine.stopped)
+        s.apply(Native.FAILED, null, null, Native.STOPPED, 0)
+        assertEquals("and it goes on", 2, engine.received.size)
+        assertTrue(Transfers.current!!.mobileAllowed)
+    }
+
+    @Test
+    fun aYesIsKeptWhenTheReceiveIsContinuedByHandWithoutMobileData() {
+        val s = receiving()
+        network(cellular = true)
+        s.apply(Native.FAILED, null, null, Native.STOPPED, 0)
+        Transfers.continueOnMobile()
+        // No network at all, the receive is lost, and the person continues it before mobile data is back.
+        network(cellular = false)
+        val lost = Transfers.current!!
+        lost.apply(Native.ACCEPTED, null, null, 400, 0)
+        lost.apply(Native.FAILED, null, null, Native.LOST, 0)
+        assertTrue(Transfers.retry("out", "data"))
+        val next = Transfers.current!!
+        assertTrue("the yes was for the transfer", next.mobileAllowed)
+        next.apply(Native.ACCEPTED, null, null, 400, 0)
+        network(cellular = true)
+        assertNull(Transfers.mobileQuestion)
+        assertFalse(next.handle in engine.stopped)
+    }
+
+    @Test
     fun wifiThatIsBackBeforeTheReceiveHasStoppedContinuesIt() {
         val s = receiving()
         network(cellular = true)

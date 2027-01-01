@@ -718,19 +718,28 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                         delay(1000)
                     }
                 }
+                // The engine notices a lost network only after half a minute: the screen says it at once.
+                val alone by produceState(false, session) {
+                    while (true) {
+                        value = withContext(Dispatchers.IO) { Link.alone() }
+                        delay(1000)
+                    }
+                }
                 MovingScreen(
                     title = stringResource(if (session.sending) R.string.sending else R.string.receiving),
                     percent = session.percent,
                     speed = when {
+                        alone -> null
                         stalled -> stringResource(R.string.waiting_other)
                         session.speed > 0 -> stringResource(R.string.speed, Format.bytes(session.speed.toLong()))
                         else -> null
                     },
-                    left = if (stalled) null else timeLeft(session),
+                    left = if (stalled || alone) null else timeLeft(session),
                     lines = logLines(session),
                     onBack = { asking = true },
                     onCancel = { asking = true },
                     waiting = when {
+                        alone -> stringResource(R.string.no_network_now)
                         session.away -> stringResource(R.string.waiting_back)
                         !session.awaitingAccept -> null
                         session.peer != null -> stringResource(R.string.waiting_accept_named, Format.safe(session.peer.orEmpty()))

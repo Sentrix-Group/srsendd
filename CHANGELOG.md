@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: when the phone falls from Wi-Fi to mobile data during a transfer, the question whether to go on shows. Before, the transfer stopped to ask, but the question stayed hidden behind the page of the transfer.
 - Android: a link that was shown, or handed to a device under Nearby that did not answer, is not given to the next device you pick. That one gets a new link.
 - Android: the details of one received file in History have an "Open file" button. Before, only a tap on its name in the list opened it, and nothing said so.
+- Android: after you said yes to mobile data, a receive is not asked about it again. Before, the question could come back while the transfer was still stopping, or after you continued it by hand without mobile data, and the yes was lost.
+- Android: when the phone loses every network during a transfer, the page says so at once. Before, it showed the old speed, then "Waiting for the other device", and named the network only after half a minute.
 - Android: a transfer under Nearby also works when you switch on a hotspot or change Wi-Fi while the list of devices is open. Before, the device could get a link with only the old address, and without internet the transfer could fail.
 
 ## [0.2.1] - 2026-12-31

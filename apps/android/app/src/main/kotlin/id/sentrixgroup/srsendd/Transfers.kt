@@ -381,11 +381,13 @@ object Transfers {
         val ticket = lastTicket ?: return false
         // The same ticket, so it is still from the same device.
         val from = current?.trusted
+        // A yes to mobile data is for the transfer, also when it is continued.
+        val allowed = current?.mobileAllowed == true
         clear()
         val began = beginReceive(ticket, out, data)
         if (began) current?.trusted = from
         // Continued by hand on mobile data: that is a yes.
-        if (began) current?.mobileAllowed = Link.cellular
+        if (began) current?.mobileAllowed = allowed || Link.cellular
         return began
     }
 
@@ -434,8 +436,9 @@ object Transfers {
 
     private fun goOn(s: Session, allow: Boolean) {
         s.waitingWifi = false
+        // Also for a receiver that is still stopping: more news of the network asks nothing again.
+        if (allow) s.mobileAllowed = true
         if (s.sending) {
-            if (allow) s.mobileAllowed = true
             engine.hold(s.handle, false)
             return
         }

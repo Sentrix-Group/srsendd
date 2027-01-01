@@ -55,6 +55,9 @@ object Link {
         }.getOrDefault(emptySet())
     }
 
+    /** No network of any kind: no default network and no address, not even this phone's own hotspot. */
+    fun alone(): Boolean = !online && addresses().isEmpty()
+
     /** Which hint a transfer shows: none while the two devices are on one network. */
     fun hint(farApart: Boolean, vpn: Boolean = this.vpn): Hint = when {
         !farApart -> Hint.None

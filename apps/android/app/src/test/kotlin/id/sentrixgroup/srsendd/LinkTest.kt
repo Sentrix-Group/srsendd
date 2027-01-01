@@ -18,6 +18,25 @@ class LinkTest {
     }
 
     @Test
+    fun aPhoneIsAloneOnlyWithoutADefaultNetworkAndWithoutAnyAddress() {
+        val real = Link.addresses
+        try {
+            Link.online = false
+            Link.addresses = { emptySet() }
+            assertEquals(true, Link.alone())
+            // Its own hotspot without mobile data: no default network, and yet a network.
+            Link.addresses = { setOf("192.0.2.1") }
+            assertEquals(false, Link.alone())
+            Link.online = true
+            Link.addresses = { emptySet() }
+            assertEquals(false, Link.alone())
+        } finally {
+            Link.online = true
+            Link.addresses = real
+        }
+    }
+
+    @Test
     fun theDefaultReadsTheLiveValue() {
         Link.online = false
         assertEquals(Lost.NoNetwork, Link.lost(attempt = 1))
