@@ -158,6 +158,24 @@ impl Output {
         Ok(dir)
     }
 
+    /// Fails when one of these folders is there and is no folder. Makes nothing.
+    pub(crate) fn can_hold(&self, folders: &str) -> io::Result<()> {
+        let mut dir = self.root.try_clone()?;
+        for part in folders.split('/').filter(|p| !p.is_empty()) {
+            dir = match dir.open_dir_nofollow(part) {
+                Ok(next) => next,
+                // Not there yet: it is made when its first file comes.
+                Err(_) if dir.symlink_metadata(part).is_err() => return Ok(()),
+                Err(e) => {
+                    return Err(io::Error::other(format!(
+                        "{part} is not a folder (symlinks are refused): {e}"
+                    )));
+                }
+            };
+        }
+        Ok(())
+    }
+
     /// Creates a folder and its parents. `path` is already validated.
     pub(crate) fn folder(&self, path: &str) -> io::Result<()> {
         self.descend(path).map(drop)

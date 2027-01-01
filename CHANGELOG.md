@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two folders whose names differ only in capital letters, each with a file of the same name, both arrive whole on a disk that ignores capital letters (Windows, macOS, Android). Before, one file could get the content of the other and the transfer failed.
 - A large file that is continued from a slow disk (an SD card, a USB stick, a network folder) goes on. Before, the receiver could take the time the sender needs to read the part that is already there for a lost connection, every time, and give up.
 - A file from a sender that gives no date for it (some Android apps) is received again when another sender offers a file with the same name and size into the same folder after a transfer that was not finished. Before, the receiver could call it received and keep the older file.
+- When a folder that is sent has the name of a file you already have, the receiver says so at once and nothing of the transfer is written. Before, it failed in the middle, after other files had arrived.
 
 ## [0.2.1] - 2026-12-31
 

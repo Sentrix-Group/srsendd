@@ -1103,6 +1103,7 @@ fn plan(offer: &Offer, out: &Output, store: &Store, sender: &[u8]) -> Result<Pla
         have: vec![None; offer.items.len()],
         resumed: 0,
     };
+    let mut seen = None;
     for (i, item) in offer.items.iter().enumerate() {
         let Item::File {
             path, size, mtime, ..
@@ -1113,6 +1114,14 @@ fn plan(offer: &Offer, out: &Output, store: &Store, sender: &[u8]) -> Result<Pla
             }
             continue;
         };
+        // Every folder is looked at here, before the sender is told yes: a
+        // name that a file of the person has fails now, not in the middle.
+        if let Some((folder, _)) = path.rsplit_once('/')
+            && seen != Some(folder)
+        {
+            out.can_hold(folder).map_err(io)?;
+            seen = Some(folder);
+        }
         let key = file_key(out.path(), path, *size, *mtime);
         plan.keys[i] = key;
         let done = store.done(&key)?;
@@ -1805,6 +1814,38 @@ mod tests {
         };
         let plan = plan(&offer, &out, &store, &[2; 32]).unwrap();
         assert_eq!(plan.have[0].map(|h| h.next_chunk), Some(Have::ALL));
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The person has a file called `photos` and is sent `photos/x.jpg`. That
+    /// cannot be stored. It must show before the sender is told yes, not
+    /// after other files of the offer were written.
+    #[test]
+    fn a_folder_name_taken_by_a_file_is_found_before_the_yes() {
+        let dir = temp("taken");
+        let out = Output::create(&dir.join("out")).unwrap();
+        std::fs::write(dir.join("out/photos"), "mine").unwrap();
+        let store = Store::open(&dir.join("data"), out.path()).unwrap();
+        let offer = Offer {
+            items: vec![file("a.jpg", 5, 1), file("photos/x.jpg", 5, 1)],
+            total_bytes: 10,
+        };
+        let error = plan(&offer, &out, &store, &[1; 32])
+            .map(drop)
+            .expect_err("the plan saw nothing wrong with a folder named like a file");
+        assert!(
+            error.to_string().contains("photos is not a folder"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read(dir.join("out/photos")).unwrap(), b"mine");
+        // Looking makes nothing.
+        let offer = Offer {
+            items: vec![file("new/deep/x.jpg", 5, 1)],
+            total_bytes: 5,
+        };
+        assert!(plan(&offer, &out, &store, &[1; 32]).is_ok());
+        assert!(!dir.join("out/new").exists());
         drop((out, store));
         let _ = std::fs::remove_dir_all(&dir);
     }
