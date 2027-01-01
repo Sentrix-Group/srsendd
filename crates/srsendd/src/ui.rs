@@ -50,6 +50,12 @@ pub struct Ui {
     peer: Option<String>,
 }
 
+/// A line beside the JSON events. A closed pipe must not stop a transfer here
+/// either, and `eprintln!` would.
+fn said(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
 fn path_word(path: Option<Path>) -> &'static str {
     match path {
         Some(Path::Direct) => "direct",
@@ -340,7 +346,7 @@ impl Ui {
             Event::Warning(_, message) => {
                 let message = escape(&message, false);
                 if self.json {
-                    eprintln!("warning: {message}");
+                    said(&format!("warning: {message}"));
                 } else {
                     let line = format!("{} {message}", self.palette.warn("Warning:"));
                     self.out(&line);
@@ -350,7 +356,7 @@ impl Ui {
                 if self.verbose {
                     let message = escape(&message, false);
                     if self.json {
-                        eprintln!("{message}");
+                        said(&message);
                     } else {
                         let line = self.palette.label(&message);
                         self.out(&line);
@@ -555,8 +561,9 @@ impl Ui {
     pub fn prompt(&mut self) {
         let question = "Accept? [y/N] ";
         if self.json {
-            eprint!("{question}");
-            let _ = std::io::stderr().flush();
+            let mut stderr = std::io::stderr();
+            let _ = write!(stderr, "{question}");
+            let _ = stderr.flush();
         } else {
             self.out("");
             print!("{question}");
