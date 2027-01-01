@@ -197,8 +197,22 @@ fn about_json(url: &str, description: &str) -> String {
             "email": "hello@sentrixgroup.id",
         },
     });
+    let mut data = ld_json(&about);
+    // The name of the whole site. Google reads it only at the root.
+    if url == SITE {
+        data.push_str(&ld_json(&serde_json::json!({
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": "srsendd",
+            "url": SITE,
+        })));
+    }
+    data
+}
+
+fn ld_json(data: &serde_json::Value) -> String {
     // "<" as an escape, so that no text can end the element.
-    let json = about.to_string().replace('<', "\\u003c");
+    let json = data.to_string().replace('<', "\\u003c");
     format!("<script type=\"application/ld+json\">{json}</script>\n")
 }
 
