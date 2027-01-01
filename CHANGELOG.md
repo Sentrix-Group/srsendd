@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: a share that arrives while another pick is still read no longer loses files.
 - Android: empty folders of a received folder are in Download/srsendd too, on Android 11 and later.
 - Android: a text that is too long to send says so. Before, the send failed without a reason.
+- Android: an offer from a trusted device that was declined for lack of room is no longer recorded as "accepted automatically".
 
 ## [0.2.1] - 2026-12-31
 

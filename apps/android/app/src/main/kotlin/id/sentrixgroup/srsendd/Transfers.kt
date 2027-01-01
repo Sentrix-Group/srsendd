@@ -1046,9 +1046,12 @@ object Transfers {
         if (!device.autoAccept) return false
         if (uptime() - session.trustedAt !in 0..AUTO_WITHIN || !inFront() || Link.cellular) return false
         val context = app ?: return false
-        session.autoAccepted = true
-        session.autoFrom = device.name
         answer(context, true)
+        // Only what was accepted is recorded as accepted: there may have been no room.
+        if (!session.declinedHere) {
+            session.autoAccepted = true
+            session.autoFrom = device.name
+        }
         return true
     }
 
