@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full screen: send to several devices nearby. After one device got the transfer under Nearby, `a` adds another while the first goes on, up to 8. Each has a row with its name, how far it is and how it ended, and `s` stops one of them. The QR code and the link are for one receiver, as before.
 - Android: "No shared Wi-Fi?" under Nearby and on the Receive page. It shows in three steps how two phones connect through the hotspot of one of them, without internet, and opens the hotspot and Wi-Fi settings.
 
+### Security
+
+- Nearby: a device shows at most two codes that nobody confirmed, and then no new one for about a minute and a half. Before, it showed a new code every few seconds to whoever asked, which gave somebody on the same network who sat between two devices more than one try at the code. The Receive page says when this happens. Trusted devices, the QR code and the link are not held up by it. Compare the code as before, and if a code changes while you compare, say "Different".
+- Nearby: a sender no longer asks a device a second time by itself after that device left in the middle. It does so only when the device could not be reached.
+
 ### Changed
 
 - Android: received files go straight into Download/srsendd again, so a gallery shows photos and videos in one album, "srsendd". Version 0.2.1 made a folder, and so an album, for each day. The switch "A folder for each day" is gone. Files that are already in such a folder stay there and open from History.

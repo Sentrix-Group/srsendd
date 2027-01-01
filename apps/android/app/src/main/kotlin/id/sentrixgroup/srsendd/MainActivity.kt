@@ -1038,6 +1038,7 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
                     onHistory = ::openHistory,
                     visibleAs = visibleAs,
                     onNoWifi = { noWifi = true },
+                    quiet = Nearby.quiet,
                 )
             }
         }

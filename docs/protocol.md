@@ -288,6 +288,18 @@ A receiver takes one request at a time and refuses the others. Each message has
 late answer close the connection with nothing sent, and the receiver then
 takes nobody for 3 seconds.
 
+A receiver shows few codes. Each code that was shown counts for 90 seconds
+from when it left the screen, whether a ticket came or not. While 2 count, a
+sender that is not a trusted device gets no code: in version 1 the connection
+is closed after `hello`, in version 2 after the proofs and before the answer,
+so the sender shows no code either. A trusted device shows no code and is
+served as always. 90 seconds is more than one code of a sender lasts (two
+messages of 10 seconds and 60 seconds to confirm), so whoever sits between
+two devices gets at most 2 codes of the receiver for one code of the sender.
+A sender asks a device a second time by itself only when it could not
+connect, never after it sent its nonce. Nothing of this changes a message:
+a device of an older version on the other side works as before.
+
 ### Trusted devices (version 2)
 
 Two devices that trust each other share a secret of 32 bytes. With it they know

@@ -1312,6 +1312,16 @@ fn recv(app: &App, s: &mut Surface) {
         let line = format!("Or pick \"{name}\" on a device on this network.");
         s.put(3, 12, &shorten(&line, room), MU, false, None);
         s.put(3, 13, "Keep this screen open.", MU, false, None);
+        if app.near_quiet {
+            let lines = [
+                "No new code for about a minute:",
+                "two were shown and not confirmed.",
+                "Trusted devices and the link work.",
+            ];
+            for (row, line) in (15..).zip(lines) {
+                s.put(3, row, line, OR, false, None);
+            }
+        }
     }
 }
 
