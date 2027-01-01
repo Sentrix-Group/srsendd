@@ -78,6 +78,21 @@ fn depth() -> Depth {
     }
 }
 
+type Hook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
+
+/// The panic hook while the screen is open, made on the thread of the screen:
+/// a panic there puts the terminal back before it is reported. A panic on
+/// another thread is caught there and the screen goes on, so the terminal stays.
+fn screen_hook(restore: fn(), previous: Hook) -> Hook {
+    let screen = std::thread::current().id();
+    Box::new(move |info| {
+        if std::thread::current().id() == screen {
+            restore();
+        }
+        previous(info);
+    })
+}
+
 /// Where in a terminal of this size the screen is drawn, and how large. None
 /// when the terminal is too small for it.
 fn place(app: &App, area: Rect) -> Option<(Rect, Canvas)> {
@@ -252,11 +267,7 @@ pub async fn run() -> io::Result<Outcome> {
         restore();
         return Err(e);
     }
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        restore();
-        previous(info);
-    }));
+    std::panic::set_hook(screen_hook(restore, std::panic::take_hook()));
     let depth = depth();
     let result = async {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;

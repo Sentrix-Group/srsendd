@@ -2937,3 +2937,22 @@ async fn a_ticket_of_a_newer_version_says_to_update() {
     assert_eq!(trouble, Some(Trouble::BadLink), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_panic_on_another_thread_leaves_the_terminal_alone() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    static RESTORED: AtomicUsize = AtomicUsize::new(0);
+    fn restore() {
+        RESTORED.fetch_add(1, SeqCst);
+    }
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(super::screen_hook(restore, Box::new(|_| {})));
+    // A transfer that panics is caught, and the screen goes on.
+    let _ = std::thread::spawn(|| panic!("elsewhere")).join();
+    let elsewhere = RESTORED.load(SeqCst);
+    let _ = std::panic::catch_unwind(|| panic!("the screen"));
+    let here = RESTORED.load(SeqCst);
+    std::panic::set_hook(previous);
+    assert_eq!(elsewhere, 0, "the terminal was put back under a running screen");
+    assert_eq!(here, 1);
+}
