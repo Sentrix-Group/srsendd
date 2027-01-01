@@ -840,8 +840,12 @@ impl App {
             Err(Error::Lost(_)) if !self.connected && self.role == Role::Recv => {
                 self.trouble(Trouble::NotFound)
             }
+            // Only what is no ticket at all. A ticket of another version
+            // keeps the words of the engine: they say what to update.
             Err(Error::Failed(why))
-                if self.role == Role::Recv && !self.connected && why.contains("ticket") =>
+                if self.role == Role::Recv
+                    && !self.connected
+                    && why == "that is not a srsendd ticket" =>
             {
                 self.trouble(Trouble::BadLink)
             }

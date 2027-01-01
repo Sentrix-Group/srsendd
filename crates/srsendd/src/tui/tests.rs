@@ -2905,3 +2905,35 @@ fn the_first_click_on_a_trusted_device_only_marks_it() {
     assert!(trusted::load(&dir)[0].auto_accept);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn a_ticket_of_a_newer_version_says_to_update() {
+    let dir = scratch("newer-ticket");
+    // What the engine says to this ticket, on the screen.
+    let problem = async |ticket: &str| {
+        let (events, _inbox) = tokio::sync::mpsc::unbounded_channel();
+        let (_stop, stopped) = tokio::sync::watch::channel(false);
+        let config = srsendd_core::ReceiveConfig {
+            ticket: ticket.into(),
+            out: dir.join("out"),
+            data: dir.join("data"),
+            relay: srsendd_core::Relay::Off,
+            network: srsendd_core::Network::default(),
+            changes: None,
+            name: None,
+        };
+        let mut a = app(true);
+        a.role = Role::Recv;
+        a.screen = Screen::Contact;
+        a.finished(srsendd_core::receive(config, events, stopped).await);
+        (a.trouble.clone(), text(&a, 80, 24))
+    };
+    // Made up: the ticket version after the newest one.
+    let (_, shown) = problem("srs3endpointabc").await;
+    assert!(shown.contains("update srsendd"), "{shown}");
+    assert!(!shown.contains("not complete"), "{shown}");
+    // What is no ticket at all is still a link that is not complete.
+    let (trouble, shown) = problem("half a li").await;
+    assert_eq!(trouble, Some(Trouble::BadLink), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
