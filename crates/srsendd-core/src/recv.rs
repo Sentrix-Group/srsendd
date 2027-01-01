@@ -1096,7 +1096,7 @@ struct Plan {
     resumed: u64,
 }
 
-fn plan(offer: &Offer, out: &Output, store: &Store) -> Result<Plan, Error> {
+fn plan(offer: &Offer, out: &Output, store: &Store, sender: &[u8]) -> Result<Plan, Error> {
     let io = |e| failed("cannot use the output folder", e);
     let mut plan = Plan {
         keys: vec![[0; 32]; offer.items.len()],
@@ -1125,7 +1125,11 @@ fn plan(offer: &Offer, out: &Output, store: &Store) -> Result<Plan, Error> {
         if let Some(done) = done {
             let name = done.rsplit('/').next().unwrap_or_default();
             let part_exists = place.file_len(&part).is_some();
-            if !part_exists && place.file_len(name) == Some(*size) {
+            // Complete by its name, size and time: the content is not read
+            // again. Without a time that is too little, but for the sender
+            // that sent this very file.
+            let same = *mtime != 0 || store.done_from(&key, sender)?;
+            if same && !part_exists && place.file_len(name) == Some(*size) {
                 plan.have[i] = Some(Have {
                     item: i as u32,
                     next_chunk: Have::ALL,
@@ -1191,10 +1195,12 @@ async fn receive_files(
     moving: &mut Moving<'_>,
 ) -> Result<Done, Error> {
     let (out, data, list) = (config.out.clone(), config.data.clone(), offer.clone());
+    let sender = conn.remote_id().as_bytes().to_vec();
+    let from = sender.clone();
     let (out, store, plan) = tokio::task::spawn_blocking(move || {
         let out = Output::create(&out).map_err(|e| failed("cannot use the output folder", e))?;
         let store = Store::open(&data, out.path())?;
-        let plan = plan(&list, &out, &store)?;
+        let plan = plan(&list, &out, &store, &from)?;
         Ok::<_, Error>((out, store, plan))
     })
     .await
@@ -1253,6 +1259,7 @@ async fn receive_files(
         out,
         store,
         keys: plan.keys,
+        sender,
         events: events.clone(),
         checkpoint: checkpoint_bytes(),
     };
@@ -1456,6 +1463,8 @@ struct Writer {
     out: Output,
     store: Store,
     keys: Vec<Hash>,
+    /// The sender, for the record of each finished file.
+    sender: Vec<u8>,
     events: Sink,
     checkpoint: u64,
 }
@@ -1614,6 +1623,7 @@ impl Writer {
                 .iter()
                 .zip(&names)
                 .map(|(r, (path, _))| (&self.keys[r.item], path.as_str())),
+            &self.sender,
         )?;
         let mut folders = BTreeMap::new();
         let mut done = Vec::with_capacity(names.len());
@@ -1698,6 +1708,7 @@ mod tests {
             out,
             store,
             keys,
+            sender: vec![1; 32],
             // Nobody listens: a front end that is gone is not an error.
             events: mpsc::unbounded_channel().0,
             checkpoint: CHECKPOINT_BYTES,
@@ -1749,6 +1760,52 @@ mod tests {
             (result, read("a.txt"), read("a (1).txt")),
             (Ok(()), Some(b"first".to_vec()), Some(b"other".to_vec()))
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A receiver calls a file complete by its name, size and time. From a
+    /// sender that gives no time that is the name and the size alone: another
+    /// file from another sender must not pass for the one already stored.
+    #[test]
+    fn a_file_without_a_time_is_not_taken_for_one_of_another_sender() {
+        let dir = temp("other-sender");
+        let items = vec![file("a.bin", 5, 0), file("b.bin", 5, 0)];
+        // An earlier transfer stored a.bin and was given up before b.bin:
+        // its records stay.
+        let (out, store, _) = feed(writer(&dir, items.clone()), whole(0, b"first")).unwrap();
+        assert_eq!(std::fs::read(dir.join("out/a.bin")).unwrap(), b"first");
+        let offer = Offer {
+            items,
+            total_bytes: 10,
+        };
+        let complete = |sender: &[u8]| {
+            let plan = plan(&offer, &out, &store, sender).unwrap();
+            plan.have[0].map(|h| h.next_chunk)
+        };
+        // The sender that sent it comes back: nothing is sent again.
+        assert_eq!(complete(&[1; 32]), Some(Have::ALL));
+        assert_eq!(
+            complete(&[2; 32]),
+            None,
+            "a.bin of another sender, with no time, was called complete unseen"
+        );
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With a time the name, the size and the time decide, whoever sends.
+    #[test]
+    fn a_file_with_a_time_is_complete_for_any_sender() {
+        let dir = temp("timed");
+        let items = vec![file("a.bin", 5, 1_800_000_000), file("b.bin", 5, 0)];
+        let (out, store, _) = feed(writer(&dir, items.clone()), whole(0, b"first")).unwrap();
+        let offer = Offer {
+            items,
+            total_bytes: 10,
+        };
+        let plan = plan(&offer, &out, &store, &[2; 32]).unwrap();
+        assert_eq!(plan.have[0].map(|h| h.next_chunk), Some(Have::ALL));
+        drop((out, store));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -11,6 +11,8 @@ use crate::error::{Error, failed};
 const CHUNKS: TableDefinition<(&[u8], u64), &[u8]> = TableDefinition::new("chunks");
 /// File key to the final path it was given, written just before the rename.
 const DONE: TableDefinition<&[u8], &str> = TableDefinition::new("done");
+/// File key to the sender a finished file came from.
+const FROM: TableDefinition<&[u8], &[u8]> = TableDefinition::new("from");
 
 fn db<E: std::fmt::Display>(e: E) -> Error {
     failed("resume state", e)
@@ -52,6 +54,7 @@ impl Store {
         let write = store.begin_write().map_err(db)?;
         write.open_table(CHUNKS).map_err(db)?;
         write.open_table(DONE).map_err(db)?;
+        write.open_table(FROM).map_err(db)?;
         write.commit().map_err(db)?;
         Ok(Self(store))
     }
@@ -98,16 +101,28 @@ impl Store {
         Ok(row.map(|v| v.value().to_string()))
     }
 
-    /// Records the final names of files that are about to be renamed.
+    /// Whether the finished file of this key came from this sender.
+    pub(crate) fn done_from(&self, key: &Hash, sender: &[u8]) -> Result<bool, Error> {
+        let read = self.0.begin_read().map_err(db)?;
+        let table = read.open_table(FROM).map_err(db)?;
+        let row = table.get(key.as_slice()).map_err(db)?;
+        Ok(row.is_some_and(|v| v.value() == sender))
+    }
+
+    /// Records the final names of files that are about to be renamed, and the
+    /// sender they came from.
     pub(crate) fn set_done<'a>(
         &self,
         files: impl Iterator<Item = (&'a Hash, &'a str)>,
+        sender: &[u8],
     ) -> Result<(), Error> {
         let write = self.0.begin_write().map_err(db)?;
         {
             let mut table = write.open_table(DONE).map_err(db)?;
+            let mut from = write.open_table(FROM).map_err(db)?;
             for (key, path) in files {
                 table.insert(key.as_slice(), path).map_err(db)?;
+                from.insert(key.as_slice(), sender).map_err(db)?;
             }
         }
         write.commit().map_err(db)
@@ -119,6 +134,7 @@ impl Store {
         {
             let mut chunks = write.open_table(CHUNKS).map_err(db)?;
             let mut done = write.open_table(DONE).map_err(db)?;
+            let mut from = write.open_table(FROM).map_err(db)?;
             for key in keys {
                 chunks
                     .retain_in((key.as_slice(), 0)..=(key.as_slice(), u64::MAX), |_, _| {
@@ -126,6 +142,7 @@ impl Store {
                     })
                     .map_err(db)?;
                 done.remove(key.as_slice()).map_err(db)?;
+                from.remove(key.as_slice()).map_err(db)?;
             }
         }
         write.commit().map_err(db)
@@ -146,14 +163,17 @@ mod tests {
             store
                 .add_chunks(&key, &[(0, [1; 32]), (1, [2; 32]), (3, [3; 32])])
                 .unwrap();
-            store.set_done([(&key, "a (1)")].into_iter()).unwrap();
+            store.set_done([(&key, "a (1)")].into_iter(), b"s").unwrap();
         }
         let store = Store::open(&data, Path::new("/o")).unwrap();
         assert_eq!(store.chunks(&key).unwrap(), [[1; 32], [2; 32]]);
         assert_eq!(store.done(&key).unwrap().as_deref(), Some("a (1)"));
+        assert!(store.done_from(&key, b"s").unwrap());
+        assert!(!store.done_from(&key, b"t").unwrap());
         store.forget(&[key]).unwrap();
         assert!(store.chunks(&key).unwrap().is_empty());
         assert_eq!(store.done(&key).unwrap(), None);
+        assert!(!store.done_from(&key, b"s").unwrap());
         drop(store);
         let _ = std::fs::remove_dir_all(&data);
     }

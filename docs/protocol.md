@@ -209,8 +209,13 @@ file is synced it recomputes the root from the bytes on disk.
 ## Resume
 
 A `Resume` entry is `(item, next_chunk, last_hash)`. `next_chunk` is
-`u64::MAX` for a file that is already complete. The receiver only names chunks
-it recorded and that still hash to the record. The sender compares `last_hash`
+`u64::MAX` for a file that is already complete: one this receiver stored under
+that path, size and modification time, and that is still there with that size.
+Its content is not read again. A sender that gives no time (0) leaves only the
+path and the size, so such a file is called complete only to the sender it came
+from, known by its endpoint id. From any other sender it is taken again and
+stored under a new name. For a file that is not complete the receiver only
+names chunks it recorded and that still hash to the record. The sender compares `last_hash`
 with its own chunk `next_chunk - 1`; if it differs, that file is sent from the
 start, which the data header says.
 
