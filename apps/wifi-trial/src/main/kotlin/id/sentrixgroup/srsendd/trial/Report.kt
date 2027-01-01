@@ -14,13 +14,19 @@ class Seen {
     var band: String? = null
     var screenOff = false
     var vpn = false
+
+    /** C: what the search and the waiting saw. Null for the way with the code. */
+    var air: Air? = null
 }
+
+/** Other Wi-Fi Direct devices seen at once, answers to the search for services, and how often it looked and was searching. */
+data class Air(val devices: Int = 0, val answers: Int = 0, val searching: Int = 0, val looks: Int = 0)
 
 /** The result as text. Only words, numbers and what the maker calls the phone go in. */
 object Report {
     fun text(phone: Phone, role: Role, rounds: Int, machine: Machine, moved: Map<Int, Moved>, seen: Map<Int, Seen>, before: Look?, after: Look?, back: String?): String = buildString {
         val good = machine.attempts.count { it.fail == null }
-        appendLine("srsendd trial 1")
+        appendLine("srsendd trial 2")
         appendLine("Perangkat: ${phone.maker} ${phone.model}, Android ${phone.android} (API ${phone.api})")
         appendLine("Cara: ${role.words}")
         appendLine("Berhasil: $good dari ${maxOf(rounds, machine.attempts.size)}")
@@ -28,7 +34,8 @@ object Report {
         appendLine("Sebelum: ${look(before)}")
         for (a in machine.attempts) {
             appendLine()
-            appendLine("Percobaan ${a.number}: ${a.fail?.let { "GAGAL, " + it.words } ?: "berhasil"}")
+            appendLine("Percobaan ${a.number}: ${a.fail?.let { "GAGAL, " + it.words } ?: "berhasil"}${again(a)}")
+            if (!role.driver) appendLine("- Putaran di HP pengirim: ${a.round ?: "tidak pernah bertemu"}")
             for (n in machine.notes.filter { it.attempt == a.number }) {
                 val tries = if (n.tries > 1) ", diminta ${n.tries} kali" else ""
                 appendLine("- ${n.step.words}: ${seconds(n.millis)}$tries${n.fail?.let { ", GAGAL: " + it.words } ?: ""}")
@@ -37,6 +44,7 @@ object Report {
                 appendLine("- Kecepatan kirim ${speed(it.bytes, it.sentMillis)}, terima ${speed(it.bytes, it.receivedMillis)}")
             }
             seen[a.number]?.let { s ->
+                s.air?.let { appendLine("- Perangkat Wi-Fi Direct terlihat: ${it.devices}, jawaban layanan: ${it.answers}, sedang mencari: ${it.searching} dari ${it.looks} kali dicek") }
                 s.band?.let { appendLine("- Pita: $it") }
                 s.during?.let { appendLine("- Selama data: ${look(it)}, VPN ${on(s.vpn)}") }
                 if (machine.notes.any { it.attempt == a.number && it.step == Step.Data }) appendLine("- Layar mati selama data: ${if (s.screenOff) "ya" else "tidak"}")
@@ -46,6 +54,8 @@ object Report {
         appendLine("Sesudah: ${look(after)}")
         if (back != null) appendLine(back)
     }.trimEnd()
+
+    private fun again(a: Attempt) = if (a.redone > 0) ", grup diulang ${a.redone} kali" else ""
 
     private fun on(value: Boolean) = if (value) "menyala" else "mati"
 

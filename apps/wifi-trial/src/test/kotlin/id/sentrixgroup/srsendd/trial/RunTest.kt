@@ -205,7 +205,13 @@ class RunTest {
             one.air.says[what] = null
             one.begin(role)
             one.time.pass(400_000)
-            assertEquals("$role $what", listOf(Reason.TimedOut), one.reasons())
+            // The one that scans tries a second time. Nobody in the list is said in words of its own.
+            val end = when (role) {
+                Role.QrGuest -> listOf(Reason.TimedOut, Reason.TimedOut)
+                Role.ListSender -> listOf(Reason.Nobody)
+                else -> listOf(Reason.TimedOut)
+            }
+            assertEquals("$role $what", end, one.reasons())
             assertEquals(step, one.machine.notes.first { it.fail != null }.step)
             one.ended(group = step == Step.Create || step == Step.Join)
         }
@@ -251,8 +257,8 @@ class RunTest {
         one.air.says["join"] = { Fail(Reason.Busy) }
         one.begin(Role.QrGuest)
         one.time.pass(60_000)
-        assertEquals(Machine.TRIES, one.air.calls.count { it == "join" })
-        assertEquals(listOf(Reason.Busy), one.reasons())
+        assertEquals(2 * Machine.TRIES, one.air.calls.count { it == "join" })
+        assertEquals(listOf(Reason.Busy, Reason.Busy), one.reasons())
         one.ended(group = true)
     }
 
@@ -318,10 +324,75 @@ class RunTest {
         ended(group = true)
         val one = RunTest()
         one.begin(Role.QrGuest)
-        one.air.onEvent(Event.Connected)
-        one.air.onEvent(Event.Lost)
-        assertEquals(listOf(Reason.Lost), one.reasons())
+        // It never stays: again within the round, and then no more.
+        repeat(20) {
+            one.air.onEvent(Event.Connected)
+            one.air.onEvent(Event.Lost)
+        }
+        assertEquals(listOf(Reason.Lost, Reason.Lost), one.reasons())
+        assertEquals(2 * (1 + Machine.REDOS), one.air.calls.count { it == "join" })
         one.ended(group = true)
+    }
+
+    @Test
+    fun aGroupThatDoesNotComeIsMadeAgainInTheSameRound() {
+        air.net = null
+        begin(Role.QrHost, 2)
+        time.pass(13_000)
+        assertEquals(1, machine.round)
+        assertTrue("no attempt is over yet", machine.attempts.isEmpty())
+        air.net = Net(ip(1), ip(1), 24, true)
+        time.pass(1_000)
+        assertEquals(Step.Meet, machine.step)
+        assertEquals(Hello(1, 2), wires.hello)
+        talked(1, 2)
+        assertEquals(1, machine.attempts.single().redone)
+    }
+
+    @Test
+    fun aGroupThatTheSystemGaveUpIsMadeAgainAtOnce() {
+        air.net = null
+        begin(Role.QrHost)
+        air.onEvent(Event.Broke)
+        assertEquals(2, air.calls.count { it == "create" })
+        assertEquals(Step.Address, machine.step)
+        // And not for ever.
+        repeat(10) { air.onEvent(Event.Broke) }
+        assertEquals(listOf(Reason.NoGroup), reasons())
+        ended(group = true)
+    }
+
+    @Test
+    fun theOneThatScansStaysInTheRoundUntilTheyMet() {
+        begin(Role.QrGuest, 3)
+        // The first connection breaks before a word was said.
+        air.onEvent(Event.Connected)
+        air.onEvent(Event.Lost)
+        assertEquals(Step.Join, machine.step)
+        air.onEvent(Event.Connected)
+        talked(1, 3)
+        assertEquals(1, machine.attempts.single().round)
+        assertEquals(1, machine.attempts.single().redone)
+        // A whole attempt without the other one: it does not count as a round of the driver.
+        time.pass(91_000)
+        assertEquals(2, machine.attempts.size)
+        assertNull(machine.attempts[1].round)
+        assertEquals(2, machine.round)
+        air.onEvent(Event.Connected)
+        talked(2, 3)
+        air.onEvent(Event.Connected)
+        talked(3, 3)
+        assertEquals(listOf(1, null, 2, 3), machine.attempts.map { it.round })
+        ended(group = true)
+    }
+
+    @Test
+    fun aJoinThatTheSystemGaveUpIsAskedAgainAtOnce() {
+        begin(Role.QrGuest)
+        air.onEvent(Event.Broke)
+        time.pass(Machine.SOON)
+        assertEquals(2, air.calls.count { it == "join" })
+        assertEquals(Step.Join, machine.step)
     }
 
     @Test

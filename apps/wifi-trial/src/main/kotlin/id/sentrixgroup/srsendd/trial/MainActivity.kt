@@ -2,12 +2,10 @@ package id.sentrixgroup.srsendd.trial
 
 import android.Manifest
 import android.app.AlertDialog
-import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -18,8 +16,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -36,7 +32,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import java.util.concurrent.Executors
 
 /** The whole trial: the start, a run and its result. One page at a time, rebuilt in code. */
 class MainActivity : ComponentActivity() {
@@ -45,9 +40,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var env: Env
     private var five = false
 
-    private var run: Run? = null
     private var scanner: Scanner? = null
-    private var update: () -> Unit = {}
+    private var scanning = false
     private var wanted: Role? = null
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answered() }
@@ -80,7 +74,13 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(scroll)
         onBackPressedDispatcher.addCallback(this, back)
-        home()
+        five = savedInstanceState?.getBoolean("five") == true
+        val live = Live.now
+        when {
+            live != null -> running(live)
+            savedInstanceState?.getBoolean("scanning") == true && missing(Role.QrGuest).isEmpty() -> scan()
+            else -> home()
+        }
     }
 
     // ---- The pieces of a page ----------------------------------------------
@@ -111,7 +111,6 @@ class MainActivity : ComponentActivity() {
     private fun clear() {
         scanner?.close()
         scanner = null
-        update = {}
         page.removeAllViews()
     }
 
@@ -119,6 +118,7 @@ class MainActivity : ComponentActivity() {
 
     private fun home() {
         clear()
+        scanning = false
         back.isEnabled = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         words("srsendd trial", 26f, bold = true)
@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
             },
         )
         words("Centang di HP yang menekan \"Kirim lewat QR\" atau \"Cari di sekitar\". HP satunya mengikuti.", 15f)
+        if (TestDoor.OPEN) button("Uji cari polos") { PlainProbe(applicationContext).start() }
     }
 
     // ---- Permissions and what has to be on -----------------------------------
@@ -160,7 +161,7 @@ class MainActivity : ComponentActivity() {
     private fun missing(role: Role) = needed(role).filter { !has(it) && it != Manifest.permission.ACCESS_COARSE_LOCATION }
 
     private fun want(role: Role) {
-        if (run != null) return
+        if (Live.now != null) return
         wanted = role
         if (missing(role).isEmpty()) check(role) else ask.launch(needed(role).filter { !has(it) }.toTypedArray())
     }
@@ -224,6 +225,7 @@ class MainActivity : ComponentActivity() {
 
     private fun scan() {
         clear()
+        scanning = true
         back.isEnabled = true
         words("Arahkan kamera ke QR di HP satunya", 22f, bold = true)
         val found = { t: Ticket ->
@@ -245,133 +247,57 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun start(role: Role, ticket: Ticket?, token: ByteArray) {
-        if (run != null) return
+        if (Live.now != null) return
+        val live = Live(applicationContext, role, ticket, token, if (role.driver) rounds() else ticket?.rounds ?: 1)
+        running(live)
+        live.start()
+    }
+
+    /** The page of a run, also of one that began before this page was made. */
+    private fun running(live: Live) {
         clear()
+        scanning = false
         back.isEnabled = true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val app = applicationContext
-        val phone = env.phone()
-        val bytes = TestDoor.bytes(app)
-        val label = "${Build.MODEL} ${(10..99).random()}"
-        val seen = HashMap<Int, Seen>()
-        val worker = Executors.newSingleThreadExecutor { Thread(it, "look").apply { isDaemon = true } }
-        var before: Look? = null
-        worker.execute {
-            val look = env.look(first = true)
-            main.post { before = look }
-        }
-        var list = emptyMap<String, String>()
-        var show = {}
-        val direct = DirectWifi(app, ticket, shownName(label), token) {
-            list = it
-            show()
-        }
-        // The sender in the list learns the token from the device that is tapped.
-        var talk = Wire(token, bytes, { main.post(it) })
-        val pipe = object : Talk {
-            override fun meet(net: Net, hello: Hello?, done: (Hello?, Fail?) -> Unit) = talk.meet(net, hello, done)
-
-            override fun data(progress: (Long, Long) -> Unit, done: (Moved?, Fail?) -> Unit) = talk.data(progress, done)
-
-            override fun close() = talk.close()
-        }
-        val machine = Machine(role, if (role.driver) rounds() else ticket?.rounds ?: 1, SystemClock::elapsedRealtime)
-
-        val screen = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (machine.step == Step.Data) seen.getOrPut(machine.attempt, ::Seen).screenOff = true
-            }
-        }
-        app.registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF))
-
-        var lastStep: Step? = null
-        val changed = {
-            val step = machine.step
-            if (step != lastStep) {
-                lastStep = step
-                TestDoor.write(app, "step.txt", "${machine.attempt} $step")
-                if (step == Step.Data) {
-                    val now = seen.getOrPut(machine.attempt, ::Seen)
-                    if (!getSystemService(PowerManager::class.java).isInteractive) now.screenOff = true
-                    now.vpn = env.vpnOn
-                    direct.band { now.band = it }
-                    worker.execute {
-                        val look = env.look(first = false)
-                        main.post { now.during = look }
-                    }
-                }
-            }
-            show()
-        }
-        val finished = {
-            runCatching { app.unregisterReceiver(screen) }
-            show = {}
-            clear()
-            words("Selesai. Mengecek jaringan...", 20f, bold = true)
-            worker.execute {
-                val hadWifi = before?.wifi == true
-                val from = SystemClock.elapsedRealtime()
-                while (hadWifi && !env.hasWifi && SystemClock.elapsedRealtime() - from < 30_000) Thread.sleep(1000)
-                val waited = SystemClock.elapsedRealtime() - from
-                val look = env.look(first = false)
-                val back = when {
-                    !hadWifi -> null
-                    !look.wifi -> "Wi-Fi biasa belum kembali setelah 30 detik"
-                    waited < 1000 -> "Wi-Fi biasa ada begitu grup bubar"
-                    else -> "Wi-Fi biasa kembali setelah ${Report.seconds(waited)}"
-                }
-                main.post {
-                    val text = Report.text(phone, role, machine.total, machine, run?.moved.orEmpty(), seen, before, look, back)
-                    run = null
-                    KeepService.leave = null
-                    KeepService.stop(app)
-                    TestDoor.write(app, "result.txt", text)
-                    if (!isDestroyed) result(machine, text)
-                }
-                worker.shutdown()
-            }
-        }
-        val r = Run(machine, direct, pipe, { millis, block ->
-            val job = Runnable { block() }
-            main.postDelayed(job, millis)
-            val stop = { main.removeCallbacks(job) }
-            stop
-        }, changed, finished)
-        run = r
-        KeepService.leave = r::leave
-        KeepService.start(app)
-
-        // ---- What is on the page while it runs
+        val machine = live.machine
+        val run = live.run
         val title = words("", 22f, bold = true)
         val hint = words("")
         val picture = ImageView(this).apply {
             contentDescription = "Kode QR untuk HP satunya"
             visibility = View.GONE
         }
-        if (role == Role.QrHost) {
-            val code = BitmapDrawable(resources, Qr.bitmap(ticket!!.text())).apply { paint.isFilterBitmap = false }
-            picture.setImageDrawable(code)
-            add(picture, dp(320))
-            TestDoor.write(app, "ticket.txt", ticket.text())
-        }
+        if (live.role == Role.QrHost) add(picture, dp(320))
         val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         add(names)
         val steps = words("", 15f)
-        button("Batal") { r.leave() }
+        button("Batal") { run.leave() }
         var shown = emptyMap<String, String>()
-        show = show@{
+        var drawn = false
+        val show = show@{
+            live.result?.let { return@show result(live, it) }
+            if (live.checking) {
+                title.text = "Selesai. Mengecek jaringan..."
+                hint.text = ""
+            }
             val step = machine.step ?: return@show
+            val first = machine.attempts.isEmpty()
             title.text = if (machine.total > 1) "Percobaan ${machine.round} dari ${machine.total}: ${step.words}" else step.words
             hint.text = when (step) {
-                Step.Wait -> "Terlihat sebagai \"${shownName(label)}\". Biarkan layar ini terbuka. Kalau ada undangan dari sistem, terima."
-                Step.Search -> if (list.isEmpty()) "Di HP satunya, tekan \"Terlihat di sekitar\"." else if (machine.attempt == 1) "Tekan nama HP satunya." else "Mencari lagi HP yang tadi."
+                Step.Wait -> "Terlihat sebagai \"${live.name}\". Biarkan layar ini terbuka. Kalau ada undangan dari sistem, terima."
+                Step.Search -> if (live.list.isEmpty()) "Di HP satunya, tekan \"Terlihat di sekitar\"." else if (first) "Tekan nama HP satunya." else "Mencari lagi HP yang tadi."
                 Step.Invite -> "Lihat HP satunya dan terima undangannya."
-                Step.Meet -> if (role == Role.QrHost && machine.attempt == 1) "Di HP satunya, tekan \"Scan QR dari HP lain\"." else "Tunggu sebentar."
-                Step.Data -> if (r.size > 0) "${r.done * 100 / r.size}% dari ${r.size / 1_000_000} MB. Untuk mencoba layar mati, tekan tombol daya sekarang." else "Tunggu sebentar."
+                Step.Meet -> if (live.role == Role.QrHost && first) "Di HP satunya, tekan \"Scan QR dari HP lain\"." else "Tunggu sebentar."
+                Step.Data -> if (run.size > 0) "${run.done * 100 / run.size}% dari ${run.size / 1_000_000} MB. Untuk mencoba layar mati, tekan tombol daya sekarang." else "Tunggu sebentar."
                 else -> "Tunggu sebentar."
             }
-            picture.visibility = if (role == Role.QrHost && machine.attempt == 1 && step == Step.Meet) View.VISIBLE else View.GONE
-            val choose = if (step == Step.Search && machine.attempt == 1) list else emptyMap()
+            val code = live.code
+            if (code != null && !drawn) {
+                drawn = true
+                picture.setImageDrawable(BitmapDrawable(resources, Qr.bitmap(code.text())).apply { paint.isFilterBitmap = false })
+            }
+            picture.visibility = if (drawn && first && step == Step.Meet) View.VISIBLE else View.GONE
+            val choose = if (step == Step.Search && first) live.list else emptyMap()
             if (choose != shown) {
                 shown = choose
                 names.removeAllViews()
@@ -382,11 +308,7 @@ class MainActivity : ComponentActivity() {
                             isAllCaps = false
                             textSize = 19f
                             minHeight = dp(68)
-                            setOnClickListener {
-                                val other = direct.tokenOf(id) ?: return@setOnClickListener
-                                talk = Wire(other, bytes, { main.post(it) })
-                                r.pick(id)
-                            }
+                            setOnClickListener { live.pick(id) }
                         },
                     )
                 }
@@ -395,13 +317,16 @@ class MainActivity : ComponentActivity() {
                 "${n.attempt}. ${n.step.words}: ${Report.seconds(n.millis)}${n.fail?.let { ", gagal: " + it.words } ?: ""}"
             }
         }
-        r.start()
+        live.onChange = show
+        show()
     }
 
     // ---- The result ----------------------------------------------------------------
 
-    private fun result(machine: Machine, text: String) {
+    private fun result(live: Live, text: String) {
         clear()
+        live.onChange = null
+        val machine = live.machine
         back.isEnabled = true
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val good = machine.attempts.count { it.fail == null }
@@ -410,34 +335,47 @@ class MainActivity : ComponentActivity() {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Hasil", text))
             Toast.makeText(this, "Hasil disalin", Toast.LENGTH_SHORT).show()
         }
-        button("Kembali ke awal") { home() }
+        button("Kembali ke awal") { forget() }
         words(text, 15f).setTextIsSelectable(true)
     }
 
+    /** The result was read. */
+    private fun forget() {
+        Live.now = null
+        home()
+    }
+
     private fun stopOrHome() {
-        val r = run
-        if (r != null) r.leave() else home()
+        val live = Live.now
+        if (live == null) home() else if (live.result == null) live.run.leave() else forget()
     }
 
     // ---- Leaving ---------------------------------------------------------------------
 
-    private val gone = Runnable { run?.leave() }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("five", five)
+        outState.putBoolean("scanning", scanning)
+    }
 
     override fun onStart() {
         super.onStart()
-        main.removeCallbacks(gone)
+        Live.now?.away(false)
     }
 
-    /** Another app is in front: the run ends after a moment. With the screen off it goes on, which is what is measured. */
     override fun onStop() {
         super.onStop()
-        if (run != null && getSystemService(PowerManager::class.java).isInteractive) main.postDelayed(gone, 15_000)
+        if (!isChangingConfigurations) Live.now?.away(true)
     }
 
     override fun onDestroy() {
-        main.removeCallbacks(gone)
         scanner?.close()
-        run?.leave()
+        main.removeCallbacksAndMessages(null)
+        Live.now?.let {
+            it.onChange = null
+            // Closed by the person. A page that Android makes anew finds the run again.
+            if (isFinishing) it.run.leave()
+        }
         super.onDestroy()
     }
 }

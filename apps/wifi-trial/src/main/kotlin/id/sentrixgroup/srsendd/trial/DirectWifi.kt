@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.MacAddress
+import android.net.NetworkInfo
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
@@ -16,6 +17,7 @@ import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceInfo
 import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -49,13 +51,33 @@ class DirectWifi(
     private var invited: String? = null
     private var wasInvited = false
 
+    /** The channel of the first group: the next ones are made there, where the other phone looks. */
+    private var freq = ticket?.freq ?: 0
+    private var groupMissing = false
+    private var joins = 0
+    private var broke = false
+    private var cancelledAt = 0L
+
+    /** C: only numbers, for the result. */
+    var air = Air()
+        private set
+
     /** Goes up when a round begins or is cleared away: what an earlier step still had to ask is dropped. */
     private var turn = 0
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> look()
+                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
+                    look()
+                    @Suppress("DEPRECATION")
+                    val state = intent.getParcelableExtra<NetworkInfo>(WifiP2pManager.EXTRA_NETWORK_INFO)?.detailedState
+                    // A cancelled one says the same, and that was asked for.
+                    if (state == NetworkInfo.DetailedState.FAILED && SystemClock.elapsedRealtime() - cancelledAt > 1500) {
+                        broke = true
+                        onEvent(Event.Broke)
+                    }
+                }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> lookAtInvited()
                 WifiManager.WIFI_STATE_CHANGED_ACTION -> if (!wifi.isWifiEnabled) onEvent(Event.WifiOff)
             }
@@ -67,6 +89,7 @@ class DirectWifi(
         override fun run() {
             look()
             lookAtInvited()
+            if (ticket == null) lookAround()
             handler.postDelayed(this, 2000)
         }
     }
@@ -75,6 +98,17 @@ class DirectWifi(
         val c = channel ?: return
         manager?.requestConnectionInfo(c) { info ->
             if (!shut && info != null) onEvent(if (info.groupFormed) Event.Connected else Event.Lost)
+        }
+    }
+
+    /** Whether other devices are there at all, and whether the system is searching: this tells our fault from the radio's. */
+    private fun lookAround() {
+        val c = channel ?: return
+        runCatching {
+            manager?.requestPeers(c) { if (!shut) air = air.copy(devices = maxOf(air.devices, it.deviceList.size)) }
+            manager?.requestDiscoveryState(c) { state ->
+                if (!shut) air = air.copy(looks = air.looks + 1, searching = air.searching + if (state == WifiP2pManager.WIFI_P2P_DISCOVERY_STARTED) 1 else 0)
+            }
         }
     }
 
@@ -162,6 +196,9 @@ class DirectWifi(
         turn++
         found.clear()
         invited = null
+        joins = 0
+        broke = false
+        air = Air()
         if (!listening) {
             listening = true
             context.registerReceiver(
@@ -198,18 +235,28 @@ class DirectWifi(
         if (manager == null || c == null) done(Fail(Reason.System, "kanal ditutup")) else block(manager, c)
     }
 
-    private fun config(t: Ticket) = WifiP2pConfig.Builder().setNetworkName(t.name).setPassphrase(t.pass).enablePersistentMode(false).build()
+    private fun config(t: Ticket, freq: Int) = WifiP2pConfig.Builder().setNetworkName(t.name).setPassphrase(t.pass).enablePersistentMode(false)
+        .apply { if (freq > 0) setGroupOperatingFrequency(freq) }
+        .build()
 
     override fun create(done: (Fail?) -> Unit) = ready(done) { m, c ->
         ours()
-        m.createGroup(c, config(ticket!!), listener(done))
+        // No group came on that channel: the system chooses.
+        if (groupMissing) freq = 0
+        groupMissing = true
+        m.createGroup(c, config(ticket!!, freq), listener(done))
     }
 
     override fun join(retry: Boolean, done: (Fail?) -> Unit) = ready(done) { m, c ->
         ours()
         val now = turn
-        val connect = { m.connect(c, config(ticket!!), listener(done)) }
-        if (retry) all(listOf { m.cancelConnect(c, it) }) { guarded(now, done, connect) } else connect()
+        // One channel is scanned much faster than all. After two times it may have moved.
+        val at = if (joins++ < 2) freq else 0
+        val connect = { m.connect(c, config(ticket!!, at), listener(done)) }
+        val over = broke
+        broke = false
+        if (retry && !over) cancelledAt = SystemClock.elapsedRealtime()
+        if (retry && !over) all(listOf { m.cancelConnect(c, it) }) { guarded(now, done, connect) } else connect()
     }
 
     /** For calls that come later than the runner can catch. */
@@ -235,8 +282,10 @@ class DirectWifi(
     /** Refused while an invitation is being answered, which is right: it would break that off. */
     override fun listen() = ready({}) { m, c -> m.discoverPeers(c, null) }
 
+    private var asked = -1
+
     override fun search(done: (Fail?) -> Unit) = ready(done) { m, c ->
-        m.setDnsSdResponseListeners(c, null) { domain, record, device ->
+        m.setDnsSdResponseListeners(c, { _, _, _ -> air = air.copy(answers = air.answers + 1) }) { domain, record, device ->
             val id = record["t"]
             if (!shut && domain.contains("_srstrial", ignoreCase = true) && id != null && unhex(id)?.size == 16 && (id in found || found.size < 20)) {
                 found[id] = shownName(record["n"]) to device.deviceAddress
@@ -245,13 +294,13 @@ class DirectWifi(
             }
         }
         val now = turn
-        all(listOf({ m.clearServiceRequests(c, it) }, { m.addServiceRequest(c, WifiP2pDnsSdServiceRequest.newInstance(TYPE), it) })) {
+        // Once for a round: to clear it again and again breaks off what the system is asking just then.
+        val request = WifiP2pDnsSdServiceRequest.newInstance(TYPE)
+        all(if (asked == turn) emptyList() else listOf({ m.clearServiceRequests(c, it) }, { m.addServiceRequest(c, request, it) })) {
+            asked = now
             guarded(now, done) { m.discoverServices(c, listener(done)) }
         }
     }
-
-    /** The token of the device that was picked: what the socket has to say later. */
-    fun tokenOf(id: String): ByteArray? = unhex(id)
 
     override fun invite(id: String, retry: Boolean, done: (Fail?) -> Unit) = ready(done) { m, c ->
         val address = found[id]?.second ?: return@ready done(Fail(Reason.Lost))
@@ -272,12 +321,18 @@ class DirectWifi(
         manager!!.requestConnectionInfo(c) { info ->
             if (shut) return@requestConnectionInfo
             val owner = info?.takeIf { it.groupFormed }?.groupOwnerAddress as? Inet4Address
-            done(owner?.let { netOf(it, info.isGroupOwner) })
+            val net = owner?.let { netOf(it, info.isGroupOwner, 0) } ?: return@requestConnectionInfo done(null)
+            groupMissing = false
+            if (!net.isOwner || ticket == null) return@requestConnectionInfo done(net)
+            groupNow(manager, c) { group ->
+                freq = group?.frequency?.takeIf { it > 0 } ?: 0
+                done(Net(net.mine, net.owner, net.prefix, true, freq))
+            }
         }
     }
 
     /** The address of this phone in the network of the group owner, from the system and never written here. */
-    private fun netOf(owner: Inet4Address, isOwner: Boolean): Net? = runCatching {
+    private fun netOf(owner: Inet4Address, isOwner: Boolean, freq: Int): Net? = runCatching {
         NetworkInterface.getNetworkInterfaces().asSequence()
             .filter { it.isUp }
             .flatMap { card -> card.interfaceAddresses.asSequence().map { card.name to it } }
@@ -285,7 +340,7 @@ class DirectWifi(
                 val mine = at.address as? Inet4Address ?: return@mapNotNull null
                 val prefix = at.networkPrefixLength.toInt()
                 val fits = if (isOwner) mine == owner else mine != owner && sameNet(mine.address, owner.address, prefix)
-                if (fits) card to Net(mine, owner, prefix, isOwner) else null
+                if (fits) card to Net(mine, owner, prefix, isOwner, freq) else null
             }
             // The home network may use the same numbers.
             .sortedBy { !it.first.contains("p2p") }

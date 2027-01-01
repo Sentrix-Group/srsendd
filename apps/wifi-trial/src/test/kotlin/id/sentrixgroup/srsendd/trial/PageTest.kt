@@ -17,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -35,6 +36,13 @@ import org.robolectric.shadows.ShadowLooper
 class PageTest {
     private val app = RuntimeEnvironment.getApplication()
     private val control = Robolectric.buildActivity(MainActivity::class.java)
+
+    /** It lives as long as the process, and these tests share one. */
+    @Before
+    fun noRunFromBefore() {
+        Live.now = null
+        KeepService.leave = null
+    }
 
     private fun open(permitted: Boolean = true, direct: Boolean = true): MainActivity {
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_WIFI_DIRECT, direct)
@@ -174,6 +182,25 @@ class PageTest {
         control.start().resume()
         a.untilResult()
         assertTrue(a.texts().toString(), a.texts().any { "GAGAL, dibatalkan" in it })
+    }
+
+    /** Android makes the page anew when the theme, the font or the screen changes. That is not leaving. */
+    @Test
+    fun aPageThatIsMadeAnewFindsTheRunAgain() {
+        open().tap("Kirim lewat QR")
+        pass(2)
+        val live = Live.now!!
+        control.recreate()
+        ShadowLooper.idleMainLooper()
+        val a = control.get()
+        assertTrue(Live.now === live)
+        assertTrue(a.texts().toString(), "Batal" in a.texts())
+        assertTrue("nothing ended", live.machine.attempts.isEmpty())
+        a.tap("Batal")
+        a.untilResult()
+        control.recreate()
+        ShadowLooper.idleMainLooper()
+        assertTrue("the result stays too", "Salin hasil" in control.get().texts())
     }
 
     @Test

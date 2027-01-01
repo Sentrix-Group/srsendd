@@ -1,7 +1,7 @@
 package id.sentrixgroup.srsendd.trial
 
 /** The addresses in the group. They stay in memory and are never shown. */
-class Net(val mine: java.net.Inet4Address, val owner: java.net.Inet4Address, val prefix: Int, val isOwner: Boolean)
+class Net(val mine: java.net.Inet4Address, val owner: java.net.Inet4Address, val prefix: Int, val isOwner: Boolean, val freq: Int = 0)
 
 /** Wi-Fi Direct of the phone. Every answer comes on the thread of the caller's clock, at most once. */
 interface Wifi {
@@ -155,7 +155,8 @@ class Run(
         }
     }
 
-    private var net: Net? = null
+    var net: Net? = null
+        private set
 
     /** The address comes a moment after the group. The limit of the step ends the asking. */
     private fun ask(gen: Int) {

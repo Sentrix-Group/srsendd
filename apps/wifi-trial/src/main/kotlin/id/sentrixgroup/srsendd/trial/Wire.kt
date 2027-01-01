@@ -55,10 +55,7 @@ class Wire(private val token: ByteArray, private val bytes: Long, private val po
         driver = hello != null
         thread(isDaemon = true, name = "meet") {
             try {
-                val socket = if (net.isOwner) accept(r, net) else dial(r, net)
-                socket.tcpNoDelay = true
-                socket.soTimeout = QUIET
-                val got = greet(socket, hello)
+                val got = if (net.isOwner) accept(r, net, hello) else greet(dial(r, net), hello)
                 post { done(got, null) }
             } catch (e: Exception) {
                 r.close()
@@ -68,21 +65,26 @@ class Wire(private val token: ByteArray, private val bytes: Long, private val po
     }
 
     private fun greet(socket: Socket, hello: Hello?): Hello {
+        socket.tcpNoDelay = true
+        socket.soTimeout = GREET
         val input = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
         if (hello != null) {
             output.write(ByteBuffer.allocate(16).putInt(hello.round).putInt(hello.total).putLong(bytes).array())
             if (input.readByte() != YES) throw Wrong(Reason.WrongPeer)
+            socket.soTimeout = QUIET
             return hello
         }
         val got = Hello(input.readInt(), input.readInt())
         val fits = got.total in 1..Machine.MOST && got.round in 1..got.total && input.readLong() == bytes
         output.write(byteArrayOf(if (fits) YES else NO))
         if (!fits) throw Wrong(Reason.WrongPeer)
+        socket.soTimeout = QUIET
         return got
     }
 
-    private fun accept(r: Round, net: Net): Socket {
+    /** One whose line breaks before both know the round does not end the wait: it comes back. */
+    private fun accept(r: Round, net: Net, hello: Hello?): Hello {
         val server = ServerSocket()
         r.server = server
         server.reuseAddress = true
@@ -97,9 +99,14 @@ class Wire(private val token: ByteArray, private val bytes: Long, private val po
             r.socket = socket
             if (r.closed) break
             if (sameNet(socket.inetAddress.address, net.mine.address, net.prefix) && knows(socket)) {
-                // Nobody else gets in from here on.
-                server.close()
-                return socket
+                try {
+                    val got = greet(socket, hello)
+                    // Nobody else gets in from here on.
+                    server.close()
+                    return got
+                } catch (e: IOException) {
+                    if (e is Wrong) throw e
+                }
             }
             r.socket = null
             runCatching { socket.close() }
@@ -265,6 +272,7 @@ class Wire(private val token: ByteArray, private val bytes: Long, private val po
 
         /** Nothing moves for so many milliseconds: over. */
         const val QUIET = 25_000
+        private const val GREET = 10_000
         private const val DIAL = 35
         private const val CHUNK = 256 * 1024
         private const val YES: Byte = 1

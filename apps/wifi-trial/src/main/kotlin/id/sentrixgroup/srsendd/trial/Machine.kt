@@ -33,6 +33,8 @@ enum class Reason(val words: String, val again: Boolean = false, val final: Bool
     InUse("Wi-Fi Direct sedang dipakai aplikasi lain", final = true),
     Busy("sistem sedang sibuk", again = true),
     System("ditolak sistem tanpa alasan", again = true),
+    NoGroup("grup gagal terbentuk"),
+    Nobody("tidak ada yang terlihat", final = true),
     Declined("undangan ditolak atau tidak dijawab"),
     TimedOut("waktu habis"),
     Lost("sambungan putus"),
@@ -51,7 +53,11 @@ data class Fail(val reason: Reason, val detail: String? = null) {
 /** One step of one attempt: how long it took, how many tries, and why it failed. */
 data class Note(val attempt: Int, val step: Step, val millis: Long, val tries: Int, val fail: Fail?)
 
-data class Attempt(val number: Int, val fail: Fail?)
+/**
+ * One attempt. [round]: the number the driver gave it, which both phones agree on; null when they never
+ * met. [redone]: how often the group had to be made or joined again before that.
+ */
+data class Attempt(val number: Int, val fail: Fail?, val round: Int?, val redone: Int)
 
 sealed interface Event {
     /** The step with this number did its work, or failed. An answer to an earlier step is ignored. */
@@ -70,6 +76,9 @@ sealed interface Event {
     data object Connected : Event
 
     data object Lost : Event
+
+    /** The system gave up making or joining the group, and says so. */
+    data object Broke : Event
 
     /** The invited device no longer counts as invited. */
     data object Declined : Event
@@ -119,6 +128,12 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
 
     private var since = 0L
     private var tries = 1
+    private var refusals = 0
+
+    /** Times that this attempt began again, attempts in a row without the other phone, and whether it was there. */
+    private var redone = 0
+    private var alone = 0
+    private var met = false
     private var ours = false
     private var fail: Fail? = null
     private var failedAt: Step? = null
@@ -144,6 +159,11 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
                 enter(Step.Address)
             } else {
                 emptyList()
+            }
+            Event.Broke -> when {
+                step == Step.Join -> listOf(Act.Again(SOON))
+                step == Step.Address && role == Role.QrHost -> failed(Fail(Reason.NoGroup))
+                else -> emptyList()
             }
             // In the data step the socket finds out by itself, and says more about it.
             Event.Lost -> if (step == Step.Meet) failed(Fail(Reason.Lost)) else emptyList()
@@ -178,6 +198,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
         step = next
         since = now()
         tries = 1
+        refusals = 0
         why = null
         gen++
         val acts = ArrayList<Act>()
@@ -218,6 +239,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     }
 
     private fun met(e: Event.Met): List<Act> {
+        met = true
         if (!role.driver) {
             round = e.round
             total = e.total
@@ -229,7 +251,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     private fun bad(f: Fail): List<Act> {
         if (step == Step.Close) return next(f)
         val same = step == Step.Create || step == Step.Announce || step == Step.Search || step == Step.Join || step == Step.Invite || step == Step.Wait
-        if (same && f.reason.again && tries < TRIES) return listOf(Act.Again(PAUSE))
+        if (same && f.reason.again && ++refusals < TRIES) return listOf(Act.Again(PAUSE))
         return failed(f)
     }
 
@@ -244,7 +266,23 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     private fun limit(): List<Act> =
         if (step == Step.Close) next(Fail(Reason.TimedOut)) else failed(Fail(why ?: Reason.TimedOut))
 
-    private fun failed(f: Fail): List<Act> {
+    /**
+     * With the code both know the name of the group, so what goes wrong before they met is done again within
+     * the round. Otherwise one phone would count a round that the other one never saw.
+     */
+    private fun redo(f: Fail): Boolean = !f.reason.final && redone < REDOS && when (role) {
+        Role.QrHost -> step == Step.Create || step == Step.Address || step == Step.Meet && f.reason == Reason.Lost
+        Role.QrGuest -> (step == Step.Address || step == Step.Meet) && f.reason != Reason.WrongPeer
+        else -> false
+    }
+
+    private fun failed(cause: Fail): List<Act> {
+        val f = if (step == Step.Search && picked == null && cause.reason == Reason.TimedOut) Fail(Reason.Nobody) else cause
+        if (redo(f)) {
+            note(step!!, f)
+            redone++
+            return begin(Step.Clean)
+        }
         fail = f
         failedAt = step
         return enter(Step.Close)
@@ -263,15 +301,20 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
         if (nobody && attempts.isNotEmpty() && (f.reason == Reason.Left || f.reason == Reason.TimedOut)) {
             notes.removeAll { it.attempt == attempt }
         } else {
-            attempts += Attempt(attempt, f)
+            attempts += Attempt(attempt, f, if (met || role.driver) round else null, redone)
         }
-        val end = left || f?.reason?.final == true || nobody || attempts.size >= MOST || told && round >= total
+        // The one that scans stays in its round until the two have met: the driver counts.
+        val missed = role == Role.QrGuest && !met
+        alone = if (missed) alone + 1 else 0
+        met = false
+        redone = 0
+        val end = left || f?.reason?.final == true || nobody || alone >= 2 || attempts.size >= MOST || told && !missed && round >= total
         if (end) {
             finished = true
             step = null
             return listOf(Act.Finish)
         }
-        round++
+        if (!missed) round++
         return begin(Step.Clean)
     }
 
@@ -283,7 +326,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
         Step.Wait -> if (attempts.isEmpty()) 300 else 150
         Step.Search -> 120
         Step.Invite -> 90
-        Step.Address -> 30
+        Step.Address -> if (role == Role.QrHost) 12 else 30
         Step.Meet -> if (role == Role.QrHost) if (round == 1) 240 else 120 else 40
         Step.Data -> 900
         Step.Close -> 20
@@ -292,7 +335,7 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
     /** Steps that are asked for again while nothing happens: a search ends by itself after a while. */
     private fun repeatAfter(s: Step): Long? = when (s) {
         Step.Join, Step.Wait -> 30_000L
-        Step.Search -> 15_000L
+        Step.Search -> 20_000L
         else -> null
     }
 
@@ -300,6 +343,8 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
         /** A step that the system refuses for the moment is tried this often. */
         const val TRIES = 6
         const val PAUSE = 3_000L
+        const val SOON = 300L
+        const val REDOS = 3
         const val GRACE = 6_000L
 
         /** No phone goes on for ever, whatever the other one says. */

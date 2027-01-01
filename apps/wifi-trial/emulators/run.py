@@ -6,6 +6,7 @@
 Needs the APK built with -PemulatorTest on both. The code of a QR page is never
 printed and never in a screenshot.
 """
+import collections
 import re
 import subprocess
 import sys
@@ -23,9 +24,28 @@ class Failed(Exception):
     pass
 
 
+STUCK = re.compile(r"(isn.t responding|keeps stopping|has stopped)", re.I)
+LOG_TAGS = "wpa_supplicant:V WifiP2pService:V WifiP2pNative:V WifiP2pMonitor:V SupplicantP2pIfaceHal:V SupplicantP2pIfaceCallback:V SupplicantP2pIfaceCallbackHidlImpl:V SupplicantP2pIfaceCallbackAidlImpl:V *:S"
+
+
+def plain(line):
+    """A log line without anything that names a device, a network or a secret. None: not to be kept at all."""
+    if re.search(r"pass|psk|pin\b|key|hexdump|ssid|token", line, re.I):
+        return None
+    line = re.sub(r"(?i)\b(?:[0-9a-f]{2}:){2,}[0-9a-f]{2}\b", "<addr>", line)
+    line = re.sub(r"DIRECT-\S*", "<group>", line)
+    line = re.sub(r"'[^']*'|\"[^\"]*\"", "<text>", line)
+    line = re.sub(r"(?i)(name|device|model|serial|manufacturer)\s*[=:].*", r"\1=<cut>", line)
+    line = re.sub(r"\b\d+\.\d+\.\d+\.\d+\b", "<ip>", line)
+    line = re.sub(r"(?i)\b(0x)?[0-9a-f]{8,}\b", "<hex>", line)
+    line = re.sub(r"(?i)(android_\w+|sdk_gphone\w*)", "<name>", line)
+    return re.sub(r"\d{5,}", "#", line)[:160]
+
+
 class Phone:
     def __init__(self, serial, name):
         self.serial, self.name = serial, name
+        self.stuck = 0
         self.api = int(self.sh("getprop ro.build.version.sdk"))
 
     def adb(self, *args, data=None, timeout=60):
@@ -43,7 +63,47 @@ class Phone:
 
     def nodes(self):
         self.sh("rm -f /sdcard/w.xml; uiautomator dump /sdcard/w.xml")
-        return nodes_of(self.sh("cat /sdcard/w.xml 2>/dev/null"))
+        nodes = nodes_of(self.sh("cat /sdcard/w.xml 2>/dev/null"))
+        if not any(STUCK.search(n.get("text", "")) for n in nodes):
+            return nodes
+        # A slow emulator, not the app: the window of the system lies over everything.
+        self.stuck += 1
+        hit = find(nodes, ("Wait", "aerr_wait", "Close app", "aerr_close", "OK"))
+        if hit:
+            self.sh(f"input tap {hit[0]} {hit[1]}")
+        return []
+
+    def settle(self, limit=300):
+        """Until the start page of the system has been in front, with nothing over it, for a while."""
+        end = time.time() + limit
+        calm = 0
+        while time.time() < end and calm < 4:
+            self.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+            nodes = self.nodes()
+            front = self.sh("dumpsys window | grep -m1 mCurrentFocus")
+            calm = calm + 1 if nodes and "auncher" in front else 0
+            if not calm:
+                self.sh("input keyevent KEYCODE_HOME")
+            time.sleep(5)
+        return calm >= 4
+
+    def loud(self, on):
+        self.sh(f"cmd wifi set-verbose-logging {'enabled' if on else 'disabled'}")
+
+    def log(self, out, name):
+        """How often the Wi-Fi Direct of the system said what, without names, addresses or secrets."""
+        text = self.adb("logcat", "-d", "-v", "tag", "-s", *LOG_TAGS.split()).decode(errors="replace")
+        count = collections.Counter(x for x in map(plain, text.splitlines()) if x and ("p2p" in x.lower() or "P2P" in x))
+        (out / f"{name}-{self.name}-log.txt").write_text("".join(f"{n}x {x}\n" for x, n in count.most_common(150)))
+        return count
+
+    def remade(self):
+        """How often the system made the page of the app anew since the log was cleared."""
+        text = self.adb("logcat", "-d", "-b", "events").decode(errors="replace")
+        return sum("relaunch" in x and APP in x for x in text.splitlines())
+
+    def forget_log(self):
+        self.sh("logcat -b all -c")
 
     def tap(self, what, wait=30):
         """Taps the first node whose text or resource id is, or begins with, one of [what]."""
@@ -76,7 +136,13 @@ class Phone:
                 self.sh(f"pm clear-permission-flags {APP} {p} user-set user-fixed")
         self.sh(f"run-as {APP} sh -c 'rm -f files/*.txt'")
         self.put("bytes.txt", str(size))
+        self.forget_log()
         self.sh(f"am start -W -n {APP}/.MainActivity")
+        end = time.time() + 60
+        while not find(self.nodes(), (HOST,)):
+            if time.time() > end:
+                raise Failed(f"{self.name}: the app does not open")
+            time.sleep(1)
 
     def location(self, on):
         self.sh(f"cmd location set-location-enabled {'true' if on else 'false'}")
@@ -87,6 +153,20 @@ class Phone:
             return
         png = self.adb("exec-out", "screencap", "-p")
         (out / f"{name}-{self.name}.png").write_bytes(png)
+
+    def air_start(self):
+        """What the simulated radio sends, as numbers. Needs root, which these images have."""
+        self.sh("su 0 sh -c 'ip link set hwsim0 up; rm -f /data/local/tmp/air.txt; (timeout 100 tcpdump -i hwsim0 -n -e -l > /data/local/tmp/air.txt 2>/dev/null &)' > /dev/null 2>&1")
+
+    def air_sent(self):
+        text = self.sh("su 0 cat /data/local/tmp/air.txt 2>/dev/null; su 0 rm -f /data/local/tmp/air.txt")
+        count = collections.Counter()
+        for line in text.splitlines():
+            kind = re.search(r"Probe Request \(DIRECT-\)|Probe Request|Probe Response|Beacon|Action|Data|Acknowledgment", line)
+            at = re.search(r"\b(\d{4}) MHz", line)
+            if kind and kind.group() not in ("Beacon", "Data", "Acknowledgment"):
+                count[f"{kind.group().replace(' (DIRECT-)', ' for Wi-Fi Direct')} {at.group(1) if at else '?'}"] += 1
+        return dict(count.most_common(12)) or "nothing seen"
 
     def group(self):
         """Whether there is a group: its network card has an address."""
@@ -132,7 +212,7 @@ def start(a, b, way, five):
         end = time.time() + 90
         while "Meet" not in a.read("step.txt"):
             if time.time() > end or a.read("result.txt"):
-                return
+                raise Failed("the one that sends never showed its code")
             time.sleep(0.5)
         b.need(GUEST)
         b.put("scan.txt", a.read("ticket.txt"))
@@ -149,11 +229,14 @@ def follow(a, b, way, limit, answer=("Accept", "Terima"), on_data=None, ends=Non
     ends = ends or (a, b)
     tapped = False
     done = False
+    follow.answered = 0
+    follow.data = False
     end = time.time() + limit
     while time.time() < end:
         if all(p.read("result.txt") for p in ends):
             return True
         step = a.read("step.txt")
+        follow.data = follow.data or "Data" in step
         if on_data and not done and "Data" in step:
             on_data()
             done = True
@@ -170,6 +253,7 @@ def follow(a, b, way, limit, answer=("Accept", "Terima"), on_data=None, ends=Non
                 hit = find(b.nodes(), answer)
                 if hit:
                     b.sh(f"input tap {hit[0]} {hit[1]}")
+                    follow.answered += 1
         time.sleep(0.2 if on_data and not done else 1)
     return False
 
@@ -179,9 +263,9 @@ class Report:
         self.out, self.lines, self.bad = out, [], 0
 
     def say(self, name, ok, text):
-        """[ok]: None for what is only measured."""
-        word = "MEASURED" if ok is None else "PASS" if ok else "FAIL"
-        self.bad += ok is False
+        """[ok]: None for what is only measured, a word for what the test never got to. That is never good."""
+        word = ok if isinstance(ok, str) else "MEASURED" if ok is None else "PASS" if ok else "FAIL"
+        self.bad += ok is False or isinstance(ok, str)
         line = f"{word}: {name}: {text}"
         print(line, flush=True)
         self.lines.append(line)
@@ -191,6 +275,10 @@ class Report:
         for p in phones:
             (self.out / f"{name}-{p.name}.txt").write_text(p.read("result.txt") + "\n")
             p.shot(self.out, name)
+            p.log(self.out, name)
+
+
+MISSED = "NOT REACHED"
 
 
 def gone(*phones):
@@ -207,11 +295,15 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     report = Report(out)
     for p in (a, b):
-        p.sh("settings put global hide_error_dialogs 1; svc wifi enable; locksettings set-disabled true")
+        p.sh("settings put global hide_error_dialogs 1; logcat -G 16M; svc wifi enable; locksettings set-disabled true")
         p.location(True)
         if "true" not in p.sh("pm has-feature android.hardware.wifi.direct"):
             report.say("start", False, f"emulator {p.name} has no Wi-Fi Direct: nothing can be proven here")
             return 1
+        calm = p.settle()
+        report.say(f"settled-{p.name}", None if calm else False, f"start page in front: {calm}, windows of a stuck system closed: {p.stuck}")
+    # Once more: the first one may have been disturbed while the second one was settling.
+    a.settle(120)
 
     def case(name, work):
         try:
@@ -233,13 +325,59 @@ def main():
             ended = follow(x, y, way, 1200)
             report.keep(name, x, y)
             n, of = good(x.read("result.txt"))
+            other = y.read("result.txt")
+            # Both have to tell the same: as many good rounds, each with the number that the sender gave it.
+            rounds = [int(k) for k in re.findall(r"Putaran di HP pengirim: (\d+)", other)]
+            same = n == good(other)[0] and rounds == sorted(rounds)
+            again = sum(map(int, re.findall(r"grup diulang (\d+) kali", x.read("result.txt") + other)))
             clean = gone(x, y)
-            report.say(name, ended and n == of == 5 and clean, f"{n} of 5 good, both ended: {ended}, group gone: {clean}")
+            text = f"{n} of 5 good, the other one says {good(other)[0]} in rounds {rounds}, in step: {same}, groups made or joined again: {again}, both ended: {ended}, group gone: {clean}, page made anew: {x.remade()} and {y.remade()}"
+            report.say(name, MISSED if way == "list" and not follow.answered else ended and n == of == 5 and same and clean, text)
         return work
+
+    def probe(name):
+        """The plainest search of Android on both at once. Tells a fault of the app from one of the emulator."""
+        for p in (a, b):
+            p.fresh()
+            p.loud(True)
+            p.air_start()
+        for p in (a, b):
+            p.need("Uji cari polos")
+        end = time.time() + 150
+        while time.time() < end and not all(p.read("probe.txt") for p in (a, b)):
+            time.sleep(2)
+        said = [p.read("probe.txt") for p in (a, b)]
+        for p in (a, b):
+            p.log(out, name)
+            p.loud(False)
+        saw = [int(m.group(1)) if (m := re.search(r"devices=(\d+)", x)) else 0 for x in said]
+        sent = [p.air_sent() for p in (a, b)]
+        report.say(name, MISSED if not all(said) else all(saw), f"a: {said[0]}, b: {said[1]}; sent by the radio, a: {sent[0]}, b: {sent[1]}")
+
+    case("plain-search", probe)
+
+    def remade(name):
+        """Dark mode on in the middle of a run: the system makes the page anew, and the run has to go on."""
+        a.fresh()
+        b.fresh()
+        a.sh("cmd uimode night no")
+        b.sh("cmd uimode night no")
+        before = a.remade() + b.remade()
+        start(a, b, "qr", False)
+        for p in (a, b):
+            p.sh("cmd uimode night yes")
+        ended = follow(a, b, "qr", 400)
+        count = a.remade() + b.remade() - before
+        report.keep(name, a, b)
+        for p in (a, b):
+            p.sh("cmd uimode night no")
+        report.say(name, MISSED if not count else ended and good(a.read("result.txt"))[0] == 1, f"page made anew: {count}, ended: {ended}, good: {good(a.read('result.txt'))[0]} of 1")
 
     for way in ("qr", "list"):
         case(f"{way}-a-to-b", five(a, b, way))
         case(f"{way}-b-to-a", five(b, a, way))
+
+    case("page-made-anew", remade)
 
     def refused(name):
         a.fresh(allow=False)
@@ -257,13 +395,14 @@ def main():
         b.fresh()
         start(a, b, "list", False)
         ended = follow(a, b, "list", 400, answer=("Decline", "Tolak"), ends=(a,))
+        answered = follow.answered
         text = a.read("result.txt")
         b.tap("Batal", 15)
         time.sleep(5)
         report.keep(name, a, b)
         clean = gone(a, b)
         why = re.search(r"Percobaan 1: (.*)", text)
-        report.say(name, ended and good(text)[0] == 0 and clean, f"ended: {ended}, it says: {why and why.group(1)}, group gone: {clean}")
+        report.say(name, MISSED if not answered else ended and good(text)[0] == 0 and clean, f"invitation refused: {answered}, ended: {ended}, it says: {why and why.group(1)}, group gone: {clean}")
 
     case("invitation-declined", declined)
 
@@ -279,7 +418,7 @@ def main():
             report.keep(name, a, b)
             clean = gone(a, b)
             # Whether it works is what we want to know. That it ends and clears up is a must.
-            report.say(name, None if ended and clean else False, f"good: {good(a.read('result.txt'))[0]} of 1, ended: {ended}, group gone: {clean}")
+            report.say(name, False if not (ended and clean) else None, f"good: {good(a.read('result.txt'))[0]} of 1, ended: {ended}, group gone: {clean}")
         case(f"location-off-{way}", dark)
 
     for way in ("qr", "list"):
@@ -304,7 +443,7 @@ def main():
             start(a, b, "qr", False)
             again = follow(a, b, "qr", 400) and good(a.read("result.txt"))[0] == 1
             report.keep(name + "-again", a, b)
-            report.say(name, bool(hit) and ended and failed and clean and again,
+            report.say(name, MISSED if not hit else ended and failed and clean and again,
                        f"killed in the data: {bool(hit)}, the other ended: {ended}, as a failure: {failed}, group gone: {clean}, next run good: {again}")
         case(f"peer-vanishes-{way}", vanish)
 
@@ -318,7 +457,7 @@ def main():
         report.keep(name, a, b)
         text = a.read("result.txt")
         off = "Layar mati selama data: ya" in text
-        report.say(name, ended and off and good(text)[0] == 1, f"ended: {ended}, screen was off: {off}, good: {good(text)[0]} of 1")
+        report.say(name, MISSED if not off else ended and good(text)[0] == 1, f"ended: {ended}, screen was off: {off}, good: {good(text)[0]} of 1")
 
     case("screen-off", dark_screen)
     return 1 if report.bad else 0
