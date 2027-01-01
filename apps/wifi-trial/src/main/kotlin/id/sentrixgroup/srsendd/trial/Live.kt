@@ -112,6 +112,7 @@ class Live(private val app: Context, val role: Role, private val ticket: Ticket?
         now.vpn = env.vpnOn
         direct.band { now.band = it }
         now.otherAddress = direct.otherAddress
+        direct.named { now.unnamed = !it }
         worker.execute {
             val look = env.look(first = false)
             main.post { now.during = look }

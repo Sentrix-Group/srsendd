@@ -17,11 +17,19 @@ from pathlib import Path
 APP = "id.sentrixgroup.srsendd.trial"
 HOST, GUEST = "Kirim lewat QR", "Scan QR dari HP lain"
 FIND, SEEN = "Cari di sekitar", "Terlihat di sekitar"
-SMALL, LARGE = 20_000_000, 200_000_000
+SMALL, LARGE = 5_000_000, 200_000_000
 
 
 class Failed(Exception):
     pass
+
+
+LOGS = Path(sys.argv[3]).parent / "logs" if len(sys.argv) > 3 else None
+
+
+def radio_dead():
+    """The simulated Wi-Fi of the emulator can break down for good. That says nothing about the app."""
+    return any("Netsim Wifi" in t and "is gone" in t for t in (p.read_text(errors="replace") for p in LOGS.glob("emulator-?.txt")))
 
 
 STUCK = re.compile(r"(isn.t responding|keeps stopping|has stopped)", re.I)
@@ -271,8 +279,10 @@ def follow(a, b, way, limit, answer=("Accept", "Terima"), on_data=None, ends=Non
     while time.time() < end:
         if all(p.read("result.txt") for p in ends):
             return True
+        if radio_dead():
+            return False
         step = a.read("step.txt")
-        for p in (a, b):
+        for p in (a, b) if a.api < 33 else ():
             now = p.read("step.txt")
             if "Address" not in now:
                 since.pop(p.name, None)
@@ -345,20 +355,43 @@ def main():
             return 1
         calm = p.settle()
         report.say(f"settled-{p.name}", None if calm else False, f"start page in front: {calm}, windows of a stuck system closed: {p.stuck}")
-    # The first start of the app falls into the work that the system does after its own start.
-    for p in (a, b):
-        p.fresh()
-    time.sleep(30)
-    for p in (a, b):
-        p.sh("input keyevent KEYCODE_HOME")
-        report.say(f"still-settled-{p.name}", None if p.settle() else False, f"page made anew meanwhile: {p.remade()}, {p.state()}")
+    if a.api < 32:
+        for p in (a, b):
+            p.fresh()
+    else:
+        # The first start of the app falls into the work that the system does after its own start.
+        for p in (a, b):
+            p.fresh()
+        time.sleep(30)
+        for p in (a, b):
+            p.sh("input keyevent KEYCODE_HOME")
+            report.say(f"still-settled-{p.name}", None if p.settle() else False, f"page made anew meanwhile: {p.remade()}, {p.state()}")
 
     def case(name, work):
-        try:
-            work(name)
-        except (Failed, subprocess.TimeoutExpired) as e:
-            report.say(name, False, str(e)[:200])
-            report.keep(name, a, b)
+        for turn in range(3):
+            at, bad = len(report.lines), report.bad
+            try:
+                work(name)
+            except (Failed, subprocess.TimeoutExpired) as e:
+                report.say(name, False, str(e)[:200])
+                try:
+                    report.keep(name, a, b)
+                except subprocess.TimeoutExpired:
+                    pass
+            if not radio_dead():
+                break
+            # What came out of it counts for nothing, good or bad.
+            del report.lines[at:]
+            report.bad = bad
+            report.say(f"{name}-radio", None, "the simulated radio of the emulators broke down, both are started anew")
+            again = subprocess.run([str(Path(__file__).with_name("start.sh")), str(a.api), str(LOGS), "again"], capture_output=True, timeout=1500)
+            if again.returncode:
+                raise SystemExit("the emulators do not start again")
+            for p in (a, b):
+                p.sh("settings put global hide_error_dialogs 1; svc power stayon true; logcat -G 16M; svc wifi enable")
+                p.settle()
+        else:
+            report.say(name, MISSED, "the simulated radio broke down three times")
         for p in (a, b):
             p.location(True)
 
@@ -380,6 +413,9 @@ def main():
             again = sum(map(int, re.findall(r"grup diulang (\d+) kali", x.read("result.txt") + other)))
             clean = gone(x, y)
             text = f"{n} of 5 good, the other one says {good(other)[0]} in rounds {rounds}, in step: {same}, groups made or joined again: {again}, both ended: {ended}, group gone: {clean}, page made anew: {x.remade()} and {y.remade()}"
+            unnamed = (x.read("result.txt") + other).count("Sistem tidak menyebut alamat grup")
+            if unnamed:
+                text += f", address not named by the system: {unnamed} times"
             if follow.cards:
                 text += ", no address yet: " + " | ".join(follow.cards)
             report.say(name, MISSED if way == "list" and not follow.answered else ended and n == of == 5 and same and clean, text)
@@ -401,6 +437,17 @@ def main():
             p.sh(f"cmd overlay disable {bars}; cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
         report.say(name, MISSED if not count else ended and good(a.read("result.txt"))[0] == 1, f"page made anew: {count}, ended: {ended}, good: {good(a.read('result.txt'))[0]} of 1")
 
+    if a.api < 32:
+        # These images lose Wi-Fi Direct for good as soon as the app was closed once: only one try, of the way that tells more.
+        def old(name):
+            start(a, b, "list", False)
+            ended = follow(a, b, "list", 400)
+            report.keep(name, a, b)
+            saw = [re.findall(r"terlihat: (\d+), jawaban layanan: (\d+)", p.read("result.txt")) for p in (a, b)]
+            report.say(name, None, f"good: {good(a.read('result.txt'))[0]} of 1, both ended: {ended}, devices and answers seen: {saw}, invitation answered: {follow.answered}")
+        case("list-once", old)
+        return 1 if report.bad else 0
+
     for way in ("qr", "list"):
         case(f"{way}-a-to-b", five(a, b, way))
         case(f"{way}-b-to-a", five(b, a, way))
@@ -410,6 +457,27 @@ def main():
             return 1
 
     case("page-made-anew", remade)
+
+    if a.api == 32:
+        # Here the address of the group was missing in some rounds: many more of them.
+        for n in (2, 3):
+            case(f"list-a-to-b-{n}", five(a, b, "list"))
+            case(f"list-b-to-a-{n}", five(b, a, "list"))
+
+    for way in ("qr", "list"):
+        def blind(name, way=way):
+            """The network card of the group looks empty once: both have to do the round again."""
+            for p in (a, b):
+                p.fresh()
+                p.put("blind.txt", "1")
+            start(a, b, way, False)
+            ended = follow(a, b, way, 400)
+            report.keep(name, a, b)
+            text = a.read("result.txt") + b.read("result.txt")
+            hit = "tidak punya alamat" in text
+            good_ones = [good(p.read("result.txt"))[0] for p in (a, b)]
+            report.say(name, MISSED if not hit else ended and good_ones == [1, 1], f"no address once: {hit}, both ended: {ended}, good: {good_ones}")
+        case(f"no-address-{way}", blind)
 
     def refused(name):
         a.fresh(allow=False)

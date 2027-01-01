@@ -200,6 +200,7 @@ class DirectWifi(
         joins = 0
         lastOwn = null
         ownSince = 0
+        blind = TestDoor.blind(context)
         otherAddress = false
         broke = false
         air = Air()
@@ -356,7 +357,7 @@ class DirectWifi(
             if (ownSince == 0L) ownSince = SystemClock.elapsedRealtime()
             groupNow(manager, c) { group ->
                 val at = group?.frequency?.takeIf { it > 0 } ?: 0
-                val net = group?.`interface`?.let { ownNet(it, at) }
+                val net = group?.`interface`?.let { ownNet(it, at) }.takeUnless { blind }
                 // Twice the same: right after the start it may still change.
                 val steady = net != null && net.mine == lastOwn
                 lastOwn = net?.mine
@@ -375,6 +376,13 @@ class DirectWifi(
     }
 
     private var ownSince = 0L
+    private var blind = false
+
+    /** Whether the system names the address of the group at all, asked while it is in use. */
+    fun named(done: (Boolean) -> Unit) {
+        val c = channel ?: return
+        runCatching { manager?.requestConnectionInfo(c) { if (!shut) done(it?.groupOwnerAddress != null) } }
+    }
 
     /** What the network cards look like, in counts only: for the result when there is no address. */
     private fun shape(card: String?, named: Boolean): String = runCatching {

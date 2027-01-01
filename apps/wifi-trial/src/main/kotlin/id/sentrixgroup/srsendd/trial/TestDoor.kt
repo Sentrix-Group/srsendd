@@ -20,6 +20,9 @@ object TestDoor {
         if (OPEN) File(context.filesDir, "steps.txt").appendText("${java.time.LocalTime.now()} $text\n")
     }
 
+    /** Once: the next group of ours looks as if its network card had no address. */
+    fun blind(context: Context): Boolean = OPEN && File(context.filesDir, "blind.txt").delete()
+
     /** How much test data: less for the many rounds of the emulators. */
     fun bytes(context: Context): Long =
         if (OPEN) runCatching { File(context.filesDir, "bytes.txt").readText().trim().toLong() }.getOrDefault(Wire.BYTES) else Wire.BYTES

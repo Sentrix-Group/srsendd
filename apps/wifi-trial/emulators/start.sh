@@ -1,22 +1,35 @@
 #!/usr/bin/env bash
 # Installs the stable emulator and one image, and starts two of them in one job.
 #
-#   start.sh <api> <log folder>
+#   start.sh <api> <log folder> [again]
+#
+# again: both are there already and only start anew, with what is installed on them.
 #
 # Two emulators of one user share their simulated Wi-Fi. That is what this is about.
 set -euo pipefail
-api=$1; logs=$2
+api=$1; logs=$2; again=${3:-}
 # One place for both tools: on the runner they look in different ones.
 export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$logs" "$ANDROID_AVD_HOME"
 image="system-images;android-$api;google_apis;x86_64"
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 # "yes" ends with an error when nobody reads on; that is not one.
+if [ -z "$again" ]; then
 (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > "$logs/sdk.txt"
 "$ANDROID_HOME/emulator/emulator" -version | head -n1
 for n in a b; do
   echo no | "$tools/avdmanager" create avd --force --name "$n" --package "$image" --device pixel_5 > /dev/null
 done
+else
+  adb -s emulator-5554 emu kill || true
+  adb -s emulator-5556 emu kill || true
+  sleep 30
+  pkill -9 -f qemu-system || true
+  pkill -9 netsimd || true
+  sleep 5
+  rm -rf "$ANDROID_AVD_HOME"/*.avd/*.lock
+  for n in a b; do mv "$logs/emulator-$n.txt" "$logs/emulator-$n-before-$(date +%s).txt"; done
+fi
 adb start-server
 port=5554
 for n in a b; do
