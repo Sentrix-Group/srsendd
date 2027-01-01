@@ -62,6 +62,7 @@ pub mod kind {
     /// Nearby, sender: the ticket was handed over.
     pub const NEAR_SENT: i32 = 33;
     /// Nearby, both sides: this request ended with nothing handed over. `text` says why.
+    /// Receiver: `a` is for how many seconds it shows no new code now, or 0.
     pub const NEAR_ENDED: i32 = 34;
     /// Nearby, both sides: it could not start or has stopped. `text` says why.
     pub const NEAR_CLOSED: i32 = 35;
@@ -518,7 +519,11 @@ async fn visible(
                 }
                 callback.event(handle, near_event(kind::NEAR_TICKET, ticket));
             }
-            Err(e) => callback.event(handle, near_event(kind::NEAR_ENDED, e.to_string())),
+            Err(e) => {
+                let quiet = seen.quiet().map_or(0, |left| to_i64(left.as_secs().max(1)));
+                let ended = near_event(kind::NEAR_ENDED, e.to_string());
+                callback.event(handle, Flat { a: quiet, ..ended });
+            }
         }
     }
     seen.close().await;

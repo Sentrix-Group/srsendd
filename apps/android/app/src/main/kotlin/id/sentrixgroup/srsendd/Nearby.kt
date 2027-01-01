@@ -40,6 +40,14 @@ object Nearby : Native.Listener {
     var visible by mutableStateOf(false)
         private set
 
+    /**
+     * Receiver: several codes were shown and nobody confirmed one, so for a
+     * while no new one is shown. Somebody between two devices would otherwise
+     * get a new try with each code. A trusted device is let in all the same.
+     */
+    var quiet by mutableStateOf(false)
+        private set
+
     /** Receiver: the transfer that came this way and its code, for the offer page. */
     var agreed by mutableStateOf<Pair<Session, String>?>(null)
         private set
@@ -104,6 +112,7 @@ object Nearby : Native.Listener {
         forget()
         failed = false
         visible = false
+        quiet = false
     }
 
     /** Drops what belongs to one request. */
@@ -211,7 +220,12 @@ object Nearby : Native.Listener {
                 val (id, name) = line.split('\t', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
                 Device(id, name)
             }
-            Native.NEAR_CODE -> if (a == 0L) code = text else recognised(a)
+            Native.NEAR_CODE -> if (a == 0L) {
+                code = text
+                quiet = false
+            } else {
+                recognised(a)
+            }
             Native.NEAR_TICKET -> {
                 val shown = code
                 val from = friend?.let { Trusted.get(it.id) }
@@ -242,6 +256,7 @@ object Nearby : Native.Listener {
                 // After "Different" nothing is asked any more, so that says nothing.
                 failed = asked != null
                 over()
+                quiet = !finding && a > 0
             }
             Native.NEAR_CLOSED -> stop()
         }

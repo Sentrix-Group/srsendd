@@ -292,7 +292,16 @@ fun Arrival(modifier: Modifier = Modifier) {
 
 /** The Receive tab: nothing is on yet, the person chooses to scan or to paste. */
 @Composable
-fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit, onHistory: () -> Unit = {}, visibleAs: String? = null, onNoWifi: () -> Unit = {}) {
+fun ReceiveScreen(
+    onScan: () -> Unit,
+    onPaste: () -> Unit,
+    onTab: (Tab) -> Unit,
+    onHistory: () -> Unit = {},
+    visibleAs: String? = null,
+    onNoWifi: () -> Unit = {},
+    /** Codes were shown and not confirmed: for a while a sender nearby gets no new one. */
+    quiet: Boolean = false,
+) {
     Frame(
         header = { RootHeader(onHistory = onHistory) },
         center = true,
@@ -304,6 +313,14 @@ fun ReceiveScreen(onScan: () -> Unit, onPaste: () -> Unit, onTab: (Tab) -> Unit,
                     stringResource(R.string.visible_as, visibleAs),
                     Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("visible-as"),
                     color = Colors.Body,
+                    align = TextAlign.Center,
+                )
+            }
+            if (quiet) {
+                T(
+                    stringResource(R.string.near_quiet),
+                    Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("near-quiet"),
+                    color = Colors.Gold,
                     align = TextAlign.Center,
                 )
             }
