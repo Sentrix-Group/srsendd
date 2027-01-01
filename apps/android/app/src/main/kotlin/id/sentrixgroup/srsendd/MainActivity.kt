@@ -163,22 +163,29 @@ private fun copy(context: Context, text: String, label: String) {
 private fun autoFrom(s: Session): String? =
     s.autoFrom?.let { name -> stringResource(R.string.auto_from, Format.safe(name).ifEmpty { stringResource(R.string.trusted_no_name) }) }
 
+/**
+ * Set while the phone is turned: Android makes the screen anew, and Nearby goes on
+ * as it is, with the code two people may be comparing.
+ */
+private var turning = false
+
 /** Nearby runs only while its page is in front: [start] when it is, and a stop when it is not or is left. */
 @Composable
 private fun InFront(start: () -> Unit) {
     val owner = LocalLifecycleOwner.current
+    val activity = androidx.activity.compose.LocalActivity.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> start()
-                Lifecycle.Event.ON_PAUSE -> Nearby.stop()
+                Lifecycle.Event.ON_RESUME -> if (turning) turning = false else start()
+                Lifecycle.Event.ON_PAUSE -> if (activity?.isChangingConfigurations == true) turning = true else Nearby.stop()
                 else -> {}
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
-            Nearby.stop()
+            if (!turning) Nearby.stop()
         }
     }
 }
@@ -196,7 +203,7 @@ private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, noWifi: Boolean, o
             Transfers.prepare()
         },
     )
-    DisposableEffect(Unit) { onDispose { Transfers.dropSpare() } }
+    DisposableEffect(Unit) { onDispose { if (!turning) Transfers.dropSpare() } }
     // Android says nothing when a hotspot is switched on, so this looks.
     LaunchedEffect(Unit) {
         while (true) {
