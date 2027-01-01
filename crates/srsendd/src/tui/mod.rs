@@ -273,16 +273,7 @@ pub async fn run() -> io::Result<Outcome> {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
         let mut app = App::new(settings, no_color);
         let ran = run_loop(&mut terminal, &mut app, depth).await;
-        app.shutdown();
-        // Give a stopped transfer a moment to save what it has before the process ends.
-        let tasks = app.tasks();
-        let _ = tokio::time::timeout(Duration::from_secs(3), async {
-            app.close_rows().await;
-            for task in tasks {
-                let _ = task.await;
-            }
-        })
-        .await;
+        app.close().await;
         ran.map(|()| app.outcome)
     }
     .await;

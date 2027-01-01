@@ -3004,3 +3004,26 @@ fn the_end_of_a_declined_transfer_leaves_the_next_screen_alone() {
     a.finished(Err(srsendd_core::Error::Declined));
     assert_eq!(a.screen, Screen::Settings, "thrown out of Settings");
 }
+
+#[tokio::test]
+async fn a_transfer_that_is_stopped_by_quitting_is_in_the_history() {
+    let dir = scratch("quit");
+    let mut a = at(Screen::Move);
+    a.config = Some(dir.clone());
+    let (_events, inbox) = tokio::sync::mpsc::unbounded_channel();
+    let mut stopped = a.hold_a_transfer();
+    a.start = Some(super::state::Running {
+        events: inbox,
+        task: tokio::spawn(async move {
+            let _ = stopped.wait_for(|s| *s).await;
+            Err(srsendd_core::Error::Stopped)
+        }),
+    });
+    a.close().await;
+    let file = std::fs::read_to_string(dir.join("history")).unwrap_or_default();
+    assert!(
+        file.contains("\tstopped\t") && file.contains("holiday.zip"),
+        "the history has {file:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
