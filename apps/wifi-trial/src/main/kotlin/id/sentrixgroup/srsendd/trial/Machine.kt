@@ -335,7 +335,8 @@ class Machine(val role: Role, total: Int, private val now: () -> Long) {
         Step.Create -> 30
         Step.Join -> 90
         Step.Announce -> 20
-        Step.Wait -> if (attempts.isEmpty()) 300 else 150
+        // Longer than two searches of the sender: one that found nobody must not end it all.
+        Step.Wait -> 300
         Step.Search -> 120
         Step.Invite -> 90
         Step.Address -> if (role == Role.QrHost) 12 else 30

@@ -232,7 +232,7 @@ class DirectWifi(
 
     /** Written before the group is there, so that it is known after a crash too. */
     private fun ours() {
-        prefs.edit().putBoolean(OURS, true).commit()
+        if (!prefs.getBoolean(OURS, false)) prefs.edit().putBoolean(OURS, true).commit()
     }
 
     private fun ready(done: (Fail?) -> Unit, block: (WifiP2pManager, WifiP2pManager.Channel) -> Unit) {
@@ -348,6 +348,8 @@ class DirectWifi(
 
     override fun address(done: (Net?) -> Unit) {
         val c = channel ?: return done(null)
+        // Also the one that came by an invitation: it was not there when this round began.
+        ours()
         invited = null
         manager!!.requestConnectionInfo(c) { info ->
             if (shut) return@requestConnectionInfo
