@@ -17,6 +17,7 @@ tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 for n in a b; do
   echo no | "$tools/avdmanager" create avd --force --name "$n" --package "$image" --device pixel_5 > /dev/null
 done
+adb start-server
 port=5554
 for n in a b; do
   nohup "$ANDROID_HOME/emulator/emulator" -avd "$n" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
