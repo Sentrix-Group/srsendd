@@ -62,6 +62,18 @@ impl Gate {
         self.slots.try_acquire_one()
     }
 
+    /// Whether every place is taken.
+    pub(crate) fn full(&self) -> bool {
+        self.slots.is_full()
+    }
+
+    /// For an attempt that gets the place of another one, which is ended for
+    /// it: only the rate is asked, and no place is taken.
+    pub(crate) fn admit_instead(&mut self) -> bool {
+        let now = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.rate.try_acquire_one(now)
+    }
+
     pub(crate) fn in_use(&self) -> bool {
         !self.slots.is_empty()
     }

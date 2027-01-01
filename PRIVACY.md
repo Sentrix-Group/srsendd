@@ -35,7 +35,15 @@ from version 0.1.1. Version 0.1.0 announces itself on the local network while
 sending, and looks for the sender there while receiving; `--no-mdns` turns that
 off on the command line. One exception, from version 0.2.0: while the
 Receive screen of the full screen is open, it shows its device name and local
-addresses to the same network, so that a phone there can pick it. It may ask
+addresses to the same network, so that a phone there can pick it. A second
+exception, from version 0.3.0: when a transfer that was accepted loses its
+connection, the sender says its local addresses to the same network until the
+receiver is back or the transfer ends, at most 5 minutes, and the receiver
+listens there. It says them under a name that only the two devices can work
+out, with no device name. That name stays the same for as long as the
+transfer lasts, so somebody who is on both networks can tell that it is the
+same transfer. There is no switch for this.
+It may ask
 your router to open a port (UPnP, NAT-PMP, PCP); `--no-port-mapping` turns that
 off. `--relay off` changes neither.
 
@@ -86,7 +94,13 @@ Builds made for an app store have no update check.
 Nearby, from version 0.2.0: while the Receive page is open, the phone shows
 its device name and local addresses to the devices on the same Wi-Fi or hotspot,
 and the page where you choose a receiver listens for such phones. This stops
-when you leave the page or the app. Nothing of it goes to a server.
+when you leave the page or the app. From version 0.3.0, when a transfer that
+was accepted loses its connection, the sending phone also says its local
+addresses there, under a name that only the two phones can work out, until the
+other phone is back or the transfer ends, at most 5 minutes. That name stays
+the same for as long as the transfer lasts, so somebody who is on both
+networks can tell that it is the same transfer. Nothing of it goes to a
+server.
 
 From version 0.3.0: when a trusted device sent something that the app accepted
 automatically, History on your phone says so for that transfer, with the name
