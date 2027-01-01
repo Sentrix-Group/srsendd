@@ -1,7 +1,7 @@
 //! `srsendd send` as a program.
 #![cfg(unix)]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
@@ -50,4 +50,22 @@ fn a_warning_with_the_error_output_closed_does_not_end_the_send() {
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(waiting, "ended before the ticket, exit code {ended:?}");
+}
+
+#[test]
+fn asked_to_end_it_stops_as_after_ctrl_c() {
+    for signal in ["-TERM", "-HUP"] {
+        let dir = folder("end");
+        let mut child = send(&dir);
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        assert!(waits(&mut out), "no ticket");
+        let pid = child.id().to_string();
+        assert!(Command::new("kill").args([signal, &pid]).status().unwrap().success());
+        let mut rest = String::new();
+        let _ = out.read_to_string(&mut rest);
+        let code = child.wait().unwrap().code();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, Some(3), "after kill {signal}");
+        assert!(rest.contains("\"status\":\"cancelled\""), "after kill {signal}");
+    }
 }

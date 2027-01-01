@@ -5,8 +5,8 @@
 //! same engine and events that `send` and `recv` use. The commands themselves,
 //! pipes and `--json` never come here.
 //!
-//! The terminal is always put back: on quit, on Ctrl+C, on an error and on a
-//! panic.
+//! The terminal is always put back: on quit, on Ctrl+C, on `kill`, on an error
+//! and on a panic.
 
 mod browse;
 mod clip;
@@ -154,6 +154,7 @@ where
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
     let mut interrupted = false;
+    let mut told = std::pin::pin!(crate::told_to_end());
     // The update check, only after the person asked for it in Settings.
     let mut check = None;
     // Whether the terminal sends clicks here. It follows the setting, also when that changes.
@@ -232,6 +233,11 @@ where
                 app.on_found(said);
             }
             _ = tick.tick() => app.now = Instant::now(),
+            // `kill`, or the terminal closed: nobody is there to ask.
+            () = &mut told, if !app.quit => {
+                app.stop_transfer();
+                app.quit = true;
+            }
             res = &mut interrupt, if !interrupted => {
                 interrupted = res.is_ok();
                 app.on_key(ratatui::crossterm::event::KeyEvent::new(
