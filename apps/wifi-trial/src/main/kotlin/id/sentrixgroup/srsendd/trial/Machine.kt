@@ -1,0 +1,308 @@
+package id.sentrixgroup.srsendd.trial
+
+/** What this phone does. The [driver] counts the rounds and sends first; the other one follows. */
+enum class Role(val driver: Boolean, val words: String) {
+    QrHost(true, "Kirim lewat QR (membuat grup)"),
+    QrGuest(false, "Scan QR (masuk ke grup)"),
+    ListSender(true, "Cari di sekitar (mengundang)"),
+    ListReceiver(false, "Terlihat di sekitar (diundang)"),
+    ;
+
+    val list get() = this == ListSender || this == ListReceiver
+}
+
+enum class Step(val words: String) {
+    Clean("Bersihkan sisa grup"),
+    Create("Buat grup"),
+    Join("Masuk ke grup"),
+    Announce("Umumkan diri"),
+    Wait("Tunggu undangan"),
+    Search("Cari perangkat"),
+    Invite("Undang perangkat"),
+    Address("Tunggu alamat"),
+    Meet("Sambungkan soket"),
+    Data("Kirim dan terima data"),
+    Close("Bubarkan grup"),
+}
+
+/** [again]: worth another try within the same step. [final]: another round would fail the same way. */
+enum class Reason(val words: String, val again: Boolean = false, val final: Boolean = false) {
+    Refused("izin ditolak", final = true),
+    WifiOff("Wi-Fi mati", final = true),
+    NoDirect("perangkat ini tidak punya Wi-Fi Direct", final = true),
+    InUse("Wi-Fi Direct sedang dipakai aplikasi lain", final = true),
+    Busy("sistem sedang sibuk", again = true),
+    System("ditolak sistem tanpa alasan", again = true),
+    Declined("undangan ditolak atau tidak dijawab"),
+    TimedOut("waktu habis"),
+    Lost("sambungan putus"),
+    Stalled("data berhenti mengalir"),
+    WrongPeer("yang tersambung bukan perangkat pasangannya"),
+    Checksum("data yang sampai berbeda"),
+    Remains("grup masih ada setelah dibubarkan"),
+    Left("dibatalkan", final = true),
+}
+
+/** [detail] is only ever a class name or an errno name, never a message: those can hold addresses. */
+data class Fail(val reason: Reason, val detail: String? = null) {
+    val words get() = reason.words + if (detail != null) " ($detail)" else ""
+}
+
+/** One step of one attempt: how long it took, how many tries, and why it failed. */
+data class Note(val attempt: Int, val step: Step, val millis: Long, val tries: Int, val fail: Fail?)
+
+data class Attempt(val number: Int, val fail: Fail?)
+
+sealed interface Event {
+    /** The step with this number did its work, or failed. An answer to an earlier step is ignored. */
+    data class Ok(val gen: Int) : Event
+
+    data class Bad(val gen: Int, val fail: Fail) : Event
+
+    data class Limit(val gen: Int) : Event
+
+    data class Again(val gen: Int) : Event
+
+    /** The other phone answered on the socket. The driver says which round it is. */
+    data class Met(val gen: Int, val round: Int, val total: Int) : Event
+
+    /** The phone is in a group, or no longer. */
+    data object Connected : Event
+
+    data object Lost : Event
+
+    /** The invited device no longer counts as invited. */
+    data object Declined : Event
+
+    data class Seen(val ids: Set<String>) : Event
+
+    data class Picked(val id: String) : Event
+
+    data object WifiOff : Event
+
+    data object Leave : Event
+}
+
+sealed interface Act {
+    /** One clock for the step and one for the next try: a new one replaces the old one. */
+    data class Limit(val millis: Long) : Act
+
+    data class Again(val millis: Long) : Act
+
+    data class Do(val step: Step, val retry: Boolean = false) : Act
+
+    data class Invite(val id: String, val retry: Boolean = false) : Act
+
+    /** [group]: there may be a group of ours. Somebody else's is left alone. */
+    data class Close(val group: Boolean) : Act
+
+    data object Finish : Act
+}
+
+/** The order of the steps, their limits, and what follows a failure. It knows nothing about Android. */
+class Machine(val role: Role, total: Int, private val now: () -> Long) {
+    var step: Step? = null
+        private set
+    var round = 1
+        private set
+    var total = total
+        private set
+    var gen = 0
+        private set
+    var finished = false
+        private set
+    val notes = ArrayList<Note>()
+    val attempts = ArrayList<Attempt>()
+
+    /** The attempt that runs now. The follower may need more of them than there are rounds. */
+    val attempt get() = attempts.size + 1
+
+    private var since = 0L
+    private var tries = 1
+    private var ours = false
+    private var fail: Fail? = null
+    private var failedAt: Step? = null
+    private var why: Reason? = null
+    private var left = false
+    private var picked: String? = null
+
+    /** The receiver in the list does not know how many rounds come until the driver says so. */
+    private var told = role != Role.ListReceiver
+
+    fun start(): List<Act> = enter(Step.Clean)
+
+    fun on(e: Event): List<Act> {
+        if (finished || step == null) return emptyList()
+        return when (e) {
+            is Event.Ok -> if (e.gen == gen) ok() else emptyList()
+            is Event.Bad -> if (e.gen == gen) bad(e.fail) else emptyList()
+            is Event.Limit -> if (e.gen == gen) limit() else emptyList()
+            is Event.Again -> if (e.gen == gen) again() else emptyList()
+            is Event.Met -> if (e.gen == gen && step == Step.Meet) met(e) else emptyList()
+            Event.Connected -> if (step == Step.Join || step == Step.Announce || step == Step.Wait || step == Step.Invite) {
+                ours = true
+                enter(Step.Address)
+            } else {
+                emptyList()
+            }
+            // In the data step the socket finds out by itself, and says more about it.
+            Event.Lost -> if (step == Step.Meet) failed(Fail(Reason.Lost)) else emptyList()
+            Event.Declined -> if (step == Step.Invite && why == null) {
+                // It may still be on its way: a moment, then it counts.
+                why = Reason.Declined
+                listOf(Act.Limit(GRACE))
+            } else {
+                emptyList()
+            }
+            is Event.Seen -> if (step == Step.Search && picked != null && picked in e.ids) enter(Step.Invite) else emptyList()
+            is Event.Picked -> if (step == Step.Search) {
+                picked = e.id
+                enter(Step.Invite)
+            } else {
+                emptyList()
+            }
+            Event.WifiOff -> if (step != Step.Close) failed(Fail(Reason.WifiOff)) else emptyList()
+            Event.Leave -> {
+                left = true
+                if (step != Step.Close) failed(Fail(Reason.Left)) else emptyList()
+            }
+        }
+    }
+
+    private fun enter(next: Step): List<Act> {
+        step?.let { note(it, if (it == failedAt) fail else null) }
+        return begin(next)
+    }
+
+    private fun begin(next: Step): List<Act> {
+        step = next
+        since = now()
+        tries = 1
+        why = null
+        gen++
+        val acts = ArrayList<Act>()
+        acts += Act.Limit(limitOf(next))
+        when (next) {
+            Step.Create, Step.Join, Step.Invite -> ours = true
+            else -> {}
+        }
+        acts += when (next) {
+            Step.Invite -> Act.Invite(picked!!)
+            Step.Close -> Act.Close(ours)
+            else -> Act.Do(next)
+        }
+        repeatAfter(next)?.let { acts += Act.Again(it) }
+        return acts
+    }
+
+    private fun note(step: Step, fail: Fail?) {
+        notes += Note(attempt, step, now() - since, tries, fail)
+    }
+
+    private fun ok(): List<Act> = when (step) {
+        Step.Clean -> enter(
+            when (role) {
+                Role.QrHost -> Step.Create
+                Role.QrGuest -> Step.Join
+                Role.ListSender -> Step.Search
+                Role.ListReceiver -> Step.Announce
+            },
+        )
+        Step.Create -> enter(Step.Address)
+        Step.Announce -> enter(Step.Wait)
+        Step.Address -> enter(Step.Meet)
+        Step.Data -> enter(Step.Close)
+        Step.Close -> next(null)
+        // Accepted by the system, no more than that: the connection says when it is done.
+        else -> emptyList()
+    }
+
+    private fun met(e: Event.Met): List<Act> {
+        if (!role.driver) {
+            round = e.round
+            total = e.total
+            told = true
+        }
+        return enter(Step.Data)
+    }
+
+    private fun bad(f: Fail): List<Act> {
+        if (step == Step.Close) return next(f)
+        val same = step == Step.Create || step == Step.Announce || step == Step.Search || step == Step.Join || step == Step.Invite || step == Step.Wait
+        if (same && f.reason.again && tries < TRIES) return listOf(Act.Again(PAUSE))
+        return failed(f)
+    }
+
+    private fun again(): List<Act> {
+        val s = step!!
+        if (s == Step.Invite && why != null) return emptyList()
+        tries++
+        val act = if (s == Step.Invite) Act.Invite(picked!!, retry = true) else Act.Do(s, retry = true)
+        return listOfNotNull(act, repeatAfter(s)?.let { Act.Again(it) })
+    }
+
+    private fun limit(): List<Act> =
+        if (step == Step.Close) next(Fail(Reason.TimedOut)) else failed(Fail(why ?: Reason.TimedOut))
+
+    private fun failed(f: Fail): List<Act> {
+        fail = f
+        failedAt = step
+        return enter(Step.Close)
+    }
+
+    /** The group is down, or could not be taken down: the round is over. */
+    private fun next(closing: Fail?): List<Act> {
+        note(Step.Close, closing)
+        val f = fail
+        val at = failedAt
+        fail = null
+        failedAt = null
+        ours = false
+        // The one in the list waited for a round that never came: that is no attempt.
+        val nobody = role == Role.ListReceiver && f != null && (at == Step.Clean || at == Step.Announce || at == Step.Wait)
+        if (nobody && attempts.isNotEmpty() && (f.reason == Reason.Left || f.reason == Reason.TimedOut)) {
+            notes.removeAll { it.attempt == attempt }
+        } else {
+            attempts += Attempt(attempt, f)
+        }
+        val end = left || f?.reason?.final == true || nobody || attempts.size >= MOST || told && round >= total
+        if (end) {
+            finished = true
+            step = null
+            return listOf(Act.Finish)
+        }
+        round++
+        return begin(Step.Clean)
+    }
+
+    private fun limitOf(s: Step): Long = 1000L * when (s) {
+        Step.Clean -> 20
+        Step.Create -> 30
+        Step.Join -> 90
+        Step.Announce -> 20
+        Step.Wait -> if (attempts.isEmpty()) 300 else 150
+        Step.Search -> 120
+        Step.Invite -> 90
+        Step.Address -> 30
+        Step.Meet -> if (role == Role.QrHost) if (round == 1) 240 else 120 else 40
+        Step.Data -> 900
+        Step.Close -> 20
+    }
+
+    /** Steps that are asked for again while nothing happens: a search ends by itself after a while. */
+    private fun repeatAfter(s: Step): Long? = when (s) {
+        Step.Join, Step.Wait -> 30_000L
+        Step.Search -> 15_000L
+        else -> null
+    }
+
+    companion object {
+        /** A step that the system refuses for the moment is tried this often. */
+        const val TRIES = 6
+        const val PAUSE = 3_000L
+        const val GRACE = 6_000L
+
+        /** No phone goes on for ever, whatever the other one says. */
+        const val MOST = 10
+    }
+}
