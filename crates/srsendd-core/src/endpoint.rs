@@ -1018,6 +1018,268 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A sender written by hand: takes the next connection and reads its
+    /// greeting, and makes an offer of this item if there is one.
+    async fn greeted(
+        ep: &Endpoint,
+        item: Option<srsendd_proto::msg::Item>,
+    ) -> (
+        Connection,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    ) {
+        use srsendd_proto::limits::VERSION;
+        use srsendd_proto::msg::{Control, Ext};
+
+        let conn = ep.accept().await.unwrap().await.unwrap();
+        let (mut tx, mut rx) = conn.accept_bi().await.unwrap();
+        let hello = crate::wire::read(&mut rx).await.unwrap().0;
+        assert!(matches!(hello, Control::Hello { .. }));
+        if let Some(item) = item {
+            let ext = Ext::new();
+            for message in [
+                Control::Hello {
+                    version: VERSION,
+                    ext: ext.clone(),
+                },
+                Control::Offer {
+                    count: 1,
+                    total_bytes: 5,
+                    ext: ext.clone(),
+                },
+                Control::Items {
+                    items: vec![item],
+                    ext,
+                },
+            ] {
+                crate::wire::write(&mut tx, &message).await.unwrap();
+            }
+        }
+        (conn, tx, rx)
+    }
+
+    /// Five bytes to offer.
+    fn hello() -> srsendd_proto::msg::Item {
+        srsendd_proto::msg::Item::Text {
+            body: "hello".to_string(),
+            ext: srsendd_proto::msg::Ext::new(),
+        }
+    }
+
+    /// Closes with this code. A sender that ends drops its streams first, so
+    /// the receiver may see the end of the stream before the code, or the code
+    /// at once. With `end_first` the end has arrived before the code is sent.
+    async fn closes(
+        conn: &Connection,
+        mut tx: iroh::endpoint::SendStream,
+        code: u32,
+        end_first: bool,
+    ) {
+        if end_first {
+            tx.finish().unwrap();
+            let _ = tx.stopped().await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        conn.close(code.into(), b"");
+    }
+
+    async fn by_hand() -> (Endpoint, Receiving) {
+        let relays = Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
+        let (events, _) = mpsc::unbounded_channel();
+        let ep = listen(&relays, None, &events).await.unwrap();
+        let receiver = receiving(relays, crate::ticket::encode(ep.addr()));
+        (ep, receiver)
+    }
+
+    /// The sender's network changes just after the receiver connected: that
+    /// connection is gone before anybody was asked. The receiver dials again.
+    /// `None` leaves the connection open after the stream ended.
+    async fn dialled_again(code: Option<u32>, end_first: bool) {
+        let (ep, mut receiver) = by_hand().await;
+        let sender = tokio::spawn(async move {
+            let (first, mut tx, _rx) = greeted(&ep, None).await;
+            match code {
+                Some(code) => closes(&first, tx, code, end_first).await,
+                None => tx.finish().unwrap(),
+            }
+            let (conn, _tx, mut rx) = greeted(&ep, Some(hello())).await;
+            let answer = crate::wire::read(&mut rx).await.unwrap().0;
+            assert!(matches!(answer, srsendd_proto::msg::Control::Accept { .. }));
+            let _ = crate::wire::read(&mut rx).await;
+            conn.close(crate::wire::close::DONE.into(), b"");
+            ep.close().await;
+        });
+        let (mut asked, mut waiting) = (0, 0);
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Waiting { .. } => waiting += 1,
+                Event::Offer { reply, .. } => {
+                    asked += 1;
+                    reply.send(true).unwrap();
+                }
+                _ => {}
+            }
+        }
+        let done = receiver.done.await.unwrap();
+        assert!(
+            done.is_ok(),
+            "{code:?} {end_first}: the receiver gave up: {done:?}"
+        );
+        assert_eq!((asked, waiting), (1, 1), "{code:?} {end_first}");
+        sender.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_lost_before_the_offer_is_dialled_again() {
+        use crate::wire::close;
+        // The last one is no code of ours.
+        for code in [close::DONE, close::STORED, 77] {
+            for end_first in [false, true] {
+                dialled_again(Some(code), end_first).await;
+            }
+        }
+        dialled_again(None, true).await;
+    }
+
+    /// Once the person was asked, a lost connection ends the receive: nobody
+    /// is asked twice, and nothing is accepted or written by itself.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_lost_while_the_question_is_open_ends_the_receive() {
+        let (ep, mut receiver) = by_hand().await;
+        let (shown, on_screen) = tokio::sync::oneshot::channel();
+        let sender = tokio::spawn(async move {
+            let (conn, ..) = greeted(&ep, Some(hello())).await;
+            on_screen.await.unwrap();
+            conn.close(crate::wire::close::DONE.into(), b"");
+            // Longer than the wait before a second dial.
+            let again = tokio::time::timeout(Duration::from_secs(4), ep.accept()).await;
+            ep.close().await;
+            again.is_ok_and(|incoming| incoming.is_some())
+        });
+        let mut shown = Some(shown);
+        let mut open = Vec::new();
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Offer { reply, .. } => {
+                    open.push(reply);
+                    if let Some(shown) = shown.take() {
+                        shown.send(()).unwrap();
+                    }
+                }
+                Event::Accepted { .. } | Event::Waiting { .. } | Event::Text(_) => {
+                    panic!("{event:?}")
+                }
+                _ => {}
+            }
+        }
+        let ended = receiver.done.await.unwrap();
+        assert!(matches!(ended, Err(Error::Lost(_))), "{ended:?}");
+        assert_eq!(open.len(), 1, "asked more than once");
+        assert!(!sender.await.unwrap(), "dialled again after the question");
+        assert!(
+            !receiver.out.parent().unwrap().exists(),
+            "something was written"
+        );
+    }
+
+    /// What a receiver must make of the two codes that say why.
+    fn reasons() -> [(u32, Error); 2] {
+        let failed = "the other side reported a failure".to_string();
+        [
+            (crate::wire::close::CANCELLED, Error::Cancelled),
+            (crate::wire::close::FAILED, Error::Failed(failed)),
+        ]
+    }
+
+    /// What the sender says before the offer is its word, not a loss.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refusal_before_the_offer_is_not_dialled_again() {
+        for end_first in [false, true] {
+            for (code, want) in reasons() {
+                let (ep, mut receiver) = by_hand().await;
+                let (conn, tx, _rx) = greeted(&ep, None).await;
+                closes(&conn, tx, code, end_first).await;
+                while let Some(event) = receiver.events.recv().await {
+                    assert!(
+                        !matches!(event, Event::Waiting { .. }),
+                        "{want:?} {end_first}: {event:?}"
+                    );
+                }
+                assert_eq!(receiver.done.await.unwrap(), Err(want));
+                ep.close().await;
+            }
+        }
+    }
+
+    /// Turned away with a message, which is read before the end of the stream
+    /// whatever the connection does after it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_receiver_turned_away_before_the_offer_does_not_dial_again() {
+        use srsendd_proto::msg::{Control, Ext, reason};
+        for (reason, want) in [
+            (reason::BUSY, Error::Busy),
+            (reason::RELEASED, Error::Released),
+        ] {
+            let (ep, mut receiver) = by_hand().await;
+            let (conn, mut tx, _rx) = greeted(&ep, None).await;
+            let ext = Ext::new();
+            let version = srsendd_proto::limits::VERSION;
+            let greeting = Control::Hello {
+                version,
+                ext: ext.clone(),
+            };
+            crate::wire::write(&mut tx, &greeting).await.unwrap();
+            let refusal = Control::Cancel { reason, ext };
+            crate::wire::write(&mut tx, &refusal).await.unwrap();
+            closes(&conn, tx, crate::wire::close::DONE, true).await;
+            while let Some(event) = receiver.events.recv().await {
+                assert!(!matches!(event, Event::Waiting { .. }), "{event:?}");
+            }
+            assert_eq!(receiver.done.await.unwrap(), Err(want));
+            ep.close().await;
+        }
+    }
+
+    /// The same while data moves: the data stream ends, then the code comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sender_that_ends_while_data_moves_is_not_dialled_again() {
+        for end_first in [false, true] {
+            for (code, want) in reasons() {
+                let (ep, mut receiver) = by_hand().await;
+                let file = srsendd_proto::msg::Item::File {
+                    path: "a.txt".to_string(),
+                    size: 5,
+                    mtime: 0,
+                    ext: srsendd_proto::msg::Ext::new(),
+                };
+                let ending = tokio::spawn(async move {
+                    let (conn, _tx, mut rx) = greeted(&ep, Some(file)).await;
+                    loop {
+                        let answer = crate::wire::read(&mut rx).await.unwrap().0;
+                        if matches!(answer, srsendd_proto::msg::Control::Accept { .. }) {
+                            break;
+                        }
+                    }
+                    let mut data = conn.open_uni().await.unwrap();
+                    data.write_all(b"he").await.unwrap();
+                    closes(&conn, data, code, end_first).await;
+                    ep
+                });
+                while let Some(event) = receiver.events.recv().await {
+                    match event {
+                        Event::Offer { reply, .. } => reply.send(true).unwrap(),
+                        Event::Reconnecting { .. } => {
+                            panic!("{want:?} {end_first}: {event:?}")
+                        }
+                        _ => {}
+                    }
+                }
+                assert_eq!(receiver.done.await.unwrap(), Err(want));
+                ending.await.unwrap().close().await;
+            }
+        }
+    }
+
     #[tokio::test]
     async fn listed_items_follow_the_same_name_rules() {
         use crate::send::{ContentItem, Opener};

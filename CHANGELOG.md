@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nearby: a device shows at most two codes that nobody confirmed, and then no new one for about a minute and a half. A device that asks and goes away before a code is shown counts too. Before, it showed a new code every few seconds to whoever asked, which gave somebody on the same network who sat between two devices more than one try at the code. The Receive page says when this happens. Trusted devices, the QR code and the link are not held up by it. Compare the code as before, and if a code changes while you compare, say "Different".
 - Nearby: a sender no longer asks a device a second time by itself after that device left in the middle. It does so only when the device could not be reached.
+- Full screen: on "Trusted devices", a click on a device only marks it, and the next click on it turns "Accept automatically" on or off. Before, one click on the device that was marked when the screen opened turned it on.
 - A receiver no longer keeps more in memory than an offer sends while it checks the names in it, before you are asked.
 
 ### Changed
@@ -50,6 +51,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: an offer from a trusted device that was declined for lack of room is no longer recorded as "accepted automatically".
 - Android: turning the phone while a code under Nearby is compared keeps the code.
 - Android: the names of the notification channels and the notification about a new version follow the language chosen in the app.
+- Full screen: a ticket from a newer or an older srsendd says so, and what to update. Before, the screen said that the link was not complete.
+- Full screen: a folder typed under "Save files to" as `~/name`, or without its start, is stored as the whole path. Before, `~/name` made a folder called `~` in the folder srsendd was started in, and the screen showed it as if it were the home folder.
+- Full screen: when something other than the screen fails inside the program, the screen stays. Before, the terminal was put back while the screen still ran, and every key needed Enter.
+- Full screen: after you declined an offer, the screen you open next stays open. Before, you could be sent back to the home screen a moment later.
+- Full screen: a transfer that you stop by quitting is in History.
+- Full screen: when two srsendd end a transfer at the same moment, both are in History.
+- Full screen: copying goes on to the next clipboard program when one is installed but cannot copy, such as `wl-copy` without Wayland. Before, the screen said "Copied" and nothing was copied.
+- Full screen: a file whose name is not valid text keeps its real path in the folder list.
+- Linux and macOS: `kill`, or closing the terminal, stops a transfer as Ctrl+C does, and the full screen puts the terminal back first. Before, the program ended at once.
+- `--json`: a warning does not end the program when nothing reads its error output any more, as after `2>&1 | head -1`.
+- install.sh: with the wget of BusyBox and no curl (Alpine), it says to install curl. Before, it printed the help of wget and "cannot download".
 - Two folders whose names differ only in capital letters, each with a file of the same name, both arrive whole on a disk that ignores capital letters (Windows, macOS, Android). Before, one file could get the content of the other and the transfer failed.
 - A large file that is continued from a slow disk (an SD card, a USB stick, a network folder) goes on. Before, the receiver could take the time the sender needs to read the part that is already there for a lost connection, every time, and give up.
 - A file from a sender that gives no date for it (some Android apps) is received again when another sender offers a file with the same name and size into the same folder after a transfer that was not finished. Before, the receiver could call it received and keep the older file.
@@ -57,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A file that could not get its final name leaves no empty file with that name. Before, an empty file could stay, and the real one came later as ` (1)`.
 - A file that is refused because it is not what the sender said leaves no partial file (`.srsendd.part`) behind. Before, that file stayed in the folder and nothing could continue it.
 - A second file with the same name also gets its ` (1)` when the part of the name after the last dot is very long. Before, that transfer failed with "file name too long".
+- A receive goes on when the connection is lost just after it came up, before the offer is shown, for example because the sending phone changes from mobile data to Wi-Fi at that moment. The receiver tries again for about 90 seconds. Before, it ended with "connection lost".
+- A receiver sees that the sender cancelled or failed also when the end of the data arrives a moment before the reason. Before, it could try to reach that sender again.
 
 ## [0.2.1] - 2026-12-31
 

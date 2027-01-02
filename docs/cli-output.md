@@ -49,7 +49,7 @@ amber and red for status.
 |---|---|---|
 | `SENT`, `RECEIVED` | The transfer finished | 0 |
 | `VERIFIED` | BLAKE3 matched on the receiver | 0 |
-| `CANCELLED` | Declined, or stopped with Ctrl+C | 3 |
+| `CANCELLED` | Declined, or stopped with Ctrl+C or `kill` | 3 |
 | `FAILED` | It could not finish | 1 |
 | `FAILED` | Data did not match its hash | 4 |
 | `REFUSED` | Another device is receiving, or the sender freed the transfer | 5 |
@@ -70,8 +70,10 @@ used; if it is the relay one, the transfer stays on the relay. This reaches a
 sender whose network lets UDP in and not out.
 
 A `recv` that gets no answer either way tries again for about 90 seconds,
-printing `Still trying to reach the sender.` each time, until Ctrl+C. A failed
-handshake or a wrong identity is not tried again.
+printing `Still trying to reach the sender.` each time, until Ctrl+C. The same
+goes for a connection that is lost before the offer is shown. A failed
+handshake or a wrong identity is not tried again, and a connection that is lost
+while the question is open ends the `recv`.
 
 ### Relays
 

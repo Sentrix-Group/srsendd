@@ -44,30 +44,40 @@ pub fn copy(text: &str) {
     let text = text.to_string();
     // A program of the system, if there is one. Quietly: this is a convenience.
     std::thread::spawn(move || {
-        let candidates: &[(&str, &[&str])] = &[
-            ("wl-copy", &[]),
-            ("xclip", &["-selection", "clipboard"]),
-            ("xsel", &["-ib"]),
-            ("pbcopy", &[]),
-            ("clip.exe", &[]),
-        ];
-        for (program, args) in candidates {
-            let Ok(mut child) = Command::new(program)
-                .args(*args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            else {
-                continue;
-            };
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            let _ = child.wait();
+        helpers(
+            &[
+                ("wl-copy", &[]),
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["-ib"]),
+                ("pbcopy", &[]),
+                ("clip.exe", &[]),
+            ],
+            &text,
+        );
+    });
+}
+
+/// Gives `text` to the first of these programs that takes it.
+fn helpers(candidates: &[(&str, &[&str])], text: &str) {
+    for (program, args) in candidates {
+        let Ok(mut child) = Command::new(program)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            continue;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        // One that is there and cannot copy, as wl-copy without Wayland, is
+        // followed by the next.
+        if child.wait().is_ok_and(|status| status.success()) {
             break;
         }
-    });
+    }
 }
 
 #[cfg(test)]
@@ -89,5 +99,17 @@ mod tests {
         let seq = osc52(link);
         assert!(seq.starts_with("\x1b]52;c;") && seq.ends_with('\x07'));
         assert!(seq.contains(&base64(link.as_bytes())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_fails_is_followed_by_the_next() {
+        let file = std::env::temp_dir().join(format!("srsendd-clip-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let write = format!("cat > '{}'", file.display());
+        helpers(&[("false", &[]), ("sh", &["-c", &write])], "the link");
+        let got = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(got, "the link");
     }
 }

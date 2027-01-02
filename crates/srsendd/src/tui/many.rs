@@ -8,7 +8,6 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use srsendd_core::nearby::{Device, PairSecret};
 use srsendd_core::{Done, Error, Event};
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
 
 use super::near::Say;
 use super::state::{App, Pick, Role, Running, Screen, Trouble};
@@ -513,15 +512,31 @@ impl App {
         self.go(to);
     }
 
-    /// The tasks that still run, so that the program can wait for their ends.
-    pub fn tasks(&mut self) -> Vec<JoinHandle<Result<Done, Error>>> {
-        let mut all = std::mem::take(&mut self.leaving);
-        all.extend(self.start.take().map(|r| r.task));
-        all
+    /// On the way out: stops what runs and gives it a moment to save what it
+    /// has before the process ends.
+    pub async fn close(&mut self) {
+        self.shutdown();
+        let leaving = std::mem::take(&mut self.leaving);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            self.close_rows().await;
+            for task in leaving {
+                let _ = task.await;
+            }
+        })
+        .await;
     }
 
-    /// Waits until the stopped receivers of the list have ended, and writes that down.
-    pub async fn close_rows(&mut self) {
+    /// Waits until the stopped transfers have ended, and writes that down.
+    async fn close_rows(&mut self) {
+        if let Some(run) = self.start.take() {
+            let result = result(run.task.await);
+            // Stopped to leave: how it ended is no failure to print.
+            let printed = result.is_err().then(|| std::mem::take(&mut self.outcome));
+            self.end_of(Which::One, result);
+            if let Some(printed) = printed {
+                self.outcome = printed;
+            }
+        }
         for i in 0..self.rows.len() {
             if let Some(run) = self.rows[i].start.take() {
                 let result = result(run.task.await);
