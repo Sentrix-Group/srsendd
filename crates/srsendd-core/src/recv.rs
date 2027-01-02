@@ -5,7 +5,7 @@ use std::fs::File;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::{ConnectError, ConnectingError, Connection, ConnectionError};
@@ -81,6 +81,9 @@ const NEAR_ENDPOINTS: usize = 8;
 /// An unanswered dial is repeated for this long before the offer is accepted. A
 /// sender whose relay died takes up to about a minute to move to another one.
 const REACH: Duration = Duration::from_secs(90);
+/// The longest wait for the reason after a stream ended on an open connection.
+/// Longer in tests, which must not depend on how fast the machine is.
+const REASON: Duration = Duration::from_secs(if cfg!(test) { 10 } else { 3 });
 /// Entries per resume frame, well under the frame limit.
 const HAVE_PER_FRAME: usize = 1000;
 /// Data is made durable and recorded at least this often.
@@ -173,6 +176,10 @@ pub(crate) async fn receive_on(
     let mut dialer = Dialer::new(ep.clone(), relayed, local, &addr);
     let mut accepted = None;
     let mut failures = 0;
+    // Before the person is asked: since when the sender is dialled, and how
+    // many connections were lost.
+    let (dialling, mut early) = (Instant::now(), 0);
+    let asked = AtomicBool::new(false);
     let moved = Arc::new(AtomicU64::new(0));
     let mut scout = Scout::new(ep.clone(), addr.clone(), config.changes.as_ref());
     // The direct connection a session on the relay moves to, and the relay
@@ -188,11 +195,12 @@ pub(crate) async fn receive_on(
         let mut cancel = stop.clone();
         // A session that continues one that moved: to the front end it is the same one.
         let continued = direct.is_some();
+        let mut connected = false;
         // After accepting, the loop below does the repeating.
         let patience = if accepted.is_some() {
             Duration::ZERO
         } else {
-            REACH
+            REACH.saturating_sub(dialling.elapsed())
         };
         let outcome = async {
             let conn = match direct.take() {
@@ -204,6 +212,7 @@ pub(crate) async fn receive_on(
                     }
                 }
             };
+            connected = true;
             // Connected: nothing more to listen for.
             if let Some(ear) = ear.take()
                 && ear.dropped() > 0
@@ -226,6 +235,7 @@ pub(crate) async fn receive_on(
                 scout: on_relay.then_some(&mut scout),
                 continued,
                 shown: &shown,
+                asked: &asked,
                 parked: &mut parked,
                 watcher: &mut watcher,
             };
@@ -259,8 +269,19 @@ pub(crate) async fn receive_on(
                 &sender,
                 &mut moving,
             )
-            .await
-            .map_err(|e| wire::explain(&conn, e));
+            .await;
+            // A sender that ends drops its streams first: their end can be seen
+            // before the close that says why. Not for a move, which has no end.
+            if matches!(result, Err(Error::Lost(_)))
+                && scout.found.is_none()
+                && conn.close_reason().is_none()
+            {
+                tokio::select! {
+                    _ = tokio::time::timeout(REASON, conn.closed()) => {}
+                    () = wait_stop(&mut cut) => {}
+                }
+            }
+            let result = result.map_err(|e| wire::explain(&conn, e));
             guard.abort();
             let result = match result {
                 Err(Error::Stopped) if !*cancel.borrow() => Err(Error::Lost(
@@ -357,6 +378,20 @@ pub(crate) async fn receive_on(
                     () = news(&mut ear) => {}
                     // The network changed: the wait is over.
                     () = changed(&mut changes) => {}
+                }
+            }
+            // Connected and lost before the person was asked, as when the
+            // sender's network changed: like a dial that got no answer, and
+            // for as long. After the question nobody is asked a second time.
+            Err(Error::Lost(why))
+                if connected && !asked.load(Relaxed) && dialling.elapsed() < REACH =>
+            {
+                early += 1;
+                let _ = events.send(Event::Debug(why));
+                let _ = events.send(Event::Waiting { attempt: early });
+                tokio::select! {
+                    () = tokio::time::sleep(policy.delay_before_retry(early)) => {}
+                    () = wait_stop(&mut stop) => break Err(Error::Stopped),
                 }
             }
             other => break other,
@@ -501,6 +536,8 @@ struct Moving<'a> {
     continued: bool,
     /// The most progress the front end was shown.
     shown: &'a AtomicU64,
+    /// Set once the person was asked about the offer.
+    asked: &'a AtomicBool,
     /// What is left of the session that moved.
     parked: &'a mut Parked,
     /// Reports the path of this session's connection, once it is the one in use.
@@ -851,7 +888,8 @@ async fn session(
         biased;
         () = wait_stop(stop) => return Err(Error::Stopped),
         r = async {
-            let agree = agree(conn, events, accepted, token, config.name.as_deref());
+            let name = config.name.as_deref();
+            let agree = agree(conn, events, accepted, moving.asked, token, name);
             if moving.continued {
                 // Already accepted, so nobody is asked: only the sender can be slow.
                 tokio::time::timeout(GREET, agree).await.unwrap_or_else(|_| {
@@ -888,6 +926,7 @@ async fn agree(
     conn: &Connection,
     events: &Sink,
     accepted: &mut Option<Hash>,
+    asked: &AtomicBool,
     token: claim::Token,
     name: Option<&str>,
 ) -> Result<
@@ -943,6 +982,7 @@ async fn agree(
         }
         Some(_) => {}
         None => {
+            asked.store(true, Relaxed);
             let (reply, answer) = oneshot::channel();
             let _ = events.send(Event::Offer {
                 summary: Summary::of(offer.items.iter()),
