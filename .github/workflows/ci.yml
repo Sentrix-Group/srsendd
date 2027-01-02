@@ -418,6 +418,7 @@ jobs:
           path: |
             apps/android/app/build/outputs/apk/store/debug/app-store-debug.apk
             apps/android/app/build/outputs/apk/androidTest/store/debug/app-store-debug-androidTest.apk
+            apps/android/scripts/emulator-memory.sh
             apps/android/scripts/interop.sh
             apps/android/scripts/device-tests.sh
             target/release/srsendd
@@ -471,15 +472,16 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
-          # The system process of API 29 ran out of memory twice with the defaults.
+          # Not enough for the system process of API 29: see emulator-memory.sh.
           ram-size: 4096M
           heap-size: 512M
           profile: pixel_5
           disable-animations: true
           # A window like "Pixel Launcher isn't responding" covers the app and takes its focus.
           script: |
+            chmod +x target/release/srsendd apps/android/scripts/*.sh
+            apps/android/scripts/emulator-memory.sh
             adb shell settings put global hide_error_dialogs 1
-            chmod +x target/release/srsendd apps/android/scripts/interop.sh apps/android/scripts/device-tests.sh
             adb install -r apps/android/app/build/outputs/apk/store/debug/app-store-debug.apk
             adb install -r apps/android/app/build/outputs/apk/androidTest/store/debug/app-store-debug-androidTest.apk
             apps/android/scripts/interop.sh target/release/srsendd 200
