@@ -427,7 +427,9 @@ object Transfers {
         // What the transfer wrote so far is its own, also after it is continued.
         val before = current?.stagedBefore
         val got = current?.let { it.receivedBefore + it.received }.orEmpty()
+        continuing = true
         clear()
+        continuing = false
         val began = beginReceive(ticket, out, data)
         if (began) current?.trusted = from
         if (began) current?.let {
@@ -819,8 +821,21 @@ object Transfers {
         }
     }
 
+    /** Set while a receive is dialled again: its files stay where the engine looks for them. */
+    private var continuing = false
+
+    /**
+     * A receive that was stopped or lost is left for good. The files it
+     * finished go into Download: nothing would show them later. Partial files stay.
+     */
+    private fun handOut(session: Session) {
+        if (continuing || session.sending || !session.accepted || session.phase != Phase.Failed) return
+        onWorker { place(session) }
+    }
+
     /** What was there before goes: something new takes its place. */
     private fun replace() {
+        sessions.forEach(::handOut)
         sessions.forEach { engine.stop(it.handle) }
         dropSpare()
         adding = false

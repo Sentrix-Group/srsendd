@@ -129,6 +129,84 @@ class TransfersFlowTest {
         }
     }
 
+    /** A receive that was accepted and then stopped, with the sessions whose files were put into Download since. */
+    private fun stoppedReceive(placed: MutableList<Session>): Session {
+        Transfers.place = { session ->
+            placed += session
+            Transfers.Placed(emptyList(), 0)
+        }
+        Transfers.beginReceive("srs1abc", "/o", "/d")
+        val s = requireNotNull(Transfers.current)
+        s.apply(Native.ACCEPTED, null, null, 0, 0)
+        s.apply(Native.FAILED, "stopped", null, Native.STOPPED, 0)
+        return s
+    }
+
+    // A receive that was stopped may have finished some files. When it is left they go
+    // into Download: nothing would show them later.
+    @Test
+    fun theFinishedFilesOfAStoppedReceiveArePlacedWhenItIsLeft() {
+        val place = Transfers.place
+        try {
+            val placed = ArrayList<Session>()
+            val s = stoppedReceive(placed)
+            assertTrue("not while it can still be continued", placed.isEmpty())
+            Transfers.clear()
+            assertEquals(listOf(s), placed)
+        } finally {
+            Transfers.place = place
+        }
+    }
+
+    @Test
+    fun theyArePlacedWhenAnotherTransferTakesItsPlace() {
+        val place = Transfers.place
+        try {
+            val placed = ArrayList<Session>()
+            val s = stoppedReceive(placed)
+            assertNotNull(Transfers.sendText("hello"))
+            assertEquals(listOf(s), placed)
+        } finally {
+            Transfers.place = place
+        }
+    }
+
+    // The engine goes on from the files in the staging folder: they stay there.
+    @Test
+    fun aReceiveThatIsContinuedKeepsItsFilesWhereTheyAre() {
+        val place = Transfers.place
+        try {
+            val placed = ArrayList<Session>()
+            stoppedReceive(placed)
+            assertTrue(Transfers.retry("/o", "/d"))
+            assertTrue(placed.isEmpty())
+        } finally {
+            Transfers.place = place
+        }
+    }
+
+    // Nothing was written for an offer that was never accepted, and a send has nothing to place.
+    @Test
+    fun nothingIsPlacedForAReceiveThatNeverBeganOrForASend() {
+        val place = Transfers.place
+        try {
+            val placed = ArrayList<Session>()
+            Transfers.place = { session ->
+                placed += session
+                Transfers.Placed(emptyList(), 0)
+            }
+            Transfers.beginReceive("srs1abc", "/o", "/d")
+            requireNotNull(Transfers.current).apply(Native.FAILED, "declined", null, Native.DECLINED, 0)
+            Transfers.clear()
+            val sent = requireNotNull(Transfers.sendText("hello"))
+            sent.apply(Native.FAILED, "stopped", null, Native.STOPPED, 0)
+            Transfers.clear()
+            assertTrue(placed.isEmpty())
+        } finally {
+            Transfers.place = place
+        }
+    }
+
     // 2. A running transfer is not replaced.
     @Test
     fun aNewShareDoesNotReplaceARunningTransfer() {
