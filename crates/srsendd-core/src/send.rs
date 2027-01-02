@@ -15,6 +15,7 @@ use srsendd_proto::msg::{self, Control, DataHeader, Ext, Have, Item};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
+use crate::again;
 use crate::claim::{Check, Claims, Token};
 use crate::endpoint::{self, Network, NetworkChanges, Relay, Relays};
 use crate::error::{Error, failed, lost};
@@ -172,7 +173,7 @@ const RESUME_WAIT: Duration = Duration::from_secs(5 * 60);
 const SLICE: usize = 64 * 1024;
 
 /// Test setting: a shorter wait makes its end observable.
-fn resume_wait() -> Duration {
+pub(crate) fn resume_wait() -> Duration {
     std::env::var("SRSENDD_RESUME_WAIT_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -186,6 +187,9 @@ pub(crate) async fn wait_stop(stop: &mut watch::Receiver<bool>) {
 }
 
 const HANDSHAKE: Duration = Duration::from_secs(15);
+/// How long a device that connected has to greet. Without a limit a silent
+/// connection would keep its place for as long as it liked.
+const GREETING: Duration = Duration::from_secs(15);
 
 /// How far one receiver got.
 #[derive(Default)]
@@ -198,6 +202,11 @@ struct Reached {
     peer_stopped: bool,
     /// This side ended the session because it is held.
     held: bool,
+    /// Set once the transfer was accepted on this session and data moves.
+    data: Arc<std::sync::atomic::AtomicBool>,
+    /// Set with `connected`, for the loop that may end a session that has
+    /// not greeted when its place is needed.
+    greeted: Arc<std::sync::atomic::AtomicBool>,
     /// Counted up when `connected` is set, by the loop that waits for sessions.
     present: Option<Arc<AtomicUsize>>,
     /// Handed in like `present`: what this device calls itself.
@@ -269,14 +278,20 @@ pub(crate) async fn send_on(
         .as_deref()
         .and_then(srsendd_proto::name::device)
         .map(Arc::from);
+    let wait = resume_wait();
+    #[cfg(test)]
+    let wait = relays.resume_wait.unwrap_or(wait);
     let result = serve_until_done(
         &ep,
+        relays.finds_again(),
         &entries,
         &events,
         &mut stop,
         &config.release,
         &config.hold,
+        config.changes.as_ref(),
         name,
+        wait,
     )
     .await;
     if result.is_ok() {
@@ -289,28 +304,54 @@ pub(crate) async fn send_on(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn serve_until_done(
     ep: &Endpoint,
+    finds_again: bool,
     entries: &Arc<Vec<Entry>>,
     events: &Sink,
     stop: &mut watch::Receiver<bool>,
     release: &Release,
     hold: &Hold,
+    changes: Option<&NetworkChanges>,
     name: Option<Arc<str>>,
+    wait: Duration,
 ) -> Result<Done, Error> {
     let mut gate = Gate::new();
-    let wait = resume_wait();
-    let claims = Arc::new(Claims::new(wait));
+    let claims = Arc::new(Claims::new());
     let mut freed = release.watch();
     let held = hold.watch();
     let flag = stop.clone();
-    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(Reached, Result<Done, Error>)>();
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<(u64, Reached, Result<Done, Error>)>();
+    // The sessions that run, oldest first.
+    let mut running = Vec::<Running>::new();
+    let mut started = 0u64;
     // Devices that greeted and whose session has not ended.
     let present = Arc::new(AtomicUsize::new(0));
     // Set while an accepted transfer has lost its receiver.
     let mut deadline = None::<Instant>;
+    // Says where this sender is now, only while the device that accepted is away.
+    let mut beacon = None::<again::Beacon>;
     loop {
+        // The device that accepted is away: the transfer ends when it has
+        // been for the whole wait, whoever else is connected. Without a
+        // holder (an older receiver) it is as before: the wait runs while
+        // nobody is connected.
+        let end_at = match claims.away_since() {
+            Some(since) => Some(Instant::from_std(since) + wait),
+            None => deadline.filter(|_| !gate.in_use()),
+        };
+        match claims.away() {
+            Some(token) if finds_again => {
+                if beacon.is_none() {
+                    beacon = again::announce(ep, &token);
+                }
+            }
+            _ => beacon = None,
+        }
         tokio::select! {
+            // The holder comes back in a task of its own: looked at again soon.
+            () = tokio::time::sleep(Duration::from_secs(1)), if beacon.is_some() => {}
             incoming = ep.accept() => {
                 let Some(incoming) = incoming else {
                     return Err(Error::Failed("the network endpoint closed".to_string()));
@@ -320,7 +361,22 @@ async fn serve_until_done(
                     incoming.ignore();
                     continue;
                 }
-                if !plausible(&incoming) || !gate.admit() {
+                // Every place is taken: the device that was in longest without
+                // greeting makes room, so that eight silent ones do not keep
+                // the receiver of this transfer out.
+                let likely = plausible(&incoming);
+                let instead = if likely && gate.full() {
+                    let waits = |r: &Running| !r.gave && !r.greeted.load(Relaxed);
+                    running.iter().position(waits)
+                } else {
+                    None
+                };
+                let take = likely
+                    && match instead {
+                        Some(_) => gate.admit_instead(),
+                        None => gate.admit(),
+                    };
+                if !take {
                     if let Some(line) = gate.dropped() {
                         let _ = events.send(Event::Debug(line));
                     }
@@ -328,6 +384,23 @@ async fn serve_until_done(
                     incoming.ignore();
                     continue;
                 }
+                // It has the place of the device that was in longest without
+                // greeting: that one is ended.
+                if let Some(old) = instead {
+                    running[old].gave = true;
+                    let _ = running[old].room.send(true);
+                }
+                started += 1;
+                let id = started;
+                let greeted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let (room, pushed) = watch::channel(false);
+                running.push(Running {
+                    id,
+                    greeted: greeted.clone(),
+                    room,
+                    gave: false,
+                });
+                let gone = changes.map(NetworkChanges::subscribe);
                 let (entries, events, done) = (entries.clone(), events.clone(), done_tx.clone());
                 let stop = flag.clone();
                 let held = held.clone();
@@ -338,14 +411,23 @@ async fn serve_until_done(
                     let mut reached = Reached {
                         present: Some(present),
                         name,
+                        greeted,
                         ..Reached::default()
                     };
-                    let result = session(incoming, entries, events, stop, held, &claims, &mut reached).await;
-                    let _ = done.send((reached, result));
+                    let stops = (stop, held, pushed);
+                    let result = session(incoming, entries, events, stops, gone, &claims, &mut reached).await;
+                    let _ = done.send((id, reached, result));
                 });
             }
-            Some((reached, result)) = done_rx.recv() => {
-                gate.release();
+            Some((id, reached, result)) = done_rx.recv() => {
+                // A session that gave its place away has none to give back.
+                let gave = match running.iter().position(|r| r.id == id) {
+                    Some(at) => running.remove(at).gave,
+                    None => false,
+                };
+                if !gave {
+                    gate.release();
+                }
                 // The session of the last device that greeted is over: unless
                 // this ends the transfer, the sender waits with nobody there.
                 let last_left = reached.connected && present.fetch_sub(1, SeqCst) == 1;
@@ -400,18 +482,17 @@ async fn serve_until_done(
                     let _ = events.send(Event::Released);
                 }
             }
-            () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
-                if deadline.is_some() && !gate.in_use() =>
-            {
+            () = tokio::time::sleep_until(end_at.unwrap_or_else(Instant::now)), if end_at.is_some() => {
+                // Over, and for everybody: it is not freed for another device.
                 return Err(Error::Lost("the receiver did not come back".to_string()));
             }
             () = wait_stop(stop) => {
                 // Sessions watch the same flag and close their connections.
-                while gate.in_use() {
-                    if done_rx.recv().await.is_none() {
-                        break;
+                while !running.is_empty() {
+                    match done_rx.recv().await {
+                        Some((id, ..)) => running.retain(|r| r.id != id),
+                        None => break,
                     }
-                    gate.release();
                 }
                 return Err(Error::Cancelled);
             }
@@ -419,23 +500,55 @@ async fn serve_until_done(
     }
 }
 
+/// A session that runs, for the loop that takes devices in.
+struct Running {
+    id: u64,
+    greeted: Arc<std::sync::atomic::AtomicBool>,
+    /// Tells the session that its place is needed.
+    room: watch::Sender<bool>,
+    /// Its place went to another device: it is not given back a second time.
+    gave: bool,
+}
+
+/// Why a session that had not greeted was ended.
+const NO_ROOM: &str = "it did not greet, and its place was needed";
+
 async fn session(
     incoming: Incoming,
     entries: Arc<Vec<Entry>>,
     events: Sink,
-    mut stop: watch::Receiver<bool>,
-    mut held: watch::Receiver<bool>,
+    stops: (
+        watch::Receiver<bool>,
+        watch::Receiver<bool>,
+        watch::Receiver<bool>,
+    ),
+    changes: Option<watch::Receiver<u64>>,
     claims: &Claims,
     reached: &mut Reached,
 ) -> Result<Done, Error> {
-    let conn = tokio::time::timeout(HANDSHAKE, async { incoming.await })
-        .await
-        .map_err(|_| Error::Lost("handshake timed out".to_string()))?
-        .map_err(lost)?;
+    let (mut stop, mut held, mut room) = stops;
+    // Every place is taken and this device has not greeted: it makes room.
+    // One that has greeted stays.
+    let greeted = reached.greeted.clone();
+    let pushed = async {
+        wait_stop(&mut room).await;
+        if greeted.load(Relaxed) {
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::pin!(pushed);
+    let conn = tokio::select! {
+        conn = tokio::time::timeout(HANDSHAKE, async { incoming.await }) => conn
+            .map_err(|_| Error::Lost("handshake timed out".to_string()))?
+            .map_err(lost)?,
+        () = &mut pushed => return Err(Error::Lost(NO_ROOM.to_string())),
+    };
     // Nothing is said about a connection before its greeting was read: a receiver
     // dials more than one way and uses one.
     let mut watcher = None;
+    let data = reached.data.clone();
     let result = tokio::select! {
+        () = &mut pushed => Err(Error::Lost(NO_ROOM.to_string())),
         r = serve(&conn, entries, &events, claims, reached, &mut watcher) => r.map_err(|e| wire::explain(&conn, e)),
         () = wait_stop(&mut stop) => Err(Error::Cancelled),
         // Held: the connection ends the way a lost one does, so the receiver
@@ -443,6 +556,11 @@ async fn session(
         () = wait_stop(&mut held) => {
             reached.held = true;
             Err(Error::Lost("held on this side".to_string()))
+        }
+        // The addresses of this device changed while data moved, and nothing
+        // comes back: the receiver is not where it was. Not waited out.
+        () = endpoint::moved_away(&conn, move || data.load(Relaxed), changes) => {
+            Err(Error::Lost("the network of this device changed".to_string()))
         }
     };
     if let Some(watcher) = watcher {
@@ -525,15 +643,20 @@ async fn serve_inner(
         .await
         .map_err(|_| Error::Lost("the receiver opened no stream".to_string()))?
         .map_err(lost)?;
-    let greeting = wire::read(&mut rx).await?.0;
+    let greeting = tokio::time::timeout(GREETING, wire::read(&mut rx))
+        .await
+        .map_err(|_| Error::Lost("the device did not greet".to_string()))??
+        .0;
     if matches!(greeting, Control::Hello { .. }) {
         reached.connected = true;
+        reached.greeted.store(true, Relaxed);
         if let Some(present) = &reached.present {
             present.fetch_add(1, SeqCst);
         }
         let _ = events.send(Event::Connected);
         *watcher = Some(endpoint::watch_path(conn, events.clone()));
     }
+    let data = reached.data.clone();
     let accepted = &mut reached.accepted;
     let (reports, token) = match greeting {
         Control::Hello { version, ext } if version == VERSION => {
@@ -580,10 +703,30 @@ async fn serve_inner(
     }
     // A session counts for its device once that device holds the transfer.
     let own = kick.is_some();
+    // Also when this session is ended from outside, in the middle: the
+    // device is then away like after any other end, and is looked for.
+    let mut going = Going {
+        claims,
+        token,
+        own,
+        data: &data,
+        told: false,
+    };
     let result = serve_offer(
-        conn, tx, rx, entries, events, claims, token, kick, reports, accepted, sent,
+        conn,
+        tx,
+        rx,
+        entries,
+        events,
+        claims,
+        token,
+        kick,
+        reports,
+        (accepted, &data),
+        sent,
     )
     .await;
+    going.told = true;
     if kick_or_bound(claims, token, &result) && (own || reached.accepted) {
         claims.left(token);
     }
@@ -591,6 +734,31 @@ async fn serve_inner(
         claims.nameless_left();
     }
     result
+}
+
+/// Tells the claims that a session is over when it is dropped before its end.
+struct Going<'a> {
+    claims: &'a Claims,
+    token: Option<Token>,
+    own: bool,
+    /// Set once the transfer was accepted on this session.
+    data: &'a std::sync::atomic::AtomicBool,
+    told: bool,
+}
+
+impl Drop for Going<'_> {
+    fn drop(&mut self) {
+        if self.told {
+            return;
+        }
+        let accepted = self.data.load(Relaxed);
+        if self.token.is_some() && (self.own || accepted) {
+            self.claims.left(self.token);
+        }
+        if self.token.is_none() && accepted {
+            self.claims.nameless_left();
+        }
+    }
 }
 
 /// What a front end needs to know about how a session of the holder ended.
@@ -636,7 +804,7 @@ async fn serve_offer(
     token: Option<Token>,
     mut kick: Option<watch::Receiver<u64>>,
     reports: bool,
-    accepted: &mut bool,
+    accepted: (&mut bool, &std::sync::atomic::AtomicBool),
     sent: &mut Option<Done>,
 ) -> Result<Done, Error> {
     let total_bytes: u64 = entries.iter().map(|e| e.item.size()).sum();
@@ -708,7 +876,8 @@ async fn serve_offer(
             None => 0,
         })
         .sum();
-    *accepted = true;
+    *accepted.0 = true;
+    accepted.1.store(true, Relaxed);
     let _ = events.send(Event::Accepted { resumed });
     let files = entries
         .iter()
@@ -1014,6 +1183,8 @@ mod waiting_tests {
             peer_stopped: true,
             present: None,
             held: false,
+            data: Arc::default(),
+            greeted: Arc::default(),
             name: None,
         };
         assert_eq!(
@@ -1026,6 +1197,8 @@ mod waiting_tests {
             peer_stopped: false,
             present: None,
             held: false,
+            data: Arc::default(),
+            greeted: Arc::default(),
             name: None,
         };
         assert_eq!(
@@ -1038,6 +1211,8 @@ mod waiting_tests {
             peer_stopped: true,
             present: None,
             held: false,
+            data: Arc::default(),
+            greeted: Arc::default(),
             name: None,
         };
         assert_eq!(

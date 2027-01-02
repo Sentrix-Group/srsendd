@@ -189,53 +189,101 @@ impl Shown {
 // ---- mDNS ------------------------------------------------------------------
 
 /// What mDNS heard: the id of a device as text, and what it said.
-type Heard = (String, Peer);
+pub(crate) type Heard = (String, Peer);
 
 /// The id as mDNS carries it.
-fn mdns_id(id: EndpointId) -> String {
+pub(crate) fn mdns_id(id: EndpointId) -> String {
     data_encoding::BASE32_NOPAD
         .encode(id.as_bytes())
         .to_ascii_lowercase()
 }
 
-/// mDNS on every IPv4 network of this device. With the default route alone a
-/// VPN hides the Wi-Fi. With a `name` the addresses of `ep` are announced.
-/// Dropping the task ends it.
-fn mdns(
+/// Makes the text of an attribute from the addresses that are announced.
+pub(crate) type Signer = Box<dyn Fn(&BTreeSet<SocketAddr>) -> String + Send + Sync>;
+
+/// What one use of mDNS says about this device, beside listening.
+#[derive(Default)]
+pub(crate) struct Said {
+    /// Announces the local addresses of the endpoint.
+    pub(crate) addrs: bool,
+    /// The name of the device, for Nearby.
+    pub(crate) name: Option<String>,
+    /// An attribute that is made again whenever the addresses change.
+    pub(crate) signed: Option<(&'static str, Signer)>,
+    /// Starts afresh this often: all that was heard is let go of.
+    pub(crate) renew: Option<Duration>,
+}
+
+/// mDNS for `service` on every IPv4 network of this device, as `id`. With the
+/// default route alone a VPN hides the Wi-Fi. Dropping the task ends it.
+pub(crate) fn mdns(
     ep: &Endpoint,
-    name: Option<String>,
+    service: &str,
+    id: String,
+    said: Said,
     heard: mpsc::Sender<Heard>,
 ) -> Result<tokio::task::JoinHandle<()>, Error> {
     let no = |e: &dyn std::fmt::Display| failed("cannot use the local network", e);
-    let guard = Discoverer::new_interactive(SERVICE.to_string(), mdns_id(ep.id()))
-        .with_ip_class(IpClass::Auto)
-        // When nobody reads, what was heard is dropped. It is said again soon.
-        .with_callback(move |id, peer| drop(heard.try_send((id.to_string(), peer.clone()))))
-        .spawn(&tokio::runtime::Handle::current())
-        .map_err(|e| no(&e))?;
-    let announce = name.is_some();
-    if let Some(name) = name {
-        guard
-            .set_txt_attribute(NAME.to_string(), Some(name))
+    let Said {
+        addrs: announce,
+        name,
+        signed,
+        renew,
+    } = said;
+    let service = service.to_string();
+    let make = move || -> Result<DropGuard, Error> {
+        let heard = heard.clone();
+        let guard = Discoverer::new_interactive(service.clone(), id.clone())
+            .with_ip_class(IpClass::Auto)
+            // When nobody reads, what was heard is dropped. It is said again soon.
+            .with_callback(move |id, peer| drop(heard.try_send((id.to_string(), peer.clone()))))
+            .spawn(&tokio::runtime::Handle::current())
             .map_err(|e| no(&e))?;
-    }
+        if let Some(name) = &name {
+            guard
+                .set_txt_attribute(NAME.to_string(), Some(name.clone()))
+                .map_err(|e| no(&e))?;
+        }
+        Ok(guard)
+    };
+    let mut guard = make()?;
     let ep = ep.clone();
     Ok(tokio::spawn(async move {
         let mut known = BTreeSet::new();
         let mut networks = None;
+        let mut made = Instant::now();
         loop {
+            // The library keeps every name it hears for its service, and
+            // nothing bounds that: starting afresh does.
+            if renew.is_some_and(|every| made.elapsed() >= every)
+                && let Ok(fresh) = make()
+            {
+                guard = fresh;
+                known = BTreeSet::new();
+                made = Instant::now();
+            }
             // Android does not tell the endpoint that a network came or went,
             // and a hotspot that is switched on is no news to the app either.
-            let here = local_v4().await;
+            let (here, ours) = local().await;
             if networks
                 .replace(here.clone())
                 .is_some_and(|before| before != here)
             {
                 ep.network_change().await;
             }
-            let now: BTreeSet<SocketAddr> = ep.addr().ip_addrs().copied().collect();
+            // Only addresses of this device's own interfaces that are not on
+            // the internet: not what a relay or a router says it is seen as.
+            let now: BTreeSet<SocketAddr> = ep
+                .addr()
+                .ip_addrs()
+                .filter(|a| ours.contains(&a.ip()) && endpoint::is_local(&a.ip()))
+                .copied()
+                .collect();
             if now != known {
                 follow(&guard, &known, &now, announce);
+                if let Some((key, sign)) = &signed {
+                    let _ = guard.set_txt_attribute((*key).to_string(), Some(sign(&now)));
+                }
                 known = now;
             }
             tokio::time::sleep(LOOK).await;
@@ -243,15 +291,40 @@ fn mdns(
     }))
 }
 
-/// The IPv4 addresses the system has now, asked from the system itself.
-async fn local_v4() -> BTreeSet<Ipv4Addr> {
+/// The IPv4 addresses of this device that are not its loopback, and all its
+/// addresses, asked from the system itself.
+async fn local() -> (BTreeSet<Ipv4Addr>, BTreeSet<IpAddr>) {
     let state = netwatch::interfaces::State::new().await;
-    let all = state.interfaces.values().flat_map(|i| i.addrs());
-    all.filter_map(|net| match net.addr() {
-        IpAddr::V4(ip) if !ip.is_loopback() => Some(ip),
-        _ => None,
+    let all: BTreeSet<IpAddr> = state
+        .interfaces
+        .values()
+        .flat_map(|i| i.addrs())
+        .map(|net| net.addr())
+        .collect();
+    let v4 = all
+        .iter()
+        .filter_map(|ip| match ip {
+            IpAddr::V4(ip) if !ip.is_loopback() => Some(*ip),
+            _ => None,
+        })
+        .collect();
+    (v4, all)
+}
+
+/// Whether this device is on any network now: an address that is not its own
+/// loopback, and not the link-local IPv6 address every interface has.
+pub(crate) async fn has_network() -> bool {
+    let state = netwatch::interfaces::State::new().await;
+    let mut all = state.interfaces.values().flat_map(|i| i.addrs());
+    all.any(|net| match net.addr() {
+        IpAddr::V4(ip) => !ip.is_loopback(),
+        IpAddr::V6(ip) => !ip.is_loopback() && (ip.segments()[0] & 0xffc0) != 0xfe80,
     })
-    .collect()
+}
+
+/// The IPv4 addresses the system has now, asked from the system itself.
+pub(crate) async fn local_v4() -> BTreeSet<Ipv4Addr> {
+    local().await.0
 }
 
 /// Brings mDNS from the addresses it knows to the ones this device has now.
@@ -322,7 +395,18 @@ pub async fn visible_knowing(
         .await
         .map_err(|e| failed("cannot open the network", e))?;
     // A receiver does not look at what the others say.
-    let mdns = mdns(&ep, Some(name), mpsc::channel(1).0)?;
+    let id = mdns_id(ep.id());
+    let mdns = mdns(
+        &ep,
+        SERVICE,
+        id,
+        Said {
+            addrs: true,
+            name: Some(name),
+            ..Said::default()
+        },
+        mpsc::channel(1).0,
+    )?;
     let (tx, asked) = mpsc::channel(1);
     let shown = Arc::new(Shown::default());
     let task = tokio::spawn(listen(ep.clone(), tx, known.into(), shown.clone()));
@@ -601,7 +685,7 @@ pub async fn finder_knowing(
         .await
         .map_err(|e| failed("cannot open the network", e))?;
     let (tx, heard) = mpsc::channel(64);
-    let mdns = mdns(&ep, None, tx)?;
+    let mdns = mdns(&ep, SERVICE, mdns_id(ep.id()), Said::default(), tx)?;
     Ok(Finder {
         _follow: endpoint::follow(&ep, changes),
         ep,

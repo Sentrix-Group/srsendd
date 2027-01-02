@@ -436,6 +436,8 @@ object Transfers {
         }
         // Continued by hand on mobile data: that is a yes.
         if (began) current?.mobileAllowed = allowed || Link.cellular
+        // Its sender may be on this network at a new address: the engine listens for it.
+        if (began) current?.let(Awake::looking)
         return began
     }
 

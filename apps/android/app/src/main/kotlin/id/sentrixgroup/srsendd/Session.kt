@@ -309,7 +309,8 @@ class Session(val sending: Boolean, val summary: Summary? = null) : Native.Liste
                 done = a
                 total = b
             }
-            Native.WAITING -> Awake.release(this)
+            // Not connected yet. A receive that is continued still looks for its sender.
+            Native.WAITING -> Awake.release(this, over = false)
             Native.VIA_RELAY -> {}
             Native.RECONNECTING -> {
                 Awake.waiting(this)

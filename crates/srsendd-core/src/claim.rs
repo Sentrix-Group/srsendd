@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use srsendd_proto::hash::chunk;
 use srsendd_proto::msg::CLAIM_LEN;
@@ -30,12 +30,16 @@ fn file(data: &Path, out: &Path, sender: &[u8]) -> PathBuf {
     data.join("claims").join(name)
 }
 
+/// The token an earlier run of this transfer kept: it was accepted then.
+pub(crate) fn load(data: &Path, out: &Path, sender: &[u8]) -> Option<Token> {
+    let bytes = std::fs::read(file(data, out, sender)).ok()?;
+    Token::try_from(bytes.as_slice()).ok()
+}
+
 /// The token for this sender and output folder: read from disk if an earlier run
 /// of this transfer kept one, otherwise a new one. Nothing is written here.
 pub(crate) fn load_or_new(data: &Path, out: &Path, sender: &[u8]) -> Token {
-    if let Ok(bytes) = std::fs::read(file(data, out, sender))
-        && let Ok(token) = Token::try_from(bytes.as_slice())
-    {
+    if let Some(token) = load(data, out, sender) {
         return token;
     }
     let mut token = Token::default();
@@ -115,12 +119,10 @@ struct State {
 
 pub(crate) struct Claims {
     state: Mutex<State>,
-    /// How long a holder may be away before another device may take over.
-    wait: Duration,
 }
 
 impl Claims {
-    pub(crate) fn new(wait: Duration) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             state: Mutex::new(State {
                 owner: None,
@@ -128,7 +130,6 @@ impl Claims {
                 nameless: 0,
                 kick: watch::channel(0).0,
             }),
-            wait,
         }
     }
 
@@ -153,12 +154,8 @@ impl Claims {
             kick.send_modify(|n| *n += 1);
             return Check::Own(s.kick.subscribe());
         }
-        let away_too_long =
-            owner.sessions == 0 && owner.left_at.is_some_and(|t| t.elapsed() >= self.wait);
-        if away_too_long {
-            s.owner = None;
-            return Check::Free;
-        }
+        // However long the holder is away: the transfer is never handed to
+        // another device. The sender ends it when its wait is over.
         Check::Busy
     }
 
@@ -246,6 +243,20 @@ impl Claims {
         true
     }
 
+    /// The token of the device that holds the transfer, while no session of
+    /// it is running: it accepted and is away.
+    pub(crate) fn away(&self) -> Option<Token> {
+        let s = self.state();
+        let owner = s.owner.as_ref().filter(|o| o.sessions == 0);
+        owner.map(|o| o.token)
+    }
+
+    /// Since when the holder is away, if it is.
+    pub(crate) fn away_since(&self) -> Option<Instant> {
+        let s = self.state();
+        s.owner.as_ref().filter(|o| o.sessions == 0)?.left_at
+    }
+
     /// Whether a device holds the transfer.
     pub(crate) fn held(&self) -> bool {
         self.state().owner.is_some()
@@ -256,11 +267,13 @@ impl Claims {
 mod tests {
     use super::*;
 
+    use std::time::Duration;
+
     const A: Token = [1; CLAIM_LEN];
     const B: Token = [2; CLAIM_LEN];
 
     fn claims() -> Claims {
-        Claims::new(Duration::from_millis(60))
+        Claims::new()
     }
 
     #[test]
@@ -304,14 +317,27 @@ mod tests {
         assert!(old.has_changed().unwrap());
     }
 
+    /// H2 of the review: a transfer is never freed for another device by
+    /// time alone. The sender ends it instead, see `send.rs`.
     #[test]
-    fn a_holder_away_for_the_whole_wait_loses_it() {
+    fn a_holder_that_is_away_is_never_replaced_by_another_device() {
         let c = claims();
+        assert!(c.away_since().is_none());
         c.bind(Some(A), false).unwrap();
+        assert!(c.away_since().is_none(), "it is here");
         c.left(Some(A));
+        let since = c.away_since().expect("away");
         std::thread::sleep(Duration::from_millis(80));
-        assert!(matches!(c.check(Some(B)), Check::Free));
-        assert!(!c.held());
+        assert!(matches!(c.check(Some(B)), Check::Busy));
+        assert!(matches!(c.check(None), Check::Busy));
+        assert!(c.held());
+        assert_eq!(
+            c.away_since(),
+            Some(since),
+            "a stranger does not reset the time"
+        );
+        assert!(matches!(c.check(Some(A)), Check::Own(_)));
+        assert!(c.away_since().is_none());
     }
 
     #[test]
