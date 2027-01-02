@@ -30,6 +30,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Its Wi-Fi may come up some time after the boot. The tests begin once it has
+# been there for three seconds, or after a minute without it.
+up=0
+for _ in $(seq 60); do
+  if [ "$(route | cut -d' ' -f3)" = wlan0 ]; then up=$((up + 1)); else up=0; fi
+  [ "$up" -ge 3 ] && break
+  sleep 1
+done
 echo "== the emulator's network before the tests: $(route)"
 via=$(route | cut -d' ' -f3)
 
