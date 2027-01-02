@@ -107,6 +107,11 @@ pub mod hello {
     /// [`crate::name::device`] before it is shown; a side that sends none, or
     /// one that is empty after cleaning, has no name.
     pub const NAME: u32 = 3;
+    /// From the receiver: it takes [`super::Control::Progress`] from the
+    /// sender as a sign of life. A sender sends one now and then while it reads
+    /// the part of a file that a resume skips and has no data to send, and
+    /// only to a receiver that announced this. The number in it means nothing.
+    pub const ALIVE: u32 = 4;
 }
 
 /// Length of the token in [`hello::CLAIM`].
