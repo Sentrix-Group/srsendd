@@ -1018,6 +1018,152 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A sender written by hand: takes the next connection and reads its
+    /// greeting, and makes an offer of this text if there is one.
+    async fn greeted(
+        ep: &Endpoint,
+        text: Option<&str>,
+    ) -> (
+        Connection,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    ) {
+        use srsendd_proto::limits::VERSION;
+        use srsendd_proto::msg::{Control, Ext, Item};
+
+        let conn = ep.accept().await.unwrap().await.unwrap();
+        let (mut tx, mut rx) = conn.accept_bi().await.unwrap();
+        let hello = crate::wire::read(&mut rx).await.unwrap().0;
+        assert!(matches!(hello, Control::Hello { .. }));
+        if let Some(text) = text {
+            let ext = Ext::new();
+            for message in [
+                Control::Hello {
+                    version: VERSION,
+                    ext: ext.clone(),
+                },
+                Control::Offer {
+                    count: 1,
+                    total_bytes: text.len() as u64,
+                    ext: ext.clone(),
+                },
+                Control::Items {
+                    items: vec![Item::Text {
+                        body: text.to_string(),
+                        ext: ext.clone(),
+                    }],
+                    ext,
+                },
+            ] {
+                crate::wire::write(&mut tx, &message).await.unwrap();
+            }
+        }
+        (conn, tx, rx)
+    }
+
+    async fn by_hand() -> (Endpoint, Receiving) {
+        let relays = Relays::choose(&Relay::Off, &[], RelayMap::empty()).unwrap();
+        let (events, _) = mpsc::unbounded_channel();
+        let ep = listen(&relays, None, &events).await.unwrap();
+        let receiver = receiving(relays, crate::ticket::encode(ep.addr()));
+        (ep, receiver)
+    }
+
+    /// The sender's network changes just after the receiver connected: that
+    /// connection is gone before anybody was asked. The receiver dials again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_lost_before_the_offer_is_dialled_again() {
+        let (ep, mut receiver) = by_hand().await;
+        let sender = tokio::spawn(async move {
+            let (conn, ..) = greeted(&ep, None).await;
+            conn.close(crate::wire::close::DONE.into(), b"");
+            let (conn, _tx, mut rx) = greeted(&ep, Some("hello")).await;
+            let answer = crate::wire::read(&mut rx).await.unwrap().0;
+            assert!(matches!(answer, srsendd_proto::msg::Control::Accept { .. }));
+            let _ = crate::wire::read(&mut rx).await;
+            conn.close(crate::wire::close::DONE.into(), b"");
+            ep.close().await;
+        });
+        let (mut asked, mut waiting) = (0, 0);
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Waiting { .. } => waiting += 1,
+                Event::Offer { reply, .. } => {
+                    asked += 1;
+                    reply.send(true).unwrap();
+                }
+                _ => {}
+            }
+        }
+        let done = receiver.done.await.unwrap();
+        assert!(done.is_ok(), "the receiver gave up: {done:?}");
+        assert_eq!((asked, waiting), (1, 1));
+        sender.await.unwrap();
+    }
+
+    /// Once the person was asked, a lost connection ends the receive: nobody
+    /// is asked twice, and nothing is accepted or written by itself.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_connection_lost_while_the_question_is_open_ends_the_receive() {
+        let (ep, mut receiver) = by_hand().await;
+        let (shown, on_screen) = tokio::sync::oneshot::channel();
+        let sender = tokio::spawn(async move {
+            let (conn, ..) = greeted(&ep, Some("hello")).await;
+            on_screen.await.unwrap();
+            conn.close(crate::wire::close::DONE.into(), b"");
+            // Longer than the wait before a second dial.
+            let again = tokio::time::timeout(Duration::from_secs(4), ep.accept()).await;
+            ep.close().await;
+            again.is_ok_and(|incoming| incoming.is_some())
+        });
+        let mut shown = Some(shown);
+        let mut open = Vec::new();
+        while let Some(event) = receiver.events.recv().await {
+            match event {
+                Event::Offer { reply, .. } => {
+                    open.push(reply);
+                    if let Some(shown) = shown.take() {
+                        shown.send(()).unwrap();
+                    }
+                }
+                Event::Accepted { .. } | Event::Waiting { .. } | Event::Text(_) => {
+                    panic!("{event:?}")
+                }
+                _ => {}
+            }
+        }
+        let ended = receiver.done.await.unwrap();
+        assert!(matches!(ended, Err(Error::Lost(_))), "{ended:?}");
+        assert_eq!(open.len(), 1, "asked more than once");
+        assert!(!sender.await.unwrap(), "dialled again after the question");
+        assert!(
+            !receiver.out.parent().unwrap().exists(),
+            "something was written"
+        );
+    }
+
+    /// What the sender says before the offer is its word, not a loss.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refusal_before_the_offer_is_not_dialled_again() {
+        use crate::wire::close;
+        for (code, want) in [
+            (close::CANCELLED, Error::Cancelled),
+            (
+                close::FAILED,
+                Error::Failed("the other side reported a failure".to_string()),
+            ),
+        ] {
+            let (ep, mut receiver) = by_hand().await;
+            let (conn, ..) = greeted(&ep, None).await;
+            conn.close(code.into(), b"");
+            while let Some(event) = receiver.events.recv().await {
+                assert!(!matches!(event, Event::Waiting { .. }), "{event:?}");
+            }
+            assert_eq!(receiver.done.await.unwrap(), Err(want));
+            ep.close().await;
+        }
+    }
+
     #[tokio::test]
     async fn listed_items_follow_the_same_name_rules() {
         use crate::send::{ContentItem, Opener};
