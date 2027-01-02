@@ -1366,6 +1366,17 @@ fn the_receive_screen_shows_the_code_and_takes_the_ticket_of_a_sender_nearby() {
             "{shown}"
         );
     }
+    // Devices that asked and left with nothing shown: the same note, and
+    // no word about a sender that nobody saw.
+    a.on_near(Near::Code("0002".into()));
+    a.on_near(Near::Ended(false));
+    a.notice = None;
+    a.on_near(Near::Quiet);
+    let shown = text(&a, 40, 20);
+    assert!(
+        shown.contains("a device asked twice and left.") && !shown.contains("did not go on"),
+        "{shown}"
+    );
     // The next code takes the note away.
     a.on_near(Near::Code("0001".into()));
     assert!(!text(&a, 40, 20).contains("No new code"));

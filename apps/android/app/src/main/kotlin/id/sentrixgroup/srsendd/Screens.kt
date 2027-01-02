@@ -299,7 +299,7 @@ fun ReceiveScreen(
     onHistory: () -> Unit = {},
     visibleAs: String? = null,
     onNoWifi: () -> Unit = {},
-    /** Codes were shown and not confirmed: for a while a sender nearby gets no new one. */
+    /** Devices asked and did not go on, with a code shown or not: for a while a sender nearby gets no new one. */
     quiet: Boolean = false,
 ) {
     Frame(
