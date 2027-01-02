@@ -1249,6 +1249,154 @@ mod tests {
         }
     }
 
+    /// The pairs of `tests/fixtures/send-names.tsv`: a name as another app or
+    /// a folder gives it, and the name the Android app sends the file under.
+    fn send_names() -> Vec<(String, String)> {
+        fn plain(text: &str) -> String {
+            let mut out = String::new();
+            let mut rest = text.chars();
+            while let Some(c) = rest.next() {
+                match (c, rest.clone().next()) {
+                    ('\\', Some('\\')) => {
+                        rest.next();
+                        out.push('\\');
+                    }
+                    ('\\', Some('u')) => {
+                        rest.next();
+                        let code: String = rest.by_ref().take(4).collect();
+                        let code = u32::from_str_radix(&code, 16).unwrap();
+                        out.push(char::from_u32(code).unwrap());
+                    }
+                    _ => out.push(c),
+                }
+            }
+            out
+        }
+        include_str!("../tests/fixtures/send-names.tsv")
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| {
+                let (raw, sent) = line.split_once('\t').unwrap();
+                (plain(raw), plain(sent))
+            })
+            .collect()
+    }
+
+    /// A file whose name the engine refuses fails the whole send, before a
+    /// ticket exists. The app cannot rename a file of another app, so it
+    /// sends it under a name the engine takes: every one of them is offered.
+    #[test]
+    fn a_refused_name_fails_the_send_and_the_name_the_app_sends_is_taken() {
+        fn unopened() -> std::io::Result<std::fs::File> {
+            Err(std::io::Error::other("not opened in this test"))
+        }
+        let engine = Arc::new(Engine::new());
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+        };
+        let names = send_names();
+        assert!(names.len() > 10);
+        for (raw, _) in names.iter().filter(|(raw, sent)| raw != sent) {
+            let (cb, events) = collector();
+            let items = vec![item(raw.clone(), 1, 0, unopened)];
+            engine.start_send(Content::Items(items), Relay::Off, network, cb);
+            let end = loop {
+                let (_, flat) = events.recv_timeout(Duration::from_secs(30)).unwrap();
+                assert_ne!(flat.kind, kind::TICKET, "{raw:?} was offered");
+                if flat.kind == kind::FAILED {
+                    break flat;
+                }
+            };
+            assert_eq!(end.a, failure::FAILED, "{raw:?}");
+            let why = end.text.unwrap();
+            assert!(why.starts_with("cannot send"), "{raw:?}: {why}");
+        }
+        // Two names of the list may become one: the app tells them apart, see its test.
+        let sent: std::collections::BTreeSet<&String> =
+            names.iter().map(|(_, sent)| sent).collect();
+        let items = sent
+            .iter()
+            .map(|name| item((*name).clone(), 1, 0, unopened))
+            .collect();
+        let (cb, events) = collector();
+        let handle = engine.start_send(Content::Items(items), Relay::Off, network, cb);
+        let summary = next(&events, kind::TICKET).extra.unwrap();
+        assert!(
+            summary.contains(&format!("\"files\":{}", sent.len())),
+            "{summary}"
+        );
+        engine.stop(handle);
+    }
+
+    /// The engine checks the length of a file and reads it at any place. What
+    /// an app hands over through a pipe or a socket has no length, so it is
+    /// not sent after the receiver accepted: the app must copy it first.
+    ///
+    /// How the receiver learns of it is left open. The end of the data and the
+    /// reason for it travel apart: with the reason first it fails at once,
+    /// with the end first it takes the connection for lost and dials again.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_is_a_pipe_is_not_sent() {
+        use std::io::Write;
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+
+        let engine = Arc::new(Engine::new());
+        let network = Network {
+            mdns: false,
+            port_mapping: false,
+        };
+        let open = || {
+            let (mut write, read) = UnixStream::pair()?;
+            write.write_all(b"hello")?;
+            Ok(std::fs::File::from(OwnedFd::from(read)))
+        };
+        let (cb, events) = collector();
+        let items = vec![item("voice.ogg".to_string(), 5, 0, open)];
+        let sender = engine.start_send(Content::Items(items), Relay::Off, network, cb);
+        let ticket = next(&events, kind::TICKET).text.unwrap();
+        let (cb, got) = collector();
+        let dir = std::env::temp_dir().join(format!("srsendd-bridge-p-{}", std::process::id()));
+        let receiver = engine.start_receive(
+            ticket,
+            dir.join("out"),
+            dir.join("data"),
+            Relay::Off,
+            network,
+            cb,
+        );
+        next(&got, kind::OFFER);
+        engine.answer(receiver, true);
+        // The sender names the file, whether it waits on after that or ends.
+        loop {
+            let (_, flat) = events.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert_ne!(flat.kind, kind::DONE, "a pipe was sent");
+            let named = flat
+                .text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("voice.ogg changed while sending"));
+            if named && matches!(flat.kind, kind::WARNING | kind::FAILED) {
+                break;
+            }
+            assert_ne!(flat.kind, kind::FAILED, "{flat:?}");
+        }
+        engine.stop(receiver);
+        engine.stop(sender);
+        loop {
+            let (_, flat) = got.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert!(
+                !matches!(flat.kind, kind::FILE_DONE | kind::DONE),
+                "a pipe arrived: {flat:?}"
+            );
+            if flat.kind == kind::FAILED {
+                break;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn answers_and_stops_for_unknown_handles_do_nothing() {
         let engine = Engine::new();

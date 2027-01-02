@@ -206,6 +206,7 @@
     <string name="notification_timeout">Stopped by Android after a long transfer. What arrived is kept.</string>
     <string name="alerts_channel_name">Incoming and finished</string>
     <string name="alert_failed">The transfer did not finish. Open srsendd to see why.</string>
+    <string name="text_too_long">This text is too long to send. Send it as a file.</string>
     <string name="busy_toast">A transfer is still running. Finish or cancel it first.</string>
     <string name="unreadable_title">Some files cannot be read</string>
     <string name="unreadable_text">These files will not be sent:</string>

@@ -192,6 +192,7 @@
     <string name="notification_timeout">Android menghentikan transfer ini karena sudah berjalan lama. Yang sudah masuk tetap tersimpan.</string>
     <string name="alerts_channel_name">Kiriman masuk dan selesai</string>
     <string name="alert_failed">Kiriman tidak selesai. Buka srsendd untuk melihat sebabnya.</string>
+    <string name="text_too_long">Teks ini terlalu panjang untuk dikirim. Kirim sebagai file.</string>
     <string name="busy_toast">Masih ada transfer yang berjalan. Selesaikan atau batalkan dulu.</string>
     <string name="unreadable_title">Sebagian file tidak bisa dibaca</string>
     <string name="unreadable_text">File ini tidak ikut dikirim:</string>

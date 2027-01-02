@@ -88,6 +88,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent?) {
         intent ?: return
+        // Opened again from the list of recent apps: Android gives the old share once more, and it was sent already.
+        val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (again && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) return
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 incoming = intent.data?.toString().orEmpty()
@@ -134,7 +137,8 @@ private fun viewOf(s: Session): View = when (s.phase) {
     Phase.Starting -> if (s.sending) View.Waiting else View.Contacting
     Phase.Connected -> if (s.sending) View.Moving else View.Contacting
     Phase.Waiting -> View.Waiting
-    Phase.Offered -> if (s.autoAccepted) View.Contacting else View.Offer
+    // After the yes the engine may take a while to begin: the question is not shown a second time.
+    Phase.Offered -> if (s.autoAccepted || (s.answered && !s.declinedHere)) View.Contacting else View.Offer
     Phase.Running -> if (s.reconnecting > 0) View.Lost else View.Moving
     Phase.Done -> View.Done
     Phase.Failed ->
@@ -159,22 +163,29 @@ private fun copy(context: Context, text: String, label: String) {
 private fun autoFrom(s: Session): String? =
     s.autoFrom?.let { name -> stringResource(R.string.auto_from, Format.safe(name).ifEmpty { stringResource(R.string.trusted_no_name) }) }
 
+/**
+ * Set while the phone is turned: Android makes the screen anew, and Nearby goes on
+ * as it is, with the code two people may be comparing.
+ */
+private var turning = false
+
 /** Nearby runs only while its page is in front: [start] when it is, and a stop when it is not or is left. */
 @Composable
 private fun InFront(start: () -> Unit) {
     val owner = LocalLifecycleOwner.current
+    val activity = androidx.activity.compose.LocalActivity.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> start()
-                Lifecycle.Event.ON_PAUSE -> Nearby.stop()
+                Lifecycle.Event.ON_RESUME -> if (turning) turning = false else start()
+                Lifecycle.Event.ON_PAUSE -> if (activity?.isChangingConfigurations == true) turning = true else Nearby.stop()
                 else -> {}
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
-            Nearby.stop()
+            if (!turning) Nearby.stop()
         }
     }
 }
@@ -192,7 +203,7 @@ private fun NearbyPages(offer: Summary?, onQr: (() -> Unit)?, noWifi: Boolean, o
             Transfers.prepare()
         },
     )
-    DisposableEffect(Unit) { onDispose { Transfers.dropSpare() } }
+    DisposableEffect(Unit) { onDispose { if (!turning) Transfers.dropSpare() } }
     // Android says nothing when a hotspot is switched on, so this looks.
     LaunchedEffect(Unit) {
         while (true) {
@@ -375,6 +386,12 @@ private fun AppRoot(incoming: String, arrivals: Int = 0) {
         LaunchedEffect(Unit) {
             Toast.makeText(context, R.string.busy_toast, Toast.LENGTH_LONG).show()
             Transfers.busy = false
+        }
+    }
+    if (Transfers.textTooLong) {
+        LaunchedEffect(Unit) {
+            Toast.makeText(context, R.string.text_too_long, Toast.LENGTH_LONG).show()
+            Transfers.textTooLong = false
         }
     }
     Transfers.unreadable?.let {

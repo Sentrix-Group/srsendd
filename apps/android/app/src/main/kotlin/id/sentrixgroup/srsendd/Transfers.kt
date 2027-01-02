@@ -44,6 +44,33 @@ class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
 
     private fun named(name: String) = if (name == top) this else Pick(name, folder, items.map { it.at(name + it.path.removePrefix(top)) })
 
+    /**
+     * The same pick under names the engine takes, see [SendName]. Two names
+     * in one folder that become the same are told apart with a number.
+     */
+    private fun fitted(): Pick {
+        if (!folder) {
+            val items = items.map { it.at(SendName.clean(it.path)) }
+            val name = items.firstOrNull()?.path ?: SendName.clean(label)
+            return if (name == label && items.map { it.path } == this.items.map { it.path }) this else Pick(name, false, items)
+        }
+        // A folder as it is named here, and the path it is sent under.
+        val folders = HashMap<String, String>()
+        val taken = HashSet<String>()
+        fun fit(path: String, isFolder: Boolean): String {
+            if (isFolder) folders[path]?.let { return it }
+            val slash = path.lastIndexOf('/')
+            val parent = if (slash < 0) "" else fit(path.substring(0, slash), true) + "/"
+            val sent = parent + Storage.uniqueName(SendName.clean(path.substring(slash + 1))) { parent + it in taken }
+            taken += sent
+            if (isFolder) folders[path] = sent
+            return sent
+        }
+        val moved = items.map { it.at(fit(it.path, it.size < 0)) }
+        val name = moved.firstOrNull()?.path?.substringBefore('/') ?: SendName.clean(label)
+        return if (name == label && moved.map { it.path } == items.map { it.path }) this else Pick(name, true, moved)
+    }
+
     /** Whether [other] is the same file or folder, picked again. */
     private fun sameAs(other: Pick): Boolean {
         fun sources(p: Pick) = p.items.map { it.uri to it.path.removePrefix(p.top) }
@@ -60,7 +87,8 @@ class Pick(val label: String, val folder: Boolean, val items: List<Item>) {
             // The receiver compares names in this form.
             fun key(name: String) = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
             val out = have.toMutableList()
-            for (pick in added) {
+            for (raw in added) {
+                val pick = raw.fitted()
                 val again = out.indexOfFirst { it.sameAs(pick) }
                 if (again >= 0) {
                     out[again] = pick.named(out[again].top)
@@ -200,6 +228,19 @@ object Transfers {
     var reading by mutableStateOf(false)
         private set
 
+    /** The reads that run: a share can come while a pick is still read. Main thread only. */
+    private var reads = 0
+
+    private fun readBegins() {
+        reads++
+        reading = true
+    }
+
+    private fun readEnds() {
+        reads = (reads - 1).coerceAtLeast(0)
+        reading = reads > 0
+    }
+
     /** Pasted or scanned text that was not a ticket, for the screen to say so. */
     var badLink by mutableStateOf(false)
 
@@ -311,7 +352,7 @@ object Transfers {
             val stop = AtomicBoolean(false)
             stopPreparing = stop
             preparing = true
-            reading = true
+            readBegins()
             onWorker {
                 val dir = File(root, UUID.randomUUID().toString())
                 val set = File(dir, "f")
@@ -383,9 +424,18 @@ object Transfers {
         val from = current?.trusted
         // A yes to mobile data is for the transfer, also when it is continued.
         val allowed = current?.mobileAllowed == true
+        // What the transfer wrote so far is its own, also after it is continued.
+        val before = current?.stagedBefore
+        val got = current?.let { it.receivedBefore + it.received }.orEmpty()
+        continuing = true
         clear()
+        continuing = false
         val began = beginReceive(ticket, out, data)
         if (began) current?.trusted = from
+        if (began) current?.let {
+            it.stagedBefore = before
+            it.receivedBefore = got
+        }
         // Continued by hand on mobile data: that is a yes.
         if (began) current?.mobileAllowed = allowed || Link.cellular
         // Its sender may be on this network at a new address: the engine listens for it.
@@ -466,21 +516,26 @@ object Transfers {
     internal class Placed(val files: List<Storage.Published>, val left: Int)
 
     /** Puts what arrived into Download; a test gives its own. */
-    internal var place: () -> Placed? = {
+    internal var place: (Session) -> Placed? = { session ->
         app?.let { context ->
+            // Only what this transfer brought. A transfer that was stopped earlier may have
+            // left files in the same folder: they are not this one's to hand out.
+            val root = Storage.staging(context)
+            val top = session.offer?.top
+            val got = session.receivedBefore + session.received
             val files = try {
-                Storage.publish(context)
+                Storage.publish(context, Storage.ours(root, top, got), Storage.emptyFolders(root, top))
             } catch (_: Exception) {
                 emptyList()
             }
-            Placed(files, Storage.pending(context).size)
+            Placed(files, Storage.ours(root, top, got).size)
         }
     }
 
     /** Publishes what a finished receive left, off the main thread; the transfer is done after that. */
     private fun publishAsync(session: Session) {
         onWorker {
-            val result = place()
+            val result = place(session)
             onMain {
                 keep(session, result)
                 session.placed()
@@ -498,7 +553,7 @@ object Transfers {
         if (session.publishing || session.unplaced == 0) return
         session.publishing = true
         onWorker {
-            val result = place()
+            val result = place(session)
             onMain {
                 keep(session, result)
                 session.publishing = false
@@ -544,7 +599,7 @@ object Transfers {
     fun addUris(context: Context, uris: List<Uri>, thenSend: Boolean = false) {
         val ok = uris.filter { allowed(context, it) }
         if (ok.isEmpty()) return
-        reading = true
+        readBegins()
         onWorker {
             val added = ArrayList<Pick>()
             val bad = ArrayList<String>()
@@ -559,7 +614,7 @@ object Transfers {
     /** A folder picked with the tree picker; read off the main thread. */
     fun addTree(context: Context, tree: Uri, thenSend: Boolean = false) {
         if (!allowed(context, tree)) return
-        reading = true
+        readBegins()
         onWorker {
             val root = DocumentFile.fromTreeUri(context, tree)
             val items = ArrayList<Item>()
@@ -572,7 +627,7 @@ object Transfers {
 
     /** What reading produced, back on the main thread. */
     internal fun collected(added: List<Pick>, bad: List<String>, thenSend: Boolean) {
-        reading = false
+        readEnds()
         if (bad.isNotEmpty()) {
             // Nothing is added or offered until the person has seen which files are left out.
             unreadable = Unreadable(bad, added, thenSend)
@@ -661,7 +716,9 @@ object Transfers {
         // sender fails a file whose length differs from the offer. The descriptor knows the real one.
         try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
-                if (fd.statSize >= 0) size = fd.statSize
+                // Below zero for a pipe or a socket. The engine checks the length and reads
+                // at any place, so whatever the column said, such a file is copied below.
+                size = fd.statSize
             }
         } catch (_: Exception) {
             // Keep what the column said; the open for sending reports a real problem.
@@ -726,8 +783,16 @@ object Transfers {
         return ok
     }
 
+    /** The longest text the engine offers, in bytes of UTF-8 (MAX_TEXT in crates/srsendd-proto). */
+    const val MAX_TEXT = 32 * 1024
+
+    /** Set when a text was too long to offer, for the screen to say so. */
+    var textTooLong by mutableStateOf(false)
+
     fun sendText(text: String): Session? {
         if (text.isEmpty()) return null
+        textTooLong = text.toByteArray().size > MAX_TEXT
+        if (textTooLong) return null
         val session = Session(sending = true)
         if (!start(session, emptyList(), text)) return null
         last = emptyList<Pick>() to text
@@ -756,8 +821,21 @@ object Transfers {
         }
     }
 
+    /** Set while a receive is dialled again: its files stay where the engine looks for them. */
+    private var continuing = false
+
+    /**
+     * A receive that was stopped or lost is left for good. The files it
+     * finished go into Download: nothing would show them later. Partial files stay.
+     */
+    private fun handOut(session: Session) {
+        if (continuing || session.sending || !session.accepted || session.phase != Phase.Failed) return
+        onWorker { place(session) }
+    }
+
     /** What was there before goes: something new takes its place. */
     private fun replace() {
+        sessions.forEach(::handOut)
         sessions.forEach { engine.stop(it.handle) }
         dropSpare()
         adding = false
@@ -1015,19 +1093,30 @@ object Transfers {
         if (!device.autoAccept) return false
         if (uptime() - session.trustedAt !in 0..AUTO_WITHIN || !inFront() || Link.cellular) return false
         val context = app ?: return false
-        session.autoAccepted = true
-        session.autoFrom = device.name
         answer(context, true)
+        // Only what was accepted is recorded as accepted: there may have been no room.
+        if (!session.declinedHere) {
+            session.autoAccepted = true
+            session.autoFrom = device.name
+        }
         return true
     }
 
     /** Answers the offer. Declines instead when the phone has no room for it. */
     fun answer(context: Context, accept: Boolean) {
         val session = current ?: return
+        // Once: the engine may take a while to begin, and the offer is shown until it does.
+        if (session.answered) return
+        session.answered = true
         if (accept) {
             val need = session.offer?.bytes ?: 0
-            val free = this.free(Storage.staging(context))
-            val room = Storage.neededFor(need, Storage.canMove(context))
+            val staging = Storage.staging(context)
+            val free = this.free(staging)
+            // A transfer that is continued has part of its bytes on the disk already.
+            val before = session.stagedBefore
+            val held = if (before == null) 0 else Storage.heldSince(staging, before).coerceAtMost(need)
+            if (before == null) session.stagedBefore = Storage.stagedNow(staging)
+            val room = (Storage.neededFor(need, Storage.canMove(context)) - held).coerceAtLeast(0)
             if (room > free) {
                 session.declinedHere = true
                 session.neededBytes = room

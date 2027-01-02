@@ -166,15 +166,17 @@ object Updater : SelfUpdate {
         sp.edit().putString(TOLD, found).apply()
         if (askedNow) return
         val manager = context.getSystemService(NotificationManager::class.java)
+        // In the language chosen in the app, like the other notifications.
+        val ctx = localized(context)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.updates_channel), NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL, ctx.getString(R.string.updates_channel), NotificationManager.IMPORTANCE_DEFAULT),
         )
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         val tap = PendingIntent.getActivity(context, OUT, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(context.getString(R.string.updates_out, found))
-            .setContentText(context.getString(R.string.updates_out_text))
+            .setContentTitle(ctx.getString(R.string.updates_out, found))
+            .setContentText(ctx.getString(R.string.updates_out_text))
             .setContentIntent(tap)
             .setAutoCancel(true)
             .build()

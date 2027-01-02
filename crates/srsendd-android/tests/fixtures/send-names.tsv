@@ -1,0 +1,24 @@
+# Names of files as another app or a folder gives them, and the names the Android app sends them under.
+# One pair on a line with a tab between; \\ is a backslash and \uXXXX one character.
+# The app's test (SendNamesTest.kt) makes the second from the first; the bridge's test
+# (engine.rs) shows that the engine refuses the first, when the two differ, and takes the second.
+Report: Q3?.pdf	Report_ Q3_.pdf
+a<b>c"d|e*f\\g.txt	a_b_c_d_e_f_g.txt
+notes.	notes_
+notes\u0020	notes_
+draft. .	draft. _
+.	_
+..	._
+aux.txt	_aux.txt
+CON	_CON
+nul .tar.gz	_nul .tar.gz
+com1.log	_com1.log
+LPT\u00B9	_LPT\u00B9
+film.SRSENDD.part	film.SRSENDD.part_
+tab\u0009here.txt	tab_here.txt
+bell\u0007.txt	bell_.txt
+rtl\u202Egnp.exe	rtl_gnp.exe
+plain name.txt	plain name.txt
+.hidden	.hidden
+foto (1).jpg	foto (1).jpg
+console.log	console.log

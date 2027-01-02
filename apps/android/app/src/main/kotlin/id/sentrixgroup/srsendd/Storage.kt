@@ -152,6 +152,39 @@ object Storage {
         return root.walkTopDown().filter { it.isFile && !it.name.endsWith(PART_SUFFIX) }.toList()
     }
 
+    private fun below(root: File, file: File) = file.relativeTo(root).path.replace(File.separatorChar, '/')
+
+    /**
+     * The finished files of one transfer below [root]: those under the names
+     * of its offer, [top], and those the engine said it finished, [received],
+     * which have another name when theirs was taken. Without an offer, all.
+     */
+    fun ours(root: File, top: List<TopEntry>?, received: List<String>): List<File> {
+        val finished = { f: File -> f.isFile && !f.name.endsWith(PART_SUFFIX) }
+        if (top == null) return root.walkTopDown().filter(finished).toList()
+        val out = LinkedHashSet<File>()
+        for (entry in top) File(root, entry.name).walkTopDown().filter(finished).forEach { out += it }
+        received.map { File(root, it) }.filter(finished).forEach { out += it }
+        return out.toList()
+    }
+
+    /** The folders of the offer [top] below [root] with no file in them, as paths below [root]. */
+    fun emptyFolders(root: File, top: List<TopEntry>?): List<String> =
+        top.orEmpty().filter { it.folder }.flatMap { entry ->
+            File(root, entry.name).walkTopDown().filter { dir -> dir.isDirectory && dir.walkTopDown().none { it.isFile } }.map { below(root, it) }.toList()
+        }.sorted()
+
+    /** Every file below [root] now, as paths below it. */
+    fun stagedNow(root: File): Set<String> = root.walkTopDown().filter { it.isFile }.map { below(root, it) }.toSet()
+
+    /**
+     * The bytes below [root] in files that were not there [before]: what a
+     * transfer wrote so far. The engine cuts a partial file to what it keeps
+     * before it writes on, so its length is room that is not needed again.
+     */
+    fun heldSince(root: File, before: Set<String>): Long =
+        root.walkTopDown().filter { it.isFile && !it.name.startsWith(".move-probe-") && below(root, it) !in before }.sumOf { it.length() }
+
     /** The folder of a file below the staging folder, "" or "a/b/". */
     fun relativeFolder(root: File, file: File): String {
         val rel = file.parentFile?.relativeTo(root)?.path.orEmpty()
@@ -181,9 +214,10 @@ object Storage {
      * Puts each finished file into Download/srsendd and removes it from
      * staging: a move where [canMove], a copy through MediaStore otherwise,
      * when a move fails, or while [scanning] if there is room for a copy. A file
-     * that cannot be published stays staged and is tried again at the next start.
+     * that cannot be published stays staged: "Try again" on the Done screen
+     * takes it, nothing else does. [folders] are empty folders to make there too.
      */
-    fun publish(context: Context, files: List<File> = pending(context)): List<Published> {
+    fun publish(context: Context, files: List<File> = pending(context), folders: List<String> = emptyList()): List<Published> {
         val root = staging(context)
         val out = ArrayList<Published>()
         val moved = ArrayList<Pair<String, File>>()
@@ -203,6 +237,8 @@ object Storage {
             copyIn(context, file, folder)?.let { out += it }
         }
         out += scan(context, moved)
+        // An empty folder was offered too. Where folders cannot be made directly it is left out.
+        if (direct) folders.forEach { runCatching { File(downloads(), it).mkdirs() } }
         // Empty folders left behind in staging go too; the root stays.
         root.walkBottomUp().filter { it != root && it.isDirectory && it.list().isNullOrEmpty() }
             .forEach { it.delete() }

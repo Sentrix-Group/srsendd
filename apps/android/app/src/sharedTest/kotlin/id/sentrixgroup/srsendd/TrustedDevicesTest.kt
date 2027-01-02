@@ -386,6 +386,20 @@ class TrustedDevicesTest {
     }
 
     @Test
+    fun anOfferRefusedForRoomIsNotRecordedAsAcceptedAutomatically() = launched {
+        trust("Budi", 1, auto = true)
+        receiving()
+        says(Native.NEAR_CODE, "0421", a = 1)
+        says(Native.NEAR_TICKET, ticket)
+        transfer(Native.OFFER, extra = """{"files":1,"bytes":4000000000000000000,"text":false,"top":[]}""")
+        assertEquals(listOf(false), engine.answers)
+        val session = Transfers.current!!
+        assertFalse("nothing was accepted", session.autoAccepted)
+        assertNull(session.autoFrom)
+        assertFalse(History.entryFor(session, Outcome.Cancelled)!!.auto)
+    }
+
+    @Test
     fun aDeviceRemovedBeforeTheOfferIsAskedAbout() = launched {
         val id = trust("Budi", 1, auto = true)
         receiving()
