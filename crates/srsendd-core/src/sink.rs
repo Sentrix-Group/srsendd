@@ -21,6 +21,10 @@ const PART_STEM: usize = 200;
 pub(crate) struct Output {
     root: Dir,
     path: PathBuf,
+    /// Tests only: folder names are folded, as on a disk that ignores case,
+    /// which the system of a test may not have.
+    #[cfg(test)]
+    pub(crate) fold: bool,
 }
 
 /// The folder a file goes into, and its name there.
@@ -72,7 +76,11 @@ impl Place {
     /// and so on. An existing file is never touched.
     pub(crate) fn reserve(&self) -> io::Result<String> {
         let (stem, ext) = match self.name.rfind('.') {
-            Some(dot) if dot > 0 => self.name.split_at(dot),
+            // An ending that leaves no room for a number in front of it is
+            // not kept apart: the number goes at the very end.
+            Some(dot) if dot > 0 && self.name.len() - dot + " (9999)".len() < MAX_COMPONENT => {
+                self.name.split_at(dot)
+            }
             _ => (self.name.as_str(), ""),
         };
         for n in 0..10_000 {
@@ -119,6 +127,8 @@ impl Output {
         Ok(Self {
             root: Dir::open_ambient_dir(&path, ambient_authority())?,
             path,
+            #[cfg(test)]
+            fold: false,
         })
     }
 
@@ -130,6 +140,14 @@ impl Output {
     fn descend(&self, folders: &str) -> io::Result<Dir> {
         let mut dir = self.root.try_clone()?;
         for part in folders.split('/').filter(|p| !p.is_empty()) {
+            #[cfg(test)]
+            let folded = if self.fold {
+                part.to_lowercase()
+            } else {
+                part.to_string()
+            };
+            #[cfg(test)]
+            let part = folded.as_str();
             match dir.create_dir(part) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
@@ -142,6 +160,24 @@ impl Output {
             })?;
         }
         Ok(dir)
+    }
+
+    /// Fails when one of these folders is there and is no folder. Makes nothing.
+    pub(crate) fn can_hold(&self, folders: &str) -> io::Result<()> {
+        let mut dir = self.root.try_clone()?;
+        for part in folders.split('/').filter(|p| !p.is_empty()) {
+            dir = match dir.open_dir_nofollow(part) {
+                Ok(next) => next,
+                // Not there yet: it is made when its first file comes.
+                Err(_) if dir.symlink_metadata(part).is_err() => return Ok(()),
+                Err(e) => {
+                    return Err(io::Error::other(format!(
+                        "{part} is not a folder (symlinks are refused): {e}"
+                    )));
+                }
+            };
+        }
+        Ok(())
     }
 
     /// Creates a folder and its parents. `path` is already validated.
@@ -275,6 +311,22 @@ mod tests {
             second.len() <= 255 && second.ends_with(" (1).txt"),
             "{second}"
         );
+        assert!(d.join(&second).is_file());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A name whose ending after the dot fills nearly all of it, and that is
+    /// taken: the next one still gets a number and fits.
+    #[test]
+    fn a_second_file_with_a_very_long_ending_gets_a_name_that_fits() {
+        let d = temp("long-ending");
+        let out = Output::create(&d).unwrap();
+        let name = format!("a.{}", "e".repeat(253));
+        assert_eq!(name.len(), 255);
+        let place = out.place(&name).unwrap();
+        assert_eq!(place.reserve().unwrap(), name);
+        let second = place.reserve().expect("no free name for the second file");
+        assert!(second.len() <= 255 && second.ends_with(" (1)"), "{second}");
         assert!(d.join(&second).is_file());
         let _ = std::fs::remove_dir_all(&d);
     }

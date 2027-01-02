@@ -96,3 +96,25 @@ fn names_that_differ_only_in_case_do_not_overwrite_each_other() {
         .collect();
     assert_eq!(sizes, BTreeSet::from([10, 20]));
 }
+
+/// Two folders that differ only in case, each with a file of the same name: one
+/// system keeps two folders, another makes one folder of them and the second
+/// file `a (1).txt`. Both files arrive whole on either.
+#[test]
+fn folders_that_differ_only_in_case_keep_both_files() {
+    let s = Sandbox::new("case-folders");
+    s.file("src/one/Dir/a.txt", 10);
+    s.file("src/two/dir/a.txt", 20);
+    let (upper, lower) = (s.path("src/one/Dir"), s.path("src/two/dir"));
+    let (send, ticket) = sender(&s, &[upper.as_os_str(), lower.as_os_str()]);
+    let (code, out) = receiver(&s, &ticket, &[]).tap_yes().finish();
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(send.finish().0, 0);
+    let found = names(&s.path("out"));
+    assert_eq!(found.len(), 2, "{found:?}");
+    let sizes: BTreeSet<usize> = found
+        .iter()
+        .map(|n| std::fs::read(s.path(&format!("out/{n}"))).unwrap().len())
+        .collect();
+    assert_eq!(sizes, BTreeSet::from([10, 20]));
+}

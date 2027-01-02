@@ -3,7 +3,8 @@
 //! A receiver has a new network identity every time it starts, so the sender
 //! cannot tell a receiver that comes back from another device by its identity.
 //! The receiver therefore keeps a random token for the transfer it is working
-//! on, on disk, from the moment it starts, and sends it in its greeting. The
+//! on, on disk from the moment the offer is accepted, and sends it in its
+//! greeting. The
 //! sender gives the transfer to the first token that accepts. Anyone else is
 //! turned away before the offer is sent, so a second device never learns what
 //! is being sent.

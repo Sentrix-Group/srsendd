@@ -903,6 +903,7 @@ async fn agree(
     let mut ext = Ext::from([
         (msg::hello::PROGRESS, vec![1]),
         (msg::hello::CLAIM, token.to_vec()),
+        (msg::hello::ALIVE, vec![1]),
     ]);
     // A sender that does not know the key ignores it.
     if let Some(name) = name.and_then(srsendd_proto::name::device) {
@@ -970,19 +971,31 @@ async fn agree(
     Ok((tx, rx, offer, reports))
 }
 
-/// What the sender says on the control stream after the offer was accepted. The
-/// only thing it sends there is a refusal: another device was first (busy), or
-/// this one was released. It never returns for a stream that simply ends: the
-/// connection says what happened to that.
-async fn from_sender(rx: &mut iroh::endpoint::RecvStream) -> Error {
-    match wire::read(rx).await {
-        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::BUSY => Error::Busy,
-        Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::RELEASED => {
-            Error::Released
-        }
-        Ok(_) => Error::Failed("the sender sent something unexpected".to_string()),
-        Err(Error::Lost(_)) => std::future::pending().await,
-        Err(e) => e,
+/// What the sender says on the control stream after the offer was accepted: a
+/// refusal, when another device was first (busy) or this one was released, or
+/// a sign of life while it reads what a resume skips, whose time goes into
+/// `alive` as milliseconds since `born`, plus one. It never returns for a
+/// stream that simply ends: the connection says what happened to that.
+async fn from_sender(
+    rx: &mut iroh::endpoint::RecvStream,
+    born: Instant,
+    alive: &AtomicU64,
+) -> Error {
+    loop {
+        return match wire::read(rx).await {
+            Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::BUSY => Error::Busy,
+            Ok((Control::Cancel { reason, .. }, _)) if reason == msg::reason::RELEASED => {
+                Error::Released
+            }
+            Ok((Control::Progress { .. }, _)) => {
+                let at = u64::try_from(born.elapsed().as_millis()).unwrap_or(u64::MAX - 1);
+                alive.store(at + 1, Relaxed);
+                continue;
+            }
+            Ok(_) => Error::Failed("the sender sent something unexpected".to_string()),
+            Err(Error::Lost(_)) => std::future::pending().await,
+            Err(e) => e,
+        };
     }
 }
 
@@ -1083,13 +1096,14 @@ struct Plan {
     resumed: u64,
 }
 
-fn plan(offer: &Offer, out: &Output, store: &Store) -> Result<Plan, Error> {
+fn plan(offer: &Offer, out: &Output, store: &Store, sender: &[u8]) -> Result<Plan, Error> {
     let io = |e| failed("cannot use the output folder", e);
     let mut plan = Plan {
         keys: vec![[0; 32]; offer.items.len()],
         have: vec![None; offer.items.len()],
         resumed: 0,
     };
+    let mut seen = None;
     for (i, item) in offer.items.iter().enumerate() {
         let Item::File {
             path, size, mtime, ..
@@ -1100,6 +1114,14 @@ fn plan(offer: &Offer, out: &Output, store: &Store) -> Result<Plan, Error> {
             }
             continue;
         };
+        // Every folder is looked at here, before the sender is told yes: a
+        // name that a file of the person has fails now, not in the middle.
+        if let Some((folder, _)) = path.rsplit_once('/')
+            && seen != Some(folder)
+        {
+            out.can_hold(folder).map_err(io)?;
+            seen = Some(folder);
+        }
         let key = file_key(out.path(), path, *size, *mtime);
         plan.keys[i] = key;
         let done = store.done(&key)?;
@@ -1112,7 +1134,11 @@ fn plan(offer: &Offer, out: &Output, store: &Store) -> Result<Plan, Error> {
         if let Some(done) = done {
             let name = done.rsplit('/').next().unwrap_or_default();
             let part_exists = place.file_len(&part).is_some();
-            if !part_exists && place.file_len(name) == Some(*size) {
+            // Complete by its name, size and time: the content is not read
+            // again. Without a time that is too little, but for the sender
+            // that sent this very file.
+            let same = *mtime != 0 || store.done_from(&key, sender)?;
+            if same && !part_exists && place.file_len(name) == Some(*size) {
                 plan.have[i] = Some(Have {
                     item: i as u32,
                     next_chunk: Have::ALL,
@@ -1178,10 +1204,12 @@ async fn receive_files(
     moving: &mut Moving<'_>,
 ) -> Result<Done, Error> {
     let (out, data, list) = (config.out.clone(), config.data.clone(), offer.clone());
+    let sender = conn.remote_id().as_bytes().to_vec();
+    let from = sender.clone();
     let (out, store, plan) = tokio::task::spawn_blocking(move || {
         let out = Output::create(&out).map_err(|e| failed("cannot use the output folder", e))?;
         let store = Store::open(&data, out.path())?;
-        let plan = plan(&list, &out, &store)?;
+        let plan = plan(&list, &out, &store, &from)?;
         Ok::<_, Error>((out, store, plan))
     })
     .await
@@ -1205,7 +1233,8 @@ async fn receive_files(
     // The sender may still answer on the control stream: a second device that
     // accepts after the first is told it is busy there. The stream stays open
     // for that, so that the sender's answer is not written into a stopped stream.
-    let from_sender = from_sender(rx);
+    let (born, alive) = (Instant::now(), AtomicU64::new(0));
+    let from_sender = from_sender(rx, born, &alive);
     tokio::pin!(from_sender);
     let mut stream = tokio::select! {
         biased;
@@ -1239,6 +1268,7 @@ async fn receive_files(
         out,
         store,
         keys: plan.keys,
+        sender,
         events: events.clone(),
         checkpoint: checkpoint_bytes(),
     };
@@ -1285,18 +1315,30 @@ async fn receive_files(
             // skips, which takes a while for a large one.
             let skipped = start.saturating_mul(CHUNK as u64);
             let mut patience = stall::GIVE_UP + Duration::from_secs(skipped / 20_000_000);
+            #[cfg(test)]
+            if let Some(Item::File { path, .. }) = offer.items.get(index)
+                && path.ends_with(crate::send::slow::ENDING)
+            {
+                patience = crate::send::slow::GIVE_UP;
+            }
             for chunk in start..chunk_count(*size) {
                 if stop_at_chunk.load(Relaxed) {
                     return Ok(true);
                 }
                 let mut data = vec![0; chunk_len(*size, chunk)];
-                stall::read_exact(&mut stream, &mut data, patience, |n| {
+                let progress = |n: usize| {
                     let here = done.fetch_add(n as u64, Relaxed) + n as u64;
                     shown.fetch_max(here, Relaxed);
                     moved.fetch_add(n as u64, Relaxed);
                     session_bytes += n as u64;
-                })
-                .await?;
+                };
+                // While the sender reads what is skipped it says so.
+                let life = || match alive.load(Relaxed) {
+                    0 => None,
+                    at => Some(born + Duration::from_millis(at - 1)),
+                };
+                stall::read_exact_or_alive(&mut stream, &mut data, patience, progress, life)
+                    .await?;
                 patience = stall::GIVE_UP;
                 let mut hash = [0; 32];
                 stall::read_exact(&mut stream, &mut hash, patience, |_| {}).await?;
@@ -1430,6 +1472,8 @@ struct Writer {
     out: Output,
     store: Store,
     keys: Vec<Hash>,
+    /// The sender, for the record of each finished file.
+    sender: Vec<u8>,
     events: Sink,
     checkpoint: u64,
 }
@@ -1460,7 +1504,9 @@ impl Writer {
         while let Some(work) = queue.blocking_recv() {
             result = (|| {
                 match work {
-                    Work::Begin { item, start } => open = Some(self.begin(item, start)?),
+                    Work::Begin { item, start } => {
+                        open = Some(self.begin(item, start, &mut ready)?);
+                    }
                     Work::Chunk { data, hash } => {
                         let o = open.as_mut().ok_or_else(out_of_order)?;
                         if hash::chunk(&data) != hash {
@@ -1502,11 +1548,16 @@ impl Writer {
         Ok((self.out, self.store, self.keys))
     }
 
-    fn begin(&self, item: usize, start: u64) -> Result<Open, Error> {
+    fn begin(&self, item: usize, start: u64, ready: &mut Vec<Ready>) -> Result<Open, Error> {
         let Item::File { path, size, .. } = &self.offer.items[item] else {
             return Err(out_of_order());
         };
         let place = self.out.place(path).map_err(disk)?;
+        // On a disk that ignores case, `Dir/a` and `dir/a` have one partial
+        // file. A file that waits for its name gets it before that is reused.
+        if !ready.is_empty() && place.file_len(&place.part()).is_some() {
+            self.place(ready)?;
+        }
         let file = place.open(&place.part(), true).map_err(disk)?;
         file.set_len((*size).min(start.saturating_mul(CHUNK as u64)))
             .map_err(disk)?;
@@ -1554,6 +1605,9 @@ impl Writer {
         }
         if actual.finish() != root {
             self.store.forget(&[self.keys[open.item]])?;
+            // Nothing can continue it without its records: the partial file goes.
+            drop(open.file);
+            let _ = open.place.dir.remove_file(open.place.part());
             return Err(Error::Verify(format!(
                 "{}: the file does not match its root hash",
                 open.place.name
@@ -1572,24 +1626,49 @@ impl Writer {
             return Ok(());
         }
         let mut names = Vec::with_capacity(ready.len());
+        // A name that is kept free and then not used is given back.
+        let give_back = |ready: &[Ready], names: &[(String, String)]| {
+            for (r, (_, name)) in ready.iter().zip(names) {
+                unreserve(&r.place, name);
+            }
+        };
         for r in ready.iter() {
-            let name = r.place.reserve().map_err(disk)?;
+            let name = match r.place.reserve() {
+                Ok(name) => name,
+                Err(e) => {
+                    give_back(ready, &names);
+                    return Err(disk(e));
+                }
+            };
             names.push((format!("{}{name}", r.place.folder), name));
         }
-        self.store.set_done(
+        let recorded = self.store.set_done(
             ready
                 .iter()
                 .zip(&names)
                 .map(|(r, (path, _))| (&self.keys[r.item], path.as_str())),
-        )?;
+            &self.sender,
+        );
+        if let Err(e) = recorded {
+            give_back(ready, &names);
+            return Err(e);
+        }
         let mut folders = BTreeMap::new();
         let mut done = Vec::with_capacity(names.len());
+        let mut failed = None;
         for (r, (path, name)) in ready.drain(..).zip(names) {
+            if failed.is_some() {
+                unreserve(&r.place, &name);
+                continue;
+            }
             let part = r.place.part();
             // Marked while still partial, so the final name is never unmarked.
-            if let Err(e) = self
-                .out
-                .mark_downloaded(&format!("{}{part}", r.place.folder))
+            // Only when it is there: on Windows the mark would make an empty
+            // file, which would then get the final name.
+            if r.place.file_len(&part).is_some()
+                && let Err(e) = self
+                    .out
+                    .mark_downloaded(&format!("{}{part}", r.place.folder))
             {
                 let _ = self.events.send(Event::Warning(
                     Warned::NotMarked,
@@ -1600,10 +1679,17 @@ impl Writer {
             if let Ok(file) = r.place.open(&part, false) {
                 set_received(&file);
             }
-            r.place.commit(&part, &name).map_err(disk)?;
+            if let Err(e) = r.place.commit(&part, &name) {
+                unreserve(&r.place, &name);
+                failed = Some(disk(e));
+                continue;
+            }
             let size = self.offer.items[r.item].size();
             done.push((path, size));
             folders.entry(r.place.folder.clone()).or_insert(r.place);
+        }
+        if let Some(e) = failed {
+            return Err(e);
         }
         // Each folder once, then the files count as done.
         for place in folders.values() {
@@ -1613,6 +1699,13 @@ impl Writer {
             let _ = self.events.send(Event::FileDone { path, size });
         }
         Ok(())
+    }
+}
+
+/// Removes the empty file that kept a name free, when nothing took its place.
+fn unreserve(place: &Place, name: &str) {
+    if place.file_len(name) == Some(0) {
+        let _ = place.dir.remove_file(name);
     }
 }
 
@@ -1629,6 +1722,284 @@ mod tests {
     use iroh::SecretKey;
 
     use super::*;
+
+    /// An empty folder for one test.
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("srsendd-recv-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn file(path: &str, size: usize, mtime: u64) -> Item {
+        Item::File {
+            path: path.to_string(),
+            size: size as u64,
+            mtime,
+            ext: Ext::new(),
+        }
+    }
+
+    /// The disk side of a receiver of these items, writing below `dir`.
+    fn writer(dir: &std::path::Path, items: Vec<Item>) -> Writer {
+        let out = Output::create(&dir.join("out")).unwrap();
+        let store = Store::open(&dir.join("data"), out.path()).unwrap();
+        let keys = items
+            .iter()
+            .map(|item| match item {
+                Item::File {
+                    path, size, mtime, ..
+                } => file_key(out.path(), path, *size, *mtime),
+                _ => [0; 32],
+            })
+            .collect();
+        let total_bytes = items.iter().map(Item::size).sum();
+        Writer {
+            offer: Arc::new(Offer { items, total_bytes }),
+            out,
+            store,
+            keys,
+            sender: vec![1; 32],
+            // Nobody listens: a front end that is gone is not an error.
+            events: mpsc::unbounded_channel().0,
+            checkpoint: CHECKPOINT_BYTES,
+        }
+    }
+
+    /// What the network side hands over for one whole file.
+    fn whole(item: usize, data: &[u8]) -> Vec<Work> {
+        let mut works = vec![Work::Begin { item, start: 0 }];
+        let mut root = Root::new();
+        for chunk in data.chunks(CHUNK) {
+            let hash = hash::chunk(chunk);
+            root.push(&hash);
+            works.push(Work::Chunk {
+                data: chunk.to_vec(),
+                hash,
+            });
+        }
+        works.push(Work::End {
+            root: root.finish(),
+        });
+        works
+    }
+
+    /// Runs the writer over this work, to its end.
+    fn feed(writer: Writer, works: Vec<Work>) -> Result<(Output, Store, Vec<Hash>), Error> {
+        let (work, queue) = mpsc::channel(works.len().max(1));
+        for w in works {
+            assert!(work.try_send(w).is_ok());
+        }
+        drop(work);
+        writer.run(queue)
+    }
+
+    /// `Dir/a.txt` and `dir/a.txt` are one folder and one partial file on a
+    /// disk that ignores case. The test folds folder names itself, so it
+    /// shows this on every system.
+    #[test]
+    fn folders_that_differ_only_in_case_keep_both_files() {
+        let dir = temp("case-folders");
+        let items = vec![file("Dir/a.txt", 5, 1), file("dir/a.txt", 5, 1)];
+        let mut writer = writer(&dir, items);
+        writer.out.fold = true;
+        let mut works = whole(0, b"first");
+        works.extend(whole(1, b"other"));
+        let result = feed(writer, works).map(drop);
+        let read = |name: &str| std::fs::read(dir.join("out/dir").join(name)).ok();
+        assert_eq!(
+            (result, read("a.txt"), read("a (1).txt")),
+            (Ok(()), Some(b"first".to_vec()), Some(b"other".to_vec()))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A receiver calls a file complete by its name, size and time. From a
+    /// sender that gives no time that is the name and the size alone: another
+    /// file from another sender must not pass for the one already stored.
+    #[test]
+    fn a_file_without_a_time_is_not_taken_for_one_of_another_sender() {
+        let dir = temp("other-sender");
+        let items = vec![file("a.bin", 5, 0), file("b.bin", 5, 0)];
+        // An earlier transfer stored a.bin and was given up before b.bin:
+        // its records stay.
+        let (out, store, _) = feed(writer(&dir, items.clone()), whole(0, b"first")).unwrap();
+        assert_eq!(std::fs::read(dir.join("out/a.bin")).unwrap(), b"first");
+        let offer = Offer {
+            items,
+            total_bytes: 10,
+        };
+        let complete = |sender: &[u8]| {
+            let plan = plan(&offer, &out, &store, sender).unwrap();
+            plan.have[0].map(|h| h.next_chunk)
+        };
+        // The sender that sent it comes back: nothing is sent again.
+        assert_eq!(complete(&[1; 32]), Some(Have::ALL));
+        assert_eq!(
+            complete(&[2; 32]),
+            None,
+            "a.bin of another sender, with no time, was called complete unseen"
+        );
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With a time the name, the size and the time decide, whoever sends.
+    #[test]
+    fn a_file_with_a_time_is_complete_for_any_sender() {
+        let dir = temp("timed");
+        let items = vec![file("a.bin", 5, 1_800_000_000), file("b.bin", 5, 0)];
+        let (out, store, _) = feed(writer(&dir, items.clone()), whole(0, b"first")).unwrap();
+        let offer = Offer {
+            items,
+            total_bytes: 10,
+        };
+        let plan = plan(&offer, &out, &store, &[2; 32]).unwrap();
+        assert_eq!(plan.have[0].map(|h| h.next_chunk), Some(Have::ALL));
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The person has a file called `photos` and is sent `photos/x.jpg`. That
+    /// cannot be stored. It must show before the sender is told yes, not
+    /// after other files of the offer were written.
+    #[test]
+    fn a_folder_name_taken_by_a_file_is_found_before_the_yes() {
+        let dir = temp("taken");
+        let out = Output::create(&dir.join("out")).unwrap();
+        std::fs::write(dir.join("out/photos"), "mine").unwrap();
+        let store = Store::open(&dir.join("data"), out.path()).unwrap();
+        let offer = Offer {
+            items: vec![file("a.jpg", 5, 1), file("photos/x.jpg", 5, 1)],
+            total_bytes: 10,
+        };
+        let error = plan(&offer, &out, &store, &[1; 32])
+            .map(drop)
+            .expect_err("the plan saw nothing wrong with a folder named like a file");
+        assert!(
+            error.to_string().contains("photos is not a folder"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read(dir.join("out/photos")).unwrap(), b"mine");
+        // Looking makes nothing.
+        let offer = Offer {
+            items: vec![file("new/deep/x.jpg", 5, 1)],
+            total_bytes: 5,
+        };
+        assert!(plan(&offer, &out, &store, &[1; 32]).is_ok());
+        assert!(!dir.join("out/new").exists());
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A finished file gets its name in two steps: an empty file keeps the
+    /// name free, then the partial file is renamed onto it. When the second
+    /// step fails, the empty file must not stay.
+    #[test]
+    fn a_name_that_was_kept_free_and_not_used_is_given_back() {
+        let dir = temp("kept-free");
+        let writer = writer(&dir, vec![file("a.txt", 5, 1), file("b.txt", 5, 1)]);
+        let verified = |item: usize, name: &str, data: &[u8]| {
+            let place = writer.out.place(name).unwrap();
+            let part = place.open(&place.part(), true).unwrap();
+            at::write_all(&part, data, 0).unwrap();
+            Ready { item, place }
+        };
+        let mut ready = vec![
+            verified(0, "a.txt", b"first"),
+            verified(1, "b.txt", b"other"),
+        ];
+        // The partial file of b.txt is gone before it gets its name.
+        std::fs::remove_file(dir.join("out").join(ready[1].place.part())).unwrap();
+        assert!(writer.place(&mut ready).is_err());
+        assert_eq!(std::fs::read(dir.join("out/a.txt")).unwrap(), b"first");
+        let left: Vec<_> = std::fs::read_dir(dir.join("out"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(left, ["a.txt"], "an empty b.txt was left behind");
+        drop((ready, writer));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn left_in(dir: &std::path::Path) -> Vec<String> {
+        let mut left: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        left
+    }
+
+    /// A file whose bytes on disk do not give the root the sender named is
+    /// refused and its records are dropped. Nothing can continue it, so its
+    /// partial file must not stay either.
+    #[test]
+    fn a_file_that_fails_its_root_check_leaves_no_partial_file() {
+        let dir = temp("bad-root");
+        let mut works = whole(0, b"first");
+        works.pop();
+        works.push(Work::End { root: [7; 32] });
+        let result = feed(writer(&dir, vec![file("a.bin", 5, 1)]), works).map(drop);
+        assert!(matches!(result, Err(Error::Verify(_))), "{result:?}");
+        let left = left_in(&dir.join("out"));
+        assert!(left.is_empty(), "left behind: {left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What stays when a file is cut off in the middle: the connection was
+    /// lost, the person stopped, the sender cancelled or the receiver gave
+    /// up. The disk side sees the same each time, the work ends. The partial
+    /// file and the records of its whole chunks stay, so that a later run
+    /// continues. Nothing removes them when no later run comes.
+    #[test]
+    fn a_file_cut_off_in_the_middle_keeps_its_partial_file_and_records() {
+        let dir = temp("cut-off");
+        let data = vec![3; CHUNK + 5];
+        let mut works = whole(0, &data);
+        // The second chunk and the root never come.
+        works.truncate(2);
+        let items = vec![file("a.bin", data.len(), 1)];
+        let (out, store, keys) = feed(writer(&dir, items), works).unwrap();
+        let left = left_in(&dir.join("out"));
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(left[0].starts_with("a.bin.") && left[0].ends_with(".srsendd.part"));
+        assert_eq!(
+            std::fs::metadata(dir.join("out").join(&left[0]))
+                .unwrap()
+                .len(),
+            CHUNK as u64
+        );
+        assert_eq!(store.chunks(&keys[0]).unwrap().len(), 1);
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A chunk that does not match its hash ends the transfer. The chunks
+    /// before it were good: they and their records stay for a later run.
+    #[test]
+    fn a_damaged_chunk_keeps_the_good_chunks_before_it() {
+        let dir = temp("bad-chunk");
+        let data = vec![3; CHUNK + 5];
+        let mut works = whole(0, &data);
+        if let Work::Chunk { data, .. } = &mut works[2] {
+            data[0] ^= 1;
+        }
+        let items = vec![file("a.bin", data.len(), 1)];
+        let key = {
+            let writer = writer(&dir, items);
+            let key = writer.keys[0];
+            let result = feed(writer, works).map(drop);
+            assert!(matches!(result, Err(Error::Verify(_))), "{result:?}");
+            key
+        };
+        let left = left_in(&dir.join("out"));
+        assert_eq!(left.len(), 1, "{left:?}");
+        let out = Output::create(&dir.join("out")).unwrap();
+        let store = Store::open(&dir.join("data"), out.path()).unwrap();
+        assert_eq!(store.chunks(&key).unwrap().len(), 1);
+        drop((out, store));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// 2, 4, 8, 16 and 32 s, then every minute. One connection that came up
     /// and stayed on the relay changes nothing; after the second the next try

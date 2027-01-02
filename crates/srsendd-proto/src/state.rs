@@ -3,6 +3,7 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::Bound;
 
 use reliakit_validate::ValidationError;
 
@@ -163,18 +164,36 @@ impl OfferAssembler {
 
     fn claim(&mut self, raw: String, folder: bool) -> Result<String, OfferError> {
         let path = name::path(&raw).map_err(|e| OfferError::Name(raw, e))?;
-        // Every parent must be a folder, whether it is listed or not.
+        // Every parent must be a folder, whether it is listed or not. Only
+        // the paths that were sent are kept, each once: a parent is looked up.
         for (i, _) in path.match_indices('/') {
-            if self.paths.insert(path[..i].into(), true) == Some(false) {
+            if self.paths.get(&path[..i]) == Some(&false) {
                 return Err(OfferError::Duplicate(path));
             }
         }
+        // A file cannot be where something below it made a folder.
+        let mut below = path.clone();
+        below.push('/');
+        let parent = self
+            .paths
+            .range::<str, _>((Bound::Included(below.as_str()), Bound::Unbounded))
+            .next()
+            .is_some_and(|(p, _)| p.starts_with(&below));
+        if parent && !folder {
+            return Err(OfferError::Duplicate(path));
+        }
         match self.paths.insert(path.clone(), folder) {
             None => Ok(path),
-            // A folder may be listed after one of its files implied it.
+            // A folder may be listed again.
             Some(true) if folder => Ok(path),
             Some(_) => Err(OfferError::Duplicate(path)),
         }
+    }
+
+    /// Bytes of text held for the checks.
+    #[cfg(test)]
+    fn kept(&self) -> usize {
+        self.paths.keys().map(String::len).sum()
     }
 
     /// The finished offer.
@@ -270,6 +289,93 @@ mod tests {
             ext: Ext::new(),
         };
         assert!(push(vec![file("a/b", 0), folder]).is_ok());
+    }
+
+    /// Paths that share no folder, as long and as deep as the limits allow.
+    fn deep(n: usize) -> String {
+        let mut path = format!("{n:0>255}/{}/{}", "b".repeat(255), "c".repeat(255));
+        for _ in 0..28 {
+            path.push_str("/ddddddd");
+        }
+        path.push_str("/e");
+        assert_eq!(path.split('/').count(), crate::limits::MAX_DEPTH);
+        path
+    }
+
+    /// The assembler keeps no more text than it was sent, however the paths
+    /// are built. An offer of the largest size still goes through.
+    #[test]
+    fn what_is_kept_for_the_checks_is_no_more_than_what_was_sent() {
+        let per_frame = 60;
+        let frame = |first: usize| -> (Vec<Item>, usize) {
+            let items: Vec<Item> = (first..first + per_frame)
+                .map(|n| file(&deep(n), 0))
+                .collect();
+            let bytes = items
+                .iter()
+                .map(|i| match i {
+                    Item::File { path, .. } => path.len() + 28,
+                    _ => 0,
+                })
+                .sum::<usize>()
+                + 12;
+            (items, bytes)
+        };
+        let frames = MAX_OFFER_BYTES / frame(0).1;
+        let count = frames * per_frame;
+        assert!(count > 30_000 && count <= MAX_ITEMS as usize, "{count}");
+        let mut a = OfferAssembler::new(count as u32, 0).unwrap();
+        let mut sent = 0;
+        for n in 0..frames {
+            let (items, bytes) = frame(n * per_frame);
+            assert!(bytes <= crate::limits::MAX_FRAME);
+            sent += bytes;
+            assert_eq!(a.push(items, bytes).unwrap(), n == frames - 1);
+            assert!(
+                a.kept() <= sent,
+                "after {sent} bytes of offer the checks keep {} bytes",
+                a.kept()
+            );
+        }
+        assert_eq!(a.finish().unwrap().items.len(), count);
+    }
+
+    /// A file and a folder cannot share a path, in whatever order and however
+    /// deep they come, and a folder may be named more than once.
+    #[test]
+    fn a_file_is_never_also_a_folder() {
+        let folder = |path: &str| Item::Folder {
+            path: path.into(),
+            ext: Ext::new(),
+        };
+        let push = |items: Vec<Item>| {
+            OfferAssembler::new(items.len() as u32, 0)
+                .unwrap()
+                .push(items, 10)
+        };
+        for bad in [
+            vec![file("a/b/c", 0), file("a", 0)],
+            vec![file("a/b/c", 0), file("a/b", 0)],
+            vec![file("a", 0), file("a/b/c", 0)],
+            vec![file("a/b", 0), file("a/b/c/d", 0)],
+            vec![file("a", 0), folder("a")],
+            vec![folder("a"), file("a", 0)],
+            vec![file("a", 0), folder("a/b")],
+            vec![folder("a/b"), file("a", 0)],
+        ] {
+            assert!(
+                matches!(push(bad.clone()), Err(OfferError::Duplicate(_))),
+                "{bad:?}"
+            );
+        }
+        for good in [
+            vec![folder("a"), folder("a")],
+            vec![folder("a/b"), folder("a"), file("a/c", 0)],
+            vec![file("a/b", 0), file("a-b", 0), file("a0", 0), folder("a")],
+            vec![file("ab", 0), file("a/b", 0), file("a.b/c", 0)],
+        ] {
+            assert!(push(good.clone()).is_ok(), "{good:?}");
+        }
     }
 
     #[test]

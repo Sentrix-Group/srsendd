@@ -119,7 +119,8 @@ dialled first and last would win, and a second device could take over a
 transfer, or be shown what is offered, while the first one is still there.
 
 - The receiver keeps a random 16 byte token for each sender and output folder,
-  written to its data folder when it starts, before it dials, and removed when
+  written to its data folder when the offer is accepted, before the sender is
+  told, and removed when
   the transfer is finished, declined or refused. It sends the token in its
   `Hello`, `ext` key `2`.
 - The sender gives the transfer to the first token that sends `Accept`. From
@@ -132,7 +133,8 @@ transfer, or be shown what is offered, while the first one is still there.
   arrives on the control stream after the receiver's `Accept`, so a receiver keeps
   reading that stream (and does not close its side) until the transfer ends: it
   ends with busy, or released, at once, whether it waits for the data stream or is
-  already reading data. Anything else the sender writes there is a failure.
+  already reading data. A sign of life (see [Resume](#resume)) is taken and
+  changes nothing. Anything else the sender writes there is a failure.
 - The holder coming back with the same token, from a new identity, takes over:
   the older connection of that token is closed. This is how a receiver that was
   killed before its first checkpoint, or that lost its network, resumes.
@@ -166,17 +168,29 @@ A `u32` little-endian length followed by at most 64 KiB of payload, encoded with
 
 | Tag | Message | From | Meaning |
 |---|---|---|---|
-| 0 | `Hello { version }` | both | Opens the session. Version 1. `ext` key 1 announces progress messages, key 2 (receiver) holds the claim token, key 3 holds the name the device gives itself. |
+| 0 | `Hello { version }` | both | Opens the session. Version 1. `ext` key 1 announces progress messages, key 2 (receiver) holds the claim token, key 3 holds the name the device gives itself, key 4 (receiver) says that it takes a sign of life from the sender. |
 | 1 | `Offer { count, total_bytes }` | sender | Announces an offer. |
 | 2 | `Items { items }` | sender | The next items, repeated until `count` is reached. |
 | 3 | `Resume { have }` | receiver | What is already stored. Zero or more, before `Accept`. |
 | 4 | `Accept` | receiver | Send the data. |
 | 5 | `Cancel { reason }` | either | 1: declined. 2: failed to verify or store. 3: busy, the sender serves another device (sender, before the offer). 4: released, the sender took the transfer back (sender). |
 | 6 | `Complete` | receiver | Everything is verified and stored. |
-| 7 | `Progress { bytes }` | receiver | Bytes that arrived, while data flows. Only when both sides announced it. |
+| 7 | `Progress { bytes }` | receiver | Bytes that arrived, while data flows. Only when both sides announced it. From the sender it is a sign of life, only to a receiver that announced key 4. |
 
 Every message has `ext: BTreeMap<u32, Vec<u8>>` for later additions. Unknown
 keys are ignored. An unknown tag or trailing bytes are errors.
+
+Keys of `ext` in `Hello`. A key is never used again for something else, and a
+new one takes the next number:
+
+| Key | From | Value | Meaning |
+|---|---|---|---|
+| 1 | both | any | This side takes and sends progress messages. |
+| 2 | receiver | 16 bytes | The claim token. |
+| 3 | both | UTF-8 | The name the device gives itself. |
+| 4 | receiver | any | It takes a sign of life from the sender, see [Resume](#resume). |
+
+The next free key is 5.
 
 ## Items
 
@@ -208,10 +222,26 @@ file is synced it recomputes the root from the bytes on disk.
 ## Resume
 
 A `Resume` entry is `(item, next_chunk, last_hash)`. `next_chunk` is
-`u64::MAX` for a file that is already complete. The receiver only names chunks
-it recorded and that still hash to the record. The sender compares `last_hash`
+`u64::MAX` for a file that is already complete: one this receiver stored under
+that path, size and modification time, and that is still there with that size.
+Its content is not read again. A sender that gives no time (0) leaves only the
+path and the size, so such a file is called complete only to the sender it came
+from, known by its endpoint id. From any other sender it is taken again and
+stored under a new name. For a file that is not complete the receiver only
+names chunks it recorded and that still hash to the record. The sender compares `last_hash`
 with its own chunk `next_chunk - 1`; if it differs, that file is sent from the
 start, which the data header says.
+
+Before the first chunk of a resumed file the sender reads and hashes what it
+skips, for the root, and sends nothing on the data stream. From a slow disk
+that takes longer than a receiver waits in silence. So a receiver puts the key
+`4` in the `ext` of its `Hello`, and to such a receiver the sender writes
+`Progress { bytes: 0 }` on the control stream every 5 seconds while it reads
+what is skipped. The number means nothing. The receiver counts its wait for the
+first chunk from the last one of these. A receiver without the key is an older
+build or the web app: it gets none and waits as before, 30 seconds and one more
+for every 20 MB skipped. A sender that is older ignores the key and sends none,
+and the receiver waits in that same way.
 
 A receiver that loses the connection dials again and goes through the same
 steps. It refuses an offer that differs from the one the user accepted.
