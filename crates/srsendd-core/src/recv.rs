@@ -1663,9 +1663,12 @@ impl Writer {
             }
             let part = r.place.part();
             // Marked while still partial, so the final name is never unmarked.
-            if let Err(e) = self
-                .out
-                .mark_downloaded(&format!("{}{part}", r.place.folder))
+            // Only when it is there: on Windows the mark would make an empty
+            // file, which would then get the final name.
+            if r.place.file_len(&part).is_some()
+                && let Err(e) = self
+                    .out
+                    .mark_downloaded(&format!("{}{part}", r.place.folder))
             {
                 let _ = self.events.send(Event::Warning(
                     Warned::NotMarked,
