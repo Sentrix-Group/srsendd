@@ -1414,6 +1414,7 @@ impl App {
                     });
                 }
             }
+            Near::Quiet => self.near_quiet = true,
             Near::Ended(quiet) => {
                 self.near_code = None;
                 self.near_quiet = quiet;

@@ -27,7 +27,7 @@ use srsendd_proto::nearby::{
     Session, Side, TICKET, code, commitment,
 };
 use swarm_discovery::{Discoverer, DropGuard, IpClass, Peer};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use crate::endpoint::{self, Follow, NetworkChanges};
 use crate::error::{Error, failed, lost};
@@ -155,15 +155,48 @@ fn agreed(conn: &Connection, session: &Session, known: Option<usize>) -> Result<
     Ok(Agreed { code, known, fresh })
 }
 
-/// When the codes a receiver showed left its screen.
+/// When the tries at a code ended: a code left the screen, or a device that
+/// had the receiver's nonce, and so knew the code, went away without a proof.
 ///
 /// Somebody between two devices needs both screens to show one code. The
-/// sender's code is fixed for the time to compare, so every new code on the
-/// receiver's screen in that time is one more try. After [`CODES`] codes no
-/// new one is shown until [`QUIET`] has passed since one of them left. A
-/// trusted device shows no code and is not held up by this.
+/// sender's code is fixed for the time to compare, so every code of the
+/// receiver that another device gets to know in that time is one more try,
+/// shown or not. After [`CODES`] tries no new code is shown until [`QUIET`]
+/// has passed since one of them ended. A trusted device proves itself, shows
+/// no code and is not held up by this.
 #[derive(Debug, Default)]
-struct Shown(Mutex<Vec<Instant>>);
+struct Shown(Mutex<Vec<Instant>>, Notify);
+
+/// A try that counts when this is dropped, unless a proof fitted or a code
+/// went to the screen, which counts when it leaves.
+struct Tried<'a>(Option<&'a Shown>);
+
+impl Drop for Tried<'_> {
+    fn drop(&mut self) {
+        if let Some(shown) = self.0 {
+            shown.left(Instant::now());
+            // Nothing was on the screen: the page hears of it this way.
+            shown.1.notify_one();
+        }
+    }
+}
+
+/// Tells a page that its device became quiet without a code on the screen.
+#[derive(Debug, Clone)]
+pub struct Hush(Arc<Shown>);
+
+impl Hush {
+    /// Waits until devices that asked and left without a code being shown
+    /// made this one quiet. Gives how long no new code is shown.
+    pub async fn began(&self) -> Duration {
+        loop {
+            self.0.1.notified().await;
+            if let Some(left) = self.0.quiet(Instant::now()) {
+                return left;
+            }
+        }
+    }
+}
 
 impl Shown {
     fn left(&self, at: Instant) {
@@ -434,6 +467,11 @@ impl Visible {
         self.shown.quiet(Instant::now())
     }
 
+    /// For the page: hears when this device becomes quiet with no code shown.
+    pub fn hush(&self) -> Hush {
+        Hush(self.shown.clone())
+    }
+
     /// Ends the announcement and tells a sender that is still there.
     pub async fn close(self) {
         self.task.abort();
@@ -543,6 +581,9 @@ async fn agree_as_receiver(
     let fixed = commitment(sender.as_bytes(), receiver.as_bytes(), &mine);
     step(send.write_all(&fixed)).await?;
     let theirs = read32(&mut recv).await?;
+    // With this nonce the other side knows the code before anything is shown,
+    // so from here on it is a try. Not while quiet: nothing can be shown then.
+    let mut tried = Tried(shown.quiet(Instant::now()).is_none().then_some(shown));
     step(send.write_all(&mine)).await?;
     let session = Session {
         sender: *sender.as_bytes(),
@@ -559,6 +600,10 @@ async fn agree_as_receiver(
         if found.is_none() && shown.quiet(Instant::now()).is_some() {
             return Err(quiet());
         }
+        // A trusted device: no code, and no try.
+        if found.is_some() {
+            tried.0 = None;
+        }
         // Without a match the answer has the same size and says nothing.
         let answer = match found {
             Some(at) => *session.proof(&known[at].0, Side::Receiver).as_bytes(),
@@ -566,7 +611,10 @@ async fn agree_as_receiver(
         };
         step(send.write_all(&answer)).await?;
     }
-    Ok((agreed(&conn, &session, found)?, conn, recv, send))
+    let agreed = agreed(&conn, &session, found)?;
+    // The code goes on the screen and counts when it leaves.
+    tried.0 = None;
+    Ok((agreed, conn, recv, send))
 }
 
 /// A sender that picked this device. Show [`Asked::code`], then wait for the ticket.
@@ -1442,7 +1490,8 @@ mod tests {
         code.differ();
         assert!(asked.ticket().await.is_err());
 
-        // One that leaves in the middle of its proofs. The page never hears of it.
+        // One that leaves in the middle of its proofs. The receiver is quiet
+        // already, so it is no new try, and the page never hears of it.
         let ep = builder().bind().await.unwrap();
         let start = Instant::now();
         let (conn, mut send, ..) = loop {
@@ -1517,6 +1566,47 @@ mod tests {
             "{} codes in one compare",
             codes.len()
         );
+    }
+
+    /// A device that takes the receiver's nonce knows the code, and can leave
+    /// before anything is shown when it is not the one it needs. Each of these
+    /// is a try like a code on the screen.
+    #[tokio::test]
+    async fn a_device_that_leaves_with_the_receivers_nonce_gets_few_tries() {
+        let (mut receiver, friend) = pair_knowing(vec![secret(1)], vec![secret(1)]).await;
+        let hush = receiver.hush();
+        let ep = builder().bind().await.unwrap();
+        let start = Instant::now();
+        let mut codes = BTreeSet::new();
+        while start.elapsed() < COMPARE && receiver.quiet().is_none() {
+            match sender_by_hand(&ep, receiver.addr(), ALPN_2).await {
+                Ok((conn, _, _, session)) => {
+                    codes.insert(code_of(&session));
+                    conn.close(VarInt::from_u32(1), b"gone");
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+        assert!(
+            (1..=CODES).contains(&codes.len()),
+            "{} codes known in one compare",
+            codes.len()
+        );
+        // Nothing was on the screen, and the page is told all the same.
+        let left = tokio::time::timeout(STEP, hush.began()).await.unwrap();
+        assert!(left > COMPARE && left <= QUIET, "{left:?}");
+        assert!(receiver.asked.try_recv().is_err(), "a code was shown");
+        // A stranger gets no code now. A trusted device is not held up, and
+        // its proof is not one more try.
+        tokio::time::sleep(PAUSE + Duration::from_millis(500)).await;
+        let stranger = finder_knowing(None, vec![secret(2)]).await.unwrap();
+        assert!(stranger.ask_at(receiver.addr()).await.is_err());
+        let before = receiver.quiet().unwrap();
+        let (code, _) = ask_after_the_pause(&friend, receiver.addr()).await;
+        let asked = receiver.asked().await.unwrap();
+        assert_eq!((code.known, asked.known), (Some(0), Some(0)));
+        hand_over(code, asked).await;
+        assert!(receiver.quiet().is_some_and(|left| left <= before));
     }
 
     #[tokio::test]

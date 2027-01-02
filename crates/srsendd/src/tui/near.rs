@@ -31,6 +31,8 @@ pub enum Near {
     /// The sender said no, went away or took too long. True when this was
     /// one code too many: for a while no new one is shown.
     Ended(bool),
+    /// Devices asked and left with no code shown: for a while no new one is.
+    Quiet,
 }
 
 /// Announces `name` until the task is aborted. Without a network it says
@@ -45,8 +47,16 @@ pub fn show(name: String, dir: Option<PathBuf>) -> (mpsc::UnboundedReceiver<Near
                 return;
             };
             let _ = say.send(Near::Visible);
+            let hush = seen.hush();
             loop {
-                let Some(asked) = seen.asked().await else {
+                let asked = tokio::select! {
+                    _ = hush.began() => {
+                        let _ = say.send(Near::Quiet);
+                        continue;
+                    }
+                    asked = seen.asked() => asked,
+                };
+                let Some(asked) = asked else {
                     return;
                 };
                 let from = asked.known.and_then(|at| known.get(at));
