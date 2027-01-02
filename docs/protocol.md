@@ -180,6 +180,18 @@ A `u32` little-endian length followed by at most 64 KiB of payload, encoded with
 Every message has `ext: BTreeMap<u32, Vec<u8>>` for later additions. Unknown
 keys are ignored. An unknown tag or trailing bytes are errors.
 
+Keys of `ext` in `Hello`. A key is never used again for something else, and a
+new one takes the next number:
+
+| Key | From | Value | Meaning |
+|---|---|---|---|
+| 1 | both | any | This side takes and sends progress messages. |
+| 2 | receiver | 16 bytes | The claim token. |
+| 3 | both | UTF-8 | The name the device gives itself. |
+| 4 | receiver | any | It takes a sign of life from the sender, see [Resume](#resume). |
+
+The next free key is 5.
+
 ## Items
 
 | Tag | Item | Fields |
