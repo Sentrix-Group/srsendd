@@ -18,7 +18,19 @@ pub(crate) async fn read_exact(
     rx: &mut RecvStream,
     buf: &mut [u8],
     patience: Duration,
+    progress: impl FnMut(usize),
+) -> Result<(), Error> {
+    read_exact_or_alive(rx, buf, patience, progress, || None).await
+}
+
+/// Like [`read_exact`]. A sign of life, which `alive` gives the time of, ends
+/// the silence as data does.
+pub(crate) async fn read_exact_or_alive(
+    rx: &mut RecvStream,
+    buf: &mut [u8],
+    patience: Duration,
     mut progress: impl FnMut(usize),
+    alive: impl Fn() -> Option<Instant>,
 ) -> Result<(), Error> {
     let mut got = 0;
     let millis = |d: Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
@@ -26,11 +38,13 @@ pub(crate) async fn read_exact(
         let since = Instant::now();
         let give_up = Timeout::new(millis(patience)).start(0);
         let n = loop {
-            let left = patience.saturating_sub(since.elapsed());
+            // Asked again after the wait: a sign of life may have come in it.
+            let quiet = || alive().map_or(since, |at| at.max(since)).elapsed();
+            let left = patience.saturating_sub(quiet());
             // `read` is cancel safe, so giving up on the timer loses nothing.
             match tokio::time::timeout(left, rx.read(&mut buf[got..])).await {
                 Ok(read) => break read.map_err(lost)?,
-                Err(_) if give_up.is_expired(millis(since.elapsed())) => {
+                Err(_) if give_up.is_expired(millis(quiet())) => {
                     return Err(Error::Lost("no data for too long".to_string()));
                 }
                 // The timer may fire a moment before the deadline.

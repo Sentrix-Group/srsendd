@@ -63,6 +63,7 @@ pub mod kind {
     pub const NEAR_SENT: i32 = 33;
     /// Nearby, both sides: this request ended with nothing handed over. `text` says why.
     /// Receiver: `a` is for how many seconds it shows no new code now, or 0.
+    /// It also comes with no request open, when devices asked and left.
     pub const NEAR_ENDED: i32 = 34;
     /// Nearby, both sides: it could not start or has stopped. `text` says why.
     pub const NEAR_CLOSED: i32 = 35;
@@ -501,9 +502,16 @@ async fn visible(
         Ok(seen) => seen,
         Err(e) => return callback.event(handle, near_event(kind::NEAR_CLOSED, e.to_string())),
     };
+    let hush = seen.hush();
     loop {
         let asked = tokio::select! {
             () = stopped(&mut stop) => break,
+            // Nothing was on the screen, and the page must still say it.
+            left = hush.began() => {
+                let ended = near_event(kind::NEAR_ENDED, "");
+                callback.event(handle, Flat { a: to_i64(left.as_secs().max(1)), ..ended });
+                continue;
+            }
             asked = seen.asked() => asked,
         };
         let Some(asked) = asked else { break };

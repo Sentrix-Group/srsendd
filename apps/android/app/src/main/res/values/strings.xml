@@ -343,7 +343,7 @@
     <string name="same_send">Same, send</string>
     <string name="different">Different</string>
     <string name="compare_code">Compare it with the sender</string>
-    <string name="near_quiet">No new code for about a minute: two were shown and not confirmed. Devices you trust, the QR code and the link still work.</string>
+    <string name="near_quiet">No new code for about a minute: a device asked twice and did not go on. Devices you trust, the QR code and the link still work.</string>
     <string name="visible_as">Visible as %1$s. Keep this screen open.</string>
     <string name="offer_code">Code %1$s</string>
     <!-- No shared Wi-Fi: the hotspot of one phone -->

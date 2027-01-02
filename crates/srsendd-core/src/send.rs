@@ -658,7 +658,7 @@ async fn serve_inner(
     }
     let data = reached.data.clone();
     let accepted = &mut reached.accepted;
-    let (reports, token) = match greeting {
+    let (reports, token, alive) = match greeting {
         Control::Hello { version, ext } if version == VERSION => {
             if let Some(name) = ext
                 .get(&msg::hello::NAME)
@@ -670,6 +670,7 @@ async fn serve_inner(
                 ext.contains_key(&msg::hello::PROGRESS),
                 ext.get(&msg::hello::CLAIM)
                     .and_then(|t| Token::try_from(t.as_slice()).ok()),
+                ext.contains_key(&msg::hello::ALIVE),
             )
         }
         Control::Hello { version, .. } => return Err(wire::other_version(version, "receiver")),
@@ -722,6 +723,7 @@ async fn serve_inner(
         token,
         kick,
         reports,
+        alive,
         (accepted, &data),
         sent,
     )
@@ -804,6 +806,7 @@ async fn serve_offer(
     token: Option<Token>,
     mut kick: Option<watch::Receiver<u64>>,
     reports: bool,
+    alive: bool,
     accepted: (&mut bool, &std::sync::atomic::AtomicBool),
     sent: &mut Option<Done>,
 ) -> Result<Done, Error> {
@@ -897,7 +900,8 @@ async fn serve_offer(
             // says so, else what was handed to the network.
             let shown = if reports { acked } else { done.clone() };
             ticker = Some(progress(shown, held, total_bytes, events.clone()));
-            moved = send_data(conn, entries.clone(), have, events, &done).await?;
+            let control = alive.then_some(&mut tx);
+            moved = send_data(conn, entries.clone(), have, events, &done, control).await?;
         }
         *sent = Some(Done {
             files,
@@ -965,6 +969,18 @@ async fn listen(
     }
 }
 
+/// Tests only: a file with this ending is on a slow disk. The sender takes a
+/// second for each chunk it reads where a resume skips, and the receiver's
+/// wait for such a file is short, so that a test need not last minutes.
+#[cfg(test)]
+pub(crate) mod slow {
+    use std::time::Duration;
+
+    pub(crate) const ENDING: &str = ".slow";
+    pub(crate) const PER_CHUNK: Duration = Duration::from_secs(1);
+    pub(crate) const GIVE_UP: Duration = Duration::from_secs(3);
+}
+
 /// Splits the offer into frames that each stay under the frame limit.
 fn frames(entries: &[Entry]) -> impl Iterator<Item = Vec<Item>> + '_ {
     let mut rest = entries;
@@ -1013,7 +1029,12 @@ enum Piece {
     Frame(Vec<u8>),
     Data(Vec<u8>),
     FileEnd(u32, [u8; 32]),
+    /// Still reading what a resume skips: nothing to send yet.
+    Alive,
 }
+
+/// How often a sender that reads what a resume skips says that it is there.
+const ALIVE_EVERY: Duration = Duration::from_secs(5);
 
 async fn send_data(
     conn: &Connection,
@@ -1021,6 +1042,7 @@ async fn send_data(
     have: Vec<Option<Have>>,
     events: &Sink,
     done: &AtomicU64,
+    mut control: Option<&mut iroh::endpoint::SendStream>,
 ) -> Result<u64, Error> {
     let mut stream = conn.open_uni().await.map_err(lost)?;
     let (tx, mut rx) = mpsc::channel::<Piece>(4);
@@ -1040,6 +1062,16 @@ async fn send_data(
                     stream.write_chunk(slice).await.map_err(lost)?;
                     done.fetch_add(len, Relaxed);
                     moved += len;
+                }
+            }
+            // Only to a receiver that said it takes this: an older one does not.
+            Piece::Alive => {
+                if let Some(control) = control.as_deref_mut() {
+                    let alive = Control::Progress {
+                        bytes: 0,
+                        ext: Ext::new(),
+                    };
+                    wire::write(control, &alive).await?;
                 }
             }
             Piece::FileEnd(item, root) => {
@@ -1063,6 +1095,14 @@ async fn send_data(
     stream.write_all(&end.encode()).await.map_err(lost)?;
     stream.finish().map_err(lost)?;
     Ok(moved)
+}
+
+fn alive_every(_path: &str) -> Duration {
+    #[cfg(test)]
+    if _path.ends_with(slow::ENDING) {
+        return Duration::from_millis(500);
+    }
+    ALIVE_EVERY
 }
 
 fn read_files(
@@ -1122,6 +1162,7 @@ fn read_files(
         };
         put!(Piece::Frame(header.encode().to_vec()));
         let mut root = Root::new();
+        let mut said = std::time::Instant::now();
         for chunk in 0..chunk_count(*size) {
             let buf = read(chunk)?;
             let hash = hash::chunk(&buf);
@@ -1129,6 +1170,17 @@ fn read_files(
             if chunk >= start {
                 put!(Piece::Data(buf));
                 put!(Piece::Frame(hash.to_vec()));
+            } else if out.is_closed() {
+                // Nothing is sent for what is skipped, so a receiver that is
+                // gone shows only here.
+                return Ok(());
+            } else if said.elapsed() >= alive_every(path) {
+                said = std::time::Instant::now();
+                put!(Piece::Alive);
+            }
+            #[cfg(test)]
+            if chunk < start && path.ends_with(slow::ENDING) {
+                std::thread::sleep(slow::PER_CHUNK);
             }
         }
         put!(Piece::FileEnd(index as u32, root.finish()));
@@ -1158,6 +1210,158 @@ mod tests {
         let (out, _kept) = mpsc::channel(4);
         let error = read_files(&[entry], &[None], &out).unwrap_err().to_string();
         assert!(error.contains("changed while sending"), "{error}");
+    }
+
+    /// Bytes that do not repeat from chunk to chunk.
+    fn noise(len: usize) -> Vec<u8> {
+        let mut state = 0x9e37_79b9_u32;
+        (0..len)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 24) as u8
+            })
+            .collect()
+    }
+
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("srsendd-send-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Where a resume skips, the sender reads and hashes and sends nothing.
+    /// When the receiver is gone meanwhile, the reading ends there: it does
+    /// not go on to the end of what is skipped, beside the reader of the
+    /// receiver that came back.
+    #[test]
+    fn a_reader_stops_in_the_skip_when_nobody_listens() {
+        let dir = temp("skip-stops");
+        let data = noise(5 * CHUNK);
+        let local = dir.join("big.slow");
+        std::fs::write(&local, &data).unwrap();
+        let entry = Entry {
+            item: Item::File {
+                path: "big.slow".to_string(),
+                size: data.len() as u64,
+                mtime: 0,
+                ext: Ext::new(),
+            },
+            local: Local::Path(local),
+        };
+        let have = Have {
+            item: 0,
+            next_chunk: 4,
+            last_hash: hash::chunk(&data[3 * CHUNK..4 * CHUNK]),
+        };
+        let (out, mut pieces) = mpsc::channel(4);
+        let reader = std::thread::spawn(move || {
+            let begun = std::time::Instant::now();
+            read_files(&[entry], &[Some(have)], &out).unwrap();
+            begun.elapsed()
+        });
+        // The header says where the data begins. Then the receiver is gone.
+        let Some(Piece::Frame(header)) = pieces.blocking_recv() else {
+            panic!("no header");
+        };
+        assert_eq!(
+            DataHeader::decode(header.try_into().unwrap()).start_chunk,
+            4
+        );
+        drop(pieces);
+        let took = reader.join().unwrap();
+        assert!(
+            took < 2 * slow::PER_CHUNK,
+            "the reader went on for {took:?} after the receiver was gone"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A resume of a file on a slow disk: the sender needs longer for what it
+    /// skips than a receiver waits in silence. The receiver must not take
+    /// that for a lost connection.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resume_from_a_slow_disk_is_waited_for() {
+        use crate::recv::{ReceiveConfig, receive};
+        use crate::resume::{Store, file_key};
+        use crate::sink::{Output, unix_seconds};
+
+        let dir = temp("slow-resume");
+        let data = noise(6 * CHUNK);
+        let local = dir.join("big.slow");
+        std::fs::write(&local, &data).unwrap();
+        let mtime = unix_seconds(std::fs::metadata(&local).unwrap().modified().unwrap());
+
+        // The receiver holds the first five chunks from an earlier run.
+        {
+            let out = Output::create(&dir.join("out")).unwrap();
+            let place = out.place("big.slow").unwrap();
+            let part = place.open(&place.part(), true).unwrap();
+            at::write_all(&part, &data[..5 * CHUNK], 0).unwrap();
+            part.sync_all().unwrap();
+            let key = file_key(out.path(), "big.slow", data.len() as u64, mtime);
+            let held: Vec<_> = data[..5 * CHUNK]
+                .chunks(CHUNK)
+                .enumerate()
+                .map(|(i, chunk)| (i as u64, hash::chunk(chunk)))
+                .collect();
+            let store = Store::open(&dir.join("data"), out.path()).unwrap();
+            store.add_chunks(&key, &held).unwrap();
+        }
+
+        let config = SendConfig {
+            release: Default::default(),
+            hold: Default::default(),
+            content: Content::Paths(vec![local]),
+            relay: Relay::Off,
+            port: None,
+            network: Network::default(),
+            changes: None,
+            name: None,
+        };
+        let (sink, mut sent) = mpsc::unbounded_channel();
+        let (_stop_send, stopped) = watch::channel(false);
+        let sender = tokio::spawn(send(config, sink, stopped));
+        let ticket = loop {
+            if let Event::Ticket { ticket, .. } = sent.recv().await.unwrap() {
+                break ticket;
+            }
+        };
+        let config = ReceiveConfig {
+            ticket,
+            out: dir.join("out"),
+            data: dir.join("data"),
+            relay: Relay::Off,
+            network: Network::default(),
+            changes: None,
+            name: None,
+            at_ready: None,
+        };
+        let (sink, mut events) = mpsc::unbounded_channel();
+        let (_stop_recv, stopped) = watch::channel(false);
+        let mut receiver = tokio::spawn(receive(config, sink, stopped));
+        let (mut resumed, mut why) = (0, String::new());
+        let result = loop {
+            tokio::select! {
+                r = &mut receiver => break r.unwrap(),
+                Some(event) = events.recv() => match event {
+                    Event::Offer { reply, .. } => {
+                        let _ = reply.send(true);
+                    }
+                    Event::Accepted { resumed: held } => resumed = held,
+                    Event::Debug(line) => why = line,
+                    Event::Reconnecting { .. } => {
+                        panic!("the receiver gave up while the sender read what it skips: {why}");
+                    }
+                    _ => {}
+                },
+            }
+        };
+        assert_eq!(resumed, 5 * CHUNK as u64);
+        assert_eq!(result.map(|done| done.bytes), Ok(data.len() as u64));
+        assert!(sender.await.unwrap().is_ok());
+        assert!(std::fs::read(dir.join("out/big.slow")).unwrap() == data);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
