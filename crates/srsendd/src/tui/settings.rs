@@ -26,7 +26,7 @@ fn var(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn home() -> Option<PathBuf> {
+pub(super) fn home() -> Option<PathBuf> {
     var("USERPROFILE").or_else(|| var("HOME"))
 }
 

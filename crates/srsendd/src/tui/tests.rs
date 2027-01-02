@@ -2889,3 +2889,155 @@ fn no_size_or_name_breaks_the_list_of_receivers() {
         }
     }
 }
+
+#[test]
+fn the_first_click_on_a_trusted_device_only_marks_it() {
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+    let dir = scratch("first-click");
+    trusted::add(&dir, "Phone", PairSecret::from_bytes([1; 32]), None).unwrap();
+    let mut a = app(true);
+    a.config = Some(dir.clone());
+    press(&mut a, "3");
+    a.on_key(key(KeyCode::Up));
+    a.on_key(key(KeyCode::Enter));
+    assert_eq!(a.screen, Screen::Trusted);
+    // The screen opens with the mark on this row: that is not a first click.
+    let click = MouseEventKind::Down(MouseButton::Left);
+    a.on_mouse(click, 5, 8, false);
+    assert!(
+        !trusted::load(&dir)[0].auto_accept,
+        "one click turned automatic accept on"
+    );
+    a.on_mouse(click, 5, 8, false);
+    assert!(trusted::load(&dir)[0].auto_accept);
+    // A key in between: the next click is a first one again.
+    a.on_key(key(KeyCode::Down));
+    a.on_mouse(click, 5, 8, false);
+    assert!(trusted::load(&dir)[0].auto_accept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_ticket_of_a_newer_version_says_to_update() {
+    let dir = scratch("newer-ticket");
+    // What the engine says to this ticket, on the screen.
+    let problem = async |ticket: &str| {
+        let (events, _inbox) = tokio::sync::mpsc::unbounded_channel();
+        let (_stop, stopped) = tokio::sync::watch::channel(false);
+        let config = srsendd_core::ReceiveConfig {
+            ticket: ticket.into(),
+            out: dir.join("out"),
+            data: dir.join("data"),
+            relay: srsendd_core::Relay::Off,
+            network: srsendd_core::Network::default(),
+            changes: None,
+            name: None,
+        };
+        let mut a = app(true);
+        a.role = Role::Recv;
+        a.screen = Screen::Contact;
+        a.finished(srsendd_core::receive(config, events, stopped).await);
+        (a.trouble.clone(), text(&a, 80, 24))
+    };
+    // Made up: the ticket version after the newest one.
+    let (_, shown) = problem("srs3endpointabc").await;
+    assert!(shown.contains("update srsendd"), "{shown}");
+    assert!(!shown.contains("not complete"), "{shown}");
+    // What is no ticket at all is still a link that is not complete.
+    let (trouble, shown) = problem("half a li").await;
+    assert_eq!(trouble, Some(Trouble::BadLink), "{shown}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_panic_on_another_thread_leaves_the_terminal_alone() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    static RESTORED: AtomicUsize = AtomicUsize::new(0);
+    fn restore() {
+        RESTORED.fetch_add(1, SeqCst);
+    }
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(super::screen_hook(restore, Box::new(|_| {})));
+    // A transfer that panics is caught, and the screen goes on.
+    let _ = std::thread::spawn(|| panic!("elsewhere")).join();
+    let elsewhere = RESTORED.load(SeqCst);
+    let _ = std::panic::catch_unwind(|| panic!("the screen"));
+    let here = RESTORED.load(SeqCst);
+    std::panic::set_hook(previous);
+    assert_eq!(
+        elsewhere, 0,
+        "the terminal was put back under a running screen"
+    );
+    assert_eq!(here, 1);
+}
+
+#[test]
+fn a_save_folder_is_stored_as_a_whole_path() {
+    let mut a = app(true);
+    let type_folder = |a: &mut App, folder: &str| {
+        a.screen = Screen::Home;
+        press(a, "3");
+        a.on_key(key(KeyCode::Enter));
+        assert!(a.editing_dir);
+        a.input.clear();
+        press(a, folder);
+        a.on_key(key(KeyCode::Enter));
+        a.settings.dir.clone()
+    };
+    // The home folder, not a folder called "~" where the program was started.
+    let home = super::settings::home().unwrap();
+    assert_eq!(
+        type_folder(&mut a, "~/srsendd-not-there"),
+        home.join("srsendd-not-there")
+    );
+    assert_eq!(type_folder(&mut a, "~"), home);
+    // A folder without its start is below the folder of now, and stays there.
+    let here = std::env::current_dir().unwrap();
+    assert_eq!(
+        type_folder(&mut a, "srsendd-not-there"),
+        here.join("srsendd-not-there")
+    );
+}
+
+#[test]
+fn the_end_of_a_declined_transfer_leaves_the_next_screen_alone() {
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    let mut a = app(true);
+    a.role = Role::Recv;
+    let _stopped = a.hold_a_transfer();
+    a.on_event(srsendd_core::Event::Offer {
+        summary: summary(),
+        reply: tx,
+    });
+    press(&mut a, "n");
+    assert_eq!(a.screen, Screen::Home);
+    // The sender has not closed yet, and the person goes on.
+    press(&mut a, "3");
+    a.on_key(key(KeyCode::Enter));
+    assert!(a.screen == Screen::Settings && a.editing_dir);
+    a.finished(Err(srsendd_core::Error::Declined));
+    assert_eq!(a.screen, Screen::Settings, "thrown out of Settings");
+}
+
+#[tokio::test]
+async fn a_transfer_that_is_stopped_by_quitting_is_in_the_history() {
+    let dir = scratch("quit");
+    let mut a = at(Screen::Move);
+    a.config = Some(dir.clone());
+    let (_events, inbox) = tokio::sync::mpsc::unbounded_channel();
+    let mut stopped = a.hold_a_transfer();
+    a.start = Some(super::state::Running {
+        events: inbox,
+        task: tokio::spawn(async move {
+            let _ = stopped.wait_for(|s| *s).await;
+            Err(srsendd_core::Error::Stopped)
+        }),
+    });
+    a.close().await;
+    let file = std::fs::read_to_string(dir.join("history")).unwrap_or_default();
+    assert!(
+        file.contains("\tstopped\t") && file.contains("holiday.zip"),
+        "the history has {file:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

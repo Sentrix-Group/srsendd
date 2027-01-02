@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nearby: a device shows at most two codes that nobody confirmed, and then no new one for about a minute and a half. A device that asks and goes away before a code is shown counts too. Before, it showed a new code every few seconds to whoever asked, which gave somebody on the same network who sat between two devices more than one try at the code. The Receive page says when this happens. Trusted devices, the QR code and the link are not held up by it. Compare the code as before, and if a code changes while you compare, say "Different".
 - Nearby: a sender no longer asks a device a second time by itself after that device left in the middle. It does so only when the device could not be reached.
+- Full screen: on "Trusted devices", a click on a device only marks it, and the next click on it turns "Accept automatically" on or off. Before, one click on the device that was marked when the screen opened turned it on.
 - A receiver no longer keeps more in memory than an offer sends while it checks the names in it, before you are asked.
 
 ### Changed
@@ -37,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android: after you said yes to mobile data, a receive is not asked about it again. Before, the question could come back while the transfer was still stopping, or after you continued it by hand without mobile data, and the yes was lost.
 - Android: when the phone loses every network during a transfer, the page says so at once. Before, it showed the old speed, then "Waiting for the other device", and named the network only after half a minute.
 - Android: a transfer under Nearby also works when you switch on a hotspot or change Wi-Fi while the list of devices is open. Before, the device could get a link with only the old address, and without internet the transfer could fail.
+- Full screen: a ticket from a newer or an older srsendd says so, and what to update. Before, the screen said that the link was not complete.
+- Full screen: a folder typed under "Save files to" as `~/name`, or without its start, is stored as the whole path. Before, `~/name` made a folder called `~` in the folder srsendd was started in, and the screen showed it as if it were the home folder.
+- Full screen: when something other than the screen fails inside the program, the screen stays. Before, the terminal was put back while the screen still ran, and every key needed Enter.
+- Full screen: after you declined an offer, the screen you open next stays open. Before, you could be sent back to the home screen a moment later.
+- Full screen: a transfer that you stop by quitting is in History.
+- Full screen: when two srsendd end a transfer at the same moment, both are in History.
+- Full screen: copying goes on to the next clipboard program when one is installed but cannot copy, such as `wl-copy` without Wayland. Before, the screen said "Copied" and nothing was copied.
+- Full screen: a file whose name is not valid text keeps its real path in the folder list.
+- Linux and macOS: `kill`, or closing the terminal, stops a transfer as Ctrl+C does, and the full screen puts the terminal back first. Before, the program ended at once.
+- `--json`: a warning does not end the program when nothing reads its error output any more, as after `2>&1 | head -1`.
+- install.sh: with the wget of BusyBox and no curl (Alpine), it says to install curl. Before, it printed the help of wget and "cannot download".
 - Two folders whose names differ only in capital letters, each with a file of the same name, both arrive whole on a disk that ignores capital letters (Windows, macOS, Android). Before, one file could get the content of the other and the transfer failed.
 - A large file that is continued from a slow disk (an SD card, a USB stick, a network folder) goes on. Before, the receiver could take the time the sender needs to read the part that is already there for a lost connection, every time, and give up.
 - A file from a sender that gives no date for it (some Android apps) is received again when another sender offers a file with the same name and size into the same folder after a transfer that was not finished. Before, the receiver could call it received and keep the older file.

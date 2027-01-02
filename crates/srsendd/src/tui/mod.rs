@@ -5,8 +5,8 @@
 //! same engine and events that `send` and `recv` use. The commands themselves,
 //! pipes and `--json` never come here.
 //!
-//! The terminal is always put back: on quit, on Ctrl+C, on an error and on a
-//! panic.
+//! The terminal is always put back: on quit, on Ctrl+C, on `kill`, on an error
+//! and on a panic.
 
 mod browse;
 mod clip;
@@ -78,6 +78,21 @@ fn depth() -> Depth {
     }
 }
 
+type Hook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
+
+/// The panic hook while the screen is open, made on the thread of the screen:
+/// a panic there puts the terminal back before it is reported. A panic on
+/// another thread is caught there and the screen goes on, so the terminal stays.
+fn screen_hook(restore: fn(), previous: Hook) -> Hook {
+    let screen = std::thread::current().id();
+    Box::new(move |info| {
+        if std::thread::current().id() == screen {
+            restore();
+        }
+        previous(info);
+    })
+}
+
 /// Where in a terminal of this size the screen is drawn, and how large. None
 /// when the terminal is too small for it.
 fn place(app: &App, area: Rect) -> Option<(Rect, Canvas)> {
@@ -139,6 +154,7 @@ where
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
     let mut interrupted = false;
+    let mut told = std::pin::pin!(crate::told_to_end());
     // The update check, only after the person asked for it in Settings.
     let mut check = None;
     // Whether the terminal sends clicks here. It follows the setting, also when that changes.
@@ -217,6 +233,11 @@ where
                 app.on_found(said);
             }
             _ = tick.tick() => app.now = Instant::now(),
+            // `kill`, or the terminal closed: nobody is there to ask.
+            () = &mut told, if !app.quit => {
+                app.stop_transfer();
+                app.quit = true;
+            }
             res = &mut interrupt, if !interrupted => {
                 interrupted = res.is_ok();
                 app.on_key(ratatui::crossterm::event::KeyEvent::new(
@@ -252,26 +273,13 @@ pub async fn run() -> io::Result<Outcome> {
         restore();
         return Err(e);
     }
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        restore();
-        previous(info);
-    }));
+    std::panic::set_hook(screen_hook(restore, std::panic::take_hook()));
     let depth = depth();
     let result = async {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
         let mut app = App::new(settings, no_color);
         let ran = run_loop(&mut terminal, &mut app, depth).await;
-        app.shutdown();
-        // Give a stopped transfer a moment to save what it has before the process ends.
-        let tasks = app.tasks();
-        let _ = tokio::time::timeout(Duration::from_secs(3), async {
-            app.close_rows().await;
-            for task in tasks {
-                let _ = task.await;
-            }
-        })
-        .await;
+        app.close().await;
         ran.map(|()| app.outcome)
     }
     .await;

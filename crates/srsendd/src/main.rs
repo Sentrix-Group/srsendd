@@ -175,6 +175,26 @@ fn content(paths: Vec<PathBuf>, text: Option<Option<String>>) -> Result<Content,
     }
 }
 
+/// Returns when the program is told to end other than by Ctrl+C: by `kill`,
+/// or by its terminal that closes. Unix only; elsewhere it never returns.
+pub async fn told_to_end() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let both = (
+            signal(SignalKind::terminate()),
+            signal(SignalKind::hangup()),
+        );
+        if let (Ok(mut end), Ok(mut hangup)) = both {
+            tokio::select! {
+                _ = end.recv() => return,
+                _ = hangup.recv() => return,
+            }
+        }
+    }
+    std::future::pending().await
+}
+
 async fn wait_stop(stop: &mut watch::Receiver<bool>) {
     let _ = stop.wait_for(|s| *s).await;
 }
@@ -215,11 +235,17 @@ async fn run(cli: Cli, command: Command) -> u8 {
     let (events, mut inbox) = mpsc::unbounded_channel();
     let (stop, stopped) = watch::channel(false);
     tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
+        let asked = async || {
+            tokio::select! {
+                res = tokio::signal::ctrl_c() => res.is_ok(),
+                () = told_to_end() => true,
+            }
+        };
+        if asked().await {
             let _ = stop.send(true);
         }
         // A second Ctrl+C does not wait for a clean close.
-        if tokio::signal::ctrl_c().await.is_ok() {
+        if asked().await {
             std::process::exit(3);
         }
     });

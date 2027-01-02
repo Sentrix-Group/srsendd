@@ -237,6 +237,8 @@ pub struct App {
     /// the question before one is removed, and what went wrong.
     pub trusted: Vec<Trusted>,
     pub tsel: usize,
+    /// The row a click marked. Only the next click on it switches it.
+    tclick: Option<usize>,
     pub removing: bool,
     pub tnote: Option<&'static str>,
     /// "Clear history" was done on this visit of Settings.
@@ -274,6 +276,9 @@ pub struct App {
     pub ask_stop: bool,
     /// This side asked the transfer to stop, so its end is not a failure.
     stopping: bool,
+    /// The person declined the offer and went on: how that transfer ends
+    /// changes no screen.
+    declined: bool,
     pub started: Option<Instant>,
     pub finished: Option<(Done, Duration)>,
     pub received_text: Option<String>,
@@ -367,6 +372,7 @@ impl App {
             trust: None,
             trusted: Vec::new(),
             tsel: 0,
+            tclick: None,
             removing: false,
             tnote: None,
             input: String::new(),
@@ -397,6 +403,7 @@ impl App {
             warn: None,
             ask_stop: false,
             stopping: false,
+            declined: false,
             started: None,
             finished: None,
             received_text: None,
@@ -519,6 +526,7 @@ impl App {
         self.warn = None;
         self.ask_stop = false;
         self.stopping = false;
+        self.declined = false;
         self.started = None;
         self.finished = None;
         self.received_text = None;
@@ -760,12 +768,16 @@ impl App {
         self.offer_reply = None;
         let when = history::now();
         let how = match &result {
+            _ if self.declined => "declined",
             Ok(_) => "done",
             Err(Error::Declined) => "declined",
             Err(Error::Cancelled | Error::Stopped) => "stopped",
             Err(_) => "failed",
         };
         self.remember(how, when);
+        if self.declined {
+            return;
+        }
         let name = self.names.first().cloned().unwrap_or_default();
         match result {
             Ok(done) => {
@@ -837,8 +849,12 @@ impl App {
             Err(Error::Lost(_)) if !self.connected && self.role == Role::Recv => {
                 self.trouble(Trouble::NotFound)
             }
+            // Only what is no ticket at all. A ticket of another version
+            // keeps the words of the engine: they say what to update.
             Err(Error::Failed(why))
-                if self.role == Role::Recv && !self.connected && why.contains("ticket") =>
+                if self.role == Role::Recv
+                    && !self.connected
+                    && why == "that is not a srsendd ticket" =>
             {
                 self.trouble(Trouble::BadLink)
             }
@@ -938,6 +954,7 @@ impl App {
                     if let Some(reply) = self.offer_reply.take() {
                         let _ = reply.send(false);
                     }
+                    self.declined = true;
                     self.note = Some("Declined. Nothing was saved.".into());
                     self.go(Screen::Home);
                 }
@@ -1246,8 +1263,13 @@ impl App {
             Screen::Trusted if !self.removing => {
                 let top = super::screens::trusted_top(self, narrow);
                 match super::screens::trusted_row(y, narrow).map(|i| i + top) {
-                    Some(i) if i == self.tsel => self.switch_auto_accept(),
-                    Some(i) if i < self.trusted.len() => self.tsel = i,
+                    // The first click on a row only marks it, also on the
+                    // row that had the mark when the screen opened.
+                    Some(i) if self.tclick == Some(i) => self.switch_auto_accept(),
+                    Some(i) if i < self.trusted.len() => {
+                        self.tsel = i;
+                        self.tclick = Some(i);
+                    }
                     _ => {}
                 }
             }
@@ -1745,6 +1767,7 @@ impl App {
 
     fn key_trusted(&mut self, key: KeyEvent) {
         let last = self.trusted.len().saturating_sub(1);
+        self.tclick = None;
         if self.removing {
             match key.code {
                 KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
@@ -1799,7 +1822,8 @@ impl App {
                 KeyCode::Enter => {
                     let path = paths::parse(self.input.trim(), |p| p.exists())
                         .into_iter()
-                        .next();
+                        .next()
+                        .map(|p| paths::whole(p, super::settings::home()));
                     match path {
                         Some(p) if p.is_dir() || !p.exists() => {
                             self.settings.dir = p;
@@ -1896,6 +1920,7 @@ impl App {
             _ => {
                 self.trusted = self.list();
                 self.tsel = 0;
+                self.tclick = None;
                 self.removing = false;
                 self.tnote = None;
                 self.go(Screen::Trusted);

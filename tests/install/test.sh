@@ -123,4 +123,10 @@ grep -q "does not match SHA256SUMS" "$work/out3" && ok "stops when the hash diff
 # No HTTPS, no download.
 if HOME="$work/home" SRSENDD_BASE_URL=http://example.invalid/x sh "$root/install.sh" > "$work/out4" 2>&1; then no "plain http was accepted"; fi
 grep -q "HTTPS" "$work/out4" && ok "refuses plain http" || no "wrong message for http"
+# Only BusyBox, as on Alpine: its wget cannot be kept to HTTPS, and the person is told what to do.
+if command -v busybox > /dev/null; then
+  mkdir "$work/busybox" && busybox --install -s "$work/busybox"
+  if PATH="$work/busybox" HOME="$work/nohome" SRSENDD_BASE_URL=https://example.invalid/x sh "$root/install.sh" > "$work/out5" 2>&1; then no "installed from nowhere"; fi
+  grep -q "install curl" "$work/out5" && ok "says what to do with the wget of BusyBox" || { cat "$work/out5"; no "wrong message for the wget of BusyBox"; }
+fi
 echo "install.sh passed"

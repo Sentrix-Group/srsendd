@@ -7,9 +7,10 @@ terminal (a pty), driven by keys. Linux and macOS.
 Checks: the sender shows the link and copies it whole, the receiver pastes it,
 accepts, the file arrives byte for byte, and after quitting each program prints
 its result. Also checks that Ctrl+C on the home screen leaves the terminal in
-the state it was found in (alternate screen left, cursor shown).
+the state it was found in (alternate screen left, cursor shown), and that
+`kill` does the same.
 """
-import base64, fcntl, hashlib, os, pty, re, select, shutil, struct, subprocess, sys, tempfile, termios, time
+import base64, fcntl, hashlib, os, pty, re, select, shutil, signal, struct, subprocess, sys, tempfile, termios, time
 
 BIN = os.path.abspath(sys.argv[1])
 
@@ -84,6 +85,16 @@ def main():
         assert t.proc.returncode == 0, t.proc.returncode
         assert b"\x1b[?25h" in t.buf, "cursor shown again"
         print("ok  Ctrl+C on the home screen restores the terminal")
+
+        # So does `kill`.
+        t = Term(env_for(recv_home))
+        t.wait_for(rb"Settings")
+        t.proc.send_signal(signal.SIGTERM)
+        t.wait_for(rb"\x1b\[\?1049l")
+        t.proc.wait(timeout=10)
+        assert t.proc.returncode == 0, t.proc.returncode
+        assert b"\x1b[?25h" in t.buf, "cursor shown again"
+        print("ok  kill on the home screen restores the terminal")
 
         sender = Term(env_for(send_home))
         sender.wait_for(rb"Settings")

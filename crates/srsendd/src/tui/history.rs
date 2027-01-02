@@ -5,6 +5,8 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::trusted;
+
 /// Older entries than these are dropped.
 pub const MOST: usize = 100;
 
@@ -87,24 +89,30 @@ pub fn load(dir: &Path) -> Vec<Past> {
 
 /// Adds an entry and keeps the newest [`MOST`]. Best effort, like the settings.
 pub fn add(dir: &Path, past: Past) {
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    // One srsendd at a time, as for the trusted devices: two that read and
+    // write at once would lose an entry, or each other's file.
+    let Ok(lock) = trusted::private()
+        .create(true)
+        .truncate(false)
+        .open(dir.join(format!("{FILE}.lock")))
+    else {
+        return;
+    };
+    let part = match trusted::locked(&lock) {
+        Ok(true) => dir.join(format!("{FILE}.part")),
+        Ok(false) => dir.join(format!("{FILE}.{}.part", std::process::id())),
+        Err(_) => return,
+    };
     let mut all = load(dir);
     all.push(past);
     let from = all.len().saturating_sub(MOST);
     let text: String = all[from..].iter().map(line).collect();
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    let part = dir.join(format!("{FILE}.part"));
     let _ = std::fs::remove_file(&part);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // Only the owner reads it. On Windows the folder is the user's own already.
-        options.mode(0o600);
-    }
-    let written = options
+    let written = trusted::private()
+        .create_new(true)
         .open(&part)
         .and_then(|mut file| std::io::Write::write_all(&mut file, text.as_bytes()));
     if written.is_ok() {
@@ -158,6 +166,28 @@ mod tests {
         assert_eq!(load(&dir).len(), 1);
         clear(&dir);
         assert!(load(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two threads stand for two programs: each `add` opens the files itself.
+    #[test]
+    fn two_programs_that_write_at_once_lose_nothing() {
+        let dir = std::env::temp_dir().join(format!("srsendd-history-two-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let both: Vec<_> = (0..2)
+            .map(|t| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    for n in 0..40 {
+                        add(&dir, past(t * 100 + n));
+                    }
+                })
+            })
+            .collect();
+        for one in both {
+            one.join().unwrap();
+        }
+        assert_eq!(load(&dir).len(), 80);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
