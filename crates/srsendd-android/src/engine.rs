@@ -1330,12 +1330,15 @@ mod tests {
     }
 
     /// The engine checks the length of a file and reads it at any place. What
-    /// an app hands over through a pipe or a socket has no length, so after
-    /// the receiver accepted its transfer fails and the sender waits on with
-    /// a warning: the app must copy such a file first.
+    /// an app hands over through a pipe or a socket has no length, so it is
+    /// not sent after the receiver accepted: the app must copy it first.
+    ///
+    /// How the receiver learns of it is left open. The end of the data and the
+    /// reason for it travel apart: with the reason first it fails at once,
+    /// with the end first it takes the connection for lost and dials again.
     #[cfg(unix)]
     #[test]
-    fn a_file_that_is_a_pipe_fails_the_receiver_after_it_accepted() {
+    fn a_file_that_is_a_pipe_is_not_sent() {
         use std::io::Write;
         use std::os::fd::OwnedFd;
         use std::os::unix::net::UnixStream;
@@ -1366,11 +1369,31 @@ mod tests {
         );
         next(&got, kind::OFFER);
         engine.answer(receiver, true);
-        let warned = next(&events, kind::WARNING).text.unwrap();
-        assert_eq!(warned, "voice.ogg changed while sending; still waiting");
-        let end = next(&got, kind::FAILED).text.unwrap();
-        assert_eq!(end, "the other side reported a failure");
+        // The sender names the file, whether it waits on after that or ends.
+        loop {
+            let (_, flat) = events.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert_ne!(flat.kind, kind::DONE, "a pipe was sent");
+            let named = flat
+                .text
+                .as_deref()
+                .is_some_and(|t| t.starts_with("voice.ogg changed while sending"));
+            if named && matches!(flat.kind, kind::WARNING | kind::FAILED) {
+                break;
+            }
+            assert_ne!(flat.kind, kind::FAILED, "{flat:?}");
+        }
+        engine.stop(receiver);
         engine.stop(sender);
+        loop {
+            let (_, flat) = got.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert!(
+                !matches!(flat.kind, kind::FILE_DONE | kind::DONE),
+                "a pipe arrived: {flat:?}"
+            );
+            if flat.kind == kind::FAILED {
+                break;
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
