@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nearby: a device shows at most two codes that nobody confirmed, and then no new one for about a minute and a half. Before, it showed a new code every few seconds to whoever asked, which gave somebody on the same network who sat between two devices more than one try at the code. The Receive page says when this happens. Trusted devices, the QR code and the link are not held up by it. Compare the code as before, and if a code changes while you compare, say "Different".
 - Nearby: a sender no longer asks a device a second time by itself after that device left in the middle. It does so only when the device could not be reached.
+- A receiver no longer keeps more in memory than an offer sends while it checks the names in it, before you are asked.
 
 ### Changed
 
