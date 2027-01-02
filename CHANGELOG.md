@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A file that is refused because it is not what the sender said leaves no partial file (`.srsendd.part`) behind. Before, that file stayed in the folder and nothing could continue it.
 - A second file with the same name also gets its ` (1)` when the part of the name after the last dot is very long. Before, that transfer failed with "file name too long".
 - A receive goes on when the connection is lost just after it came up, before the offer is shown, for example because the sending phone changes from mobile data to Wi-Fi at that moment. The receiver tries again for about 90 seconds. Before, it ended with "connection lost".
+- A receiver sees that the sender cancelled or failed also when the end of the data arrives a moment before the reason. Before, it could try to reach that sender again.
 
 ## [0.2.1] - 2026-12-31
 

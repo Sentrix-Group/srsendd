@@ -81,6 +81,9 @@ const NEAR_ENDPOINTS: usize = 8;
 /// An unanswered dial is repeated for this long before the offer is accepted. A
 /// sender whose relay died takes up to about a minute to move to another one.
 const REACH: Duration = Duration::from_secs(90);
+/// The longest wait for the reason after a stream ended on an open connection.
+/// Longer in tests, which must not depend on how fast the machine is.
+const REASON: Duration = Duration::from_secs(if cfg!(test) { 10 } else { 3 });
 /// Entries per resume frame, well under the frame limit.
 const HAVE_PER_FRAME: usize = 1000;
 /// Data is made durable and recorded at least this often.
@@ -266,8 +269,19 @@ pub(crate) async fn receive_on(
                 &sender,
                 &mut moving,
             )
-            .await
-            .map_err(|e| wire::explain(&conn, e));
+            .await;
+            // A sender that ends drops its streams first: their end can be seen
+            // before the close that says why. Not for a move, which has no end.
+            if matches!(result, Err(Error::Lost(_)))
+                && scout.found.is_none()
+                && conn.close_reason().is_none()
+            {
+                tokio::select! {
+                    _ = tokio::time::timeout(REASON, conn.closed()) => {}
+                    () = wait_stop(&mut cut) => {}
+                }
+            }
+            let result = result.map_err(|e| wire::explain(&conn, e));
             guard.abort();
             let result = match result {
                 Err(Error::Stopped) if !*cancel.borrow() => Err(Error::Lost(
