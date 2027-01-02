@@ -187,7 +187,7 @@ mod tests {
     use crate::error::Error;
     use crate::event::Event;
     use crate::recv::{ReceiveConfig, receive_on};
-    use crate::send::{Content, SendConfig, send_on};
+    use crate::send::{Content, ContentItem, Opener, SendConfig, send_on};
 
     #[test]
     fn only_what_the_sender_sealed_counts_and_only_when_it_is_newer() {
@@ -354,10 +354,93 @@ mod tests {
         String,
         mpsc::UnboundedReceiver<Event>,
     ) {
+        let content = Content::Paths(vec![file.to_path_buf()]);
+        sender_of(content, relays, hold).await
+    }
+
+    /// A sender whose file stays behind `latch` until the test opens it.
+    async fn sender_behind(
+        file: &Path,
+        relays: Relays,
+        hold: crate::Hold,
+        latch: &Latch,
+    ) -> (
+        tokio::task::JoinHandle<Result<crate::event::Done, Error>>,
+        String,
+        mpsc::UnboundedReceiver<Event>,
+    ) {
+        sender_of(latch.content(file), relays, hold).await
+    }
+
+    /// Keeps the file of a sender back. The sender asks for its file when a
+    /// receiver has accepted and the transfer is that receiver's, and not
+    /// before; while the latch is shut no byte of the file leaves. So a test
+    /// can stop a receiver that accepted, or hold the sender, and be sure
+    /// that the transfer was not over first, however fast the machine is.
+    #[derive(Clone)]
+    struct Latch {
+        shut: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+        asked: Arc<watch::Sender<u32>>,
+    }
+
+    impl Latch {
+        /// A test that fails before it opens the latch must still end.
+        const AT_MOST: Duration = Duration::from_secs(120);
+
+        fn shut() -> Self {
+            Self {
+                shut: Arc::new((std::sync::Mutex::new(true), std::sync::Condvar::new())),
+                asked: Arc::new(watch::channel(0).0),
+            }
+        }
+
+        /// The file as one item that is opened through this latch.
+        fn content(&self, file: &Path) -> Content {
+            let (latch, at) = (self.clone(), file.to_path_buf());
+            let open = move || {
+                latch.asked.send_modify(|asked| *asked += 1);
+                let (shut, opened) = &*latch.shut;
+                let waits = shut.lock().unwrap();
+                drop(opened.wait_timeout_while(waits, Self::AT_MOST, |shut| *shut));
+                std::fs::File::open(&at)
+            };
+            Content::Items(vec![ContentItem::File {
+                path: "big.bin".to_string(),
+                size: std::fs::metadata(file).unwrap().len(),
+                mtime: 0,
+                open: Opener::new(open),
+            }])
+        }
+
+        /// Returns once the sender has asked for its file.
+        async fn asked(&self) {
+            let mut asked = self.asked.subscribe();
+            let taken = asked.wait_for(|asked| *asked > 0);
+            let taken = tokio::time::timeout(Duration::from_secs(60), taken);
+            assert!(taken.await.is_ok(), "the sender did not ask for its file");
+        }
+
+        /// For good: from here on the file is read like any other.
+        fn open(&self) {
+            let (shut, opened) = &*self.shut;
+            *shut.lock().unwrap() = false;
+            opened.notify_all();
+        }
+    }
+
+    async fn sender_of(
+        content: Content,
+        relays: Relays,
+        hold: crate::Hold,
+    ) -> (
+        tokio::task::JoinHandle<Result<crate::event::Done, Error>>,
+        String,
+        mpsc::UnboundedReceiver<Event>,
+    ) {
         let config = SendConfig {
             release: Default::default(),
             hold,
-            content: Content::Paths(vec![file.to_path_buf()]),
+            content,
             relay: Relay::Off,
             port: None,
             network: Network::default(),
@@ -431,24 +514,33 @@ mod tests {
         (ticket, id)
     }
 
-    /// Accepts the offer and stops the receiver as soon as data arrives: the
-    /// sender has taken the yes by then, and waits for this device.
-    async fn accept_and_stop(dir: &Path, ticket: String) {
+    /// Accepts the offer and stops the receiver once the sender has taken
+    /// the yes and waits for this device: it asks for its file then. The
+    /// file is behind `latch`, so nothing of it has moved when the receiver
+    /// stops. The latch is open afterwards.
+    async fn accept_and_stop(dir: &Path, ticket: String, latch: &Latch) {
         let (done, mut events, stop) = receiver(dir, ticket);
+        let taken = latch.asked();
+        tokio::pin!(taken);
+        let mut stopped = false;
         loop {
-            match events.recv().await {
-                Some(Event::Offer { reply, .. }) => reply.send(true).unwrap(),
-                Some(Event::Progress { done, .. }) if done > 0 => {
+            tokio::select! {
+                event = events.recv() => match event {
+                    Some(Event::Offer { reply, .. }) => reply.send(true).unwrap(),
+                    Some(_) => {}
+                    None => break,
+                },
+                () = &mut taken, if !stopped => {
+                    stopped = true;
                     let _ = stop.send(true);
                 }
-                Some(_) => {}
-                None => break,
             }
         }
         let result = done.await.unwrap();
+        latch.open();
         assert!(
             matches!(result, Err(Error::Stopped)),
-            "it was over before the stop: {result:?}"
+            "it did not end by the stop: {result:?}"
         );
     }
 
@@ -473,8 +565,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_receiver_finds_its_sender_again_at_an_address_the_ticket_does_not_name() {
         let (dir, file) = folder("found", 48);
-        let (sending, ticket, _events) = sender(&file).await;
-        accept_and_stop(&dir, ticket.clone()).await;
+        let latch = Latch::shut();
+        let (sending, ticket, _events) =
+            sender_behind(&file, off(), crate::Hold::new(), &latch).await;
+        accept_and_stop(&dir, ticket.clone(), &latch).await;
         let (stale, _) = moved(&ticket);
         go_on(&dir, stale)
             .await
@@ -526,7 +620,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn nothing_is_announced_before_a_receiver_accepted() {
         let (dir, file) = folder("before", 48);
-        let (sending, ticket, _events) = sender(&file).await;
+        let latch = Latch::shut();
+        let (sending, ticket, _events) =
+            sender_behind(&file, off(), crate::Hold::new(), &latch).await;
         let port = port_of(&ticket);
         let other = crate::endpoint::bind(&off(), false, None).await.unwrap();
         let (listener, mut heard) = listening(&other);
@@ -545,7 +641,7 @@ mod tests {
             "a sender nobody accepted announced itself"
         );
         // Accepted, and away.
-        accept_and_stop(&dir, ticket).await;
+        accept_and_stop(&dir, ticket, &latch).await;
         assert!(
             hears(&mut heard, port, Duration::from_secs(20)).await,
             "a sender whose receiver is away was not heard"
@@ -562,8 +658,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_stranger_that_floods_the_same_name_is_never_dialled_and_stops_nothing() {
         let (dir, file) = folder("stranger", 48);
-        let (sending, ticket, _events) = sender(&file).await;
-        accept_and_stop(&dir, ticket.clone()).await;
+        let latch = Latch::shut();
+        let (sending, ticket, _events) =
+            sender_behind(&file, off(), crate::Hold::new(), &latch).await;
+        accept_and_stop(&dir, ticket.clone(), &latch).await;
         let (stale, id) = moved(&ticket);
         let token = crate::claim::load(&dir.join("data"), &dir.join("out"), id.as_bytes()).unwrap();
         let stranger = crate::endpoint::bind(&off(), true, None).await.unwrap();
@@ -643,7 +741,9 @@ mod tests {
         let (dir, file) = folder("ends", 48);
         let mut relays = off();
         relays.resume_wait = Some(Duration::from_secs(20));
-        let (sending, ticket, _events) = sender_with(&file, relays, crate::Hold::new()).await;
+        let latch = Latch::shut();
+        let (sending, ticket, _events) =
+            sender_behind(&file, relays, crate::Hold::new(), &latch).await;
         let port = port_of(&ticket);
         let other = crate::endpoint::bind(&off(), false, None).await.unwrap();
         let (listener, mut heard) = listening(&other);
@@ -659,7 +759,7 @@ mod tests {
                 }
             }
         });
-        accept_and_stop(&dir, ticket).await;
+        accept_and_stop(&dir, ticket, &latch).await;
         assert!(
             hears(&mut heard, port, Duration::from_secs(15)).await,
             "the sender did not say where it is while its receiver was away"
@@ -694,21 +794,31 @@ mod tests {
     async fn a_session_the_sender_ends_itself_leaves_the_receiver_away() {
         let (dir, file) = folder("going", 48);
         let hold = crate::Hold::new();
-        let (sending, ticket, _events) = sender_with(&file, off(), hold.clone()).await;
+        let latch = Latch::shut();
+        let (sending, ticket, _events) = sender_behind(&file, off(), hold.clone(), &latch).await;
         let port = port_of(&ticket);
         let (done, mut events, stop) = receiver(&dir, ticket);
+        // Accepted, and the sender waits for its file: the session is in
+        // the middle, and stays there until the sender ends it.
+        let taken = latch.asked();
+        tokio::pin!(taken);
         loop {
-            match events.recv().await.unwrap() {
-                Event::Offer { reply, .. } => reply.send(true).unwrap(),
-                Event::Progress { .. } => break,
-                _ => {}
+            tokio::select! {
+                event = events.recv() => {
+                    if let Event::Offer { reply, .. } = event.unwrap() {
+                        reply.send(true).unwrap();
+                    }
+                }
+                () = &mut taken => break,
             }
         }
         let other = crate::endpoint::bind(&off(), false, None).await.unwrap();
         let (listener, mut heard) = listening(&other);
         hold.set(true);
+        let said = hears(&mut heard, port, Duration::from_secs(20)).await;
+        latch.open();
         assert!(
-            hears(&mut heard, port, Duration::from_secs(20)).await,
+            said,
             "the sender did not say where it is after it ended the session itself"
         );
         stop.send(true).unwrap();
@@ -726,8 +836,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn eight_silent_devices_do_not_keep_the_returning_receiver_out() {
         let (dir, file) = folder("room", 48);
-        let (sending, ticket, _events) = sender(&file).await;
-        accept_and_stop(&dir, ticket.clone()).await;
+        let latch = Latch::shut();
+        let (sending, ticket, _events) =
+            sender_behind(&file, off(), crate::Hold::new(), &latch).await;
+        accept_and_stop(&dir, ticket.clone(), &latch).await;
         let mut strangers = Vec::new();
         for _ in 0..8 {
             let ep = crate::endpoint::bind(&off(), false, None).await.unwrap();
