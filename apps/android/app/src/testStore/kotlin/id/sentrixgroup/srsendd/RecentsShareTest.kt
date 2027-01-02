@@ -1,17 +1,22 @@
 package id.sentrixgroup.srsendd
 
 import android.content.Intent
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** A share starts a send once: the same intent coming back from the list of recent apps starts nothing. */
 @RunWith(androidx.test.ext.junit.runners.AndroidJUnit4::class)
 class RecentsShareTest {
+    // It holds the clock of the screen: the picture on Home never stops moving, and the launch would wait for it.
+    @get:Rule val compose = createEmptyComposeRule()
+
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val engine = Recorded()
 
